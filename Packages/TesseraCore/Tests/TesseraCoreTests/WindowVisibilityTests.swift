@@ -22,6 +22,21 @@ import Testing
         #expect(WindowVisibility.selectedIndices([front, behind], resizable: [true, true], forced: [false, true]) == [0, 1])
         #expect(WindowVisibility.selectedIndices([front, behind], resizable: [true, false], forced: [false, true]) == [0])
     }
+
+    @Test func explicitTilingCanKeepCoveredResizableWindows() {
+        let left = CGRect(x: 0, y: 0, width: 500, height: 800)
+        let right = CGRect(x: 500, y: 0, width: 500, height: 800)
+        let behindBoth = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let fixed = CGRect(x: 200, y: 200, width: 400, height: 400)
+        let frames = [left, right, behindBoth, fixed]
+        let resizable = [true, true, true, false]
+        let forced = [false, false, false, true]
+
+        #expect(WindowVisibility.selectedIndices(frames, resizable: resizable, forced: forced, includeCovered: true) == [0, 1, 2])
+        #expect(WindowVisibility.selectedIndices(frames, resizable: resizable, forced: forced, includeCovered: false) == [0, 1])
+        #expect(WindowVisibility.selectedIndices(frames, resizable: resizable, forced: forced) == [0, 1])
+    }
+
     @Test func gapBetweenForegroundWindowsRemainsVisible() {
         #expect(WindowVisibility.exposedIndices([CGRect(x: 0,y: 0,width: 400,height: 800),CGRect(x: 600,y: 0,width: 400,height: 800),CGRect(x: 0,y: 0,width: 1000,height: 800)]) == [0,1,2])
     }

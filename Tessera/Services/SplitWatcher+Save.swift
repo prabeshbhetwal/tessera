@@ -12,19 +12,26 @@ extension SplitWatcher {
     }
 
     /// Learns how `found` sit on `display` and saves that as the split for these apps there. With `onlyIfChanged`, a
-    /// split within a point of the stored one is not written again and comes back with `changed` false.
-    func save(_ found: [(window: WindowRef, frame: CGRect)], display: DisplayContext, onlyIfChanged: Bool = false)
+    /// repeat layout is only written if it adds evidence of a manual resize.
+    func save(_ found: [(window: WindowRef, frame: CGRect)], display: DisplayContext, onlyIfChanged: Bool = false,
+              resizedByHand: WindowRef? = nil)
         -> Result<(key: SplitKey, changed: Bool), SplitRejection> {
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         let learned = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)
         return learned.map { slots -> (key: SplitKey, changed: Bool) in
             let key = SplitKey(found, on: display)
-            if onlyIfChanged, let stored = SplitMemory.lookup(key, in: model.settings.learnedSplits),
-               stored.matches(slots, usable: usable) {
+            let stored = SplitMemory.lookup(key, in: model.settings.learnedSplits)
+            var split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: stored?.resizePreferences)
+            if let resizedByHand, let bundleID = resizedByHand.bundleID,
+               let frame = found.first(where: { $0.window == resizedByHand })?.frame {
+                let slot = Slot(bundleID: bundleID, rect: UnitRect(frame.intersection(usable), in: usable))
+                split.recordResize(slot, usable: usable)
+            }
+            if onlyIfChanged, let stored, stored.matches(slots, usable: usable),
+               stored.resizePreferences == split.resizePreferences {
                 return (key, false)
             }
-            let split = LearnedSplit(key: key, slots: slots, updated: Date())
             model.settings.learnedSplits = SplitMemory.upsert(split, into: model.settings.learnedSplits)
             return (key, true)
         }

@@ -184,17 +184,17 @@ Edit cycles in **Settings › Cycles**. Each step is either an **Action** (such 
 
 ## 6. Tiling every window
 
-Three commands arrange **every visible window on a display** at once. They are in the menu bar under **Snap Front Window**:
+Open **Snap Front Window** in the menu bar to tile the windows on a display or save their arrangement.
 
 | Command | What it does |
 |---|---|
 | **Tile All Windows** (⌃⌥T) | Places the windows side by side. Uses your [learned split](#7-learned-splits) for those apps when there is one; otherwise gives each window an equal share. |
 | **Tile Evenly** | Always equal shares. Your learned split is kept for the next Tile All Windows, and changes you make afterwards are not learned. |
-| **Remember Split** | Saves the current arrangement right away, without tiling. |
+| **Remember Split** | Saves the current arrangement of visible windows. |
 
 How a tile works:
 - **Which display:** the front window's display. If no window is in front, the display under the cursor.
-- **Which windows:** every visible window on that display, except apps on your [Excluded Apps](#excluded-apps) list and windows that can't be resized (alerts, About boxes), which stay where they are.
+- **Which windows:** both Tile commands include resizable windows on that display in the current Space, even when another window covers them completely. Turn off **Include covered windows when tiling** in **Settings › Splits** to tile only windows with an exposed area. Apps on your [Excluded Apps](#excluded-apps) list stay where they are.
 - **Order:** windows keep their current left-to-right order (top-to-bottom on a portrait display).
 - **Undo:** one ⌃⌥Z puts every tiled window back.
 
@@ -215,15 +215,17 @@ Tessera learns how you like windows arranged, separately for each set of apps on
 
 When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
 
-### Closing a window leaves no gap
+### Closing a tiled window
 
-Close a window (or quit its app) while it sits side by side with others and the rest cover its space straight away:
-- **Your split first.** If you've taught Tessera a split for the apps that are left on that display, they go back to it.
-- **Otherwise the window you used last grows.** Of the windows beside the empty space, the one you used most recently stretches across it. A column of windows beside a closed column widens together.
+When you close or quit a tiled window, Tessera checks the saved sizes for the windows that remain.
+
+- **Your split first.** If you've saved a split for the remaining apps on that display, they go back to it.
+- **Remembered sizes next.** For a row or column without a matching split, Tessera gives the freed space to the apps with the strongest record of direct resizes or distinctive saved sizes. It uses the remaining space for the next app with a remembered size.
+- **A nearby window can fill the gap.** Without useful size history, the recently used window beside the empty space stretches into it. A column beside a closed column can widen together.
 
 Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on (both are on by default).
 
-Minimising a window counts as closing it, so the rest cover its space; restore it and it fits back in the way a newly opened window does. To keep its space empty instead, choose **Leave the space empty** under **When a window is minimised**: nothing moves, and the window comes back to where it was. Hiding an app (⌘H) doesn't count as closing.
+Minimising a window uses the same sizing rules. When you restore it, it fits back in the way a newly opened window does. To keep its space empty instead, choose **Leave the space empty** under **When a window is minimised**: nothing moves, and the window comes back to where it was. Hiding an app (⌘H) doesn't count as closing.
 
 ### Opening a window makes room
 
@@ -239,15 +241,16 @@ About **1 second** after you stop adjusting, Tessera saves the arrangement as a 
 - **the display**, and
 - **the set of apps** on it. App order doesn't matter. Two Chrome windows count as two.
 
-The next **Tile All Windows** with the same apps on the same display reuses it. Tessera keeps up to 50 splits; the oldest is dropped first.
+The next **Tile All Windows** with the same apps on the same display reuses it. A settled drag that directly resizes a window counts towards that app’s priority. Tessera keeps up to 50 splits and drops the oldest first.
 
 ### Settings › Splits
 
 | Setting | Default | Meaning |
 |---|---|---|
+| Include covered windows when tiling | On | Tile All Windows and Tile Evenly include windows fully covered by other windows on the same display and Space. With this off, they use windows with an exposed area. |
 | Learn from my adjustments | On | Off: Tessera stops watching windows, so it learns nothing new and neighbours no longer follow your edits. Splits you already saved (or save with Remember Split) are still used by Tile. To get equal shares, forget them or use Tile Evenly. |
 | Resize neighbours to fill the display | On | Neighbours follow a resized window's edges. Needs **Learn from my adjustments** on. |
-| Fill the space when a window closes | On | The apps left go back to their split, or the window beside the space you used last grows into it. Needs **Learn from my adjustments** on. |
+| Fill the space when a window closes | On | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | Make room when a window opens | On | A new window joins the side-by-side group: in your split for those apps, or equal shares. Needs **Learn from my adjustments** on. |

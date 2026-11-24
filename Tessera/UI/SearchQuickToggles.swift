@@ -36,6 +36,7 @@ enum SearchQuickToggles {
             "shortcuts/Use global hotkeys": Switch(path: \.hotkeysEnabled),
             "shortcuts/Navigate the open ring with the keyboard": Switch(path: \.ringKeyNavigation),
             "shortcuts/Announce the selection with VoiceOver": Switch(path: \.announceSelection),
+            "splits/Include covered windows when tiling": Switch(path: \.tileIncludesCoveredWindows),
             "splits/Learn from my adjustments": Switch(path: \.learnSplits),
             "splits/Resize neighbours to fill the display": Switch(path: \.splitReflowsNeighbours, enabled: learning),
             "splits/Fill the space when a window closes": Switch(path: \.splitFillsClosedGap, enabled: learning),

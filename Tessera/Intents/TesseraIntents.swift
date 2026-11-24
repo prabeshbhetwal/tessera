@@ -133,7 +133,7 @@ struct MoveToDisplayIntent: AppIntent {
 struct TileWindowsIntent: AppIntent {
     static let title: LocalizedStringResource = "Tile All Windows"
     static let description = IntentDescription(
-        "Puts every visible window on a display side by side, in your learned split for those apps or in equal shares.")
+        "Uses your learned split or equal shares on a display. Includes covered windows by default.")
     static let openAppWhenRun = false
 
     @Parameter(title: "Display") var display: DisplayEntity?
@@ -151,7 +151,7 @@ struct TileWindowsIntent: AppIntent {
 struct TileEvenlyIntent: AppIntent {
     static let title: LocalizedStringResource = "Tile Evenly"
     static let description = IntentDescription(
-        "Puts every visible window on a display side by side in equal shares. Your learned split is kept for the next Tile.")
+        "Tiles windows in equal shares, including covered windows by default. Keeps your learned split for the next Tile.")
     static let openAppWhenRun = false
 
     @Parameter(title: "Display") var display: DisplayEntity?

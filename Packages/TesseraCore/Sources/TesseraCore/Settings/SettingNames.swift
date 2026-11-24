@@ -112,6 +112,7 @@ enum SettingNames {
         "appearance": "the light or dark setting",
         "searchUsesAppleIntelligence": "the Apple Intelligence search setting",
         "snapDuration": "the snap duration",
+        "tileIncludesCoveredWindows": "including covered windows when tiling",
         "learnSplits": "learning from your adjustments",
         "splitRestoresOrder": "restoring the last order",
         "splitGapPlacement": "where empty space goes when the order changes",

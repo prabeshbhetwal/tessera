@@ -73,7 +73,7 @@ public struct RingSettings: Codable, Equatable, Sendable {
     public var pointing = true
     public var clickToSpan = true
     public var scrollChangesColumns = true
-    /// Pressing and releasing the trigger without moving tiles every visible window on that display.
+    /// Pressing and releasing the trigger without moving runs Tile on that display.
     public var tapTilesWindows = false
 
     public init() {}
@@ -242,6 +242,8 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     /// Read and write it through `snapSeconds`, which clamps.
     public var snapDuration: Double = 0
 
+    /// Include fully covered windows when Tile All Windows or Tile Evenly is invoked.
+    public var tileIncludesCoveredWindows = true
     /// Remember how windows were arranged by hand and reapply it the next time the same apps are tiled.
     public var learnSplits = true
     /// Put each app back in the slot it had, rather than keep the current window order with the learned sizes.
@@ -251,8 +253,8 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     /// After a Tile, resizing or moving one window makes the windows beside it follow its edges, so nothing is left
     /// uncovered or stacked. Needs `learnSplits`, whose watch notices the change.
     public var splitReflowsNeighbours = true
-    /// When a window of a side-by-side group closes, the rest cover its space: the learned split for the apps left
-    /// when there is one, otherwise the most recently used window beside the space grows into it. Needs `learnSplits`.
+    /// When a tiled window closes, the remaining apps use their saved split or sizes before a neighbour fills the gap.
+    /// Needs `learnSplits`.
     public var splitFillsClosedGap = true
     /// What the rest of a side-by-side group does when one of its windows is minimised (see `minimiseFillsGap`).
     public var splitOnMinimise: SplitMinimiseAction = .retile

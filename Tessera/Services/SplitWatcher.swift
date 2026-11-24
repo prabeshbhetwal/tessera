@@ -35,6 +35,7 @@ final class SplitWatcher {
     let windows: WindowService
     let displays: DisplayService
     let model: SettingsModel
+    let mouseButtonsPressed: () -> Bool
     /// One observer per app, with the window elements registered on it.
     private var observers: [(observer: AXObserver, elements: [AXUIElement])] = []
     private(set) var key: SplitKey?
@@ -58,15 +59,17 @@ final class SplitWatcher {
     private var baselineAt: ContinuousClock.Instant = .now
     /// A hand adjustment is waiting for its debounce; a baseline read now would absorb it.
     var adjusting = false
-    /// A mouse button was down while the adjustment waiting to be learned happened. Without it the change was an app
-    /// resizing its own window or macOS moving windows (display wake, a Space switch): neighbours may still follow, but
-    /// the arrangement is not saved, so a window that opened floating in a hole never becomes part of a split.
-    var byHand = false
+    /// The watched window that reported the adjustment while a mouse button was down.
+    var handWindow: WindowRef?
+    /// Kept while the neighbours follow and settle.
+    var resizedByHand: WindowRef?
 
-    init(windows: WindowService, displays: DisplayService, model: SettingsModel) {
+    init(windows: WindowService, displays: DisplayService, model: SettingsModel,
+         mouseButtonsPressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons != 0 }) {
         self.windows = windows
         self.displays = displays
         self.model = model
+        self.mouseButtonsPressed = mouseButtonsPressed
     }
 
     /// Starts watching `group`, the windows on `display`. Replaces any earlier watch.
@@ -149,7 +152,7 @@ final class SplitWatcher {
 
     func handle(_ notification: String, element: AXUIElement) {
         // A queued callback from an earlier group must not close or adjust its replacement.
-        guard key != nil, watched.contains(where: { CFEqual($0.element, element) }) else { return }
+        guard key != nil, let window = watched.first(where: { CFEqual($0.element, element) }) else { return }
         switch notification {
         case kAXUIElementDestroyedNotification:
             closed()
@@ -159,7 +162,10 @@ final class SplitWatcher {
         default:
             if quiet {
                 adjusting = true
-                if NSEvent.pressedMouseButtons != 0, !byHand { byHand = true; onHandBegan?() }
+                if mouseButtonsPressed(), handWindow == nil {
+                    handWindow = window
+                    onHandBegan?()
+                }
                 schedule()
             }
         }
@@ -206,8 +212,8 @@ final class SplitWatcher {
             stop()
             return
         }
-        // Tessera is moving windows: try again once they settle, so a glide is never read half-way.
-        guard quiet else {
+        // Wait for Tessera's moves and the person's drag to settle before measuring.
+        guard quiet, handWindow == nil || !mouseButtonsPressed() else {
             schedule()
             return
         }
@@ -229,7 +235,7 @@ final class SplitWatcher {
             guard generation == self.generation, !Task.isCancelled else { return }
             if !removed.isEmpty { closed(minimised: removed.allSatisfy { $0 }) }
             else {
-                if byHand, let ticket = watchContext,
+                if handWindow != nil, let ticket = watchContext,
                    windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) {
                     onManualDeparture?()
                     stop()
@@ -239,19 +245,25 @@ final class SplitWatcher {
             return
         }
         let (display, visible) = group
+        if learns, let handWindow,
+           let before = baseline.first(where: { $0.window == handWindow })?.frame,
+           let after = visible.first(where: { $0.window == handWindow })?.frame,
+           abs(before.width - after.width) > 1 || abs(before.height - after.height) > 1 {
+            resizedByHand = handWindow
+        }
         if await reflow(visible, display: display) {
             // Learn once the neighbours have settled, from where they actually ended up.
             if generation == self.generation { schedule() }
             return
         }
         baseline = visible
-        // An arrangement that can't be learned (say, windows overlapping) is skipped, and so is one that only repeats
-        // the stored split (a slow app's late notification); the next adjustment tries again.
-        let handMade = byHand
-        byHand = false
+        let handMade = handWindow != nil
+        let resized = resizedByHand
+        handWindow = nil
+        resizedByHand = nil
         guard learns, handMade else { return }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-        switch save(visible, display: display, onlyIfChanged: true) {
+        switch save(visible, display: display, onlyIfChanged: true, resizedByHand: resized) {
         case .failure(let rejection):
             onHelpEvent?(.make(kind: .splitNotLearned(reason: rejection.message), source: .hand, display: display,
                                group: onScreenOrder(visible, portrait: display.range.isPortrait),

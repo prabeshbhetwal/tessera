@@ -22,8 +22,8 @@ public enum CommandParser {
           tessera cycle <name>
           tessera columns (--set N | --delta N) [--display D]
           tessera move <next|previous|N>
-          tessera tile [--display D]               (every visible window side by side: the learned split, else equal shares)
-          tessera tile evenly [--display D]        (every visible window in equal shares, ignoring the learned split but keeping it)
+          tessera tile [--display D]               (use the learned split or equal shares, including covered windows by default)
+          tessera tile evenly [--display D]        (use equal shares, including covered windows by default)
           tessera remember [--display D]           (save how the windows are arranged now; Tile reuses it)
           tessera explain                          (open What Just Happened? for the latest event)
           tessera forget [--display D]             (forget the learned split for the apps on the display now)

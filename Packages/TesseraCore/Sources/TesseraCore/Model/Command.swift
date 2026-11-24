@@ -45,8 +45,7 @@ public enum Command: Codable, Equatable, Sendable {
     case cycle(name: String)
     case columns(ColumnChange, display: DisplaySelector)
     case moveToDisplay(DisplayStep)
-    /// Every visible window on the display, side by side (top to bottom on a portrait display): in the display's
-    /// learned split for those apps when there is one, otherwise in equal shares.
+    /// Tile eligible windows on the display. Use its learned split for those apps or equal shares.
     case tileWindows(display: DisplaySelector)
     /// Like `tileWindows`, but always in equal shares. Any learned split is kept for the next Tile, and adjusting
     /// the windows afterwards does not teach a new one.

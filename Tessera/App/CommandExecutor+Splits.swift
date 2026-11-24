@@ -13,7 +13,7 @@ extension CommandExecutor {
     }
 
     /// `windowsOnDisplay`, plus how many apps were skipped because their windows couldn't be read.
-    func windowsOnDisplayCounted(_ selector: DisplaySelector) async throws(Failure)
+    func windowsOnDisplayCounted(_ selector: DisplaySelector, includeCovered: Bool = false) async throws(Failure)
         -> (display: DisplayContext, found: [(window: WindowRef, frame: CGRect)], skipped: Int) {
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
@@ -23,7 +23,8 @@ extension CommandExecutor {
         let display = try resolve(selector == .current && frontFrame == nil ? .cursor : selector, windowFrame: frontFrame)
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let read = await windows.visibleWindowsCounted(
-            on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: Set(model.settings.excludedBundleIDs))
+            on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: Set(model.settings.excludedBundleIDs),
+            includeCovered: includeCovered)
         let (found, skipped) = (read.found, read.skipped)
         // The windows were read on the Space and display layout the command started on, or not at all.
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
@@ -69,15 +70,16 @@ extension CommandExecutor {
         return CommandResult(ok: true, message: "Forgot split · \(SplitLabel.apps(key))")
     }
 
-    /// Every visible window on the display, side by side: in the display's learned split for those apps when there is
-    /// one, otherwise in equal shares (3 windows get a third each). Windows keep their left-to-right order
+    /// Eligible windows on the display, including covered ones if enabled. Uses the display's learned split for those
+    /// apps or gives each window an equal share. Windows keep their left-to-right order
     /// (top-to-bottom on a portrait display) unless the split restores its own. One ⌃⌥Z undoes the lot.
     /// `evenly` always uses equal shares and its watch never learns, so the learned split survives for the next Tile.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
         tiling = true
         defer { tiling = false }
-        let (display, found, skipped) = try await windowsOnDisplayCounted(selector)
+        let (display, found, skipped) = try await windowsOnDisplayCounted(
+            selector, includeCovered: model.settings.tileIncludesCoveredWindows)
         let skippedNote = skipped > 0 ? " (\(skipped) skipped)" : ""
         guard !found.isEmpty else { throw Failure(message: "No windows to tile on this display" + skippedNote) }
         // Tile supersedes automatic split work on this display: queued fills and joins there are dropped.

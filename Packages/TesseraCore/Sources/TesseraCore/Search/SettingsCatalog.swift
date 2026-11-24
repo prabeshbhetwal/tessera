@@ -52,6 +52,8 @@ public enum SettingsCatalog {
     ]
 
     static let splits: [E] = [
+        E("splits", "Manual tiling", "Include covered windows when tiling",
+          ["tile all windows tile evenly behind other windows overlapping fully obscured visible exposed"]),
         E("splits", "Learning", "Learn from my adjustments", ["remember resize learned layout"]),
         E("splits", "Learning", "Resize neighbours to fill the display", ["reflow resize other windows apps adjacent"]),
         E("splits", "Learning", "Fill the space when a window closes", ["app closes quit empty gap fill"]),

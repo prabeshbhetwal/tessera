@@ -1,9 +1,8 @@
 import AppKit
 import TesseraCore
 
-/// A window closing in a side-by-side group leaves no hole (`splitFillsClosedGap`): the apps left go back to their
-/// learned split on that display when there is one, otherwise the most recently used window beside the space grows
-/// into it (`SplitFill`). One ⌃⌥Z puts them back.
+/// Closing a tiled window first restores the survivors' learned split or gives them space in preference order.
+/// Without useful size evidence, a neighbour grows into the vacancy. One ⌃⌥Z puts them back.
 extension SplitWatchers {
     /// Waits for the window list to drop the closed window, then fills its space; re-arms the watchers either way.
     /// Each display fills on its own, so an app quitting with windows on two displays fills both. A `minimised` window
@@ -115,8 +114,10 @@ extension SplitWatchers {
         guard !group.contains(where: { settings.excludedBundleIDs.contains($0.window.bundleID ?? "") }) else { return .skipped }
         guard ownMoves == 0 else { return .busy }
         // Front-most first, so the most recently used window comes first.
-        let left = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                excluding: Set(settings.excludedBundleIDs), retaining: group.map(\.window))
+        let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                                   excluding: Set(settings.excludedBundleIDs), retaining: group.map(\.window))
+        let members = group.map(\.window)
+        let left = visible.filter { members.contains($0.window) }
         let absent = group.filter { entry in !left.contains { $0.window == entry.window } }
         var closed: [(window: WindowRef, frame: CGRect)] = []
         var miniRefs: [WindowRef] = []
@@ -179,16 +180,23 @@ extension SplitWatchers {
             workspaceStore[origin]?.recoveryPending = true
             return .suspended
         }
-        guard left.allSatisfy({ entry in group.contains { $0.window == entry.window } }) else {
+        guard revealedBackgroundWindows(in: visible, group: group, departed: closed, origin: origin) else {
             lifecycleLog.notice("Window recovery skipped: unrelated exposed window")
             return .skipped
         }
 
-        var goals = left.map(\.frame)
         let learned = protected.isEmpty ? settings.learnedFrames(for: left, display: display) : nil
-        if let learned {
-            goals = learned
-        } else if let filled = SplitFill.frames(filling: closed.map(\.frame), frames: goals + protected.map(\.frame), gap: display.profile.gap) {
+        let preferred: [CGRect]? = if learned == nil, protected.isEmpty {
+            SplitRestoration.frames(
+                windows: left.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
+                usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
+                gap: display.profile.gap, portrait: display.range.isPortrait,
+                display: displayKey, splits: settings.learnedSplits)
+        } else { nil }
+        let current = left.map(\.frame)
+        var goals = learned ?? preferred ?? current
+        if learned == nil, preferred == nil,
+           let filled = SplitFill.frames(filling: closed.map(\.frame), frames: current + protected.map(\.frame), gap: display.profile.gap) {
             goals = Array(filled.prefix(left.count))
         }
         let moves = left.indices.filter { !CommandExecutor.sameFrame(left[$0].frame, goals[$0]) }
@@ -241,7 +249,7 @@ extension SplitWatchers {
         let exact = moves.map { ($0, landed[$0]) }.filter { index, frame in frame.map { CommandExecutor.sameFrame($0, goals[index]) } ?? false }
         let kind: HelpEventKind = if exact.count == moves.count {
             .gapFilled(closed: closed.map { HelpEvent.appName($0.window) }, filled: grew,
-                       usedSplit: learned != nil, minimised: minimised)
+                       usedSplit: learned != nil || preferred != nil, minimised: minimised)
         } else {
             .tilePartial(moved: exact.count, total: moves.count,
                          stuck: moves.map { ($0, landed[$0]) }.filter { index, frame in !(frame.map { CommandExecutor.sameFrame($0, goals[index]) } ?? false) }

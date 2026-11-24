@@ -25,6 +25,11 @@ final class SplitWorkspaceStore {
             projectManagedFrames(group, from: topology, into: current)
         }
     }
+    struct BackgroundWindow: Equatable {
+        let pid: pid_t
+        let frame: CGRect
+        let coveringMembers: Set<CGWindowID>
+    }
     struct Record {
         var group: ManagedWindowGroup
         var reserved: ManagedWindowGroup = []
@@ -39,6 +44,7 @@ final class SplitWorkspaceStore {
         var recoveryRetries = 0
         var revision: UInt64 = 0
         var updated: Date
+        var backgroundWindows: [CGWindowID: BackgroundWindow] = [:]
 
         var members: ManagedWindowGroup {
             group + reserved.filter { entry in !group.contains { $0.window == entry.window } }
@@ -75,6 +81,10 @@ final class SplitWorkspaceStore {
     func remember(_ group: ManagedWindowGroup, at key: Key, topology: WindowTopology,
                   baselineAt: ContinuousClock.Instant, now: Date = Date()) {
         var record = records[key] ?? Record(group: group, topology: topology, baselineAt: baselineAt, updated: now)
+        if record.topology != topology || record.group.count != group.count
+            || !record.group.allSatisfy({ member in group.contains { $0.window == member.window } }) {
+            record.backgroundWindows = [:]
+        }
         record.reserved = record.project(record.reserved, into: topology)
         record.reserved.removeAll { entry in group.contains { $0.window == entry.window } }
         record.group = group

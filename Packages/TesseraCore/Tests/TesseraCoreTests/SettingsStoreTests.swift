@@ -48,11 +48,13 @@ import Testing
         let dir = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = makeStore(in: dir)
-        let settings = customised()
+        var settings = customised()
+        settings.tileIncludesCoveredWindows = false
 
         try await store.save(settings)
         let result = await store.load()
         #expect(result.settings == settings)
+        #expect(!result.settings.tileIncludesCoveredWindows)
         #expect(result.recoveredFrom == nil)
     }
 
@@ -105,6 +107,7 @@ import Testing
         var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(customised())) as? [String: Any])
         object["preview"] = nil
         object["hotkeys"] = nil
+        object["tileIncludesCoveredWindows"] = nil
         try JSONSerialization.data(withJSONObject: object).write(to: file)
 
         let result = await makeStore(in: dir).load()
@@ -112,6 +115,7 @@ import Testing
         expected.preview = .default
         expected.hotkeys = HotkeyBinding.defaults
         #expect(result.settings == expected)
+        #expect(result.settings.tileIncludesCoveredWindows)
         #expect(result.recoveredFrom == nil)
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["settings.json"], "no backup, no quarantine")
     }

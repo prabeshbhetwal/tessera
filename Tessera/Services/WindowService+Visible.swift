@@ -20,12 +20,12 @@ extension WindowService {
                               includingNewWindowsOf: joiningPID, existingWindowIDs: existingWindowIDs).found
     }
 
-    /// `visibleWindows`, plus how many apps with windows there were skipped because their Accessibility read failed
-    /// (timed out or refused), so Tile can say so instead of ignoring them.
+    /// `visibleWindows`, plus how many apps were skipped because their Accessibility read failed.
+    /// Explicit Tile commands may include fully covered windows on this display with `includeCovered`.
     func visibleWindowsCounted(on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>,
                                retaining: [WindowRef] = [], includingNewWindowsOf joiningPID: pid_t? = nil,
                                existingWindowIDs: Set<CGWindowID> = [], keepingCoveredByNewcomer: Bool = false,
-                               patient: Bool = false)
+                               patient: Bool = false, includeCovered: Bool = false)
         -> (found: [(window: WindowRef, frame: CGRect)], skipped: Int, unread: [CGRect]) {
         if let visibleOverride { return (visibleOverride(display, primaryHeight, excluding, retaining), 0, []) }
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
@@ -101,8 +101,10 @@ extension WindowService {
         // A fixed-size newcomer (a splash, an About box) is never tiled, so it still covers what is under it.
         let others = keepingCoveredByNewcomer ? ordered.indices.filter { !(newcomer[$0] && ordered[$0].resizable) }
             : Array(ordered.indices)
-        let kept = Set(WindowVisibility.selectedIndices(others.map { ordered[$0].frame }, resizable: others.map { ordered[$0].resizable },
-                                                        forced: others.map { forced[$0] }).map { others[$0] })
+        let selected = WindowVisibility.selectedIndices(
+            others.map { ordered[$0].frame }, resizable: others.map { ordered[$0].resizable },
+            forced: others.map { forced[$0] }, includeCovered: includeCovered)
+        let kept = Set(selected.map { others[$0] })
         let found = ordered.indices.filter { kept.contains($0) || (keepingCoveredByNewcomer && newcomer[$0] && ordered[$0].resizable) }
             .map { (window: ordered[$0].window, frame: ordered[$0].frame) }
         return (found, skipped, unread)

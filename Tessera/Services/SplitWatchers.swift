@@ -205,6 +205,7 @@ final class SplitWatchers {
         let visible = Set(rows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
         // An empty list is the window server not answering (fast user switching), not every window closing.
         guard !rows.isEmpty else { return }
+        rememberBackgroundWindows(rows)
         // "Twice running": a window seen again, or no longer watched, starts over.
         let watchedIDs = Set(watchers.values.flatMap { $0.watched.compactMap(\.windowID) })
         offScreenChecks = offScreenChecks.filter { watchedIDs.contains($0.key) && !visible.contains($0.key) }

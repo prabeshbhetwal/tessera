@@ -15,6 +15,13 @@ struct SplitsPane: View {
     var body: some View {
         Form {
             Section {
+                Toggle("Include covered windows when tiling", isOn: $model.settings.tileIncludesCoveredWindows)
+                    .settingAnchor("Include covered windows when tiling")
+            } header: {
+                InfoHeader("Manual tiling", info: "Tile All Windows and Tile Evenly can include windows fully covered by other windows on the same display and Space.")
+            }
+
+            Section {
                 Toggle("Learn from my adjustments", isOn: $model.settings.learnSplits).settingAnchor("Learn from my adjustments")
                 Toggle("Resize neighbours to fill the display", isOn: $model.settings.splitReflowsNeighbours).settingAnchor("Resize neighbours to fill the display").demoCue(.reflow)
                     .disabled(!model.settings.learnSplits)
@@ -101,6 +108,7 @@ struct SplitsPane: View {
 
             ResetSection(keeps: "Keeps your learned splits.") {
                 let defaults = TesseraSettings.defaults
+                model.settings.tileIncludesCoveredWindows = defaults.tileIncludesCoveredWindows
                 model.settings.learnSplits = defaults.learnSplits
                 model.settings.splitReflowsNeighbours = defaults.splitReflowsNeighbours
                 model.settings.splitFillsClosedGap = defaults.splitFillsClosedGap

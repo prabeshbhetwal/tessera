@@ -31,7 +31,8 @@ extension SplitWatcher {
         pending?.cancel()
         pending = nil
         adjusting = false
-        byHand = false
+        handWindow = nil
+        resizedByHand = nil
     }
 
     /// The watched display as it is now (so a gap or padding edited since the watch began counts) and the windows on
@@ -43,8 +44,9 @@ extension SplitWatcher {
         let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                                                    excluding: Set(model.settings.excludedBundleIDs))
         guard windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return nil }
-        guard SplitKey(visible, on: display) == key, watches(visible) else { return nil }
-        return (display: display, visible: visible)
+        guard let group = SplitWatchers.managedJoinWindows(in: visible, cohort: watched),
+              SplitKey(group, on: display) == key, watches(group) else { return nil }
+        return (display: display, visible: group)
     }
 
     /// When the person has changed exactly one window since `baseline`, moves the windows beside it to follow its new
@@ -54,17 +56,17 @@ extension SplitWatcher {
     func reflow(_ visible: [(window: WindowRef, frame: CGRect)], display: DisplayContext) async -> Bool {
         let before = visible.compactMap { entry in baseline.first { $0.window == entry.window }?.frame }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
-        guard model.settings.splitReflowsNeighbours, baseline.count == visible.count, before.count == visible.count,
+        guard let watchContext, model.settings.splitReflowsNeighbours, baseline.count == visible.count, before.count == visible.count,
               let goals = SplitReflow.frames(before: before, after: visible.map(\.frame), usable: usable,
                                              gap: display.profile.gap) else { return false }
         // Mid-drag: following a still-moving edge would leave the neighbours behind; the adjustment still waits.
-        guard NSEvent.pressedMouseButtons == 0 else { adjusting = true; return true }
+        guard !mouseButtonsPressed() else { adjusting = true; return true }
         let moves = visible.indices.filter { visible[$0].frame != goals[$0] }.map { (index: $0, window: visible[$0].window) }
         let generation = self.generation
         onReflowBegan?()
         defer { onReflowEnded?() }
         let (results, undoMarker) = await windows.moveTogether(  // one ⌃⌥Z puts the neighbours back
-            moves.map { (window: $0.window, goal: goals[$0.index]) }, primaryHeight: DisplayService.primaryHeight,
+            moves.map { (window: $0.window, goal: goals[$0.index]) }, primaryHeight: watchContext.topology.primaryHeight,
             duration: model.glideSeconds)
         var landed: [Int: CGRect] = [:]
         for (move, frame) in zip(moves, results) { landed[move.index] = frame }

@@ -62,6 +62,14 @@ extension SplitWatchers {
                 joined.removeAll { newcomers.contains($0.window) }
             }
             let members = group.filter { window in !joined.contains { $0.window == window } }
+            if !members.isEmpty, !joined.isEmpty {
+                let cohort = members + joined.map(\.window)
+                guard let scoped = Self.managedJoinWindows(in: found, cohort: cohort) else {
+                    reason = "unrelatedForegroundWindow"
+                    continue
+                }
+                found = scoped
+            }
             let present = members.filter { window in found.contains { $0.window == window } }
             let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
             let learned = settings.learnedFrames(for: ordered, display: display)
@@ -83,6 +91,17 @@ extension SplitWatchers {
         }
         if !held.isEmpty { return (.held(held), settleOnly ? "settle" : "wait") }
         return (done ? .tiled : .notFound, done ? "tiled" : reason)
+    }
+
+    /// A managed join is for its existing members and the new windows that triggered it. An outsider may be
+    /// present under them, but an exposed window in front or clear of those tiles keeps its space.
+    static func managedJoinWindows(in windows: ManagedWindowGroup, cohort: [WindowRef]) -> ManagedWindowGroup? {
+        let members = windows.indices.filter { cohort.contains(windows[$0].window) }
+        for index in windows.indices where !cohort.contains(windows[index].window) {
+            let overlaps = members.filter { overlapsWindow(windows[$0].frame, windows[index].frame) }
+            guard !overlaps.isEmpty, overlaps.allSatisfy({ $0 < index }) else { return nil }
+        }
+        return members.map { windows[$0] }
     }
 
     private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals: [CGRect],

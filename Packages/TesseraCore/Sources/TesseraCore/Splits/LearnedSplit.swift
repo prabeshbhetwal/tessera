@@ -79,11 +79,14 @@ public struct LearnedSplit: Codable, Equatable, Sendable {
     public var key: SplitKey
     public var slots: [Slot]
     public var updated: Date
+    /// Absent in settings saved before Tessera tracked hand-resize frequency.
+    public var resizePreferences: [SplitResizePreference]?
 
-    public init(key: SplitKey, slots: [Slot], updated: Date) {
+    public init(key: SplitKey, slots: [Slot], updated: Date, resizePreferences: [SplitResizePreference]? = nil) {
         self.key = key
         self.slots = slots
         self.updated = updated
+        self.resizePreferences = resizePreferences
     }
 
     /// Whether `other` holds the same apps in the same order as `slots`, every edge within `tolerance` points once

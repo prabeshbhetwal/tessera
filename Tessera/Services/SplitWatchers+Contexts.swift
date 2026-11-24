@@ -2,6 +2,69 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
+    /// Uses the existing identity poll's front-to-back snapshot. A sample is usable only while every watched
+    /// member is present, so reading again after a departure cannot replace the evidence of what it covered.
+    func rememberBackgroundWindows(_ rows: [[String: Any]]) {
+        let stack = rows.compactMap { row -> (id: CGWindowID, pid: pid_t, bounds: CGRect)? in
+            guard row[kCGWindowLayer as String] as? Int == 0, let id = row[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+                  let dictionary = row[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dictionary as CFDictionary) else { return nil }
+            return (id, pid, bounds)
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for (display, origin) in activeWorkspaceKeys {
+            guard let watcher = watchers[display], !watcher.isBusy, !watcher.watched.isEmpty,
+                  let record = workspaceStore[origin], !record.recoveryPending,
+                  let bounds = record.topology.displays.first(where: { $0.key == display })?.bounds else { continue }
+            let members = Set(watcher.watched.compactMap(\.windowID))
+            let here = stack.filter { bounds.contains(CGPoint(x: $0.bounds.midX, y: $0.bounds.midY)) }
+            guard members.count == watcher.watched.count, members.isSubset(of: Set(here.map(\.id))) else { continue }
+            var ahead: [(id: CGWindowID, bounds: CGRect)] = []
+            var background: [CGWindowID: SplitWorkspaceStore.BackgroundWindow] = [:]
+            for entry in here {
+                if members.contains(entry.id) {
+                    ahead.append((entry.id, entry.bounds))
+                    continue
+                }
+                guard entry.pid != ownPID else { continue }
+                let covers = ahead.filter { overlapsWindow($0.bounds, entry.bounds) }
+                guard !covers.isEmpty,
+                      !WindowVisibility.exposedIndices(covers.map(\.bounds) + [entry.bounds]).contains(covers.count) else { continue }
+                background[entry.id] = .init(pid: entry.pid,
+                    frame: CoordinateSpace.fromAX(entry.bounds, primaryHeight: record.topology.primaryHeight),
+                    coveringMembers: Set(covers.map(\.id)))
+            }
+            if background != record.backgroundWindows {
+                workspaceStore[origin]?.backgroundWindows = background
+            }
+        }
+    }
+
+    /// A closed tile can expose an old background window. Recover the existing group while leaving that outsider
+    /// in place, only when the old stack and the current order both support it.
+    func revealedBackgroundWindows(in visible: ManagedWindowGroup, group: ManagedWindowGroup,
+                                   departed: ManagedWindowGroup, origin: SplitWorkspaceStore.Key) -> Bool {
+        let members = group.map(\.window)
+        let record = workspaceStore[origin]
+        let current = WindowMutationScope.ticket ?? windows.mutationContext.capture()
+        let background = record?.topology == current.topology ? record?.backgroundWindows ?? [:] : [:]
+        return visible.indices.allSatisfy { index in
+            let outsider = visible[index]
+            if members.contains(outsider.window) { return true }
+            guard let id = outsider.window.windowID, let saved = background[id], saved.pid == outsider.window.pid,
+                  WindowService.near(saved.frame, outsider.frame),
+                  NSRunningApplication(processIdentifier: outsider.window.pid)?.isActive != true else { return false }
+            let exposedByDeparture = departed.contains { entry in
+                entry.window.windowID.map(saved.coveringMembers.contains) == true && overlapsWindow(entry.frame, outsider.frame)
+            }
+            guard exposedByDeparture else { return false }
+            return !visible.dropFirst(index + 1).contains {
+                members.contains($0.window) && overlapsWindow($0.frame, outsider.frame)
+            }
+        }
+    }
+
     func workspaceKey(_ display: String, ticket: WindowMutationContext.Ticket? = nil) -> SplitWorkspaceStore.Key {
         let snapshot = ticket ?? windows.mutationContext.capture()
         return .init(display: display, space: snapshot.workspaces[display])
@@ -156,4 +219,9 @@ extension SplitWatchers {
         }
         armSoon()
     }
+}
+
+func overlapsWindow(_ a: CGRect, _ b: CGRect) -> Bool {
+    let intersection = a.intersection(b)
+    return intersection.width > 1 && intersection.height > 1
 }

@@ -94,7 +94,11 @@ extension SplitWatchers {
         }
         // Same windows, or a hand adjustment mid-way (a drag can overlap windows for a moment): leave it be.
         if current?.isBusy == true { return }
-        if let current, current.watches(found) { current.renewIfStale(ticket); return }
+        if let current, let scoped = Self.managedJoinWindows(in: found, cohort: current.watched),
+           current.watches(scoped) {
+            current.renewIfStale(ticket)
+            return
+        }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         guard found.count > 1, case .success = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)

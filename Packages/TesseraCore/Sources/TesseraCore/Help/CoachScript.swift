@@ -105,7 +105,7 @@ public enum CoachScript {
             let who = stuck.isEmpty ? "Some windows" : CoachCopy.list(stuck)
             return [CoachStep(
                 title: "Tiled \(moved) of \(total) windows",
-                body: "\(who) wouldn’t resize, so \(stuck.count == 1 ? "it" : "they") stayed where \(stuck.count == 1 ? "it was" : "they were"). The rest are in place, and Undo puts them back.",
+                body: "\(who) couldn’t reach the requested size. Undo puts the windows back.",
                 actions: [.undoMove, .done])]
         case .neighboursFollowed(let changed, let others):
             return [CoachStep(
@@ -114,6 +114,12 @@ public enum CoachScript {
                 actions: [.done, .undoMove, .openSplitsSettings])]
         case .gapFilled(let closed, let filled, let usedSplit, let minimised):
             let gone = CoachCopy.list(closed) + (minimised ? (closed.count == 1 ? " was minimised" : " were minimised") : " closed")
+            if usedSplit, event.split == nil {
+                return [CoachStep(
+                    title: "Remembered sizes restored",
+                    body: "\(gone), so Tessera gave the freed space to the remaining apps in remembered size order.",
+                    actions: [.done, .undoMove, .openSplitsSettings])]
+            }
             let body = usedSplit
                 ? "\(gone), so \(CoachCopy.list(apps)) went back to your split for these apps instead of leaving a gap."
                 : "\(gone), so \(CoachCopy.list(filled)) grew into the space. Tessera picks the window beside it you used last."

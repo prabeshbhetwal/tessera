@@ -160,6 +160,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         print("PASS: Immediate removal retains the group and is processed once")
 
         try await VerifySplitLifecycle.run()
+        try await VerifyClosePriority.run()
         try await VerifyWindowContext.run()
         try await VerifyWorkspaceRecovery.run()
         try await VerifyWindowPolicies.run()
