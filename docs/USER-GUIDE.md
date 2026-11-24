@@ -221,7 +221,7 @@ When you close or quit a tiled window, Tessera checks the saved sizes for the wi
 
 - **Your split first.** If you've saved a split for the remaining apps on that display, they go back to it.
 - **Remembered sizes next.** For a row or column without a matching split, Tessera gives the freed space to the apps with the strongest record of direct resizes or distinctive saved sizes. It uses the remaining space for the next app with a remembered size.
-- **A nearby window can fill the gap.** Without useful size history, the recently used window beside the empty space stretches into it. A column beside a closed column can widen together.
+- **A nearby window can fill the gap.** Without useful size history, the recently used window beside the empty space stretches into it. A column beside a closed column can widen together. If overlapping windows prevent this, Tessera fits the remaining tiled windows back into the available space, accounting for each app’s minimum size.
 
 Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on (both are on by default).
 

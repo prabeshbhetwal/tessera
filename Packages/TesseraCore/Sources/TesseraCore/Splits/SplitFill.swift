@@ -3,6 +3,21 @@ import CoreGraphics
 /// When a window of a tiled group closes, the windows beside the space it leaves grow into it, so the display stays
 /// covered. Coordinates are AppKit orientation, as everywhere in `Splits`.
 public enum SplitFill {
+    /// Seed a fresh row in screen order with each survivor's current size, capped to its slot. This leaves any
+    /// vacated space available to the size preference allocator even when the original frames overlap.
+    public static func startingFrames(_ frames: [CGRect], in slots: [CGRect], portrait: Bool) -> [CGRect] {
+        zip(frames, slots).map { current, slot in
+            var seed = slot
+            if portrait {
+                seed.size.height = min(current.height, slot.height)
+                seed.origin.y = slot.maxY - seed.height
+            } else {
+                seed.size.width = min(current.width, slot.width)
+            }
+            return seed
+        }
+    }
+
     /// Every window's frame, in input order, once the windows on one side of `hole` (the closed window's frame) have
     /// grown across it. `frames` are the windows left on the display, most recently used first: of the sides whose
     /// windows can cover the hole, the one holding the most recently used window wins. A side can cover the hole when
@@ -49,8 +64,9 @@ public enum SplitFill {
 
     /// `frames` once every hole in `holes` that some side can cover is filled. A hole nothing faces yet is tried again
     /// after another fills, so adjacent closed windows (an app quitting with two columns) are covered in any order.
-    /// Nil when none could be filled.
-    public static func frames(filling holes: [CGRect], frames: [CGRect], gap: Double) -> [CGRect]? {
+    /// A local fill can also cover a second hole as it grows across empty space. With `requireAll`, any remaining
+    /// exposed hole rejects the partial result so its caller can rebuild the group.
+    public static func frames(filling holes: [CGRect], frames: [CGRect], gap: Double, requireAll: Bool = false) -> [CGRect]? {
         var result = frames
         var open = holes
         while !open.isEmpty {
@@ -62,6 +78,7 @@ public enum SplitFill {
             }
             if open.count == before { break }  // no progress: what is left can't be covered
         }
+        if requireAll, open.contains(where: { WindowVisibility.exposedIndices(result + [$0]).contains(result.count) }) { return nil }
         return open.count < holes.count ? result : nil
     }
 }

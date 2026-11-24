@@ -159,6 +159,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(closedGroups.count == 1, "Duplicate removal processed the same group twice")
         print("PASS: Immediate removal retains the group and is processed once")
 
+        try await VerifyConstrainedRow.run()
         try await VerifySplitLifecycle.run()
         try await VerifyClosePriority.run()
         try await VerifyWindowContext.run()

@@ -2,7 +2,7 @@ import AppKit
 import os
 import TesseraCore
 
-private final class ClosePriorityFixture: Sendable {
+final class ClosePriorityFixture: Sendable {
     struct State {
         var frames: [CGWindowID: CGRect]
         var frontToBack: [WindowRef]
@@ -81,6 +81,7 @@ enum VerifyClosePriority {
 
     @MainActor static func run() async throws {
         try await verifySequentialCloses()
+        try await verifyCloseGaps()
         for exposure in PanelExposure.allCases { try await verifyPanelExposure(exposure) }
         print("PASS: A previously covered panel is left alone while the exact pair recovers")
         print("PASS: A newly visible or raised panel prevents unsafe recovery")
@@ -195,7 +196,7 @@ enum VerifyClosePriority {
         print("PASS: Managed joins exclude an unrelated background panel and respect it if foreground")
     }
 
-    @MainActor private static func setup(_ fixture: ClosePriorityFixture) -> (SplitWatchers, SettingsModel, DisplayContext) {
+    @MainActor static func setup(_ fixture: ClosePriorityFixture) -> (SplitWatchers, SettingsModel, DisplayContext) {
         let model = SettingsModel()
         model.settings.snapSeconds = 0
         let display = DisplayContext(
@@ -214,7 +215,7 @@ enum VerifyClosePriority {
         return (SplitWatchers(windows: service, displays: displays, model: model), model, display)
     }
 
-    @MainActor private static func wait(for failure: Failure, until condition: () throws -> Bool) async throws {
+    @MainActor static func wait(for failure: Failure, until condition: () throws -> Bool) async throws {
         for _ in 0..<80 {
             if try condition() { return }
             try await Task.sleep(for: .milliseconds(50))
@@ -222,7 +223,7 @@ enum VerifyClosePriority {
         throw failure
     }
 
-    private static func split(_ apps: [String], widths: [CGFloat], updated: Double, display: String) -> LearnedSplit {
+    static func split(_ apps: [String], widths: [CGFloat], updated: Double, display: String) -> LearnedSplit {
         var x: CGFloat = 0
         let slots = zip(apps, widths).map { app, width in
             defer { x += width }
@@ -232,14 +233,14 @@ enum VerifyClosePriority {
                             updated: Date(timeIntervalSinceReferenceDate: updated))
     }
 
-    private static func rect(_ x: CGFloat, _ width: CGFloat) -> CGRect {
+    static func rect(_ x: CGFloat, _ width: CGFloat) -> CGRect {
         CGRect(x: x, y: 0, width: width, height: ClosePriorityFixture.usable.height)
     }
 
     private enum PanelExposure: CaseIterable { case revealed, raised, unseen }
 
-    private enum Failure: Error {
-        case firstClose, secondClose, exactPair, changedHistory, overlappingRecovery
+    enum Failure: Error {
+        case firstClose, secondClose, exactPair, changedHistory, overlappingRecovery, reservationLost, infeasibleRecovery
         case invalidPanelFixture, revealedPanelBlocked, unexpectedPanelRecovery, panelMoved, joinTiledPanel
     }
 }

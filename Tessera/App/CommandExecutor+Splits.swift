@@ -108,6 +108,9 @@ extension CommandExecutor {
         // The windows already sit in their split: say so, rather than "Tiled" with nothing moving.
         let alreadyThere = learned && zip(ordered, slots).allSatisfy { Self.sameFrame($0.frame, $1) }
         // All at once, so with a snap speed set the windows glide together instead of one after another.
+        splitWatcher.beginOwnMove()
+        defer { splitWatcher.endOwnMove() }
+        let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let batch = await windows.newBatch()
         let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
             for (index, (entry, slot)) in zip(ordered, slots).enumerated() {
@@ -119,26 +122,35 @@ extension CommandExecutor {
             for await (index, result) in group { results[index] = result }
             return results
         }
-        // A move a newer one took over still counts as moved, but its landing frame is that move's to report.
         // A window that lands short of its slot (System Settings keeps its width) pulls its neighbours along: no hole.
         let landed = await windows.follow(zip(ordered, slots).map { (window: $0.window, goal: $1) },
                                           landed: outcomes.map(\.landed), gap: display.profile.gap,
-                                          primaryHeight: DisplayService.primaryHeight, duration: model.glideSeconds,
+                                          primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
                                           batch: batch)
         // ⌃⌥Z pressed mid-Tile already put the windows back; report that, not a Tile result.
         let (undoMarker, undone) = await windows.finishBatch(batch)  // one ⌃⌥Z puts every tiled window back
         if undone { throw Failure(message: "Tile undone") }
-        // Where each window is now: where its move landed, or where it was when it didn't move.
-        let placed = ordered.indices.map { (window: ordered[$0].window, frame: landed[$0] ?? ordered[$0].frame) }
+        // A refused correction may have moved the window part way. Only arm close recovery from known frames.
+        var observed = landed
+        for index in ordered.indices where observed[index] == nil {
+            observed[index] = await windows.frame(of: ordered[index].window)
+        }
+        guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
+            throw Failure(message: "Layout changed during tiling")
+        }
         let constrained = outcomes.filter(\.constrained).count
-        // After the moves, so their settling is already ignored.
-        splitWatcher.watch(placed, display: display, learns: !evenly)
         let n = ordered.count
-        let moved = outcomes.filter { !$0.failed }.count
+        let placed: ManagedWindowGroup = zip(ordered, observed).compactMap { entry, frame in
+            frame.map { (entry.window, $0) }
+        }
+        if placed.count == n { splitWatcher.watch(placed, display: display, learns: !evenly) }
+        let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed)
+        let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }
+        let moved = n - stuck.count
         let split = SplitMemory.lookup(SplitKey(ordered, on: display), in: model.settings.learnedSplits)
         let kind: HelpEventKind = if moved < n {
             .tilePartial(moved: moved, total: n,
-                         stuck: ordered.indices.filter { outcomes[$0].failed }.map { HelpEvent.appName(ordered[$0].window) })
+                         stuck: stuck.map { HelpEvent.appName(ordered[$0].window) })
         } else if evenly {
             .tiledEvenly(hasSplit: split != nil)
         } else {

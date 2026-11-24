@@ -121,6 +121,7 @@ extension SplitWatchers {
         }
 
         beginOwnMove()
+        defer { endOwnMove() }
         // The whole group, so the windows beside one that lands short of its goal (System Settings is a fixed width)
         // follow its real edge instead of leaving a hole beside it.
         // A window still loading can refuse its first move: it is asked again in the same undo step rather than left
@@ -130,34 +131,18 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: display.profile.gap,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame))
-        // Watched only once the newcomer is in, and Undo has not taken the move back meanwhile: a group that went back
-        // must not be watched at its goals.
-        let undone = windows.mutationContext.capture().layoutEpochs[display.id.storageKey, default: 0]
-            != ticket.layoutEpochs[display.id.storageKey, default: 0]
-        let accepted = !undone && newcomers.allSatisfy { !moves.contains($0) || landed[$0] != nil }
-        if accepted { watch(Array(zip(ordered.map(\.window), goals)), display: display) }
-        endOwnMove()  // re-arms the watchers, which then watch the new group
         guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
-              displays.displays.contains(display) else { return false }
+              displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey) else { return false }
 
-        var finals = ordered
-        for (index, frame) in landed.enumerated() { if let frame { finals[index].frame = frame } }
-        let exact = moves.filter { index in landed[index].map { CommandExecutor.sameFrame($0, goals[index]) } ?? false }
-        if watchers[display.id.storageKey]?.watches(finals) == true {
-            watch(finals, display: display)
+        // A failed join rolls back as a group. Arm close recovery only from frames the windows actually accepted.
+        let finals: ManagedWindowGroup = zip(ordered, landed).compactMap { entry, frame in
+            frame.map { (entry.window, $0) }
         }
-        // Only a join every moving window accepted uses up the reopen context; a refusal leaves it for a retry.
-        if moves.allSatisfy({ landed[$0] != nil }) {
-            consumeJoinContext(joined.map(\.window), displayKey: display.id.storageKey)
-        }
-        // The newcomer never landed: the rest went back in the same undo step, and the look tries again later.
-        guard accepted, moves.contains(where: { landed[$0] != nil }) else { return false }
-        let kind: HelpEventKind = if exact.count < moves.count {
-            .tilePartial(moved: exact.count, total: moves.count,
-                         stuck: moves.filter { !exact.contains($0) }.map { HelpEvent.appName(ordered[$0].window) })
-        } else {
-            .windowJoined(joined: joined.map { HelpEvent.appName($0.window) }, usedSplit: usedSplit, restored: restored)
-        }
+        guard finals.count == ordered.count else { return false }
+        watch(finals, display: display)
+        consumeJoinContext(joined.map(\.window), displayKey: display.id.storageKey)
+        let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
+                                              usedSplit: usedSplit, restored: restored)
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,

@@ -6,7 +6,8 @@ public enum SplitRestoration {
     /// Keeps the surviving row or column in its current order and allocates its space in resize-frequency order.
     /// Returns nil if the geometry is unsuitable or there are no remembered sizes for these apps on this display.
     public static func frames(windows: [(bundleID: String?, frame: CGRect)], usable: CGRect, gap: Double,
-                              portrait: Bool, display: String, splits: [LearnedSplit]) -> [CGRect]? {
+                              portrait: Bool, display: String, splits: [LearnedSplit],
+                              previousFrames: [CGRect] = []) -> [CGRect]? {
         guard !windows.isEmpty, gap.isFinite, gap >= 0, usable.isFiniteAndPositive else { return nil }
         let current = windows.map(\.frame)
         guard current.allSatisfy({ $0.isFiniteAndPositive && $0.intersection(usable).isFiniteAndPositive }),
@@ -48,6 +49,15 @@ public enum SplitRestoration {
             let extra = min(max(0, candidate.preference.size - sizes[index]), spare)
             sizes[index] += extra
             spare -= extra
+        }
+
+        // In a previously packed group the departed window's slot should disappear once preferences are met.
+        // Give any excess to an unranked survivor (frontmost first), or the lowest-priority preference.
+        // A lone window can keep its preferred size, and a deliberately inset split can keep its empty space.
+        if spare > 0, current.count > 1, axis.coversLine(previousFrames, within: usable, gap: gap),
+           let recipient = current.indices.first(where: { preferences[$0] == nil }) ?? ranked.last?.index {
+            sizes[recipient] += spare
+            spare = 0
         }
 
         var result = current
@@ -227,6 +237,19 @@ public enum SplitRestoration {
                     across(frames[index]).sharesBand(with: across(frames[$0]))
                 }
             }
+        }
+
+        func coversLine(_ frames: [CGRect], within usable: CGRect, gap: Double) -> Bool {
+            guard !frames.isEmpty, frames.allSatisfy({ $0.isFiniteAndPositive }), isSingleLine(frames) else { return false }
+            let bounds = along(usable)
+            let spans = frames.map(along).sorted { $0.lo < $1.lo }
+            guard let first = spans.first, abs(first.lo - bounds.lo) <= 2 else { return false }
+            var end = first.hi
+            for span in spans.dropFirst() {
+                guard span.lo <= end + gap + 2 else { return false }
+                end = max(end, span.hi)
+            }
+            return abs(end - bounds.hi) <= 2
         }
 
         func place(_ frame: CGRect, at start: Double, size: Double, within usable: CGRect) -> CGRect {

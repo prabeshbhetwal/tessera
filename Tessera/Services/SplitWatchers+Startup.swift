@@ -41,7 +41,8 @@ extension SplitWatchers {
                   zip(found, goals).contains(where: { !CommandExecutor.sameFrame($0.0.frame, $0.1) }) else { continue }
             beginOwnMove()
             _ = await windows.moveTogether(Array(zip(found.map(\.window), goals)),
-                                           primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds)
+                                           primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
+                                           gap: display.profile.gap, expectedFrames: found.map(\.frame))
             endOwnMove()
         }
     }

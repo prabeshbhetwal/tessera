@@ -114,10 +114,11 @@ extension SplitWatchers {
         guard !group.contains(where: { settings.excludedBundleIDs.contains($0.window.bundleID ?? "") }) else { return .skipped }
         guard ownMoves == 0 else { return .busy }
         // Front-most first, so the most recently used window comes first.
-        let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                   excluding: Set(settings.excludedBundleIDs), retaining: group.map(\.window))
+        let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                                      excluding: Set(settings.excludedBundleIDs), retaining: group.map(\.window))
+        let visible = read.found
         let members = group.map(\.window)
-        let left = visible.filter { members.contains($0.window) }
+        var left = visible.filter { members.contains($0.window) }
         let absent = group.filter { entry in !left.contains { $0.window == entry.window } }
         var closed: [(window: WindowRef, frame: CGRect)] = []
         var miniRefs: [WindowRef] = []
@@ -185,19 +186,36 @@ extension SplitWatchers {
             return .skipped
         }
 
-        let learned = protected.isEmpty ? settings.learnedFrames(for: left, display: display) : nil
-        let preferred: [CGRect]? = if learned == nil, protected.isEmpty {
+        func preferredFrames(_ windows: ManagedWindowGroup, previousFrames: [CGRect]) -> [CGRect]? {
             SplitRestoration.frames(
-                windows: left.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
+                windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
                 usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
                 gap: display.profile.gap, portrait: display.range.isPortrait,
-                display: displayKey, splits: settings.learnedSplits)
-        } else { nil }
+                display: displayKey, splits: settings.learnedSplits, previousFrames: previousFrames)
+        }
+        let learned = protected.isEmpty ? settings.learnedFrames(for: left, display: display) : nil
+        var preferred = learned == nil && protected.isEmpty ? preferredFrames(left, previousFrames: group.map(\.frame)) : nil
         let current = left.map(\.frame)
         var goals = learned ?? preferred ?? current
-        if learned == nil, preferred == nil,
-           let filled = SplitFill.frames(filling: closed.map(\.frame), frames: current + protected.map(\.frame), gap: display.profile.gap) {
-            goals = Array(filled.prefix(left.count))
+        if learned == nil, preferred == nil {
+            if let filled = SplitFill.frames(filling: closed.map(\.frame), frames: current + protected.map(\.frame),
+                                             gap: display.profile.gap, requireAll: protected.isEmpty),
+               !protected.isEmpty || !filled.indices.contains(where: { first in
+                   filled.indices.dropFirst(first + 1).contains { overlapsWindow(filled[first], filled[$0]) }
+               }) {
+                goals = Array(filled.prefix(left.count))
+            } else if protected.isEmpty {
+                // An overlap elsewhere in the group can make every local fill impossible. Rebuild in screen order
+                // only after a confirmed departure and a complete read, honouring known sizes from a clean row.
+                guard read.skipped == 0 else { return .notYet }
+                left = onScreenOrder(left, portrait: display.range.isPortrait)
+                let even = GridGeometry.tiles(left.count, display: display)
+                let seeds = SplitFill.startingFrames(left.map(\.frame), in: even, portrait: display.range.isPortrait)
+                let row = Array(zip(left.map(\.window), seeds))
+                preferred = preferredFrames(row, previousFrames: even)
+                goals = preferred ?? even
+                lifecycleLog.notice("Window recovery rebuilding managed tiles: no neighbour could fill the vacancy")
+            }
         }
         let moves = left.indices.filter { !CommandExecutor.sameFrame(left[$0].frame, goals[$0]) }
         // A minimised window waits to be tiled back in beside the windows left (a closed one can't be watched, so
@@ -222,7 +240,7 @@ extension SplitWatchers {
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
         let (landed, undoMarker) = await windows.moveTogether(
             left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
-            duration: model.glideSeconds, gap: display.profile.gap)
+            duration: model.glideSeconds, gap: display.profile.gap, expectedFrames: left.map(\.frame))
         endOwnMove()  // re-arms the watchers from where the windows ended up
 
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), !Task.isCancelled,
@@ -232,10 +250,12 @@ extension SplitWatchers {
         let grew = moves.filter { landed[$0] != nil }.map { HelpEvent.appName(left[$0].window) }
         guard !Task.isCancelled else { return .skipped }
         // A refusal keeps the vacancy on record, so a later event can try again; only a full fill consumes it.
-        let refused = moves.contains { landed[$0] == nil }
-        if refused {
+        let unfitted = WindowService.unfittedIndices(goals: goals, landed: landed)
+        let incomplete = !unfitted.isEmpty
+        if incomplete {
             workspaceStore.remember(finals, at: origin, topology: ticket.topology, baselineAt: .now)
             workspaceStore[origin]?.recoveryPending = true
+            lifecycleLog.notice("Window recovery incomplete: a window refused or the remaining tiles did not fit")
         } else {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(finals, displayKey: displayKey)
@@ -246,21 +266,24 @@ extension SplitWatchers {
                 closedOutOf[bundleID, default: [:]][displayKey] = left.map(\.window)
             }
         }
-        let exact = moves.map { ($0, landed[$0]) }.filter { index, frame in frame.map { CommandExecutor.sameFrame($0, goals[index]) } ?? false }
-        let kind: HelpEventKind = if exact.count == moves.count {
+        let affected = Set(moves).union(unfitted).sorted()
+        let isLine = SplitLinePlacement(goals: goals) != nil
+        let stuck = affected.filter { index in
+            guard let actual = landed[index] else { return true }
+            return unfitted.contains(index) || (!isLine && !CommandExecutor.sameFrame(actual, goals[index]))
+        }
+        let kind: HelpEventKind = if stuck.isEmpty {
             .gapFilled(closed: closed.map { HelpEvent.appName($0.window) }, filled: grew,
                        usedSplit: learned != nil || preferred != nil, minimised: minimised)
         } else {
-            .tilePartial(moved: exact.count, total: moves.count,
-                         stuck: moves.map { ($0, landed[$0]) }.filter { index, frame in !(frame.map { CommandExecutor.sameFrame($0, goals[index]) } ?? false) }
-                            .map { HelpEvent.appName(left[$0.0].window) })
+            .tilePartial(moved: affected.count - stuck.count, total: affected.count, stuck: stuck.map { HelpEvent.appName(left[$0].window) })
         }
         let split = learned == nil ? nil : SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits)
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,
                            previous: nil, undoMarker: undoMarker))
-        if refused { return .partial(finals) }
-        return exact.count == moves.count ? .moved(finals) : .constrained(finals)
+        if incomplete { return .partial(finals) }
+        return stuck.isEmpty ? .moved(finals) : .constrained(finals)
     }
 }
 

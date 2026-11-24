@@ -8,84 +8,149 @@ extension WindowService {
     /// goal follow it (see `follow`), so a fixed-size app such as System Settings leaves no hole in the group. Every
     /// move runs under one mutation ticket, so a display or Space change stops the rest of the group. The moves at
     /// `retrying` are asked twice more when refused (a window still loading), inside the same undo step. With
-    /// `undoingIfRefused` (each window's frame before), a move whose `retrying` windows all still refuse puts the
-    /// others back there in the same step and reports nothing landed.
+    /// `undoingIfRefused` (each window's frame before), a refusal, unfilled seam or new overlap puts the group back in
+    /// the same step and reports nothing landed.
     func moveTogether(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                      gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil)
+                      gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
+                      expectedFrames: [CGRect]? = nil)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap, retrying: retrying,
-                                     undoingIfRefused: undoingIfRefused)
+                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?)
+                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?)
         async -> (landed: [CGRect?], undoMarker: Int?) {
+        // A newer arrangement invalidates the plan for every member. Check before any peer moves,
+        // then check again on each window immediately before claiming it in apply.
+        if let expectedFrames {
+            guard expectedFrames.count == moves.count, zip(moves, expectedFrames).allSatisfy({ move, expected in
+                guard inFlight[Self.key(for: move.window)] == nil else { return false }
+                return frame(of: move.window).map { Self.matches($0, expected) } ?? true
+            }) else { return (Array(repeating: nil, count: moves.count), nil) }
+        }
         let batch = newBatch()
-        var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch)
+        var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
+                                         expected: expectedFrames)
         for _ in 0..<2 {
             // Only a refusal is asked again: a move a newer one took over, or Undo cancelled, stays theirs.
-            var refused = retrying.filter { index in
-                guard results.indices.contains(index), case .failed = results[index] else { return false }
+            let refused = retrying.filter { index in
+                guard results.indices.contains(index), case .failed = results[index].outcome else { return false }
                 return true
             }.sorted()
             guard !refused.isEmpty, !Task.isCancelled, (try? await Task.sleep(for: .milliseconds(400))) != nil else { break }
             // A window gone unreadable, or dragged to another display during the pause, is not pulled back.
             let topology = (WindowMutationScope.ticket ?? mutationContext.capture()).topology
-            refused = refused.filter { index in
-                guard let now = frame(of: moves[index].window) else { return false }
+            let retries = refused.compactMap { index -> (index: Int, frame: CGRect)? in
+                guard let now = frame(of: moves[index].window) else { return nil }
+                let previous = results[index].observed ?? expectedFrames?[index]
+                if let previous, !Self.matches(now, previous) { return nil }
                 let here = { (r: CGRect) in topology.key(containing: CoordinateSpace.toAX(r, primaryHeight: topology.primaryHeight)) }
-                return here(now) == here(moves[index].goal)
+                return here(now) == here(moves[index].goal) ? (index, now) : nil
             }
-            guard !refused.isEmpty else { break }
-            let again = await applyResults(refused.map { moves[$0] }, primaryHeight: primaryHeight, duration: duration, batch: batch)
-            for (index, result) in zip(refused, again) { results[index] = result }
+            guard !retries.isEmpty else { break }
+            let again = await applyResults(retries.map { moves[$0.index] }, primaryHeight: primaryHeight,
+                                           duration: duration, batch: batch, expected: retries.map(\.frame))
+            for (retry, result) in zip(retries, again) { results[retry.index] = result }
         }
-        var landed = results.map(\.landed)
-        // A required window (the newcomer) that still refuses: the rest goes back in this same step, since a group with
-        // an unfilled slot is never accepted.
+        if let gap, results.allSatisfy({ $0.outcome.landed != nil }) {
+            results = await follow(moves, results: results, gap: gap, primaryHeight: primaryHeight, duration: duration,
+                                   batch: batch)
+        }
+        let landed = results.map { $0.outcome.landed }
         if let before = undoingIfRefused, before.count == moves.count,
-           retrying.contains(where: { moves.indices.contains($0) && landed[$0] == nil }) {
-            // Every window not where it began, except one the user dragged since this move left it: put it back. A
-            // newcomer that moved part way before failing is asked back too.
-            let back = moves.indices.filter { index in
-                guard let now = frame(of: moves[index].window), !Self.near(now, before[index]) else { return false }
-                if let there = landed[index] { return Self.near(now, there) }
-                return retrying.contains(index)
+           !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed).isEmpty {
+            // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
+            // and partial writes in this batch; never take a superseded window back.
+            if !Task.isCancelled, !cancelledBatches.contains(batch) {
+                let back = moves.indices.filter { index in
+                    guard inFlight[Self.key(for: moves[index].window)] == nil,
+                          let now = frame(of: moves[index].window), !Self.near(now, before[index]) else { return false }
+                    guard let observed = results[index].observed else { return false }
+                    return Self.near(now, observed)
+                }
+                _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
+                                       primaryHeight: primaryHeight, duration: duration, batch: batch,
+                                       expected: back.map { results[$0].observed })
             }
-            _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
-                                   primaryHeight: primaryHeight, duration: duration, batch: batch)
-            // The undo step goes only when every window is verifiably where it began; otherwise ⌃⌥Z keeps it.
-            let allBack = moves.indices.allSatisfy { index in frame(of: moves[index].window).map { Self.near($0, before[index]) } ?? false }
-            if allBack {
-                _ = undo.takeBatch(batch)
-                batchOrders[batch] = nil
-                cancelledBatches.remove(batch)
-                return ([CGRect?](repeating: nil, count: moves.count), nil)
+            let allBack = moves.indices.allSatisfy { index in
+                results[index].outcome == .superseded ||
+                    (frame(of: moves[index].window).map { Self.near($0, before[index]) } ?? false)
             }
-            return ([CGRect?](repeating: nil, count: moves.count), mergeMoves(batch))
-        }
-        if let gap {
-            landed = await follow(moves, landed: landed, gap: gap, primaryHeight: primaryHeight, duration: duration,
-                                  batch: batch)
+            if allBack { _ = undo.takeBatch(batch) }
+            return (Array(repeating: nil, count: moves.count), mergeMoves(batch))
         }
         return (landed, mergeMoves(batch))
     }
 
-    /// Moves the windows beside any that landed off its goal (an app with a fixed or minimum size) to meet its real
-    /// edges, keeping `gap`, as part of `batch` (`SplitReflow.following`). Returns `landed` with their new frames.
+    /// Members that leave a row or column unfilled, or overlap beyond the requested geometry.
+    static func unfittedIndices(goals: [CGRect], landed: [CGRect?]) -> Set<Int> {
+        guard goals.count == landed.count else { return Set(goals.indices) }
+        if let line = SplitLinePlacement(goals: goals) { return line.unfittedIndices(landed: landed) }
+        if goals.count == 1, let frame = landed[0], !frame.insetBy(dx: -2, dy: -2).contains(goals[0]) { return [0] }
+        var indices = Set(landed.indices.filter { landed[$0] == nil })
+        for i in goals.indices {
+            for j in goals.indices.dropFirst(i + 1) {
+                guard let a = landed[i], let b = landed[j] else { continue }
+                let actual = a.intersection(b), expected = goals[i].intersection(goals[j])
+                if actual.width > 2, actual.height > 2,
+                   expected.isNull || actual.width > expected.width + 2 || actual.height > expected.height + 2 {
+                    indices.insert(i)
+                    indices.insert(j)
+                }
+            }
+        }
+        return indices
+    }
+
+    /// Refits a single row or column after each newly discovered app size constraint. Other arrangements
+    /// follow their adjacent edges. Every correction stays in the same undo batch as the initial tile.
     func follow(_ moves: [(window: WindowRef, goal: CGRect)], landed: [CGRect?], gap: Double, primaryHeight: CGFloat,
                 duration: Double, batch: Int) async -> [CGRect?] {
+        let results = landed.map { Attempt(outcome: $0.map(ApplyResult.applied) ?? .superseded, observed: $0) }
+        return await follow(moves, results: results, gap: gap, primaryHeight: primaryHeight, duration: duration,
+                            batch: batch).map { $0.outcome.landed }
+    }
+
+    private func follow(_ moves: [(window: WindowRef, goal: CGRect)], results: [Attempt], gap: Double,
+                        primaryHeight: CGFloat, duration: Double, batch: Int) async -> [Attempt] {
         let goals = moves.map(\.goal)
-        let followed = SplitReflow.following(goals: goals, landed: landed, gap: gap)
-        let again = moves.indices.filter { landed[$0] != nil && !followed[$0].equalTo(goals[$0]) }
-        guard !again.isEmpty else { return landed }
-        let refreshed = await applyAll(again.map { (window: moves[$0].window, goal: followed[$0]) },
-                                       primaryHeight: primaryHeight, duration: duration, batch: batch)
-        var result = landed
-        for (index, frame) in zip(again, refreshed) where frame != nil { result[index] = frame }
+        guard results.indices.contains(where: { index in
+            results[index].outcome.landed.map { !Self.matches($0, goals[index]) } ?? false
+        }) else { return results }
+        var line = SplitLinePlacement(goals: goals)
+        var result = results
+        var requested = goals
+        // The first pass can expose a new bound on a neighbour. Allow at most one discovery per member
+        // plus the final placement, and stop immediately if the next request repeats the last one.
+        for _ in 0...moves.count {
+            guard !Task.isCancelled, !cancelledBatches.contains(batch) else { break }
+            let landed = result.map { $0.outcome.landed }
+            let followed: [CGRect]
+            if line != nil {
+                guard let fitted = line?.fit(requested: requested, landed: landed.compactMap { $0 }) else { break }
+                followed = fitted
+            } else {
+                followed = SplitReflow.following(goals: goals, landed: landed, gap: gap)
+            }
+            let again = moves.indices.filter { index in
+                guard let actual = landed[index] else { return false }
+                // The non-linear follower leaves a constrained window's own original goal in its result.
+                return (line != nil || followed[index] != goals[index]) && !Self.matches(actual, followed[index])
+            }
+            guard again.contains(where: { !Self.matches(requested[$0], followed[$0]) }) else { break }
+            let refreshed = await applyResults(again.map { (window: moves[$0].window, goal: followed[$0]) },
+                                               primaryHeight: primaryHeight, duration: duration, batch: batch,
+                                               expected: again.map { landed[$0] })
+            for (index, attempt) in zip(again, refreshed) {
+                requested[index] = followed[index]
+                result[index] = attempt
+            }
+            if line == nil { break }
+        }
         return result
     }
 
@@ -94,21 +159,31 @@ extension WindowService {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
 
-    private func applyAll(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                          batch: Int) async -> [CGRect?] {
-        await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch).map(\.landed)
+    private struct Attempt: Sendable {
+        let outcome: ApplyResult
+        /// Last readable frame when our write finished, including a partial write that failed.
+        let observed: CGRect?
+        static let superseded = Attempt(outcome: .superseded, observed: nil)
+    }
+
+    private func applyObserved(_ goal: CGRect, to window: WindowRef, primaryHeight: CGFloat, duration: Double,
+                               batch: Int, expected: CGRect?) async -> Attempt {
+        let outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
+                                  duration: duration, batch: batch, expectedFrame: expected)
+        return Attempt(outcome: outcome, observed: outcome.failed ? frame(of: window) : outcome.landed)
     }
 
     private func applyResults(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                              batch: Int) async -> [ApplyResult] {
-        await withTaskGroup(of: (Int, ApplyResult).self) { group in
+                              batch: Int, expected: [CGRect?]? = nil) async -> [Attempt] {
+        await withTaskGroup(of: (Int, Attempt).self) { group in
             for (index, move) in moves.enumerated() {
+                let expectedFrame = expected.flatMap { $0.count == moves.count ? $0[index] : nil }
                 group.addTask {
-                    (index, await self.apply(move.goal, to: move.window, primaryHeight: primaryHeight,
-                                             crossingDisplays: false, duration: duration, batch: batch))
+                    (index, await self.applyObserved(move.goal, to: move.window, primaryHeight: primaryHeight,
+                                                     duration: duration, batch: batch, expected: expectedFrame))
                 }
             }
-            var results = [ApplyResult](repeating: .superseded, count: moves.count)
+            var results = [Attempt](repeating: .superseded, count: moves.count)
             for await (index, result) in group { results[index] = result }
             return results
         }

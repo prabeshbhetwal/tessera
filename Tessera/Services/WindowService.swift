@@ -103,7 +103,7 @@ actor WindowService {
     /// is tagged `batch` (see `newBatch`). A display or Space change on the displays involved stops the move at the
     /// next write: the producer's ticket (`WindowMutationScope`) no longer matches.
     func apply(_ target: CGRect, to window: WindowRef, primaryHeight: CGFloat, crossingDisplays: Bool,
-               duration: Double = 0, batch: Int? = nil) async -> ApplyResult {
+               duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil) async -> ApplyResult {
         // Undo already took this batch back; its remaining moves must not land after it.
         if let batch, cancelledBatches.contains(batch) { return .superseded }
         guard !Task.isCancelled else { return .superseded }
@@ -125,6 +125,13 @@ actor WindowService {
         guard valid() else { return .failed(Self.changedMessage) }
 
         let key = Self.key(for: window)
+        // A grouped correction owns only the frame it observed. Check here, in the same actor turn
+        // as claiming the window, so a newer move cannot slip between validation and the write.
+        if let expectedFrame {
+            let actual = CoordinateSpace.fromAX(now, primaryHeight: primaryHeight)
+            guard inFlight[key] == nil, Self.matches(actual, expectedFrame) else { return .superseded }
+            if Self.matches(actual, target) { return .applied(actual) }
+        }
         let before = glideStart[key] ?? now
         let placement = ticket.topology.placement(before)
         nextGeneration += 1

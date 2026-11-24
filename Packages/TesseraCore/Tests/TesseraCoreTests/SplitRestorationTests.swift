@@ -61,6 +61,20 @@ import Testing
         #expect(result == [rect(3340, 500), rect(1400, 1300), rect(2700, 640), rect(0, 1400)])
     }
 
+    @Test func removingAColumnFillsOnlyPreviouslyPackedRows() throws {
+        var saved = split(["browser", "past"], widths: [1100, 2740], updated: 1)
+        saved.recordResize(saved.slots[0], usable: usable)
+        let row = [rect(0, 960), rect(960, 960), rect(1920, 960), rect(2880, 960)]
+        let survivors: [(String?, CGRect)] = [("editor", row[2]), ("browser", row[0]), ("notes", row[3])]
+        func recover(from previous: [CGRect]) throws -> [CGRect] {
+            try #require(SplitRestoration.frames(windows: survivors, usable: usable, gap: 0, portrait: false,
+                                                  display: display, splits: [saved], previousFrames: previous))
+        }
+        #expect(try recover(from: row) == [rect(1100, 1780), rect(0, 1100), rect(2880, 960)])
+        let inset = [row[0], rect(1500, 420), row[2], row[3]]
+        #expect(try recover(from: inset) == [row[2], rect(0, 1100), row[3]])
+    }
+
     private func restore(_ windows: [(String?, CGRect)], history: [LearnedSplit]) -> [CGRect]? {
         SplitRestoration.frames(windows: windows, usable: usable, gap: 0, portrait: false, display: display, splits: history)
     }

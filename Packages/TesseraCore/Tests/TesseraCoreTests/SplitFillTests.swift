@@ -50,8 +50,16 @@ import Testing
         let b = rect(673, 1000)
         #expect(SplitFill.frames(filling: holes, frames: [b], gap: gap) == [rect(0, 1000)])
         #expect(SplitFill.frames(filling: holes.reversed(), frames: [b], gap: gap) == [rect(0, 1000)])
+        #expect(SplitFill.frames(filling: holes, frames: [b], gap: gap, requireAll: true) == [rect(0, 1000)])
         // Across empty space too: the nearest window beside it covers the hole and the space.
         #expect(SplitFill.frames(filling: [rect(0, 100)], frames: [rect(600, 1000)], gap: gap) == [rect(0, 1000)])
+    }
+
+    @Test func wholeGroupRecoveryRejectsAnUnfilledSecondVacancy() {
+        let survivor = rect(0, 200, 200, 500)
+        let holes = [rect(210, 400, 200, 500), rect(600, 1000, 0, 100)]
+        #expect(SplitFill.frames(filling: holes, frames: [survivor], gap: gap) == [rect(0, 400, 200, 500)])
+        #expect(SplitFill.frames(filling: holes, frames: [survivor], gap: gap, requireAll: true) == nil)
     }
 
     /// Only windows that share the hole's band count: one above or below it, or none at all, leaves it alone.
