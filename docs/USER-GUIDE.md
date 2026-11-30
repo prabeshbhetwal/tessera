@@ -379,7 +379,7 @@ Build and edit named sequences of window layouts. See [Cycles](#5-cycles).
 
 Choose columns or portrait rows, gap and padding for each connected display. **Use Automatic** returns that display to automatic sizing. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit.
 
-Identical displays get separate profiles when macOS gives each a distinct identifier. A profile or learned split saved for a named display follows it when its twin is unplugged. Older singleton settings stay saved under their original identifier. If macOS reports two displays with the same identifier, Tessera can still target either by its current window, pointer or display number. Those displays use automatic sizing and cannot save individual profiles, learned splits or a specific-display binding. A lone display with no distinct hardware identifier can still share the legacy key of an indistinguishable display used while Tessera was closed.
+Identical displays get separate profiles when macOS gives each a distinct identifier. A profile or learned split saved for a named display follows it when its twin is unplugged. Older singleton settings stay saved under their original identifier. If macOS reports two displays with the same identifier, Tessera can still target either by its current window, pointer or display number. Those displays use automatic sizing and cannot save individual profiles, learned splits or a specific-display binding. When two screens report the same hardware identifiers and UUID, Tessera cannot tell which physical screen was swapped in while the app was closed.
 
 ### Splits
 

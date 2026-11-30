@@ -4,6 +4,7 @@ import json
 import math
 import difflib
 import copy
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -79,8 +80,9 @@ def check_comparison():
 
 check_comparison()
 
-with (fixture / "app.log").open("x") as log:
-    process = subprocess.Popen([str(app / "Contents/MacOS/Tessera")], stdout=log, stderr=subprocess.STDOUT)
+@contextmanager
+def running_app(log, *arguments):
+    process = subprocess.Popen([str(app / "Contents/MacOS/Tessera"), *arguments], stdout=log, stderr=subprocess.STDOUT)
     try:
         ready = None
         deadline = time.monotonic() + 15
@@ -97,6 +99,28 @@ with (fixture / "app.log").open("x") as log:
         assert ready and ready["ok"] and isinstance(ready["displays"], list), "App/CLI bridge did not become ready"
         print("PASS: Real app startup and CLI → socket → CommandBridge → executor display query")
 
+        yield process, ready
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+def check_denied_settings(process):
+    denied = request("window", expected=1)
+    assert not denied["ok"] and "Accessibility" in denied["message"], denied
+    assert request("settings", "open")["ok"]
+    subprocess.run(["xcrun", "swift", str(Path(__file__).with_name("verify-settings-without-accessibility.swift")),
+                    str(process.pid)], check=True, timeout=60)
+    denied = request("window", expected=1)
+    assert not denied["ok"] and "Accessibility" in denied["message"], denied
+    print("PASS: The real Settings window opened with Accessibility denied; window control remained blocked")
+
+with (fixture / "app.log").open("x") as log:
+    with running_app(log) as (process, ready):
         result = subprocess.run([str(cli), "window", "--json"], text=True, capture_output=True, timeout=10)
         response = json.loads(result.stdout)
         if result.returncode == 0:
@@ -115,10 +139,7 @@ with (fixture / "app.log").open("x") as log:
         else:
             assert result.returncode == 1 and response["ok"] is False and "Accessibility" in response["message"], response
             print("PASS: Accessibility denial contract; no permission grant requested")
-            assert request("settings", "open")["ok"]
-            subprocess.run(["xcrun", "swift", str(Path(__file__).with_name("verify-settings-without-accessibility.swift")),
-                            str(process.pid)], check=True, timeout=60)
-            print("PASS: Settings opened while window operations remained permission-gated")
+            check_denied_settings(process)
 
         original = export("original.json")
         edited = dict(original, hudSeconds=2.0, help=dict(original["help"], seenMoments=["tilePartial", "splitLearned"]))
@@ -138,11 +159,5 @@ with (fixture / "app.log").open("x") as log:
         equal_settings(json.loads(saved.read_text()), edited)
         print("PASS: Real settings export/import, invalid-import recovery and atomic persistence on fixture data")
 
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+    with running_app(log, "--tessera-fixture-deny-accessibility") as (process, _):
+        check_denied_settings(process)

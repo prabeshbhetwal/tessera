@@ -5,7 +5,17 @@ import CoreGraphics
 /// TCC permission checks. Accessibility is required; Screen Recording only powers thumbnails.
 @MainActor
 enum Permissions {
-    static var isAccessibilityTrusted: Bool { AXIsProcessTrusted() }
+    #if DEBUG
+    // The hosted app smoke can exercise denial even when its runner already has Accessibility.
+    private static let fixtureDeniesAccessibility = ProcessInfo.processInfo.arguments.contains("--tessera-fixture-deny-accessibility")
+    #endif
+
+    static var isAccessibilityTrusted: Bool {
+        #if DEBUG
+        if fixtureDeniesAccessibility { return false }
+        #endif
+        return AXIsProcessTrusted()
+    }
 
     private static var askedAccessibility = false
     private static var askedScreenCapture = false
@@ -40,7 +50,7 @@ enum Permissions {
         ) { _ in
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(250))
-                onChange(AXIsProcessTrusted())
+                onChange(isAccessibilityTrusted)
             }
         }
     }
