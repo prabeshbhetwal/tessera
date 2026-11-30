@@ -57,9 +57,15 @@ struct UpdatesPane: View {
                 Toggle("Download and install automatically", isOn: $model.settings.updates.installAutomatically)
                     .disabled(!model.settings.updates.checkAutomatically)
                     .settingAnchor("Download and install automatically")
-                Toggle("Include beta versions", isOn: Self.alwaysBeta ? .constant(true) : $model.settings.updates.includeBetas)
-                    .disabled(Self.alwaysBeta)
-                    .settingAnchor("Include beta versions")
+                Group {
+                    if Self.alwaysBeta {
+                        Toggle("Include beta versions", isOn: .constant(true))
+                            .disabled(true)
+                    } else {
+                        Toggle("Include beta versions", isOn: $model.settings.updates.includeBetas)
+                    }
+                }
+                .settingAnchor("Include beta versions")
             } header: {
                 InfoHeader("Automatic updates", info: "Tessera checks that each update is genuine before installing it. Beta versions get new features first and may be less stable.")
             } footer: {
