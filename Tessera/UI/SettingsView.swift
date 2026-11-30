@@ -187,14 +187,8 @@ struct SettingsView: View {
     private func sidebar(compact: Bool, width: CGFloat, resizable: Bool) -> some View {
         let shape = SettingsSidebarMetrics.surface
         return VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                if compact {
-                    SettingsRail(navigation: navigation).transition(.opacity)
-                } else {
-                    SettingsSidebar(navigation: navigation).transition(.opacity)
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
+            SettingsSidebar(navigation: navigation, compact: compact)
+                .frame(maxHeight: .infinity, alignment: .top)
             Divider().padding(.horizontal, compact ? 10 : 12)
             SidebarBrand(navigation: navigation, compact: compact)
         }

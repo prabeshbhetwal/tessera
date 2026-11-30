@@ -56,14 +56,16 @@ final class SettingsFixture {
 
     init(_ pane: SettingsPane, appearance: NSAppearance.Name = .darkAqua,
          size: CGSize = CGSize(width: SettingsView.width, height: SettingsView.height),
-         compactSidebar: Bool = false, sidebarWidth: CGFloat = 0) {
-        var settings = TesseraSettings.defaults
+         compactSidebar: Bool = false, sidebarWidth: CGFloat = 0,
+         inspecting: String? = nil, initialSettings: TesseraSettings = .defaults) {
+        var settings = initialSettings
         settings.searchUsesAppleIntelligence = false
         model = SettingsModel(settings: settings)
         navigation = SettingsNavigation()
         navigation.pane = pane
         navigation.compactSidebar = compactSidebar
         navigation.sidebarWidth = sidebarWidth
+        if let inspecting { navigation.inspect(inspecting, in: pane.key) }
         let display = DisplayContext(
             id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: nil),
             visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 945),
@@ -188,6 +190,7 @@ struct VerifySettingsPreview {
         try verifyPreviewRouting()
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)
+        try captureFullWindowExamples(in: output)
         print("Rendered Settings to \(output.path)")
     }
 }

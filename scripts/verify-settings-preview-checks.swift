@@ -49,8 +49,18 @@ func verifyPreviewRouting() throws {
     navigation.inspect("Position", in: "feedback")
     navigation.inspect("Announce the selection with VoiceOver", in: "feedback")
     try require(navigation.inspectedEntry?.id == "feedback/Position", "VoiceOver preference displaced the message sample")
+    navigation.pane = .motion
+    let original = TesseraSettings.defaults
+    var longer = original
+    longer.snapSeconds = original.snapSeconds == 0.42 ? 0.6 : 0.42
+    for anchor in ["Speed", "Duration"] {
+        navigation.inspect(anchor, in: "motion")
+        try require(navigation.inspectedEntry?.id == "motion/\(anchor)", "Could not inspect \(anchor)")
+        navigation.inspectChange(from: original, to: longer)
+        try require(navigation.inspectedEntry?.id == "motion/\(anchor)", "Editing snap duration displaced \(anchor)")
+    }
     print("PASS eight preview panes retain their right column or drawer; six form-only panes use the full form")
-    print("PASS form-only panes do not claim Option–Command–P and information controls retain the current sample")
+    print("PASS form-only panes leave Option–Command–P free and shared snap edits retain either inspected row")
 }
 
 @MainActor
@@ -154,6 +164,38 @@ func verifyAutomaticMotion(in output: URL) throws {
 }
 
 @MainActor
+func captureFullWindowExamples(in output: URL) throws {
+    let sidebar = SettingsFixture(.general, appearance: .aqua, compactSidebar: true)
+    _ = try sidebar.capture("settings-general-compact-sidebar-light", in: output)
+    sidebar.window.close()
+
+    var settings = TesseraSettings.defaults
+    settings.snapSeconds = 0.48
+    let motion = SettingsFixture(.motion, appearance: .aqua, inspecting: "Duration", initialSettings: settings)
+    defer { motion.window.close() }
+    try require(motion.navigation.inspectedEntry?.id == "motion/Duration", "Motion did not open on Duration")
+    let before = try motion.window.bitmap(after: 0.10)
+    let rightPanel = PixelRegion(horizontal: 0.76..<0.975, vertical: 0.10..<0.47)
+    let settled = try motion.window.bitmap(after: 0.75)
+    let after: NSBitmapImageRep
+    if try motionPixelChanges(before, settled, region: rightPanel) > 12 {
+        after = settled
+    } else if let changed = try awaitMotionChange(in: motion.window, from: before,
+                                                  region: rightPanel, includingChrome: true) {
+        after = changed
+    } else {
+        throw FixtureFailure(detail: "Motion › Duration did not advance in the full Settings window")
+    }
+
+    let form = PixelRegion(horizontal: 0.24..<0.71, vertical: 0.10..<0.47)
+    let formChanges = try motionPixelChanges(before, after, region: form)
+    try require(formChanges <= 8, "The Motion form changed alongside the example (\(formChanges) samples)")
+    try writeBitmap(before, named: "settings-motion-duration-full-before-light", in: output)
+    try writeBitmap(after, named: "settings-motion-duration-full-after-light", in: output)
+    print("PASS Motion › Duration moves only the right-panel example in full Settings")
+}
+
+@MainActor
 private func motionWindow(settings: TesseraSettings, entry: SettingsEntry, reduceMotion: Bool) -> FixtureWindow {
     let view = MotionDemo(settings: settings, entry: entry, direction: 2, compact: false, artworkHeight: 190,
                           playbackEnabled: true, reduceMotionOverride: reduceMotion)
@@ -163,25 +205,38 @@ private func motionWindow(settings: TesseraSettings, entry: SettingsEntry, reduc
     return .holding(view, size: CGSize(width: 284, height: 255))
 }
 
+private struct PixelRegion {
+    let horizontal: Range<Double>
+    let vertical: Range<Double>
+
+    // A standalone example includes some edge padding and explanation below the artwork.
+    static let artwork = PixelRegion(horizontal: (1.0 / 9)..<(8.0 / 9), vertical: (1.0 / 12)..<0.75)
+}
+
 @MainActor
-private func awaitMotionChange(in window: FixtureWindow, from before: NSBitmapImageRep) throws -> NSBitmapImageRep? {
+private func awaitMotionChange(in window: FixtureWindow, from before: NSBitmapImageRep,
+                               region: PixelRegion = .artwork, includingChrome: Bool = false) throws -> NSBitmapImageRep? {
     let deadline = ContinuousClock.now + .seconds(2)
     repeat {
-        let after = try window.bitmap(after: 0.10, includingChrome: false)
-        if try motionPixelChanges(before, after) > 12 { return after }
+        let after = try window.bitmap(after: 0.10, includingChrome: includingChrome)
+        if try motionPixelChanges(before, after, region: region) > 12 { return after }
     } while ContinuousClock.now < deadline
     return nil
 }
 
 @MainActor
-private func motionPixelChanges(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep) throws -> Int {
+private func motionPixelChanges(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep,
+                                region: PixelRegion = .artwork) throws -> Int {
     try require(before.pixelsWide == after.pixelsWide && before.pixelsHigh == after.pixelsHigh, "Motion capture sizes differ")
-    let width = before.pixelsWide
-    let height = before.pixelsHigh
+    let width = Double(before.pixelsWide)
+    let height = Double(before.pixelsHigh)
+    let left = Int(width * region.horizontal.lowerBound)
+    let right = Int(width * region.horizontal.upperBound)
+    let top = Int(height * region.vertical.lowerBound)
+    let bottom = Int(height * region.vertical.upperBound)
     var count = 0
-    // Ignore the outer padding and bottom copy. The demonstration occupies the top part of this view.
-    for y in stride(from: height / 12, to: height * 3 / 4, by: 5) {
-        for x in stride(from: width / 9, to: width * 8 / 9, by: 5) {
+    for y in stride(from: top, to: bottom, by: 5) {
+        for x in stride(from: left, to: right, by: 5) {
             if colourDistance(before.colorAt(x: x, y: y), after.colorAt(x: x, y: y)) > 0.11 { count += 1 }
         }
     }
