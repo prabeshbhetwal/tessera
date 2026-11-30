@@ -3,8 +3,7 @@ import Foundation
 import TesseraCore
 
 // `tessera` CLI (M2 spec §5): argv → Command JSON over the app's Unix socket → CommandResult.
-// Exit codes: 0 ok, 1 command error, 2 usage error, 3 app not running, 4 no answer in time (the command may
-// have run, so a script must check before retrying it).
+// Exit codes: 0 ok, 1 command error, 2 usage error, 3 app not running, 4 no answer in time.
 
 enum Exit: Int32 { case ok = 0, commandError = 1, usage = 2, notRunning = 3, timedOut = 4 }
 
@@ -54,17 +53,18 @@ guard let socketPath = FileManager.default.urls(for: .applicationSupportDirector
     fail("no Application Support directory", .notRunning)
 }
 
-/// `nil` when nothing is listening (the app isn't running). A path that can't fit in a socket address or a
-/// socket that can't be created fail here with their own message: launching Tessera would not fix either.
 func connectToApp(_ path: String) -> Int32? {
     var addr = sockaddr_un()
     let bytes = Array(path.utf8)
-    let limit = MemoryLayout.size(ofValue: addr.sun_path) - 1
-    guard bytes.count <= limit else {
-        fail("the socket path is \(bytes.count) bytes, over the \(limit) a Unix socket allows: \(path)", .commandError)
+    guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
+        fail("the automation socket path is too long", .commandError)
     }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { fail("couldn’t create a socket: \(String(cString: strerror(errno)))", .commandError) }
+    guard fd >= 0 else { fail("couldn't create an automation socket", .commandError) }
+    guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+        close(fd)
+        fail("couldn't configure the automation socket", .commandError)
+    }
     addr.sun_family = sa_family_t(AF_UNIX)
     addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
     withUnsafeMutableBytes(of: &addr.sun_path) { $0.copyBytes(from: bytes) }
@@ -73,50 +73,39 @@ func connectToApp(_ path: String) -> Int32? {
             connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
         }
     }
-    guard connected == 0 else { close(fd); return nil }
-    var on: Int32 = 1
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-    var timeout = timeval(tv_sec: readTimeoutSeconds, tv_usec: 0)
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    guard connected == 0 else {
+        let error = errno
+        close(fd)
+        if error == ENOENT || error == ECONNREFUSED { return nil }
+        fail("couldn't connect to Tessera: \(String(cString: strerror(error)))", .commandError)
+    }
+    var uid: uid_t = 0
+    var gid: gid_t = 0
+    guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
+        close(fd)
+        fail("the automation socket belongs to a different account", .commandError)
+    }
     return fd
 }
 
-func send(_ data: Data, to fd: Int32) -> Bool {
-    data.withUnsafeBytes { raw in
-        var offset = 0
-        while offset < raw.count {
-            let n = write(fd, raw.baseAddress?.advanced(by: offset), raw.count - offset)
-            if n < 0, errno == EINTR { continue }
-            guard n > 0 else { return false }
-            offset += n
-        }
-        return true
-    }
-}
-
-/// One newline-terminated line. `timedOut` is set when the receive timeout fired (read fails with EAGAIN).
-func receiveLine(from fd: Int32) -> (data: Data, timedOut: Bool) {
-    var data = Data()
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    while true {
-        let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-        if n < 0, errno == EINTR { continue }
-        if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { return (data, true) }
-        guard n > 0 else { return (data, false) }
-        data.append(contentsOf: buffer[0..<n])
-        if let newline = data.firstIndex(of: UInt8(ascii: "\n")) { return (data[data.startIndex..<newline], false) }
-    }
-}
-
-guard let fd = connectToApp(socketPath) else { fail("Tessera isn’t running. Open Tessera.app and try again.", .notRunning) }
-guard var request = try? JSONEncoder().encode(command) else { fail("couldn’t encode the command", .commandError) }
+guard var request = try? JSONEncoder().encode(command) else { fail("couldn't encode the command", .commandError) }
+guard request.count <= SocketLine.requestLimit else { fail("the command is too large", .commandError) }
+guard let fd = connectToApp(socketPath) else { fail("Tessera isn't running. Open Tessera.app and try again.", .notRunning) }
 request.append(UInt8(ascii: "\n"))
-guard send(request, to: fd) else { close(fd); fail("lost the connection to Tessera", .notRunning) }
-let (line, timedOut) = receiveLine(from: fd)
+guard SocketLine.write(request, to: fd, until: .now + .seconds(5)) else {
+    close(fd)
+    fail("lost the connection to Tessera while sending the command", .notRunning)
+}
+let response = SocketLine.read(from: fd, limit: SocketLine.responseLimit, until: .now + .seconds(readTimeoutSeconds))
 close(fd)
-if timedOut {
-    fail("Tessera didn’t answer within \(readTimeoutSeconds) seconds. The command may still have run: check before running it again.",
+let line: Data
+switch response {
+case .line(let data): line = data
+case .timedOut:
+    fail("Tessera didn’t answer within \(readTimeoutSeconds) seconds. The command may still have run. Check before running it again.",
          .timedOut)
+case .incomplete: fail("no response from Tessera", .commandError)
+case .oversized: fail("Tessera's response was too large", .commandError)
 }
 guard let result = try? JSONDecoder().decode(CommandResult.self, from: line) else {
     fail("no valid response from Tessera", .commandError)
@@ -125,7 +114,10 @@ guard let result = try? JSONDecoder().decode(CommandResult.self, from: line) els
 // MARK: Output
 
 func describe(_ r: CGRect) -> String {
-    "\(Int(r.width))x\(Int(r.height)) at (\(Int(r.minX)), \(Int(r.minY)))"
+    func whole(_ value: CGFloat) -> String {
+        Int(exactly: value.rounded(.towardZero)).map(String.init) ?? "?"
+    }
+    return "\(whole(r.width))x\(whole(r.height)) at (\(whole(r.minX)), \(whole(r.minY)))"
 }
 
 if wantsJSON {

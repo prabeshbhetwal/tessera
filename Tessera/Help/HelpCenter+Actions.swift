@@ -66,26 +66,26 @@ extension HelpCenter {
         let display = DisplaySelector.id(event.displayKey)
         switch action {
         case .tileEvenly:
-            await execute(.tileEvenly(display: display))
+            await execute(.tileEvenly(display: display), event: event)
         case .tileAll:
-            await execute(.tileWindows(display: display))
+            await execute(.tileWindows(display: display), event: event)
         case .undoMove:
-            await execute(.undo)
+            await execute(.undo, event: event)
         case .forgetSplit:
             forget(event, current: current)
         case .undoSplitChange:
             guard let key = event.key else { return }
             changeSplits { SplitMemory.restore(event.previousSplit, for: key, in: $0) }
-            await execute(.tileWindows(display: display))
+            await execute(.tileWindows(display: display), event: event)
         case .next, .done, .skip, .openSplitsSettings:
             break
         }
     }
 
     /// Closes the card, then runs `command` as the menu bar does: the HUD shows its message, or why it failed.
-    private func execute(_ command: Command) async {
+    private func execute(_ command: Command, event: HelpEvent) async {
         close()
-        let result = await CommandBridge.execute(command, source: .coach)
+        let result = await CommandBridge.execute(command, source: .coach, coachEvent: event)
         if let message = result.ok ? result.message : (result.message ?? "Command failed") { showHUD(message) }
     }
 

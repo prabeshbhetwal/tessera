@@ -3,7 +3,7 @@ import Foundation
 extension SettingsStore {
     /// Why `save` refuses for the rest of the session: the file on disk holds settings that must not be overwritten.
     /// `save` throws this same value.
-    public enum SaveRefusal: Error, Equatable, Sendable {
+    public enum SaveRefusal: LocalizedError, Equatable, Sendable {
         /// Written by a newer Tessera (the schema version it carries). Kept for when the person upgrades again.
         case newerSchema(Int)
         /// The file is there but could not be read: an I/O error, or a cloud placeholder not yet downloaded.
@@ -12,6 +12,18 @@ extension SettingsStore {
         case notSetAside
         /// Load repaired the file but could not keep a copy of the original.
         case noRepairBackup
+        case noMigrationBackup
+        case couldNotWriteUpgrade
+
+        public var errorDescription: String? {
+            switch self {
+            case .newerSchema: "These settings were saved by a newer version of Tessera."
+            case .unreadable: "Tessera couldn’t read the existing settings file."
+            case .notSetAside: "Tessera couldn’t set aside the existing settings file."
+            case .noRepairBackup, .noMigrationBackup: "Tessera couldn’t back up the existing settings file."
+            case .couldNotWriteUpgrade: "Tessera couldn’t save the upgraded settings file."
+            }
+        }
     }
 
     public struct LoadResult: Sendable {
@@ -56,6 +68,12 @@ extension SettingsStore.LoadResult {
             return ("Some settings were repaired",
                     "Tessera fixed settings it couldn’t use, but couldn’t keep a copy of the original file, so \(notSaved)"
                         + Self.repairList(repairs))
+        case .noMigrationBackup:
+            return ("Settings couldn’t be backed up",
+                    "Tessera kept its original settings in place, and \(notSaved)")
+        case .couldNotWriteUpgrade:
+            return ("Settings couldn’t be upgraded",
+                    "Tessera backed up its original settings. The updated settings couldn’t be written, and \(notSaved)")
         case nil:
             break
         }

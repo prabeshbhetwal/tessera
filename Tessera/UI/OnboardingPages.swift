@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Setup's tiling step: Tile All Windows, splits learned from hand adjustments, and closed windows leaving no hole.
+/// Setup's tiling step: Tile All Windows, learned splits, and restoring remembered sizes after a window closes.
 struct OnboardingTilingStep: View {
     var body: some View {
         StepPage(
@@ -10,7 +10,7 @@ struct OnboardingTilingStep: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 GestureHint("arrow.left.and.right", "Drag the edge between two windows: the one beside it follows, and Tessera saves the layout as your split for those apps.")
                 GestureHint("rectangle.3.group", "Tile All Windows again any time to put those apps back the way you left them.")
-                GestureHint("xmark.rectangle", "Close a tiled window and Tessera restores your split or gives the freed space to apps with remembered sizes.")
+                GestureHint("xmark.rectangle", "Close a tiled window and Tessera restores a saved split or gives your most-resized apps first choice of space.")
                 GestureHint("arrow.uturn.backward", "Not what you wanted? Undo Last Move (⌃⌥Z by default) puts the windows back. Settings › Splits turns any of this off.")
             }
             .frame(maxWidth: 480)

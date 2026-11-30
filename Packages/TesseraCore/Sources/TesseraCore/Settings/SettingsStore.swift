@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Loads, saves, exports and imports `settings.json` (spec §6.4, §7).
@@ -7,6 +8,7 @@ import Foundation
 public actor SettingsStore {
     private let fileURL: URL
     private let now: @Sendable () -> Date
+    private static let maxFileBytes = 16 * 1024 * 1024
     /// Set by `load()` when the file on disk must survive this session; `save` then refuses.
     private var saveRefusal: SaveRefusal?
 
@@ -27,12 +29,13 @@ public actor SettingsStore {
     /// error, or a bad file that could not be moved or copied gives defaults and leaves the file as it is, and
     /// `save` refuses for the session (`LoadResult.saveRefusal`) so nothing is lost.
     public func load() -> LoadResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return LoadResult(settings: .defaults, recoveredFrom: nil)
-        }
+        saveRefusal = nil
         let original: Data
         do {
-            original = try Data(contentsOf: fileURL)
+            original = try Self.read(fileURL)
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
+                && !Self.pathExists(fileURL) {
+            return LoadResult(settings: .defaults, recoveredFrom: nil)
         } catch {
             return refuse(.unreadable)
         }
@@ -52,13 +55,16 @@ public actor SettingsStore {
             repairBackup = copyOriginal(original, as: "settings.pre-repair-\(Self.timestamp(now()))")
             if repairBackup == nil { saveRefusal = .noRepairBackup }
         }
-        // Only touch the file once the result is known to be usable and the original is kept: the v1 backup for a
-        // migration, the pre-repair copy for a repair. If a copy cannot be written the file stays as it is and is
-        // migrated or repaired again next launch. The write fixes the file, so the repair alert shows once, not
-        // on every launch; a failed write keeps today's behaviour (same repair, another copy, next launch).
-        if saveRefusal == nil, decoded.migratedFrom != nil || repairBackup != nil,
-           decoded.migratedFrom == nil || copyOriginal(original, as: "settings.v1-backup") != nil {
-            try? Self.write(decoded.settings, to: fileURL, createFolder: false)
+        // Successful repairs are written back only after their originals are backed up.
+        if saveRefusal == nil, decoded.migratedFrom != nil, copyOriginal(original, as: "settings.v1-backup") == nil {
+            saveRefusal = .noMigrationBackup
+        }
+        if saveRefusal == nil, decoded.migratedFrom != nil || repairBackup != nil {
+            do {
+                try Self.write(decoded.settings, to: fileURL, createFolder: false)
+            } catch {
+                saveRefusal = .couldNotWriteUpgrade
+            }
         }
         return LoadResult(settings: decoded.settings, recoveredFrom: nil, repairs: decoded.repairs,
                           repairBackup: repairBackup, saveRefusal: saveRefusal)
@@ -68,6 +74,7 @@ public actor SettingsStore {
     /// value reset or item dropped on the way (see `LenientSettingsDecoder` and `SettingsValidation.repair`).
     /// Throws `SettingsError.invalid` with a message safe to show. Used by `load`, `importSettings` and the UI.
     public static func decode(_ data: Data) throws -> (settings: TesseraSettings, migratedFrom: Int?, repairs: [String]) {
+        try checkSize(Int64(data.count))
         // A file with no "help" key predates help settings: offer it the ⌃⌥/ default once.
         let predatesHelp = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["help"] == nil
         // Without a version this build reads there is nothing to repair towards: the file is not usable.
@@ -93,23 +100,57 @@ public actor SettingsStore {
     /// never turn the next launch into a recovery.
     /// Throws `SaveRefusal` without writing when `load()` found a file this session must not overwrite.
     public func save(_ s: TesseraSettings) throws {
+        try Task.checkCancellation()
         if let saveRefusal { throw saveRefusal }
         try SettingsValidation.validate(s)
         try Self.write(s, to: fileURL, createFolder: true)
     }
 
-    public func export(_ s: TesseraSettings, to url: URL) throws {
+    /// Saves a backup before committing an explicit replacement. Use `previous` to include unsaved user edits.
+    public func replace(with settings: TesseraSettings, previous: TesseraSettings? = nil) throws {
+        try Task.checkCancellation()
+        if let saveRefusal { throw saveRefusal }
+        try SettingsValidation.validate(settings)
+        let replacement = try Self.encode(settings)
+        let folder = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original: Data?
+        do {
+            if let previous { original = try Self.encode(previous) }
+            else { original = try Self.read(fileURL) }
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
+                && !Self.pathExists(fileURL) {
+            original = nil
+        }
+        if let original {
+            let backup = folder.appendingPathComponent("settings.before-import-\(UUID().uuidString).json")
+            try original.write(to: backup, options: .withoutOverwriting)
+        }
+        try replacement.write(to: fileURL, options: .atomic)
+    }
+
+    public func export(_ s: TesseraSettings, to url: URL, securityScoped: Bool = false) throws {
+        let scoped = securityScoped && url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard url.standardizedFileURL.resolvingSymlinksInPath() != fileURL.standardizedFileURL.resolvingSymlinksInPath(),
+              !Self.sameFile(url, fileURL) else {
+            throw SettingsError.invalid("Choose an export location outside Tessera's live settings file.")
+        }
         try SettingsValidation.validate(s)
         try Self.write(s, to: url, createFolder: false)
     }
 
     /// Validates before returning. Throws `.invalid(firstProblem)` and touches nothing on disk. `repairs` names what
     /// the import fixed on the way (see `decode`), so the caller can tell the person.
-    public func importSettings(from url: URL) throws -> (settings: TesseraSettings, repairs: [String]) {
+    public func importSettings(from url: URL, securityScoped: Bool = false) throws -> (settings: TesseraSettings, repairs: [String]) {
+        let scoped = securityScoped && url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
         let data: Data
         do {
-            data = try Data(contentsOf: url)
+            data = try Self.read(url)
+        } catch SettingsError.invalid(let problem) {
+            throw SettingsError.invalid("\(name): \(problem)")
         } catch {
             throw SettingsError.invalid("Could not read \(name): \(error.localizedDescription)")
         }
@@ -123,10 +164,50 @@ public actor SettingsStore {
 
     // MARK: Private
 
-    private static func write(_ s: TesseraSettings, to url: URL, createFolder: Bool) throws {
+    private static func pathExists(_ url: URL) -> Bool {
+        var status = stat()
+        return lstat(url.path, &status) == 0
+    }
+
+    private static func sameFile(_ first: URL, _ second: URL) -> Bool {
+        var a = stat(), b = stat()
+        guard stat(first.path, &a) == 0, stat(second.path, &b) == 0 else { return false }
+        return a.st_dev == b.st_dev && a.st_ino == b.st_ino
+    }
+
+    /// Bound the descriptor read and check its type after open so alternate file types never block settings I/O.
+    private static func read(_ url: URL) throws -> Data {
+        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        guard status.st_mode & S_IFMT == S_IFREG else { throw SettingsError.invalid("Choose a regular settings file.") }
+        try checkSize(status.st_size)
+        var data = Data()
+        while let chunk = try file.read(upToCount: min(64 * 1024, maxFileBytes + 1 - data.count)), !chunk.isEmpty {
+            data.append(chunk)
+            try checkSize(Int64(data.count))
+        }
+        return data
+    }
+
+    private static func checkSize(_ bytes: Int64) throws {
+        guard bytes <= maxFileBytes else { throw SettingsError.invalid("Settings files can be at most 16 MB.") }
+    }
+
+    private static func encode(_ settings: TesseraSettings) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(s)
+        let data = try encoder.encode(settings)
+        try checkSize(Int64(data.count))
+        return data
+    }
+
+    private static func write(_ s: TesseraSettings, to url: URL, createFolder: Bool) throws {
+        let data = try encode(s)
         if createFolder {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -160,7 +241,7 @@ public actor SettingsStore {
         let folder = fileURL.deletingLastPathComponent()
         return (0..<100).lazy
             .map { folder.appendingPathComponent("\(name)\($0 == 0 ? "" : "-\($0)").json") }
-            .first { !FileManager.default.fileExists(atPath: $0.path) }
+            .first { !Self.pathExists($0) }
     }
 
     private static func timestamp(_ date: Date) -> String {

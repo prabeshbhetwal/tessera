@@ -126,6 +126,15 @@ private func binding(_ id: String, _ key: UInt16, _ mods: Modifiers, _ command: 
         #expect(HotkeyTable.conflicts(list, chord: chord, systemHotkeys: []) == [:])
     }
 
+    @Test func navigationWarningRespectsTheRingKeyboardSwitch() {
+        let all: Modifiers = [.control, .option, .command]
+        let list = [binding("arrow", 123, all), binding("escape", 53, all)]
+        let active = HotkeyTable.conflicts(list, chord: chord, systemHotkeys: [])
+        let inactive = HotkeyTable.conflicts(list, chord: chord, systemHotkeys: [], ringKeyNavigation: false)
+        #expect(Set(active.keys) == ["arrow", "escape"])
+        #expect(Set(inactive.keys) == ["escape"])
+    }
+
     @Test func oneBindingCanCarryAllMessages() {
         let all: Modifiers = [.control, .option, .command]
         let sys = Hotkey(keyCode: 55, modifiers: all)

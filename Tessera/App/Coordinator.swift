@@ -20,6 +20,7 @@ final class Coordinator {
     private var session: Session?
     private var sessionCounter = 0
     /// Debounced settings write and what it will write (see Coordinator+Saving).
+    var importTask: Task<[String], Error>?
     var saveTask: Task<Void, Never>?
     var unsavedSettings: TesseraSettings?
     /// The last write failed; the next failure stays quiet until one succeeds.
@@ -83,6 +84,7 @@ final class Coordinator {
                                         presenter: presenter, store: store)
         displays.onChange = { [weak self] in self?.displaysChanged() }
         model.onChange = { [weak self] in self?.settingsChanged($0) }
+        configureSettingsIO()
         // Shortcut recorders need raw keys: pause the trigger and hotkeys while one is recording.
         recorderObserver = NotificationCenter.default.addObserver(
             forName: .tesseraRecorderActive, object: nil, queue: .main
@@ -119,8 +121,8 @@ final class Coordinator {
     private var isRecording = false
     private var sampleTask: Task<Void, Never>?
 
-    /// Shows the real overlay for a few seconds on the display under the mouse, with the right half
-    /// selected, so a theme can be judged on screen without holding the trigger. A real session wins.
+    /// Shows the real overlay under the mouse with the configured right direction selected.
+    /// A real session takes precedence over the sample.
     private func showOverlaySample(shortcut: Bool = false) {
         guard session == nil else { return }
         sampleTask?.cancel()
@@ -135,15 +137,16 @@ final class Coordinator {
         let origin = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
         let settings = model.settings
         overlay.show(origin: origin, displays: all, ring: settings.ring, theme: settings.activeTheme)
-        let selection = Selection.wedge(index: 2, action: .rightHalf)
-        let target = GridGeometry.frame(for: .rightHalf, display: display, current: .zero)
-        let current = GridGeometry.frame(for: .leftHalf, display: display, current: .zero).insetBy(dx: 60, dy: 80)
+        let action = settings.ring.sampleAction
+        let selection = Selection.wedge(index: 2, action: action)
+        let left = GridGeometry.frame(for: .leftHalf, display: display, current: .zero)
+        let current = left.insetBy(dx: min(60, left.width * 0.15), dy: min(80, left.height * 0.15))
+        let target = GridGeometry.frame(for: action, display: display, current: current)
         let layers = PreviewModel.layers(
             PreviewInput(target: target, current: current, neighbours: [], selection: selection,
                          reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion),
             settings: settings.preview)
         overlay.update(selection: selection, layers: layers, image: nil, displays: all, pointMode: false, cancelling: false)
-        sampleTask?.cancel()
         sampleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self, self.session == nil else { return }
@@ -382,6 +385,13 @@ final class Coordinator {
             if case .span = selection { s.pointing = true } else { s.pointing = false }
             if s.pointing { s.pointed = true }
         }
+        let spanDisplay: DisplayContext?
+        if case let .span(id, _) = selection {
+            spanDisplay = s.displays.first { $0.id == id }
+        } else {
+            spanDisplay = nil
+        }
+        let portrait = spanDisplay?.range.isPortrait ?? false
         let frame = targetFrame(for: selection, in: s)
         s.targetFrame = frame
         s.selection = selection
@@ -391,7 +401,8 @@ final class Coordinator {
         }
         // Announcing is an accessibility round trip; only do it when someone can hear it.
         if settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled,
-           let label = frame.flatMap({ PreviewModel.label(for: selection, frame: $0) }), label != s.announced {
+           let label = frame.flatMap({ PreviewModel.label(for: selection, frame: $0, portrait: portrait) }),
+           label != s.announced {
             s.announced = label
             NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
                 .announcement: label,
@@ -402,7 +413,7 @@ final class Coordinator {
         let layers = frame.map {
             PreviewModel.layers(
                 PreviewInput(target: $0, current: s.current, neighbours: s.neighbours, selection: selection,
-                             reduceMotion: s.reduceMotion),
+                             reduceMotion: s.reduceMotion, portrait: portrait),
                 settings: settings.preview, hint: s.hint && s.nav == nil // clicks span columns; keys don't
             )
         }
@@ -491,6 +502,11 @@ final class Coordinator {
         }
     }
 
+    func cancelSessionBeforeImport() {
+        input?.abortSession()
+        cancelSession()
+    }
+
     private func cancelSession() {
         guard let s = session else { return }
         s.lookup.cancel()
@@ -532,7 +548,8 @@ final class Coordinator {
         applyInputConfig()
         displays.refresh()
         presenter.updateDisplays(displays.displays)
+        presenter.updateSettingsWindowLevel()
         onSettingsChange?(settings)
-        scheduleSave(settings)
+        if !model.isReplacingSettings { scheduleSave(settings) }
     }
 }

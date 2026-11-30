@@ -1,6 +1,6 @@
 import Foundation
 
-/// Symlinks the bundled `tessera` CLI into `~/.local/bin` (Settings → General → Install CLI).
+/// Symlinks the bundled `tessera` CLI into `~/.local/bin` from Settings › Automation & Data.
 @MainActor
 enum CLIInstaller {
     enum InstallError: LocalizedError {

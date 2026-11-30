@@ -1,54 +1,50 @@
+import AppKit
 import os
 import SwiftUI
 import TesseraCore
 import UniformTypeIdentifiers
 
-/// General › Advanced: settings export and import, and the command-line tool.
+/// Local automation permissions, the CLI helper and portable settings.
 /// Failures show a plain sentence with a way to retry; the raw error goes to the log, never to the user.
-struct AdvancedSection: View {
+struct AutomationPane: View {
     @Bindable var model: SettingsModel
-    @State private var exporting = false
+    @Environment(\.settingsInspector) private var inspector
     @State private var importing = false
-    /// A decoded file waiting for the person to confirm it replaces every setting, and what decoding fixed in it.
-    @State private var pendingImport: (settings: TesseraSettings, repairs: [String])?
+    private struct ImportReview {
+        let url: URL
+        let repairs: [String]
+
+        var message: String {
+            let summary = "Tessera will back up your current settings before importing “\(url.lastPathComponent)”."
+            guard !repairs.isEmpty else { return summary }
+            let notes = repairs.prefix(6).joined(separator: "\n")
+            let more = repairs.count - min(repairs.count, 6)
+            return "\(summary)\n\n\(notes)" + (more == 0 ? "" : "\nPlus \(more) more repairs.")
+        }
+    }
+
+    @State private var pendingImport: ImportReview?
+    @State private var reviewingImport = false
     @State private var confirmingImport = false
     @State private var ioMessage: Outcome?
     @State private var cliInstalled = CLIInstaller.isInstalled
     @State private var cliMessage: CLIOutcome?
+    @AppStorage(AppDelegate.urlAutomationEnabledKey) private var urlAutomationEnabled = false
 
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
 
     var body: some View {
-        Section {
-            DisclosureGroup {
-                HStack {
-                    Button("Export Settings…") { exporting = true }
-                        .fileExporter(
-                            isPresented: $exporting,
-                            document: SettingsDocument(settings: model.settings),
-                            contentType: .json,
-                            defaultFilename: "Tessera Settings"
-                        ) { result in exported(result) }
-                    Button("Import Settings…") { importing = true }
-                        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                            importSettings(result)
-                        }
-                }
-                .confirmationDialog("Replace all settings with this file?", isPresented: $confirmingImport,
-                                    titleVisibility: .visible, presenting: pendingImport) { imported in
-                    Button("Replace Settings", role: .destructive) {
-                        model.settings = imported.settings
-                        pendingImport = nil
-                        ioMessage = .success("Settings imported.")
-                    }
-                    Button("Cancel", role: .cancel) { pendingImport = nil }
-                } message: { imported in
-                    Text(Self.importMessage(repairs: imported.repairs))
-                }
-                if let ioMessage { ioCallout(ioMessage) }
-
+        Form {
+            Section {
+                Toggle("Allow URL automation", isOn: $urlAutomationEnabled)
+                    .settingAnchor("Allow URL automation")
+            } header: {
+                InfoHeader("URL automation", info: "Allows links from websites and apps to move windows or change layouts on this Mac.")
+            }
+            Section {
                 HStack {
                     Button(cliInstalled ? "Reinstall Command-Line Tool" : "Install Command-Line Tool", action: installCLI)
+                        .settingAnchor("Install Command-Line Tool")
                     Spacer()
                 }
                 switch cliMessage {
@@ -70,11 +66,31 @@ struct AdvancedSection: View {
                 case nil:
                     EmptyView()
                 }
-            } label: {
-                InfoHeader("Advanced", info: "Export or import all your settings as a file. Importing replaces everything; an invalid file changes nothing. The command-line tool lets scripts run any Tessera command.")
+            } header: {
+                Text("Command-line tool")
             }
-            .settingAnchor("Advanced")
+            Section {
+                Button("Export settings…", action: exportSettings)
+                    .settingAnchor("Export settings…")
+                Button("Import settings…") { importing = true }
+                    .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: chooseSettingsFile)
+                    .disabled(reviewingImport)
+                    .settingAnchor("Import settings…")
+                    .confirmationDialog("Replace your settings?", isPresented: $confirmingImport,
+                                        titleVisibility: .visible, presenting: pendingImport) { review in
+                        Button("Import Settings", role: .destructive) { replaceSettings(from: review.url) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { review in
+                        Text(review.message)
+                    }
+                if let ioMessage { ioCallout(ioMessage) }
+            } header: {
+                InfoHeader("Settings files", info: "Import an exported JSON file to replace your preferences. Tessera first backs up your current settings. URL automation and login registration stay local to this Mac.")
+            }
         }
+        .formStyle(.grouped)
+        .onAppear { refreshCLIStatus() }
+        .onChange(of: urlAutomationEnabled) { _, _ in inspector?.inspect("Allow URL automation", in: "automation") }
     }
 
     @ViewBuilder private func ioCallout(_ outcome: Outcome) -> some View {
@@ -84,53 +100,86 @@ struct AdvancedSection: View {
         case .failure(let text, let retry):
             Callout(.warning, text) {
                 Button(retry == .export ? "Try Again" : "Choose Another File…") {
-                    if retry == .export { exporting = true } else { importing = true }
+                    if retry == .export { exportSettings() } else { importing = true }
                 }
                 .controlSize(.small)
             }
         }
     }
 
-    /// The warning, then what the file needed fixing (the same bullets as the launch notice), so nothing is dropped silently.
-    private static func importMessage(repairs: [String]) -> String {
-        let warning = "This replaces every setting, including shortcuts and cycles. Export first to keep a copy."
-        guard !repairs.isEmpty else { return warning }
-        let what = repairs.count == 1 ? "1 setting" : "\(repairs.count) settings"
-        return warning + "\n\nTessera fixed \(what) in this file that it couldn’t use and kept everything else."
-            + SettingsStore.LoadResult.repairList(repairs)
-    }
-
-    private func exported(_ result: Result<URL, any Error>) {
-        switch result {
-        case .success:
-            ioMessage = .success("Settings exported.")
-        case .failure(let error):
-            guard !Self.cancelled(error) else { return }
-            Self.log.error("Settings export failed: \(error.localizedDescription, privacy: .private)")
-            ioMessage = .failure("Couldn’t export the settings. Choose another folder and try again.", retry: .export)
+    private func exportSettings() {
+        Task { @MainActor in
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = "Tessera Settings.json"
+            let response: NSApplication.ModalResponse
+            if let window = NSApp.keyWindow {
+                response = await panel.beginSheetModal(for: window)
+            } else {
+                response = await panel.begin()
+            }
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                guard let save = model.exportSettings else { throw CocoaError(.fileWriteUnknown) }
+                try await save(url)
+                ioMessage = .success("Settings exported.")
+            } catch SettingsError.invalid(let problem) {
+                ioMessage = .failure(problem, retry: .export)
+            } catch {
+                Self.log.error("Settings export failed: \(error.localizedDescription, privacy: .private)")
+                ioMessage = .failure("Couldn't export the settings. Choose another folder and try again.", retry: .export)
+            }
         }
     }
 
-    private func importSettings(_ result: Result<URL, any Error>) {
-        do {
-            // Decoded and validated now, applied only once confirmed: an invalid file never reaches the dialog.
-            pendingImport = try SettingsDocument.importSettings(from: result.get())
-            ioMessage = nil
-            confirmingImport = true
-        } catch SettingsError.invalid(let problem) {
-            ioMessage = .failure("Import rejected: \(problem)", retry: .importing)
-        } catch {
-            guard !Self.cancelled(error) else { return }
-            Self.log.error("Settings import failed: \(error.localizedDescription, privacy: .private)")
-            ioMessage = .failure("Couldn’t read that file as Tessera settings. Choose a file exported from Tessera.",
-                                 retry: .importing)
+    private func chooseSettingsFile(_ result: Result<URL, any Error>) {
+        guard !reviewingImport else { return }
+        reviewingImport = true
+        Task {
+            defer { reviewingImport = false }
+            do {
+                let url = try result.get()
+                guard let inspect = model.inspectImport else { throw CocoaError(.fileReadUnknown) }
+                pendingImport = ImportReview(url: url, repairs: try await inspect(url, true))
+                confirmingImport = true
+            } catch SettingsError.invalid(let problem) {
+                ioMessage = .failure("Import wasn't saved: \(problem)", retry: .importing)
+            } catch {
+                guard !Self.cancelled(error) else { return }
+                Self.log.error("Couldn't review settings: \(error.localizedDescription, privacy: .private)")
+                ioMessage = .failure("Couldn't open that settings file. Pick a JSON file exported from Tessera.", retry: .importing)
+            }
         }
+    }
+
+    private func replaceSettings(from url: URL) {
+        Task {
+            do {
+                guard let apply = model.importSettings else { throw CocoaError(.fileWriteUnknown) }
+                let repairs = try await apply(url, true)
+                let backup = "Settings imported. Previous settings were backed up in Tessera's settings folder."
+                ioMessage = .success(repairs.isEmpty ? backup : "\(backup) Repaired \(repairs.count) settings.")
+            } catch SettingsError.invalid(let problem) {
+                ioMessage = .failure("Import wasn't saved: \(problem)", retry: .importing)
+            } catch {
+                guard !Self.cancelled(error) else { return }
+                Self.log.error("Settings import failed: \(error.localizedDescription, privacy: .private)")
+                ioMessage = .failure("Import wasn't saved: \(error.localizedDescription)", retry: .importing)
+            }
+        }
+    }
+
+    private func refreshCLIStatus() {
+        cliInstalled = CLIInstaller.isInstalled
+        inspector?.commandLineInstalled = cliInstalled
     }
 
     private func installCLI() {
+        inspector?.inspect("Install Command-Line Tool", in: "automation")
+        defer { refreshCLIStatus() }
         switch CLIInstaller.install() {
         case .success(let url):
-            cliInstalled = true
             cliMessage = .installed(folder: url.deletingLastPathComponent().path(percentEncoded: false))
         case .failure(let error):
             Self.log.error("Command-line tool install failed: \(error.localizedDescription, privacy: .private)")
@@ -160,31 +209,4 @@ enum Outcome: Equatable {
 enum CLIOutcome: Equatable {
     case installed(folder: String)
     case failed(String)
-}
-
-/// JSON file wrapper for `fileExporter`, plus validated import.
-struct SettingsDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.json]
-    var settings: TesseraSettings
-
-    init(settings: TesseraSettings) { self.settings = settings }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        settings = try SettingsStore.decode(data).settings
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return FileWrapper(regularFileWithContents: try encoder.encode(settings))
-    }
-
-    /// Same migrate → decode → validate path as the store, so the UI and the CLI accept the same files.
-    static func importSettings(from url: URL) throws -> (settings: TesseraSettings, repairs: [String]) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let decoded = try SettingsStore.decode(Data(contentsOf: url))
-        return (decoded.settings, decoded.repairs)
-    }
 }

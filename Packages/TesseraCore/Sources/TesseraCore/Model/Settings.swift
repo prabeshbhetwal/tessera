@@ -26,6 +26,12 @@ public struct RingSettings: Codable, Equatable, Sendable {
     public var pointingHint: Bool?
     /// Pointing sessions that have shown the hint so far; nil = none.
     public var pointingHintsSeen: Int?
+    /// Optional for compatibility with exports made before Ring selection motion was configurable.
+    public var selectionMotion: Bool?
+    public var selectionMotionEnabled: Bool {
+        get { selectionMotion ?? true }
+        set { selectionMotion = newValue }
+    }
 
     /// Whether the next pointing session should carry the hint.
     public var pointingHintDue: Bool {
@@ -219,6 +225,12 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var customThemes: [Theme] = []
     public var excludedBundleIDs: [String] = []
     public var launchAtLogin = false
+    /// Older settings files omit the preference and open Settings as a floating window.
+    public var settingsWindowOnTop: Bool?
+    public var keepsSettingsOnTop: Bool {
+        get { settingsWindowOnTop ?? true }
+        set { settingsWindowOnTop = newValue }
+    }
     public var showMenuBarIcon = true
     // M2 (schema v2): keyboard + automation.
     public var hotkeys: [HotkeyBinding] = HotkeyBinding.defaults

@@ -36,8 +36,9 @@ final class RingCaptionLayer {
 
     func configure(bounds: CGRect, center: CGPoint, ring: RingSettings, theme: Theme, scale: CGFloat) {
         self.bounds = bounds
-        anchor = CGPoint(x: center.x, y: center.y - RingGeometry.extent(ring) - 10)
-        above = center.y + RingGeometry.extent(ring) + 10
+        let extent = ring.directions ? RingGeometry.orbitRadius(ring) + 2 : RingGeometry.extent(ring)
+        anchor = CGPoint(x: center.x, y: center.y - extent - 10)
+        above = center.y + extent + 10
         root.frame = bounds
         root.isHidden = !ring.showRing || !ring.showActionLabels || !bounds.contains(center)
         for layer in [root, surface, title, hint] { layer.contentsScale = scale }

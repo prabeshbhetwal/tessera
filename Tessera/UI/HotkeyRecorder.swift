@@ -3,8 +3,6 @@ import SwiftUI
 import TesseraCore
 
 extension Notification.Name {
-    /// Posted with the starting recorder's `UUID` as the object, so every other recorder stops:
-    /// only one recorder may own the keyboard at a time.
     static let tesseraRecorderWillStart = Notification.Name("TesseraRecorderWillStart")
     /// Posted with `userInfo["active": Bool]` when a recorder starts or stops capturing keys,
     /// so global hotkeys and the trigger can be paused while the user types a new shortcut.
@@ -167,10 +165,12 @@ struct HotkeyRecorder: View {
             liveModifiers = modifiers
             return event
         case .keyDown:
-            guard pending == nil else { return nil }
-            if event.keyCode == 53, modifiers.isEmpty {
+            if event.keyCode == 53, pending != nil || modifiers.isEmpty {
                 stop()
-            } else if [51, 117].contains(event.keyCode), modifiers.isEmpty {
+                return nil
+            }
+            guard pending == nil else { return nil }
+            if [51, 117].contains(event.keyCode), modifiers.isEmpty {
                 hotkey = .none
                 stop()
             } else if modifiers.isDisjoint(with: [.control, .option, .command]), !KeyNames.functionKeys.contains(event.keyCode) {

@@ -29,7 +29,13 @@ extension SettingsValidation {
             repairs.append("\(what) was \(format(value)) and is now \(format(fallback)).")
             value = fallback
         }
-        let anySize = 0...Double.greatestFiniteMagnitude
+        func preview(_ value: inout PreviewSettings, prefix: String = "") {
+            clamp(&value.opacity, 0...1, d.preview.opacity, prefix + "The preview fill opacity")
+            clamp(&value.dimStrength, 0...1, d.preview.dimStrength, prefix + "The neighbour dim strength")
+            clamp(&value.borderWidth, 0...SettingsGeometryLimits.maxBorderWidth, d.preview.borderWidth, prefix + "The preview border width")
+            clamp(&value.cornerRadius, 0...SettingsGeometryLimits.maxCornerRadius, d.preview.cornerRadius, prefix + "The preview corner radius")
+            clamp(&value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, d.preview.springResponse, prefix + "The preview spring response")
+        }
 
         if s.ring.wedges.count != 8 {
             repairs.append("The ring had \(s.ring.wedges.count) directions; they are back to the default eight.")
@@ -40,6 +46,11 @@ extension SettingsValidation {
         positive(&s.sizing.idealColumnWidth, d.sizing.idealColumnWidth, "The ideal column width")
         positive(&s.sizing.maxColumnWidth, d.sizing.maxColumnWidth, "The maximum column width")
         positive(&s.sizing.minRowHeight, d.sizing.minRowHeight, "The minimum row height")
+        let widthLimit = 0...SettingsGeometryLimits.maxColumnWidth
+        clamp(&s.sizing.minColumnWidth, widthLimit, d.sizing.minColumnWidth, "The minimum column width")
+        clamp(&s.sizing.idealColumnWidth, widthLimit, d.sizing.idealColumnWidth, "The ideal column width")
+        clamp(&s.sizing.maxColumnWidth, widthLimit, d.sizing.maxColumnWidth, "The maximum column width")
+        clamp(&s.sizing.minRowHeight, 0...SettingsGeometryLimits.maxRowHeight, d.sizing.minRowHeight, "The minimum row height")
         let widths = [s.sizing.minColumnWidth, s.sizing.idealColumnWidth, s.sizing.maxColumnWidth]
         if widths != widths.sorted() {
             let sorted = widths.sorted()
@@ -54,6 +65,9 @@ extension SettingsValidation {
         positive(&s.ring.flickDistance, d.ring.flickDistance, "The point threshold")
         positive(&s.ring.radius, d.ring.radius, "The ring radius")
         positive(&s.ring.thickness, d.ring.thickness, "The ring thickness")
+        clamp(&s.ring.radius, SettingsGeometryLimits.ringRadius, d.ring.radius, "The ring radius")
+        clamp(&s.ring.thickness, SettingsGeometryLimits.ringThickness, d.ring.thickness, "The ring thickness")
+        clamp(&s.ring.flickDistance, 0...SettingsGeometryLimits.maxPointThreshold, d.ring.flickDistance, "The point threshold")
         if !directionsReachable(s.ring) {
             let old = s.ring.flickDistance
             s.ring.flickDistance = max(s.ring.outerRadius, s.ring.cancelRadius + 1).rounded(.up)
@@ -68,11 +82,7 @@ extension SettingsValidation {
             (s.ring.topBand, s.ring.bottomBand) = (d.ring.topBand, d.ring.bottomBand)
         }
 
-        clamp(&s.preview.opacity, 0...1, d.preview.opacity, "The preview fill opacity")
-        clamp(&s.preview.dimStrength, 0...1, d.preview.dimStrength, "The neighbour dim strength")
-        clamp(&s.preview.borderWidth, anySize, d.preview.borderWidth, "The preview border width")
-        clamp(&s.preview.cornerRadius, anySize, d.preview.cornerRadius, "The preview corner radius")
-        clamp(&s.preview.springResponse, anySize, d.preview.springResponse, "The preview spring response")
+        preview(&s.preview)
         clamp(&s.hudSeconds, 0.3...10, d.hudSeconds, "The message duration")
         clamp(&s.snapDuration, 0...SnapSpeed.maxSeconds, d.snapDuration, "The snap duration")
 
@@ -102,6 +112,8 @@ extension SettingsValidation {
             }
             clamp(&s.customThemes[i].ring.opacity, 0...1, Theme.default.ring.opacity,
                   "Theme \(s.customThemes[i].name)’s ring opacity")
+            let name = s.customThemes[i].name
+            preview(&s.customThemes[i].preview, prefix: "Theme ‘\(name)’ · ")
         }
 
         var seen = Set<String>()

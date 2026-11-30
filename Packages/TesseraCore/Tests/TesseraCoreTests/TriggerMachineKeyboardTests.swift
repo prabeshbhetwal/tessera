@@ -170,8 +170,8 @@ private func opened(nav: Bool = true, hotkeys: [HotkeyBinding] = bindings) -> Tr
 
     // MARK: ringKeyNavigation off
 
-    @Test func withNavigationOffRingKeysBehaveAsM1() {
-        var m = opened(nav: false)
+    @Test func withNavigationOffUnboundRingKeysPassThrough() {
+        var m = opened(nav: false, hotkeys: [])
         let r = m.handle(key(leftArrow))
         #expect(r.outputs == [.cancel])
         #expect(!r.suppress)
@@ -186,11 +186,14 @@ private func opened(nav: Bool = true, hotkeys: [HotkeyBinding] = bindings) -> Tr
         #expect(e.outputs == [.cancel] && e.suppress)
     }
 
-    @Test func withNavigationOffAHotkeyIsNotRunFromAnOpenRing() {
+    @Test func withNavigationOffAnOpenRingStillRunsHotkeys() {
         var m = opened(nav: false)
         let r = m.handle(key(43, chordMods))
-        #expect(r.outputs == [.cancel])
-        #expect(!r.suppress)
+        #expect(r.outputs == [.cancel, .command(.openSettings)] && r.suppress)
+        #expect(!m.isOpen)
+        var arrow = opened(nav: false)
+        let arrows = arrow.handle(key(leftArrow, chordMods))
+        #expect(arrows.outputs == [.cancel, .command(.describeWindow)] && arrows.suppress)
     }
 
     @Test func withNavigationOffClosedRingHotkeysStillWork() {

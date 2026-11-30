@@ -30,10 +30,12 @@ struct DisplaysPane: View {
             }
 
             ResetSection {
-                model.settings.displayOverrides = [:]
-                model.settings.sizing = .default
-                model.settings.defaultGap = TesseraSettings.defaults.defaultGap
-                model.settings.defaultPadding = TesseraSettings.defaults.defaultPadding
+                var next = model.settings
+                next.displayOverrides = [:]
+                next.sizing = .default
+                next.defaultGap = TesseraSettings.defaults.defaultGap
+                next.defaultPadding = TesseraSettings.defaults.defaultPadding
+                model.settings = next
             }
         }
         .formStyle(.grouped)
@@ -42,19 +44,20 @@ struct DisplaysPane: View {
     @ViewBuilder private var sizingControls: some View {
         let s = $model.settings.sizing
         let v = model.settings.sizing
-        SliderRow(title: "Minimum column width", value: s.minColumnWidth, range: 200...max(201, v.idealColumnWidth), step: 8)
+        SliderRow(title: "Minimum column width", value: s.minColumnWidth, range: min(200, v.idealColumnWidth)...v.idealColumnWidth, step: 8)
         SliderRow(
             title: "Ideal column width", value: s.idealColumnWidth,
-            range: v.minColumnWidth...max(v.minColumnWidth + 1, v.maxColumnWidth), step: 8
+            range: v.minColumnWidth...v.maxColumnWidth, step: 8
         )
-        SliderRow(title: "Maximum column width", value: s.maxColumnWidth, range: v.idealColumnWidth...max(v.idealColumnWidth + 1, 3000), step: 8)
-        SliderRow(title: "Minimum row height", value: s.minRowHeight, range: 200...1200, step: 8)
+        SliderRow(title: "Maximum column width", value: s.maxColumnWidth, range: v.idealColumnWidth...SettingsGeometryLimits.maxColumnWidth, step: 8)
+        SliderRow(title: "Minimum portrait row height", value: s.minRowHeight, range: 200...1200, step: 8)
         StepperRow(title: "Column limit", value: s.maxColumns, range: 1...16)
     }
 }
 
 private struct DisplayRow: View {
     @Bindable var model: SettingsModel
+    @Environment(\.settingsInspector) private var inspector
     let display: DisplayContext
     /// The display's name, numbered when another connected display shares it.
     let name: String
@@ -93,14 +96,15 @@ private struct DisplayRow: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
 
-            StepperRow(title: range.isPortrait ? "Rows" : "Columns", value: binding(\.columns),
+            StepperRow(title: range.isPortrait ? "Rows" : "Columns", value: binding(\.columns, anchor: "Columns"),
                        range: range.minCols...range.maxCols, anchor: tagged ? "Columns" : nil)
                 .disabled(range.minCols == range.maxCols)
-            SliderRow(title: "Gap", value: binding(\.gap), range: 0...40, anchor: tagged ? "Gap" : nil)
-            SliderRow(title: "Padding", value: binding(\.padding), range: 0...40, anchor: tagged ? "Padding" : nil)
+            SliderRow(title: "Gap", value: binding(\.gap, anchor: "Gap"), range: 0...40, anchor: tagged ? "Gap" : nil)
+            SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
         } header: {
             HStack {
                 Text(name)
+                    .settingAnchor(tagged ? "Display profile" : nil)
                 Spacer()
                 if override != nil {
                     Button("Use Automatic") { model.settings.displayOverrides[key] = nil }
@@ -116,12 +120,15 @@ private struct DisplayRow: View {
                     ? "Automatic: \(range.minCols) to \(range.maxCols) \(range.isPortrait ? "rows" : "columns") fit. Changes here are remembered for this display."
                     : "Your settings. \(range.minCols) to \(range.maxCols) \(range.isPortrait ? "rows" : "columns") fit.")
         }
+        .onHover { over in if over { inspector?.displayKey = key } }
     }
 
-    private func binding<T>(_ field: WritableKeyPath<DisplayProfile, T>) -> Binding<T> {
+    private func binding<T>(_ field: WritableKeyPath<DisplayProfile, T>, anchor: String) -> Binding<T> {
         Binding(
             get: { profile[keyPath: field] },
             set: { newValue in
+                inspector?.displayKey = key
+                inspector?.inspect(anchor, in: "displays")
                 var p = profile
                 p[keyPath: field] = newValue
                 p.isUserOverride = true

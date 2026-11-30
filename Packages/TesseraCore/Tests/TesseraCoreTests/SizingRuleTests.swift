@@ -38,6 +38,19 @@ import Testing
         #expect(r.isPortrait == (f.height > f.width))
     }
 
+    @Test func minimumRowHeightLimitsThePrimaryGridOnlyOnPortraitDisplays() {
+        let portrait = CGSize(width: 1200, height: 2400)
+        let landscape = CGSize(width: 2400, height: 1200)
+        var constants = SizingConstants.default
+        #expect(SizingRule.range(for: portrait, constants: constants).defaultCols == 3)
+        constants.minRowHeight = 1200
+        let rows = SizingRule.range(for: portrait, constants: constants)
+        #expect(rows.defaultCols == 2 && rows.maxCols == 2)
+        #expect(SizingRule.range(for: landscape, constants: constants).defaultCols == 3)
+        let small = SizingRule.range(for: CGSize(width: 600, height: 900), constants: constants)
+        #expect(small.minCols == 1 && small.maxCols == 1)
+    }
+
     @Test func zeroOrTinySizeYieldsOneColumn() {
         for size in [CGSize(width: 300, height: 200), .zero, CGSize(width: -5, height: CGFloat.nan)] {
             let r = SizingRule.range(for: size, constants: .default)

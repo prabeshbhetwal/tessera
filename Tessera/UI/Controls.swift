@@ -7,7 +7,7 @@ struct SliderRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 1
-    var format: (Double) -> String = { "\(Int($0.rounded())) pt" }
+    var format: (Double) -> String = SliderRow.points
     /// Search anchor: the title unless given; nil leaves the row untagged (a repeat of a tagged row).
     var anchor: String? = ""
 
@@ -15,13 +15,15 @@ struct SliderRow: View {
         LabeledContent(title) {
             HStack {
                 // No `step:` argument: AppKit draws a tick mark for every step. The binding rounds instead.
-                Slider(value: Binding(
-                    get: { value },
-                    set: { value = min(max((($0 - range.lowerBound) / step).rounded() * step + range.lowerBound, range.lowerBound), range.upperBound) }
-                ), in: range)
-                    .labelsHidden()
-                    .accessibilityLabel(title)
-                    .accessibilityValue(format(value))
+                if range.lowerBound < range.upperBound {
+                    Slider(value: Binding(
+                        get: { min(max(value, range.lowerBound), range.upperBound) },
+                        set: { value = min(max((($0 - range.lowerBound) / step).rounded() * step + range.lowerBound, range.lowerBound), range.upperBound) }
+                    ), in: range)
+                        .labelsHidden()
+                        .accessibilityLabel(title)
+                        .accessibilityValue(format(value))
+                }
                 Text(format(value))
                     .monospacedDigit()
                     .frame(width: 64, alignment: .trailing)
@@ -30,7 +32,12 @@ struct SliderRow: View {
         .settingAnchor(anchor == "" ? title : anchor)
     }
 
-    static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+    nonisolated static func points(_ value: Double) -> String {
+        Int(exactly: value.rounded()).map { "\($0) pt" } ?? "Out of range"
+    }
+    nonisolated static func percent(_ value: Double) -> String {
+        Int(exactly: (value * 100).rounded()).map { "\($0) %" } ?? "Out of range"
+    }
     static func seconds(_ v: Double) -> String { v == 0 ? "Off" : String(format: "%.2f s", v) }
 }
 
@@ -73,7 +80,6 @@ extension Binding where Value: Equatable & Sendable {
     /// can never reset what that option already holds (e.g. re-picking "Action" turning "Left half" into the
     /// default). Use it for every such picker.
     @MainActor static func choice(_ current: Value, apply: @escaping @MainActor (Value) -> Void) -> Binding {
-        // SwiftUI writes a picker's binding on the main thread.
         Binding(get: { current }, set: { new in MainActor.assumeIsolated { if new != current { apply(new) } } })
     }
 }

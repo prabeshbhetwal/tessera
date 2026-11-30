@@ -3,48 +3,29 @@ import Observation
 import SwiftUI
 import TesseraCore
 
-/// Settings window root: sidebar of panes, grouped form on the right (spec §6.1, M2 §6).
+/// The Settings window's independent navigation, form and live preview.
 struct SettingsView: View {
-    /// Fixed window size in content points (smaller only on a screen that can't fit it). 1180 wide: the sidebar,
-    /// the form, and the 420 pt stage (`SettingsDemo`).
-    static let width: CGFloat = 1180
-    static let height: CGFloat = 720
+    /// Fixed window size in content points (smaller only on a screen that can't fit it).
+    static let width: CGFloat = 1_100
+    static let height: CGFloat = 740
 
     @Bindable var model: SettingsModel
     @Bindable var navigation: SettingsNavigation
     var displays: [DisplayContext]
 
-    /// The widest the pane list can be dragged. The icon rail is `SettingsRail.width`.
-    static let maxSidebarWidth: CGFloat = 280
-
     @Environment(\.sidebarRowSize) private var rowSize
-    /// Where a drag on the sidebar's edge started from.
+    @Environment(\.colorScheme) private var colourScheme
     @State private var dragStart: CGFloat?
-    /// The control last pointed at in the form, which the stage acts out.
-    @State private var cues = DemoCueState()
-    /// The pane's width beside the sidebar. On a screen too narrow for the form and the stage side by side, the
-    /// stage folds away behind a Preview button rather than squeezing the form.
-    @State private var paneWidth: CGFloat = .infinity
-    @State private var showsPreview = false
+    @State private var previewExpanded = true
+    @State private var showsExpandedDemo = false
+    private var inspectorID: String { navigation.inspectedEntry?.id ?? navigation.pane.key }
 
-    /// The narrowest the form gets before the stage folds away.
-    static let minFormWidth: CGFloat = 520
-    private var stageFits: Bool { paneWidth >= StageColumn<EmptyView>.width + Self.minFormWidth }
-
-    /// The narrowest the pane list goes: the longest pane name in full at the system's sidebar text size, after the
-    /// list's 42 pt inset and icon, with an 18 pt gap before the trailing edge. Narrower than this, it becomes icons.
+    /// Fit the longest name at the user's system sidebar text size, including icons and row insets.
     private var fittedWidth: CGFloat {
         let size: CGFloat = switch rowSize { case .small: 11; case .large: 15; default: 13 }
         let font = NSFont.systemFont(ofSize: size, weight: .semibold)
         let longest = SettingsPane.allCases.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
         return ceil(longest.max() ?? 0) + 60
-    }
-
-    /// The pane list's width: as last dragged, else the fitted width plus a little air.
-    private var listWidth: CGFloat {
-        let fitted = fittedWidth
-        guard navigation.sidebarWidth > 0 else { return fitted + 12 }
-        return min(max(navigation.sidebarWidth, fitted), max(Self.maxSidebarWidth, fitted))
     }
 
     /// The search field's text. Typing opens the results under the field; clearing it closes them.
@@ -56,42 +37,21 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            pane
-        }
-        .overlay { if navigation.showsResults { dismissResults } }
-        // Centred under the field, which the title bar centres in the window.
-        .overlay(alignment: .top) {
-            if navigation.showsResults {
-                SearchResultsPanel(model: model, navigation: navigation)
-                    .padding(.top, 6)
-                    .transition(SettingsMotion.drop(reduceMotion: reduceMotion))
-            }
-        }
-        .animation(SettingsMotion.dropAnimation(reduceMotion: reduceMotion), value: navigation.showsResults)
-        .toolbar {
-            ToolbarItem(placement: .navigation) { sidebarButton }
-            ToolbarItem(placement: .primaryAction) {
-                if SettingsDemo.exists(for: navigation.pane) && !stageFits { previewButton }
-            }
-            // Centred where the title would be: search is the way round Settings, one click away in either mode.
-            ToolbarItem(placement: .principal) {
-                SearchField(text: query, focusRequests: navigation.searchFocusRequests,
-                            onKey: navigation.pressSearchKey,
-                            onFocus: navigation.reopenResults)
-                    .frame(width: SearchResultsPanel.fieldWidth)
-                    .overlay(alignment: .trailing) {
-                        // The shortcut, where the clear button sits once there's text.
-                        if navigation.query.isEmpty {
-                            MiniKeycap("⌘F")
-                                .padding(.trailing, 7)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
+        GeometryReader { geometry in
+            let layout = SettingsLayout(size: geometry.size, fittedSidebar: fittedWidth,
+                                        prefersCompact: navigation.compactSidebar, rememberedSidebar: navigation.sidebarWidth)
+            shell(layout)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) { sidebarButton(forcedCompact: layout.forcesCompactSidebar) }
+                    ToolbarItem(placement: .principal) {
+                        searchField(width: min(SearchResultsPanel.fieldWidth, max(90, geometry.size.width - 218)))
                     }
-            }
+                }
         }
+        .sheet(isPresented: $showsExpandedDemo) { SettingsExpandedDemo(model: model, navigation: navigation) }
+        .disabled(model.isReplacingSettings)
+        .onChange(of: model.settings) { old, new in navigation.inspectChange(from: old, to: new) }
+        .animation(SettingsMotion.dropAnimation(reduceMotion: reduceMotion), value: navigation.showsResults)
         .background {
             ForEach(SettingsPane.allCases, id: \.self) { pane in
                 if let key = pane.shortcutKey {
@@ -103,60 +63,147 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Shown only while the stage is folded away: opens it in a popover beside the form.
-    private var previewButton: some View {
-        Button { showsPreview.toggle() } label: { Label("Preview", systemImage: "play.rectangle") }
-            .help("Show what this pane’s settings do")
-            .popover(isPresented: $showsPreview, arrowEdge: .bottom) {
-                SettingsDemo(pane: navigation.pane, settings: model.settings)
-                    .frame(height: 600)
-                    .environment(cues)
+    private func shell(_ layout: SettingsLayout) -> some View {
+        VStack(spacing: 8) {
+            if let error = model.saveError {
+                HStack {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                    Spacer(minLength: 6)
+                    if let retry = model.retrySave { Button("Retry", action: retry) }
+                }
+                .font(.callout)
+                .padding(10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .contain)
+            }
+            HStack(spacing: layout.gap) {
+                sidebar(compact: layout.compactSidebar, width: layout.sidebarWidth,
+                        resizable: !layout.forcesCompactSidebar)
+                VStack(spacing: layout.gap) {
+                    pane(width: layout.paneWidth)
+                    if !layout.previewDocked { previewDrawer(layout) }
+                }
+                .frame(width: layout.paneWidth)
+                if layout.previewDocked {
+                    panel(ScrollView {
+                        SettingsInspector(model: model, navigation: navigation, context: .docked, displays: displays, showDemo: { showsExpandedDemo = true })
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .id(inspectorID)
+                    .frame(width: layout.previewWidth)
+                    .frame(maxHeight: .infinity))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(layout.inset)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay { if navigation.showsResults { dismissResults } }
+        .overlay(alignment: .top) {
+            if navigation.showsResults {
+                SearchResultsPanel(model: model, navigation: navigation,
+                                   availableWidth: max(1, layout.size.width - layout.inset * 2),
+                                   availableHeight: max(1, layout.size.height - layout.inset * 2))
+                    .padding(.top, 5)
+                    .transition(SettingsMotion.drop(reduceMotion: reduceMotion))
+            }
+        }
+        .environment(\.settingsInspector, navigation)
+    }
+
+    private func previewDrawer(_ layout: SettingsLayout) -> some View {
+        panel(VStack(spacing: 0) {
+            Button {
+                withAnimation(glide) { previewExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Label("Live Preview", systemImage: "sidebar.right")
+                        .font(.callout.weight(.semibold))
+                    Spacer()
+                    Image(systemName: previewExpanded ? "chevron.down" : "chevron.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 38)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .accessibilityValue(previewExpanded ? "Expanded" : "Collapsed")
+            .help(previewExpanded ? "Hide the live preview" : "Show the live preview")
+            if previewExpanded {
+                Divider()
+                ScrollView {
+                    SettingsInspector(model: model, navigation: navigation, context: .drawer, displays: displays, showDemo: { showsExpandedDemo = true })
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .id(inspectorID)
+                .frame(height: layout.drawerHeight)
+                .transition(.opacity)
+            }
+        }
+        .frame(width: layout.paneWidth))
+    }
+
+    private func panel<Content: View>(_ content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 17)
+        return content
+            .background(Color(nsColor: .controlBackgroundColor), in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(colourScheme == .dark ? 0.22 : 0.045), radius: 8, y: 3)
+    }
+
+    private func searchField(width: CGFloat) -> some View {
+        SearchField(text: query, focusRequests: navigation.searchFocusRequests,
+                    onKey: navigation.pressSearchKey, onFocus: navigation.reopenResults)
+            .frame(width: width)
+            .overlay(alignment: .trailing) {
+                if navigation.query.isEmpty, width >= 160 {
+                    MiniKeycap("⌘F")
+                        .padding(.trailing, 7)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
     }
 
-    private var sidebarButton: some View {
-        let compact = navigation.compactSidebar
+    private func sidebarButton(forcedCompact: Bool) -> some View {
+        let title = forcedCompact ? "Sidebar uses icons in small windows"
+            : navigation.compactSidebar ? "Show pane names" : "Show icons only"
         return Button { toggleSidebar() } label: { Label("Sidebar", systemImage: "sidebar.left") }
             .keyboardShortcut("s", modifiers: [.control, .command])
-            .help(compact ? "Show pane names" : "Show icons only")
-            .accessibilityLabel(compact ? "Show pane names" : "Show icons only")
+            .disabled(forcedCompact)
+            .help(title)
+            .accessibilityLabel(title)
     }
 
-    /// One column for both modes, its width gliding between the pane list and the icon rail. Each keeps its own
-    /// width and is clipped while they cross-fade, so neither reflows mid-glide. A hand-made column rather than a
-    /// `NavigationSplitView`: that snaps its sidebar shut without animating, and AppKit won't make a sidebar
-    /// narrower than the title bar's window buttons and toggle (140 pt).
-    private var sidebar: some View {
-        let rail = navigation.compactSidebar
-        let width = listWidth
-        return ZStack(alignment: .topLeading) {
-            if rail {
-                SettingsRail(navigation: navigation).transition(.opacity)
-            } else {
-                SettingsSidebar(navigation: navigation)
-                    .frame(width: width)
-                    .transition(.opacity)
+    private func sidebar(compact: Bool, width: CGFloat, resizable: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 17)
+        return VStack(spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                if compact {
+                    SettingsRail(navigation: navigation).transition(.opacity)
+                } else {
+                    SettingsSidebar(navigation: navigation).transition(.opacity)
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            Divider().padding(.horizontal, compact ? 10 : 12)
+            SidebarBrand(navigation: navigation, compact: compact)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        // Inside the width frame, so the foot takes the column's width rather than setting it.
-        .safeAreaInset(edge: .bottom, spacing: 0) { SidebarBrand(navigation: navigation, compact: rail) }
-        .frame(width: rail ? SettingsRail.width : width, alignment: .leading)
-        .clipped()
-        // The sidebar runs the full height, under the title bar and its window buttons, as the
-        // System Settings sidebar does, and meets the pane at a hairline.
-        .background {
-            WindowBackdrop(surface: .sidebar).ignoresSafeArea(.container, edges: .top)
-        }
+        .frame(width: width, alignment: .leading)
+        .background(.regularMaterial, in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
         .overlay(alignment: .trailing) {
-            // A vertical hairline. (A bare Divider in an overlay draws horizontal: it ruled a stray line across the list.)
-            Color(nsColor: .separatorColor).frame(width: 1).ignoresSafeArea(.container, edges: .top)
+            if resizable { resizeHandle(from: width).offset(x: 3) }
         }
-        .overlay(alignment: .trailing) { resizeHandle(from: rail ? SettingsRail.width : width) }
     }
 
-    /// The sidebar's edge: drag it to size the pane list between its fitted width and `maxSidebarWidth`. Dragged
-    /// past halfway from the fitted width to the rail, it glides to icons only; dragged back out, to names again.
+    /// Dragging the sidebar edge also switches between names and icons.
     private func resizeHandle(from width: CGFloat) -> some View {
         Color.clear
             .frame(width: 6)
@@ -168,7 +215,7 @@ struct SettingsView: View {
                     dragStart = start
                     let proposed = start + drag.translation.width
                     let fitted = fittedWidth
-                    let clamped = min(max(proposed, fitted), Self.maxSidebarWidth)
+                    let clamped = min(max(proposed, fitted), SettingsLayout.maxSidebarWidth)
                     let icons = proposed < (SettingsRail.width + fitted) / 2
                     if icons != navigation.compactSidebar { withAnimation(glide) { navigation.compactSidebar = icons } }
                     if !icons { navigation.sidebarWidth = clamped }
@@ -178,45 +225,24 @@ struct SettingsView: View {
     }
 
     /// The pane's header over its form, scrolled to a search result's row when one is revealed.
-    private var pane: some View {
-        ScrollViewReader { proxy in
-            // The stage runs the pane's full height, beside the header as well as the form.
-            HStack(spacing: 0) {
-                ZStack {
-                    // Keyed by pane: the new pane arrives inside this frame, so the form's width change when the
-                    // stage comes or goes is never animated, and the old pane leaves at once.
-                    VStack(spacing: 0) {
-                        if navigation.pane != .about { PaneHeader(pane: navigation.pane) }
-                        paneView
-                    }
-                    .id(navigation.pane)
-                    .transition(SettingsMotion.arrival(reduceMotion: reduceMotion))
+    private func pane(width: CGFloat) -> some View {
+        panel(ScrollViewReader { proxy in
+            ZStack {
+                VStack(spacing: 0) {
+                    if navigation.pane != .about { PaneHeader(pane: navigation.pane) }
+                    paneView.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .animation(SettingsMotion.paneChange(reduceMotion: reduceMotion), value: navigation.pane)
-                // The window look runs behind the form too; its cards stay opaque on top.
-                .scrollContentBackground(.hidden)
-                // Opaque cards: text in them never depends on what is behind the window.
-                .backgroundStyle(Color(nsColor: .controlBackgroundColor))
-                .background {
-                    WindowBackdrop(surface: .pane)
-                        .ignoresSafeArea(.container, edges: .top)
-                }
-                if SettingsDemo.exists(for: navigation.pane) && stageFits {
-                    SettingsDemo(pane: navigation.pane, settings: model.settings)
-                }
+                .id(navigation.pane)
+                .transition(SettingsMotion.arrival(reduceMotion: reduceMotion))
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
-            .environment(cues)
-            .onChange(of: navigation.pane) { cues.cue = nil }
-            .onAppear { cues.apply = { [model] change in change(&model.settings) } }
+            .animation(SettingsMotion.paneChange(reduceMotion: reduceMotion), value: navigation.pane)
+            .scrollContentBackground(.hidden)
             .environment(\.settingsPaneKey, navigation.pane.key)
             .environment(\.settingsHighlight, navigation.highlight)
             .task(id: navigation.reveals) { await scrollToHighlight(proxy) }
         }
-        // idealHeight 0: a grouped Form's ideal height is its full content (up to ~1100 pt). Sized from that, the
-        // content was taller than the window and AppKit centred it, hiding the sidebar top and pane header under
-        // the title bar. Now it fills the window and the Form scrolls.
-        .frame(minHeight: 0, idealHeight: 0, maxHeight: .infinity, alignment: .top)
+        .frame(minHeight: 0, idealHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .frame(width: width, alignment: .leading))
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -261,7 +287,10 @@ struct SettingsView: View {
         case .displays: DisplaysPane(model: model, displays: displays)
         case .ring: RingPane(model: model)
         case .overlay: OverlayPane(model: model)
+        case .preview: PreviewPane(model: model)
         case .motion: MotionPane(model: model)
+        case .feedback: FeedbackPane(model: model)
+        case .automation: AutomationPane(model: model)
         case .about: AboutPane()
         }
     }

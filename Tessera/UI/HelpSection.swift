@@ -1,7 +1,7 @@
 import SwiftUI
 import TesseraCore
 
-/// General › Tips: whether tips appear on their own, whether they dim the screen, and seeing them all again.
+/// Controls for the Tips section in Feedback.
 struct HelpSection: View {
     @Bindable var model: SettingsModel
     /// Set by Show Tips Again; the confirmation stays until the pane is left.
@@ -23,7 +23,7 @@ struct HelpSection: View {
             }
             .onDisappear { tipsReset = false }
         } header: {
-            InfoHeader("Tips", info: "What Just Happened? in the menu bar, or its hotkey, explains the last thing Tessera did. The dimming uses the colour and strength set in Appearance.")
+            InfoHeader("Tips", info: "What Just Happened? in the menu bar explains the last thing Tessera did. Choose the dimming colour in Appearance and its strength in Window Preview.")
         }
     }
 }

@@ -112,7 +112,7 @@ While the trigger is held, these keys control the ring:
 | Return | Apply and close |
 | Esc | Cancel |
 
-You can turn this off in **Settings › Shortcuts › Ring keyboard**.
+You can turn this off in **Settings › Ring › Ring keyboard**.
 
 ---
 
@@ -289,7 +289,7 @@ Example, after your first **⌃⌥T** with Dia, Claude and Codex:
 
 The buttons only act on the windows the card is about. If they've changed since (an app closed, another opened), the card reads "These windows have changed since then." and nothing moves. **Forget This Split** forgets the split the card describes, not whatever is on screen now, and its card offers **Undo**. `tessera explain` opens the card from the command line.
 
-**Settings › General › Tips:**
+**Settings › Feedback › Tips:**
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -333,65 +333,97 @@ Choose which items show, and the icon's picture, in **Settings › General › M
 
 ## 10. Settings, pane by pane
 
-Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera again. The sidebar groups panes by task: General; Controls (Ring, Shortcuts, Cycles, Excluded Apps); Windows (Displays, Splits); Look (Appearance, Motion); then Updates and About. **⌘1–⌘9** switch panes in that order (every pane but Updates); **⌘0** opens About. The sidebar button beside the window title (**⌃⌘S**) switches the sidebar between names and icons only; hover an icon to see its name. Every control can be reached with Tab.
+Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera again. It opens at 1100 × 740 pt where the display has room. Navigation, controls and Live Preview sit on separate rounded panels. Use the sidebar button (**⌃⌘S**) to switch between names and icons. The icon rail appears automatically when space is limited. Hover an icon to see its name. Use Tab to focus the sidebar and ↑ or ↓ to step through its panes.
+
+| Sidebar group | Panes and shortcuts |
+|---|---|
+| App | General **⌘1**, Automation & Data |
+| Controls | Ring **⌘2**, Shortcuts **⌘3**, Cycles **⌘4** |
+| Windows | Displays **⌘6**, Splits **⌘7**, Excluded Apps **⌘5** |
+| Presentation | Appearance **⌘8**, Window Preview, Motion **⌘9**, Feedback |
+| Tessera | Updates, About **⌘0** |
+
+Press **⌘F** to search Settings. Use ↑ or ↓ and Return to open a result. The [Settings map](SETTINGS-MAP.md) lists each control and its home.
+
+### Live Preview
+
+Hover over a setting, click it, change its value or open it from search to see its effect. The preview follows the direction you select in **Ring › Directions**. Try the replay in **Motion**, inspect a display grid and its gaps, or see the effect of a message or menu bar option. VoiceOver offers **Show in live preview** on settings that have an example.
+
+Live Preview stays on the right at widths of 730 pt and above. In smaller windows, it opens as a drawer below the form. Click **Live Preview** or press **⌥⌘P** to collapse or reopen the drawer.
+
+Open the expanded demo to try dragging example windows. The examples run inside Settings. The replay and preview controls leave real windows and automation alone. Changes you make in the form still apply to Tessera. **Appearance › Show on Screen** is a separate overlay sample that uses the Right direction's layout.
 
 ### General
-- **App:** **Launch at login** (you may need to approve it in System Settings › General › Login Items); **Light or dark** (Light, Dark or Match System, for Tessera's own windows); and whether Settings search may use Apple Intelligence to understand what you type.
-- **Menu bar:** show or hide the icon, pick its picture (Tiles, Badge, Slot, Mosaic, Ring, Split, Columns, Quarters; Tiles matches the app icon), and choose which menu items appear and whether each shows its shortcut.
-- **Messages:** short on-screen confirmations such as "5 columns", shown while **Show messages** is on. Failure messages, such as a move that didn't happen or settings that couldn't be saved, always show, even with it off. Choose the position (Top, Centre, Bottom) and how long they stay (1.2 s by default).
-- **Tips:** tips that appear on their own, the dim behind them, and **Show Tips Again**. See [What Just Happened?](#8a-what-just-happened).
-- **Advanced:** **Export Settings…** saves all settings to one JSON file. **Import Settings…** loads one after you confirm. It replaces every setting, including shortcuts and cycles, so export first to keep a copy; an invalid file is rejected and nothing changes. **Install Command-Line Tool** links `tessera` into `~/.local/bin`. See [Automation](#11-automation).
 
-**Restore Defaults…** resets General, after you confirm. It doesn't touch the trigger; that's in Ring.
+**Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style and shortcut labels. **Menu items** controls which commands appear.
 
-### Updates
-Shows when Tessera last checked, with **Check Now** to check straight away. Below that: check automatically (daily, weekly, fortnightly or monthly), download and install automatically, and include beta versions. That switch matters only on a stable build: a beta build always receives beta updates, and the switch is then on and locked.
+**Settings window** controls window stacking and Apple Intelligence search. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking. **Understand searches with Apple Intelligence** uses the on-device model when it is available.
 
-### Excluded Apps
-While an excluded app is in front, the trigger and hotkeys do nothing. Its windows are also left out of Tile. Use **Choose App…** to add one.
+### Automation & Data
 
-### Shortcuts
-Global hotkeys (see [Hotkeys](#4-hotkeys)) and the **Ring keyboard** options:
-- navigate the open ring with the keyboard
-- announce the selection with VoiceOver
-
-### Cycles
-See [Cycles](#5-cycles).
-
-### Splits
-See [Learned splits](#7-learned-splits).
-
-### Displays
-- **Each connected display:** column (or row) count, gap and padding, with a live grid preview. **Use Automatic** returns to the default.
-- **New displays:** the gap and padding for any display you haven't changed.
-- **Column sizing:** minimum, ideal and maximum column width, minimum row height, and the column limit. These decide how many columns every display can hold.
+Use **Command-line tool** to install or reinstall the `tessera` link in `~/.local/bin`. **URL automation** contains the local opt-in for links. **Settings files** exports JSON and imports it after validation and backup. macOS login registration and the URL automation opt-in stay local to this Mac. See [Automation](#11-automation).
 
 ### Ring
-How the ring behaves. Its look and colours are in [Appearance](#appearance).
-- **Trigger:** click the chord, hold the modifier keys you want, and release. Delete resets it to the default. A single-key chord opens the ring every time you press that key.
-- **Gestures:** five switches: **Flick towards a layout**, **Point for a column of the grid**, **Click while pointing to span several columns**, **Scroll while holding to change the column count**, and **Press and release without moving to tile all windows**. With both **Flick towards a layout** and **Point for a column of the grid** off, use the arrow keys and Return while holding the trigger, or the hotkeys.
-- **Directions:** click a wedge, or use ← →, then choose its layout.
-- **Size and zones:** radius, thickness, point threshold, and the top and bottom bands. If you slip into pointing by accident, raise the point threshold.
 
-**Restore Defaults…** resets these and the trigger, after you confirm. It leaves the ring's look alone.
+**Trigger** records the modifier chord. Select the recorder and press Delete for the default. Use **Directions** to select a layout for any of the eight wedges. **Gestures** contains flick, point, click to span, scroll to change columns and tap to tile. **Ring keyboard** controls keyboard selection and lists the keys. **Size and zones** sets radius, thickness, point threshold and the landscape bands. Use [Appearance](#appearance) for the Ring's look and [Motion](#motion) for Ripple + Orbit.
+
+### Shortcuts
+
+Enable, record and edit global hotkeys. See [Hotkeys](#4-hotkeys).
+
+### Cycles
+
+Build and edit named sequences of window layouts. See [Cycles](#5-cycles).
+
+### Displays
+
+Choose columns or portrait rows, gap and padding for each connected display. **Use Automatic** returns that display to automatic sizing. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit.
+
+### Splits
+
+**Include covered windows when tiling** lets Tile All Windows and Tile Evenly include resizable windows hidden behind other windows on that display and Space.
+
+Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display. See [Learned splits](#7-learned-splits).
+
+### Excluded Apps
+
+Add an app to leave its windows out of Tessera's tiling. The trigger and global hotkeys pass through while an excluded app is in front. Use **Choose App…** to add one.
 
 ### Appearance
-- **Theme:** Default, Minimal or Glass, or one you save yourself with **Save Theme**. Changing a colour on a built-in theme saves your look as a new theme; the built-in one stays as shipped. Deleting a saved theme asks you to confirm first.
-- **Ring:** show or hide the ring (the gestures keep working), action names and input hints, layout icons (layout pictures or arrows), the dashed circle where pointing begins, and the frosted background.
-- **Grid and hints:** grid lines, column numbers, and the "click to add columns" hint (with **Show the hint again**).
-- **Ring colours:** ring, ring tint, lines and icons, the selected layout, and the grid. Colours for the snap preview, its label, its outline and the dimming are in **Preview and label colours**.
-- **Fill the preview with:** Tinted box (instant), Window snapshot (needs Screen Recording), or App icon. Also fill opacity, border width and corner radius.
-- **Label:** **Show a label on the preview** turns it on. **Size in points** and **Slot name** choose what it shows (with both off, no label appears), and **Position** puts it in the centre or at the bottom.
-- **Around the preview:** dim the windows it covers (and how strongly), and outline where the window is now.
-- **Show on Screen:** shows the real ring and preview for three seconds, so you can judge a theme without holding the trigger. **Preview Shortcut** shows a hotkey confirmation. Neither moves a window.
 
-**Restore Defaults…** resets the look, after you confirm, including the ring switches above. It keeps the themes you saved.
+- **Tessera windows** offers Match System, Light and Dark for Tessera's own windows.
+- **Theme** offers Default, Minimal, Glass and your saved themes. Editing a built-in colour saves a custom copy. **Show on Screen** previews the Ring and a target frame for three seconds.
+- **Ring** controls visibility, action captions, layout pictures or arrows, the pointing boundary and frosted material. Gestures remain available when you hide the Ring.
+- **Grid and hints** controls grid lines, column numbers and the click-to-span hint. **Show the hint again** restarts that hint.
+- **Ring colours** and **Preview and label colours** contain the shared palette, including the selected layout, label colours, outline and dimming.
+
+**Restore Defaults** returns the window appearance, palette and Ring look to their defaults. Your saved themes and Window Preview settings are kept.
+
+### Window Preview
+
+- **Preview** offers Tinted box, Window snapshot or App icon. Snapshot mode needs Screen Recording. This section also controls fill opacity, border width and rounding.
+- **Label** controls whether the preview displays its size, slot name or both, and whether the label appears at the centre or bottom.
+- **Around the preview** controls dimming of covered windows and the outline of the current window frame.
 
 ### Motion
-- **Snap speed:** Instant, Snappy (0.12 s), Smooth (0.2 s), Fluid (0.3 s) or Relaxed (0.45 s), or drag to any duration. Applies to the ring and hotkeys alike.
-- **Animate the ring and preview:** the preview glides between selections, and the ring and shortcut confirmations fade in. **Spring response** sets how snappy the glide is; 0 turns the animation off.
 
-> With **Reduce Motion** on in System Settings › Accessibility › Display, windows and the preview jump instead of animating.
+- **Animate Ring selection** is on by default. Turn it off for a stationary selection marker. This control is separate from window glides and preview morphing.
+- **Snap speed** offers Instant, Snappy (0.12 s), Smooth (0.2 s), Fluid (0.3 s) and Relaxed (0.45 s). The Duration slider covers instant to one second.
+- **Preview morph** animates the destination frame between selections. Adjust Spring response to change its speed.
+
+With **Reduce Motion** on in System Settings › Accessibility › Display, the Ring's marker stays still and the windows and preview move instantly.
+
+### Feedback
+
+**Messages** controls the position and duration of onscreen confirmations. **Preview Shortcut** shows a sample confirmation. **Tips** controls coach cards and their dimming. **Spoken feedback** controls VoiceOver announcements while selecting a layout. See [What Just Happened?](#8a-what-just-happened).
+
+### Updates
+
+Check when Tessera last looked for an update and choose **Check Now** to check immediately. Configure automatic checks, their frequency, automatic downloading and installation, and whether to include beta versions.
+
+### About
+
+Find the version, build and project links. Use **Copy version** beside the version number to include it in a support or security report.
 
 ---
 
@@ -401,7 +433,7 @@ Every surface runs the same commands as the ring and hotkeys.
 
 ### Command line
 
-Install it from **Settings › General › Advanced › Install Command-Line Tool**. If your shell can't find `tessera`, add `~/.local/bin` to your PATH.
+Install it from **Settings › Automation & Data › Install Command-Line Tool**. If your shell can't find `tessera`, add `~/.local/bin` to your PATH.
 
 ```bash
 tessera apply --cols 2-4 --band top      # columns 2 to 4, top half

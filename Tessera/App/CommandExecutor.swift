@@ -99,7 +99,12 @@ final class CommandExecutor: CommandExecuting {
             onExplain?()
             return .success
         case .undo:
-            try await undoLast(); return .success
+            let expectedMarker = CommandBridge.coachEvent?.undoMarker
+            if source == .coach, expectedMarker == nil {
+                throw Failure(message: "The move described by the card is no longer available to undo")
+            }
+            try await undoLast(expectedMarker: expectedMarker)
+            return .success
         case .openSettings:
             presenter.showSettings()
             return .success
@@ -114,10 +119,10 @@ final class CommandExecutor: CommandExecuting {
             return CommandResult(ok: true, message: "Exported to \(url.path)")
         case let .importSettings(path):
             let url = try fileURL(path)
-            let imported: (settings: TesseraSettings, repairs: [String])
-            do { imported = try await store.importSettings(from: url) } catch { throw Self.failure(error) }
-            model.settings = imported.settings
-            let repaired = imported.repairs.isEmpty ? "" : " (\(imported.repairs.count) repaired)"
+            guard let apply = model.importSettings else { throw Failure(message: "Settings are unavailable.") }
+            let repairs: [String]
+            do { repairs = try await apply(url, false) } catch { throw Self.failure(error) }
+            let repaired = repairs.isEmpty ? "" : " (\(repairs.count) repaired)"
             return CommandResult(ok: true, message: "Imported \(url.lastPathComponent)\(repaired)")
         }
     }

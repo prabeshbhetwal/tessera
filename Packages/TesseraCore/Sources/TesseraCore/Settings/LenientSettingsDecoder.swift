@@ -23,7 +23,14 @@ enum LenientSettingsDecoder {
         let decoder = JSONDecoder()
         if let settings = try? decoder.decode(TesseraSettings.self, from: data) { return (settings, []) }
         guard var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw unreadable }
-        let defaults = try jsonObject(TesseraSettings.defaults)
+        let baseline = TesseraSettings.defaults
+        var defaults = try jsonObject(baseline)
+        // Their nil persisted values have effective defaults but are omitted by the encoder.
+        defaults["settingsWindowOnTop"] = baseline.keepsSettingsOnTop
+        if var ring = defaults["ring"] as? [String: Any] {
+            ring["selectionMotion"] = baseline.ring.selectionMotionEnabled
+            defaults["ring"] = ring
+        }
         let templates = try elementTemplates()
         var repairs: [String] = []
         // Each pass repairs one value. Progress is the JSON changing, not the failing path moving: two adjacent bad

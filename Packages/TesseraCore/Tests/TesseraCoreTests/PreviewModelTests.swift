@@ -90,6 +90,15 @@ import Testing
         #expect(bottom == "756 × 1047 · col 1 · bottom")
     }
 
+    @Test func portraitPreviewNamesRowsWithoutBands() {
+        let frame = CGRect(x: 0, y: 0, width: 756, height: 1047)
+        let selection = Selection.span(display: display, span: ColumnSpan(columns: 1...2, band: .top))
+        let input = PreviewInput(target: frame, current: nil, neighbours: [], selection: selection,
+                                 reduceMotion: false, portrait: true)
+        #expect(PreviewModel.layers(input, settings: PreviewSettings()).label == "756 × 1047 · rows 2–3")
+        #expect(PreviewModel.layers(input, settings: PreviewSettings(), hint: true).label == "Rows 2–3 · click to add rows")
+    }
+
     @Test func testPointingHintReplacesSpanLabelOnly() {
         let frame = CGRect(x: 0, y: 0, width: 756, height: 1047)
         let one = Selection.span(display: display, span: ColumnSpan(columns: 1...1, band: .full))

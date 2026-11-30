@@ -28,7 +28,6 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     /// Opens Settings, optionally on a specific pane (the menu's "Shortcuts…" item passes `.shortcuts`).
     func showSettings(pane: SettingsPane? = nil) {
-        // Every route to Settings (menu, reopen, hotkey, CLI, Shortcuts) lands here: finish setup first.
         guard Permissions.isAccessibilityTrusted else {
             showOnboarding(startStep: OnboardingView.accessibilityStep)
             return
@@ -36,10 +35,15 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         if let pane { navigation.pane = pane }
         let window = settingsWindow ?? makeSettingsWindow()
         settingsWindow = window
+        updateSettingsWindowLevel()
         if !window.isVisible { fitSettingsWindow(window) }
-        (window.contentViewController as? NSHostingController<SettingsView>)?.rootView =
-            SettingsView(model: model, navigation: navigation, displays: displays)
         present(window)
+    }
+
+    func updateSettingsWindowLevel() {
+        guard let window = settingsWindow else { return }
+        let level: NSWindow.Level = model.settings.keepsSettingsOnTop ? .floating : .normal
+        if window.level != level { window.level = level }
     }
 
     /// Closes Settings, e.g. when Accessibility is revoked and setup has to be finished again.
@@ -75,12 +79,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         // stays for the Window menu and VoiceOver; the sidebar's foot shows the app's name instead.
         window.toolbarStyle = .unifiedCompact
         window.titleVisibility = .hidden
-        // Content runs under the title bar, so the sidebar's look reaches the top edge and the window buttons sit on
-        // it, as in System Settings. SwiftUI keeps the list and the form below the toolbar (safe area).
-        window.styleMask.insert(.fullSizeContentView)
-        window.titlebarAppearsTransparent = true
-        // The window has one size and never goes full screen, so the zoom button would do nothing: leave close and
-        // minimise only, which also keeps the buttons within the icon rail.
+        // A fixed-size window has no zoom action.
         window.standardWindowButton(.zoomButton)?.isHidden = true
         window.collectionBehavior.insert(.fullScreenNone)
         window.center()
@@ -89,13 +88,13 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         return window
     }
 
-    /// The window’s one size for the screen it is on: 1100 × 720 points, smaller only when the screen is.
+    /// Fit the Settings window's preferred size to the screen it is on.
     /// Re-applied on every open, so a frame saved by an older build or on another display can't stick.
     private func fitSettingsWindow(_ window: NSWindow) {
         let screen = window.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = NSSize(width: min(SettingsView.width, visible.width - 40),
-                          height: min(SettingsView.height, visible.height - 60))
+        let size = NSSize(width: min(SettingsView.width, max(1, visible.width - 40)),
+                          height: min(SettingsView.height, max(1, visible.height - 60)))
         window.contentMinSize = size
         window.contentMaxSize = size
         if window.contentRect(forFrameRect: window.frame).size != size {
@@ -126,8 +125,6 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         if !window.isVisible, window.frameAutosaveName.isEmpty { window.center() }
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        // Activation is cooperative on macOS 14+ (`.activateIgnoringOtherApps` no longer has any effect), so
-        // `orderFrontRegardless` above is what keeps the window from opening behind other apps.
         NSApp.activate()
     }
 

@@ -15,16 +15,13 @@ final class SocketServer {
 
     private let url: URL?
     private var source: (any DispatchSourceRead)?
-    /// Device and inode of the socket file this instance bound, so `stop()` never removes a successor's socket.
-    private var boundFile: (dev: dev_t, ino: ino_t)?
+    private var boundFile: stat?
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "socket")
     private nonisolated static let acceptQueue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.socket")
     private nonisolated static let connectionQueue = DispatchQueue(
         label: "com.prabeshbhetwal.Tessera.socket.connection", qos: .userInitiated, attributes: .concurrent)
-    private nonisolated static let maxRequestBytes = 64 * 1024
     private nonisolated static let maxConnections = 8
-    private nonisolated static let readDeadline: TimeInterval = 5
-    private nonisolated static let inFlight = OSAllocatedUnfairLock(initialState: 0)
+    private let inFlight = OSAllocatedUnfairLock(initialState: 0)
 
     init(url: URL? = SocketServer.defaultURL) {
         self.url = url
@@ -36,16 +33,13 @@ final class SocketServer {
             Self.log.fault("no Application Support directory; CLI socket disabled")
             return
         }
-        let fd: Int32
         do {
-            fd = try Self.listen(at: url)
+            let (fd, file) = try Self.listen(at: url)
+            boundFile = file
+            source = Self.makeAcceptSource(fd, inFlight: inFlight)
         } catch {
-            Self.log.error("CLI socket failed: \(error.localizedDescription, privacy: .public)")
-            return
+            Self.log.error("CLI socket failed: \(error.localizedDescription, privacy: .private)")
         }
-        var info = stat()
-        boundFile = lstat(url.path, &info) == 0 ? (info.st_dev, info.st_ino) : nil
-        source = Self.makeAcceptSource(fd)
     }
 
     func stop() {
@@ -53,171 +47,191 @@ final class SocketServer {
         guard let source else { return }
         source.cancel()
         self.source = nil
-        // Unlink only the file this instance bound; a successor may have replaced it since.
-        var info = stat()
-        if let url, let boundFile, lstat(url.path, &info) == 0,
-           info.st_dev == boundFile.dev, info.st_ino == boundFile.ino {
-            unlink(url.path)
+        if let url, let boundFile {
+            try? Self.withSocketDirectory(url) { _ = Self.unlinkOwnedSocket(at: url.path, matching: boundFile) }
         }
         boundFile = nil
     }
 
     // MARK: - Listening
 
-    private nonisolated static func listen(at url: URL) throws -> Int32 {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let path = url.path
-        guard !hasLiveListener(at: path) else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EADDRINUSE),
-                          userInfo: [NSLocalizedDescriptionKey: "another process is already listening at \(path)"])
+    private nonisolated static func listen(at url: URL) throws -> (Int32, stat) {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        return try withSocketDirectory(url) {
+            try listenLocked(at: url.path)
         }
-        unlink(path) // stale socket from a previous run; ENOENT is fine
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw posixError("socket") }
-        guard let bound = withUnixAddress(path, { bind(fd, $0, $1) }) else {
-            close(fd)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENAMETOOLONG),
-                          userInfo: [NSLocalizedDescriptionKey: "socket path too long: \(path)"])
-        }
-        guard bound == 0 else {
-            let error = posixError("bind")
-            close(fd)
-            throw error
-        }
-        // Owner-only before anyone can connect (listen hasn't been called yet).
-        guard chmod(path, 0o600) == 0, Darwin.listen(fd, 16) == 0,
-              fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0 else {
-            let error = posixError("chmod/listen")
-            close(fd)
-            unlink(path)
-            throw error
-        }
-        return fd
     }
 
-    /// True when something accepts a connection at `path`; a stale socket file refuses.
-    private nonisolated static func hasLiveListener(at path: String) -> Bool {
+    /// Serialise endpoint changes between copies of Tessera. Require an owned directory with no group or other write bits.
+    private nonisolated static func withSocketDirectory<T>(_ url: URL, _ action: () throws -> T) throws -> T {
+        let directory = url.deletingLastPathComponent().path
+        let fd = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw posixError("open socket directory") }
+        defer { close(fd) }
+        var file = stat()
+        guard fstat(fd, &file) == 0 else { throw posixError("inspect socket directory") }
+        guard file.st_uid == geteuid(), file.st_mode & 0o022 == 0 else {
+            throw posixError("socket directory owner or permissions", EACCES)
+        }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw posixError("lock socket directory") }
+        return try action()
+    }
+
+    private nonisolated static func listenLocked(at path: String) throws -> (Int32, stat) {
+        try clearStaleSocket(at: path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw posixError("socket") }
+        var listening = false
+        defer { if !listening { close(fd) } }
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+            throw posixError("configure socket")
+        }
+        guard let bound = withUnixAddress(path, { bind(fd, $0, $1) }) else {
+            throw posixError("socket path", ENAMETOOLONG)
+        }
+        guard bound == 0 else { throw posixError("bind") }
+        var file = stat()
+        guard lstat(path, &file) == 0 else { throw posixError("inspect bound socket") }
+        guard isOwnedSocket(file) else { throw posixError("bound socket ownership", EACCES) }
+        // Owner-only before anyone can connect (listen hasn't been called yet).
+        guard fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) == 0, Darwin.listen(fd, 16) == 0 else {
+            let error = posixError("chmod/listen")
+            _ = unlinkOwnedSocket(at: path, matching: file)
+            throw error
+        }
+        listening = true
+        return (fd, file)
+    }
+
+    private nonisolated static func clearStaleSocket(at path: String) throws {
+        var file = stat()
+        guard lstat(path, &file) == 0 else {
+            if errno == ENOENT { return }
+            throw posixError("inspect existing socket path")
+        }
+        guard isOwnedSocket(file) else { throw posixError("existing socket path is occupied", EEXIST) }
         let probe = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard probe >= 0 else { return false }
+        guard probe >= 0 else { throw posixError("open socket probe") }
         defer { close(probe) }
-        return withUnixAddress(path) { connect(probe, $0, $1) } == 0
+        guard fcntl(probe, F_SETFL, O_NONBLOCK) == 0 else { throw posixError("configure socket probe") }
+        guard let connected = withUnixAddress(path, { connect(probe, $0, $1) }) else {
+            throw posixError("socket path", ENAMETOOLONG)
+        }
+        guard connected == -1, errno == ECONNREFUSED, unlinkOwnedSocket(at: path, matching: file) else {
+            throw posixError("existing socket may be in use", EADDRINUSE)
+        }
+    }
+
+    private nonisolated static func isOwnedSocket(_ file: stat) -> Bool {
+        file.st_uid == geteuid() && file.st_mode & mode_t(S_IFMT) == mode_t(S_IFSOCK)
+    }
+
+    private nonisolated static func unlinkOwnedSocket(at path: String, matching original: stat) -> Bool {
+        var current = stat()
+        return lstat(path, &current) == 0 && isOwnedSocket(current)
+            && current.st_dev == original.st_dev && current.st_ino == original.st_ino && unlink(path) == 0
     }
 
     /// Nonisolated on purpose: handlers formed in a @MainActor method inherit main-actor
     /// isolation and trap when Dispatch runs them on `acceptQueue`.
-    private nonisolated static func makeAcceptSource(_ fd: Int32) -> any DispatchSourceRead {
+    private nonisolated static func makeAcceptSource(_ fd: Int32, inFlight: OSAllocatedUnfairLock<Int>) -> any DispatchSourceRead {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: acceptQueue)
-        source.setEventHandler { acceptPending(on: fd) }
+        source.setEventHandler { acceptPending(on: fd, inFlight: inFlight) }
         source.setCancelHandler { close(fd) }
         source.resume()
         return source
     }
 
-    private nonisolated static func acceptPending(on listener: Int32) {
-        while true {
+    private nonisolated static func acceptPending(on listener: Int32, inFlight: OSAllocatedUnfairLock<Int>) {
+        // Yield the accept queue between batches so a sustained stream also lets cancellation run.
+        for _ in 0..<16 {
             let client = accept(listener, nil, nil)
             guard client >= 0 else { return } // EAGAIN: drained
-            // Bounded: each connection holds a worker until it is answered, so refuse extras outright.
+            guard fcntl(client, F_SETFD, FD_CLOEXEC) == 0, peerIsCurrentUser(client) else {
+                close(client)
+                continue
+            }
             let admitted = inFlight.withLock { count in
                 guard count < maxConnections else { return false }
                 count += 1
                 return true
             }
             guard admitted else {
-                // No slot was taken, so none is freed. A short line fits the socket buffer, so this never blocks.
-                writeLine(.failure("Tessera is busy. Try again."), to: client)
+                writeResult(.failure("Tessera is busy. Try again."), to: client, until: .now + .milliseconds(1))
                 close(client)
                 continue
             }
-            // BSD accept() inherits O_NONBLOCK; requests are read blocking with a timeout.
-            _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
-            connectionQueue.async { handle(client) }
+            let deadline = ContinuousClock.now + .seconds(5)
+            connectionQueue.async { handle(client, inFlight: inFlight, deadline: deadline) }
         }
     }
 
     // MARK: - One connection
 
-    /// Closes an admitted connection and frees its slot.
-    private nonisolated static func finish(_ fd: Int32) {
-        close(fd)
-        inFlight.withLock { $0 -= 1 }
-    }
-
-    private nonisolated static func handle(_ fd: Int32) {
-        guard peerIsCurrentUser(fd) else {
-            finish(fd)
-            return
-        }
-        var noSigPipe: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-
-        guard let line = readLine(fd, deadline: Date(timeIntervalSinceNow: readDeadline)) else {
-            reply(.failure("Empty, incomplete or oversized request."), to: fd)
+    private nonisolated static func handle(_ fd: Int32, inFlight: OSAllocatedUnfairLock<Int>,
+                                           deadline: ContinuousClock.Instant) {
+        guard case let .line(line) = SocketLine.read(from: fd, limit: SocketLine.requestLimit, until: deadline) else {
+            reply(.failure("Empty, incomplete or oversized request."), to: fd, inFlight: inFlight)
             return
         }
         guard let command = try? JSONDecoder().decode(Command.self, from: line) else {
-            reply(.failure("Invalid request: not a Tessera command."), to: fd)
+            reply(.failure("Invalid request: not a Tessera command."), to: fd, inFlight: inFlight)
             return
         }
+        let startDeadline = ContinuousClock.now + .seconds(5)
+        let notStarted = OSAllocatedUnfairLock(initialState: true)
+        let expired = CommandResult.failure("Tessera was busy and didn't start the command. Try again.")
+        let expiry = Task.detached {
+            do { try await Task.sleep(until: startDeadline, clock: .continuous) }
+            catch { return }
+            guard claim(notStarted) else { return }
+            connectionQueue.async { reply(expired, to: fd, inFlight: inFlight) }
+        }
         Task { @MainActor in
-            let result = await CommandBridge.execute(command)
-            connectionQueue.async { reply(result, to: fd) }
+            guard claim(notStarted) else { return }
+            expiry.cancel()
+            let result = ContinuousClock.now < startDeadline
+                ? await CommandBridge.execute(command)
+                : expired
+            connectionQueue.async { reply(result, to: fd, inFlight: inFlight) }
+        }
+    }
+
+    /// The deadline task and the executor contend for ownership of this connection.
+    private nonisolated static func claim(_ available: OSAllocatedUnfairLock<Bool>) -> Bool {
+        available.withLock { value in
+            defer { value = false }
+            return value
         }
     }
 
     private nonisolated static func peerIsCurrentUser(_ fd: Int32) -> Bool {
         var uid: uid_t = 0
         var gid: gid_t = 0
-        return getpeereid(fd, &uid, &gid) == 0 && uid == getuid()
+        return getpeereid(fd, &uid, &gid) == 0 && uid == geteuid()
     }
 
-    /// Bytes up to the first newline (or EOF), at most `maxRequestBytes`, all arriving before `deadline`.
-    private nonisolated static func readLine(_ fd: Int32, deadline: Date) -> Data? {
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while data.count <= maxRequestBytes {
-            // Shrink the per-read timeout to what is left, so a slow trickle cannot outlast the deadline.
-            let remaining = deadline.timeIntervalSinceNow
-            guard remaining > 0 else { return nil }
-            let micros = Int(remaining * 1_000_000)
-            var timeout = timeval(tv_sec: micros / 1_000_000, tv_usec: Int32(max(micros % 1_000_000, 1)))
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-            if n < 0, errno == EINTR { continue }
-            guard n >= 0 else { return nil }
-            guard n > 0 else { break }
-            data.append(contentsOf: buffer[0..<n])
-            if let newline = data.firstIndex(of: UInt8(ascii: "\n")) {
-                guard newline <= maxRequestBytes else { return nil }
-                return data[data.startIndex..<newline]
-            }
+    private nonisolated static func reply(_ result: CommandResult, to fd: Int32, inFlight: OSAllocatedUnfairLock<Int>) {
+        defer {
+            close(fd)
+            inFlight.withLock { $0 -= 1 }
         }
-        return data.isEmpty || data.count > maxRequestBytes ? nil : data
+        writeResult(result, to: fd, until: .now + .seconds(5))
     }
 
-    private nonisolated static func reply(_ result: CommandResult, to fd: Int32) {
-        defer { finish(fd) }
-        writeLine(result, to: fd)
-    }
-
-    /// `result` as one JSON line; best effort, the caller closes `fd`.
-    private nonisolated static func writeLine(_ result: CommandResult, to fd: Int32) {
+    private nonisolated static func writeResult(_ result: CommandResult, to fd: Int32, until deadline: ContinuousClock.Instant) {
         guard var data = try? JSONEncoder().encode(result) else { return }
-        data.append(UInt8(ascii: "\n"))
-        data.withUnsafeBytes { raw in
-            var offset = 0
-            while offset < raw.count {
-                // MSG_NOSIGNAL as well as SO_NOSIGPIPE: setting the option fails on a peer that already hung up.
-                let n = send(fd, raw.baseAddress?.advanced(by: offset), raw.count - offset, MSG_NOSIGNAL)
-                if n < 0, errno == EINTR { continue }
-                guard n > 0 else { return }
-                offset += n
-            }
+        if data.count > SocketLine.responseLimit {
+            guard let failure = try? JSONEncoder().encode(CommandResult.failure("Tessera’s response was too large.")) else { return }
+            data = failure
         }
+        data.append(UInt8(ascii: "\n"))
+        _ = SocketLine.write(data, to: fd, until: deadline)
     }
 
-    private nonisolated static func posixError(_ what: String) -> NSError {
-        NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "\(what): \(String(cString: strerror(errno)))"])
+    private nonisolated static func posixError(_ what: String, _ code: Int32 = errno) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSLocalizedDescriptionKey: "\(what): \(String(cString: strerror(code)))"])
     }
 }
 

@@ -8,14 +8,27 @@ extension WindowService {
     /// `excluding` (excluded after the move) are left alone. A step whose windows are all gone is dropped and the one
     /// before it tried; a step every live window refused is put back, so the next ⌃⌥Z can try again; a step held only
     /// by excluded apps is dropped and undo stops there, never reaching back to an older, unrelated step.
-    func undoLast(excluding: Set<String> = []) -> UndoOutcome {
+    func undoLast(excluding: Set<String> = [], expectedMarker: Int? = nil) -> UndoOutcome {
         lastUndoneFrames = []
+        if let expectedMarker {
+            let previousOrder = undo.lastOrder
+            guard undo.marker == expectedMarker, previousOrder >= 0,
+                  !inFlight.values.contains(where: { $0.order >= previousOrder }),
+                  !batchOrders.values.contains(where: { $0 >= previousOrder }) else { return .nothing }
+        }
         var unfinished = takeUnfinishedMoves()
         while let step = unfinished ?? undo.popStep() {
             unfinished = nil
             if let outcome = restore(step.moves, order: step.order, excluding: excluding) { return outcome }
+            if expectedMarker != nil { return .nothing }
         }
         return .nothing
+    }
+
+    /// The outcome and display frames must belong to the same actor operation.
+    func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?) -> (outcome: UndoOutcome, frames: [CGRect]) {
+        let outcome = undoLast(excluding: excluding, expectedMarker: expectedMarker)
+        return (outcome, lastUndoneFrames)
     }
 
     /// The latest command when it hasn't finished: a move still gliding, or a batch (a Tile) with moves still under way

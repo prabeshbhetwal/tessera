@@ -25,19 +25,20 @@ struct PaneHeader: View {
     let pane: SettingsPane
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            PaneIcon(pane: pane, size: 40)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 12) {
+            PaneIcon(pane: pane, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(pane.title).font(.title2.weight(.semibold))
                 Text(pane.blurb)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 4)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) { Divider().padding(.horizontal, 20) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

@@ -10,6 +10,7 @@ import FoundationModels
 /// Mac. Elsewhere it does nothing and the local `SettingsSearch` results stand alone.
 enum SettingsAssistant {
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-search")
+    private static let byID = Dictionary(SettingsCatalog.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
     static var isAvailable: Bool {
         #if canImport(FoundationModels)
@@ -28,16 +29,16 @@ enum SettingsAssistant {
     static func suggest(for query: String) async -> [SettingsEntry] {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
-            let byID = Dictionary(SettingsCatalog.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let session = LanguageModelSession(instructions: instructions)
             do {
                 let reply = try await session.respond(to: "Search: \(query)", generating: SettingPicks.self)
                 // The model can only point at real settings: anything not in the catalog is dropped.
-                return Array(reply.content.ids.compactMap { byID[$0] }.prefix(3))
+                var seen: Set<String> = []
+                return Array(reply.content.ids.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }.prefix(3))
             } catch is CancellationError {
                 return []
             } catch {
-                log.error("On-device settings search failed: \(error.localizedDescription, privacy: .public)")
+                log.error("On-device settings search failed: \(error.localizedDescription, privacy: .private)")
                 return []
             }
         }

@@ -26,6 +26,9 @@ final class PreviewLayer {
     private static let imageFade = 0.15
 
     init() {
+        dim.name = "neighbour-dimming"
+        fromOutline.name = "current-window-outline"
+        fill.name = "destination-fill"
         for layer in [dim, fromOutlineHalo, fromOutline, fill, image, border, pill] as [CALayer] {
             root.addSublayer(layer)
         }
@@ -68,27 +71,31 @@ final class PreviewLayer {
     }
 
     func clear() {
+        guard !root.isHidden else { return }
         root.isHidden = true
         hasFrame = false
         image.contents = nil
     }
 
-    /// `offset` is the panel origin in global AppKit coordinates; every rect in `layers` is global.
+    /// `panelFrame` and all rectangles in `layers` are in global AppKit coordinates.
     /// `theme` supplies every colour: preview, label pill and text, outline and dimming.
     func render(
-        _ layers: PreviewLayers, image picture: CGImage?, offset: CGPoint,
-        style: PreviewSettings, theme: Theme, animate: Bool
+        _ layers: PreviewLayers, image picture: CGImage?, on panelFrame: CGRect,
+        style: PreviewSettings, theme: Theme, reduceMotion: Bool = false
     ) {
+        let showsTarget = panelFrame.intersects(layers.frame)
+        let neighbours = layers.dimRects.filter { panelFrame.intersects($0) }
+        let current = layers.fromOutline.flatMap { panelFrame.intersects($0) ? $0 : nil }
+        guard showsTarget || current != nil || !neighbours.isEmpty else { return clear() }
         root.isHidden = false
-        func local(_ r: CGRect) -> CGRect { r.offsetBy(dx: -offset.x, dy: -offset.y) }
-        let accent = HexColor.cgColor(theme.previewHex)
+        func local(_ r: CGRect) -> CGRect { r.offsetBy(dx: -panelFrame.minX, dy: -panelFrame.minY) }
 
         let dimPath = CGMutablePath()
-        for r in layers.dimRects { dimPath.addRect(local(r)) }
+        for r in neighbours { dimPath.addRect(local(r)) }
         dim.path = dimPath
         dim.fillColor = HexColor.cgColor(theme.dimHex)
         dim.opacity = Float(style.dimStrength)
-        let outline = layers.fromOutline.map {
+        let outline = current.map {
             CGPath(roundedRect: local($0), cornerWidth: Self.windowCornerRadius, cornerHeight: Self.windowCornerRadius, transform: nil)
         }
         fromOutline.path = outline
@@ -96,6 +103,16 @@ final class PreviewLayer {
         fromOutline.strokeColor = HexColor.cgColor(theme.outlineHex, alpha: 0.9)
         // A light outline gets a dark halo and a dark one a light halo, so it reads on any wallpaper.
         fromOutlineHalo.strokeColor = CGColor(gray: HexColor.isLight(theme.outlineHex) ? 0 : 1, alpha: 0.35)
+
+        for layer in [fill, image, border] { layer.isHidden = !showsTarget }
+        guard showsTarget else {
+            image.contents = nil
+            pill.isHidden = true
+            hasFrame = false
+            return
+        }
+        let accent = HexColor.cgColor(theme.previewHex)
+        let animate = layers.animate && !reduceMotion
         pill.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: 0.82)
         text.foregroundColor = HexColor.cgColor(theme.labelTextHex)
 
@@ -158,22 +175,29 @@ final class PreviewLayer {
     /// Sets the model frame, then springs from the current on-screen (presentation) value so
     /// retargeting mid-flight stays continuous.
     private func place(_ layer: CALayer, _ frame: CGRect, _ response: Double?) {
-        let fromPosition = layer.presentation()?.position ?? layer.position
-        let fromBounds = layer.presentation()?.bounds ?? layer.bounds
-        layer.bounds = CGRect(origin: .zero, size: frame.size)
-        layer.position = CGPoint(x: frame.midX, y: frame.midY)
-        guard let response, fromPosition != layer.position || fromBounds != layer.bounds else {
-            if response == nil { layer.removeAllAnimations() }
+        let position = CGPoint(x: frame.midX, y: frame.midY)
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        guard let response else {
+            layer.removeAnimation(forKey: "position")
+            layer.removeAnimation(forKey: "bounds")
+            layer.position = position
+            layer.bounds = bounds
             return
         }
-        layer.add(
-            Self.spring("position", from: NSValue(point: fromPosition), to: NSValue(point: layer.position), response),
-            forKey: "position"
-        )
-        layer.add(
-            Self.spring("bounds", from: NSValue(rect: fromBounds), to: NSValue(rect: layer.bounds), response),
-            forKey: "bounds"
-        )
+        guard position != layer.position || bounds != layer.bounds else { return }
+        let presentation = layer.presentation()
+        if position != layer.position {
+            let fromPosition = presentation?.position ?? layer.position
+            layer.position = position
+            layer.add(Self.spring("position", from: NSValue(point: fromPosition), to: NSValue(point: position), response),
+                      forKey: "position")
+        }
+        if bounds != layer.bounds {
+            let fromBounds = presentation?.bounds ?? layer.bounds
+            layer.bounds = bounds
+            layer.add(Self.spring("bounds", from: NSValue(rect: fromBounds), to: NSValue(rect: bounds), response),
+                      forKey: "bounds")
+        }
     }
 
     private static func spring(_ keyPath: String, from: NSValue, to: NSValue, _ response: Double) -> CASpringAnimation {

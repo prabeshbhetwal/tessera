@@ -1,7 +1,7 @@
 import SwiftUI
 import TesseraCore
 
-/// Every speed in one place: how windows glide after a snap and how the preview morphs between selections.
+/// Ring feedback, window movement after a snap, and preview transitions.
 struct MotionPane: View {
     @Bindable var model: SettingsModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,8 +13,15 @@ struct MotionPane: View {
         Form {
             if reduceMotion {
                 Section {
-                    Callout(.info, "Reduce Motion is on in System Settings, so windows and the preview jump. These settings apply when it’s off.")
+                    Callout(.info, "Reduce Motion is on in System Settings. The Ring, window previews and snapped windows change position immediately.")
                 }
+            }
+
+            Section {
+                Toggle("Animate Ring selection", isOn: $model.settings.ring.selectionMotionEnabled)
+                    .settingAnchor("Animate Ring selection")
+            } header: {
+                InfoHeader("Ring selection", info: "A marker follows your direction around the Ring and neighbouring layouts lift briefly. Reduce Motion uses a stationary marker.")
             }
 
             Section {
@@ -30,23 +37,26 @@ struct MotionPane: View {
                           step: 0.01, format: { $0 == 0 ? "Instant" : String(format: "%.2f s", $0) })
                 if SnapSpeed(seconds: seconds) == nil { Caption("Custom speed. Pick a preset to go back to a set speed.") }
             } header: {
-                InfoHeader("Snap speed", info: "Used by the ring and shortcuts alike.")
+                InfoHeader("Snap speed", info: "How long a window takes to glide into place, for the ring and shortcuts alike. Instant jumps straight there.")
             }
 
             Section {
-                Toggle("Animate the ring and preview", isOn: p.morph).settingAnchor("Animate the preview between selections")
+                Toggle("Animate the preview between selections", isOn: p.morph).settingAnchor("Animate the preview between selections")
                 SliderRow(title: "Spring response", value: p.springResponse, range: 0...0.4, step: 0.01, format: SliderRow.seconds)
                     .disabled(!s.morph)
                 if !s.morph { Caption("Turn on the morph to adjust it.") }
             } header: {
-                InfoHeader("Preview morph", info: "The preview glides between selections, and the ring and shortcut confirmations fade in. Lower Spring response is snappier; 0 turns the animation off.")
+                InfoHeader("Preview morph", info: "The preview glides between selections. Lower Spring response is snappier; 0 turns the animation off.")
             }
 
             ResetSection {
-                let theme = model.settings.selectedTheme.preview
-                model.settings.snapSeconds = TesseraSettings.defaults.snapSeconds
-                model.settings.preview.morph = theme.morph
-                model.settings.preview.springResponse = theme.springResponse
+                var next = model.settings
+                next.ring.selectionMotion = nil
+                next.snapSeconds = TesseraSettings.defaults.snapSeconds
+                let theme = next.selectedTheme.preview
+                next.preview.morph = theme.morph
+                next.preview.springResponse = theme.springResponse
+                model.settings = next
             }
         }
         .formStyle(.grouped)

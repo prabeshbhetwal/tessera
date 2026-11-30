@@ -1,0 +1,114 @@
+import SwiftUI
+import TesseraCore
+
+/// A miniature desktop using the same layout geometry and preview decisions as the live overlay.
+struct OverlaySample: View {
+    let theme: Theme
+    let action: WindowAction
+
+    var body: some View {
+        desktop.aspectRatio(1512.0 / 949, contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Example desktop, \(action.displayName)")
+    }
+
+    private var desktop: some View {
+        GeometryReader { proxy in
+            let display = Self.display
+            let current = CGRect(x: 80, y: 100, width: 640, height: 460)
+            let goal = GridGeometry.frame(for: action, display: display, current: current)
+            // Keep a neighbouring window under every layout so toggling dimming always has a visible example.
+            let nearby = CGRect(x: goal.midX < display.frame.midX ? 16 : 760, y: 30, width: 735, height: 870)
+            let style = theme.preview
+            let example = PreviewModel.layers(
+                PreviewInput(target: goal, current: current, neighbours: [nearby],
+                             selection: .wedge(index: 2, action: action), reduceMotion: true),
+                settings: style)
+            let sx = proxy.size.width / display.frame.width
+            let sy = proxy.size.height / display.frame.height
+            let scale = min(sx, sy)
+            let target = scaled(goal, sx: sx, sy: sy)
+            let neighbour = scaled(nearby, sx: sx, sy: sy)
+            let colour = Color(hex: theme.previewHex)
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(LinearGradient(colors: [Color(nsColor: .windowBackgroundColor),
+                    Color(nsColor: .underPageBackgroundColor)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(.quaternary)
+                    .overlay {
+                        if !example.dimRects.isEmpty {
+                            RoundedRectangle(cornerRadius: 5).fill(Color(hex: theme.dimHex).opacity(style.dimStrength))
+                        }
+                    }
+                    .frame(width: neighbour.width, height: neighbour.height)
+                    .position(x: neighbour.midX, y: neighbour.midY)
+                if let outline = example.fromOutline {
+                    let frame = scaled(outline, sx: sx, sy: sy)
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(Color(hex: theme.outlineHex), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .shadow(color: .black.opacity(0.4), radius: 1)
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+                let shape = RoundedRectangle(cornerRadius: (style.useWindowCornerRadius ? 10 : style.cornerRadius) * scale)
+                shape.fill(colour.opacity(style.opacity))
+                    .overlay {
+                        switch style.style {
+                        case .snapshot: MockWindow().padding(5)
+                        case .appIcon: Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit().padding(6).frame(maxWidth: 40)
+                        case .tint: EmptyView()
+                        }
+                    }
+                    .overlay { shape.strokeBorder(colour, lineWidth: style.borderWidth * scale) }
+                    .overlay(alignment: style.labelPosition == .bottom ? .bottom : .center) {
+                        if let label = example.label {
+                            Text(label)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .foregroundStyle(Color(hex: theme.labelTextHex))
+                                .padding(.horizontal, 4).padding(.vertical, 2)
+                                .background(Color(hex: theme.labelHex), in: Capsule())
+                                .padding(2)
+                        }
+                    }
+                    .frame(width: target.width, height: target.height)
+                    .position(x: target.midX, y: target.midY)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5) }
+    }
+
+    private static let display = DisplayContext(
+        id: DisplayID(vendor: 0, model: 0, serial: 0, uuid: nil),
+        visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 949),
+        range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
+        profile: DisplayProfile(columns: 2))
+
+    private func scaled(_ rect: CGRect, sx: CGFloat, sy: CGFloat) -> CGRect {
+        CGRect(x: rect.minX * sx, y: (Self.display.frame.height - rect.maxY) * sy,
+               width: rect.width * sx, height: rect.height * sy)
+    }
+}
+
+extension RingSettings {
+    var sampleAction: WindowAction { wedges.indices.contains(2) ? wedges[2] : .rightHalf }
+}
+
+/// Stand-in for a window snapshot in the sample: title bar with traffic lights over a body.
+private struct MockWindow: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0).frame(width: 6, height: 6) }
+                Spacer()
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 14)
+            .background(.quaternary)
+            Rectangle().fill(.background)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+    }
+}

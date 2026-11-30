@@ -26,14 +26,18 @@ struct GeneralPane: View {
                 if loginNeedsApproval {
                     Callout(.warning, "Approve Tessera in System Settings › General › Login Items.") { loginItemsButton }
                 }
-                AppearancePicker(selection: $model.settings.appearance)
-                    .settingAnchor("Appearance")
+            } header: {
+                Text("Startup")
+            }
+
+            Section {
+                Toggle("Keep Settings on top", isOn: $model.settings.keepsSettingsOnTop)
+                    .settingAnchor("Keep Settings on top")
                 Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
                     .disabled(!SettingsAssistant.isAvailable)
                     .settingAnchor("Apple Intelligence search")
             } header: {
-                InfoHeader("App", info: "Light or dark changes Tessera’s own windows; the ring’s colours are in Appearance. "
-                    + "Apple Intelligence lets Settings search understand a whole sentence. It runs on your Mac, and nothing leaves it.")
+                InfoHeader("Settings window", info: "Keep Settings above ordinary windows while you work. Apple Intelligence lets you search Settings in a sentence using the on-device model.")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if !SettingsAssistant.isAvailable {
@@ -61,7 +65,7 @@ struct GeneralPane: View {
                 }
                 .disabled(!model.settings.showMenuBarIcon)
                 .settingAnchor("Icon")
-                Toggle("Show each item’s shortcut", isOn: $model.settings.menuBarItems.shortcutKeys).settingAnchor("Show each item’s shortcut")
+                Toggle("Show each item’s shortcut", isOn: $model.settings.menuBarItems.shortcutKeys).settingAnchor("Show each item's shortcut")
                     .disabled(!model.settings.showMenuBarIcon)
             } header: {
                 Text("Menu bar")
@@ -86,37 +90,14 @@ struct GeneralPane: View {
             }
             .disabled(!model.settings.showMenuBarIcon)
 
-            Section {
-                Toggle("Show messages", isOn: $model.settings.showHUD).settingAnchor("Show messages")
-                Group {
-                    Picker("Position", selection: $model.settings.hudPosition) {
-                        ForEach(HUDPosition.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .settingAnchor("Position")
-                    SliderRow(title: "Stays for", value: $model.settings.hudSeconds, range: 0.5...5, step: 0.1,
-                              format: { String(format: "%.1f s", $0) })
-                }
-                .disabled(!model.settings.showHUD)
-            } header: {
-                InfoHeader("Messages", info: "Short notes such as \u{201C}5 columns\u{201D} that confirm what a shortcut did. They appear near the mouse.")
-            }
-
-            HelpSection(model: model)
-
-            AdvancedSection(model: model)
-
             ResetSection {
-                model.settings.showMenuBarIcon = true
-                model.settings.showHUD = true
-                model.settings.hudPosition = .bottom
-                model.settings.hudSeconds = TesseraSettings.defaults.hudSeconds
-                model.settings.menuBarIcon = .tiles
-                model.settings.menuBarItems = MenuBarItems()
-                model.settings.appearance = .system
-                model.settings.searchUsesAppleIntelligence = TesseraSettings.defaults.searchUsesAppleIntelligence
-                model.settings.help.autoShow = true
-                model.settings.help.dimScreen = true
+                var next = model.settings
+                next.settingsWindowOnTop = nil
+                next.showMenuBarIcon = true
+                next.menuBarIcon = .tiles
+                next.menuBarItems = MenuBarItems()
+                next.searchUsesAppleIntelligence = TesseraSettings.defaults.searchUsesAppleIntelligence
+                model.settings = next
                 if model.settings.launchAtLogin { setLaunchAtLogin(false) }
             }
         }
@@ -125,7 +106,7 @@ struct GeneralPane: View {
             // The system owns the truth: the user may have removed Tessera from Login Items.
             let status = SMAppService.mainApp.status
             loginNeedsApproval = status == .requiresApproval
-            if status == .enabled || status == .notRegistered { model.settings.launchAtLogin = status == .enabled }
+            model.settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin, status: status)
         }
     }
 

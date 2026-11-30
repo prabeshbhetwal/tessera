@@ -1,6 +1,12 @@
-public enum SettingsError: Error, Equatable, Sendable {
+import Foundation
+
+public enum SettingsError: LocalizedError, Equatable, Sendable {
     /// The associated text names the first problem found and is safe to show to the user.
     case invalid(String)
+
+    public var errorDescription: String? {
+        switch self { case .invalid(let message): message }
+    }
 }
 
 /// Structural checks applied to loaded, saved, exported and imported settings (plan C2).
@@ -17,8 +23,15 @@ public enum SettingsValidation {
         func require(_ condition: Bool, _ message: @autoclosure () -> String) throws {
             if !condition { throw SettingsError.invalid(message()) }
         }
-        func nonNegative(_ value: Double, _ what: String) throws {
-            try require(value >= 0 && value.isFinite, "\(what) can’t be negative (found \(value)).")
+        func bounded(_ value: Double, _ range: ClosedRange<Double>, _ what: String) throws {
+            try require(range.contains(value), "\(what) must be between \(range.lowerBound) and \(range.upperBound).")
+        }
+        func preview(_ value: PreviewSettings, prefix: String = "") throws {
+            try fraction(value.opacity, prefix + "Preview fill opacity")
+            try fraction(value.dimStrength, prefix + "Neighbour dim strength")
+            try bounded(value.borderWidth, 0...SettingsGeometryLimits.maxBorderWidth, prefix + "Preview border width")
+            try bounded(value.cornerRadius, 0...SettingsGeometryLimits.maxCornerRadius, prefix + "Preview corner radius")
+            try bounded(value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, prefix + "Preview spring response")
         }
         func spacing(_ value: Double, _ what: String) throws {
             try require(value >= 0 && value <= maxSpacing, "\(what) must be between 0 and \(Int(maxSpacing)) (found \(value)).")
@@ -41,8 +54,9 @@ public enum SettingsValidation {
             c.minColumnWidth > 0 && c.minColumnWidth <= c.idealColumnWidth && c.idealColumnWidth <= c.maxColumnWidth,
             "Column widths must satisfy 0 < minimum <= ideal <= maximum."
         )
-        try require(c.maxColumnWidth.isFinite && c.minRowHeight > 0 && c.minRowHeight.isFinite,
-                    "Column widths and the row height must be finite and positive.")
+        try require(c.maxColumnWidth <= SettingsGeometryLimits.maxColumnWidth &&
+                    c.minRowHeight > 0 && c.minRowHeight <= SettingsGeometryLimits.maxRowHeight,
+                    "Column widths and the row height must be within the supported point limits.")
         try require(
             (1...maxColumns).contains(c.maxColumns),
             "Maximum columns must be between 1 and \(maxColumns) (found \(c.maxColumns))."
@@ -53,21 +67,17 @@ public enum SettingsValidation {
 
         let r = s.ring
         try require(
-            r.deadZone >= 0 && r.deadZone < r.flickDistance && r.flickDistance.isFinite,
+            r.deadZone >= 0 && r.deadZone < r.flickDistance,
             "Dead zone must be at least 0 and smaller than the flick distance."
         )
         try require(r.topBand >= 0 && r.bottomBand >= 0 && r.topBand + r.bottomBand < 1,
                     "Top and bottom bands must each be at least 0 and add up to less than 100%.")
-        try require(r.radius > 0 && r.radius.isFinite && r.thickness > 0 && r.thickness.isFinite,
-                    "Ring radius and thickness must be positive.")
+        try bounded(r.radius, SettingsGeometryLimits.ringRadius, "Ring radius")
+        try bounded(r.thickness, SettingsGeometryLimits.ringThickness, "Ring thickness")
+        try bounded(r.flickDistance, 0...SettingsGeometryLimits.maxPointThreshold, "Point threshold")
         try require(directionsReachable(r), "The point threshold must be outside the ring, or no direction can be picked.")
 
-        let p = s.preview
-        try fraction(p.opacity, "Preview fill opacity")
-        try fraction(p.dimStrength, "Neighbour dim strength")
-        try nonNegative(p.borderWidth, "Preview border width")
-        try nonNegative(p.cornerRadius, "Preview corner radius")
-        try nonNegative(p.springResponse, "Preview spring response")
+        try preview(s.preview)
 
         try require(s.hudSeconds >= 0.3 && s.hudSeconds <= 10, "Messages must stay between 0.3 and 10 seconds.")
 
@@ -99,6 +109,7 @@ public enum SettingsValidation {
         for theme in s.customThemes {
             try require(!theme.name.isEmpty, "Every custom theme needs a name.")
             try fraction(theme.ring.opacity, "Theme \(theme.name)’s ring opacity")
+            try preview(theme.preview, prefix: "Theme ‘\(theme.name)’ ")
         }
 
         let ids = s.hotkeys.map(\.id)

@@ -10,9 +10,25 @@ protocol CommandExecuting: AnyObject {
 @MainActor
 enum CommandBridge {
     static var executor: (any CommandExecuting)?
+    @TaskLocal static var coachEvent: HelpEvent?
 
-    static func execute(_ command: Command, source: CommandSource = .automation) async -> CommandResult {
+    static func execute(_ command: Command, source: CommandSource = .automation,
+                        coachEvent event: HelpEvent? = nil) async -> CommandResult {
+        if source == .hotkey {
+            switch command {
+            case .exportSettings, .importSettings:
+                return .failure("Manage settings files in Settings or through an automation tool.")
+            default: break
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while executor == nil, ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(20)) }
+            catch { return .failure("Command cancelled while Tessera was starting up.") }
+        }
         guard let executor else { return .failure("Tessera is still starting up.") }
-        return await executor.execute(command, source: source)
+        return await $coachEvent.withValue(source == .coach ? event : nil) {
+            await executor.execute(command, source: source)
+        }
     }
 }

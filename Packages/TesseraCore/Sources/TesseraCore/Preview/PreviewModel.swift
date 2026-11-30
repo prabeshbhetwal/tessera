@@ -7,13 +7,16 @@ public struct PreviewInput: Sendable {
     public let neighbours: [CGRect]
     public let selection: Selection
     public let reduceMotion: Bool
+    public let portrait: Bool
 
-    public init(target: CGRect, current: CGRect?, neighbours: [CGRect], selection: Selection, reduceMotion: Bool) {
+    public init(target: CGRect, current: CGRect?, neighbours: [CGRect], selection: Selection, reduceMotion: Bool,
+                portrait: Bool = false) {
         self.target = target
         self.current = current
         self.neighbours = neighbours
         self.selection = selection
         self.reduceMotion = reduceMotion
+        self.portrait = portrait
     }
 }
 
@@ -59,7 +62,7 @@ public enum PreviewModel {
             frame: input.target,
             label: settings.showLabel
                 ? label(for: input.selection, frame: input.target, hint: hint,
-                        size: settings.labelShowsSize, slot: settings.labelShowsSlot)
+                        size: settings.labelShowsSize, slot: settings.labelShowsSlot, portrait: input.portrait)
                 : nil,
             dimRects: settings.showNeighbours ? dimmed(input.neighbours, by: input.target) : [],
             fromOutline: settings.showCurrentOutline ? input.current : nil,
@@ -72,7 +75,8 @@ public enum PreviewModel {
     /// `"756 × 949 · Left half"`, `"1280 × 1047 · cols 2–3 · top"`. `size` and `slot` pick the parts; nil for
     /// `.none`, a non-finite frame, or both parts off. With `hint`, a span reads `"Col 2 · click to add columns"`.
     public static func label(
-        for selection: Selection, frame: CGRect, hint: Bool = false, size: Bool = true, slot showSlot: Bool = true
+        for selection: Selection, frame: CGRect, hint: Bool = false, size: Bool = true, slot showSlot: Bool = true,
+        portrait: Bool = false
     ) -> String? {
         guard frame.width.isFinite, frame.height.isFinite, size || showSlot else { return nil }
 
@@ -85,13 +89,18 @@ public enum PreviewModel {
         case let .span(_, span):
             let first = span.columns.lowerBound + 1
             let last = span.columns.upperBound + 1
-            var text = first == last ? "col \(first)" : "cols \(first)\u{2013}\(last)"
-            switch span.band {
-            case .full: break
-            case .top: text += " · top"
-            case .bottom: text += " · bottom"
+            var text = first == last ? "\(portrait ? "row" : "col") \(first)"
+                : "\(portrait ? "rows" : "cols") \(first)\u{2013}\(last)"
+            if !portrait {
+                switch span.band {
+                case .full: break
+                case .top: text += " · top"
+                case .bottom: text += " · bottom"
+                }
             }
-            if hint { return text.prefix(1).uppercased() + text.dropFirst() + " · click to add columns" }
+            if hint {
+                return text.prefix(1).uppercased() + text.dropFirst() + " · click to add \(portrait ? "rows" : "columns")"
+            }
             slot = text
         }
         let dimensions = "\(points(frame.width)) × \(points(frame.height))"

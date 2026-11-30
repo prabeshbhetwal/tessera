@@ -168,7 +168,7 @@ struct OnboardingView: View {
                 Permissions.requestScreenCapture()
                 screenAllowed = Permissions.isScreenCaptureAllowed
             }
-            Caption("Lets the preview show real windows. macOS then asks you to reopen Tessera.")
+            Caption("Choose Window snapshot in Settings › Window Preview. After you allow Screen Recording, macOS asks you to quit and reopen Tessera. Setup continues here.")
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 440)
         }

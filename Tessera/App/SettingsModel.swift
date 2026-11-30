@@ -1,4 +1,6 @@
+import Foundation
 import Observation
+import ServiceManagement
 import TesseraCore
 
 /// Observable wrapper the UI binds to. The coordinator persists and applies every change via `onChange`.
@@ -12,16 +14,40 @@ final class SettingsModel {
             return storage
         }
         set {
-            guard newValue != storage else { return }
-            withMutation(keyPath: \.settings) { storage = newValue }
-            onChange?(newValue)
+            guard !isReplacingSettings else { return }
+            update(newValue)
         }
     }
+
+    var saveError: String?
+    var isReplacingSettings = false
+    @ObservationIgnored var retrySave: (() -> Void)?
+    @ObservationIgnored var importSettings: ((URL, Bool) async throws -> [String])?
+    @ObservationIgnored var inspectImport: ((URL, Bool) async throws -> [String])?
+    @ObservationIgnored var exportSettings: ((URL) async throws -> Void)?
 
     @ObservationIgnored private var storage: TesseraSettings
     @ObservationIgnored var onChange: (@MainActor (TesseraSettings) -> Void)?
 
     init(settings: TesseraSettings = .defaults) {
         storage = settings
+    }
+
+    static func currentLoginItemPreference(fallback: Bool, status: SMAppService.Status = SMAppService.mainApp.status) -> Bool {
+        switch status {
+        case .enabled, .requiresApproval: true
+        case .notRegistered: false
+        default: fallback
+        }
+    }
+
+    func applyImportedSettings(_ settings: TesseraSettings) {
+        update(settings)
+    }
+
+    private func update(_ settings: TesseraSettings) {
+        guard settings != storage else { return }
+        withMutation(keyPath: \.settings) { storage = settings }
+        onChange?(settings)
     }
 }

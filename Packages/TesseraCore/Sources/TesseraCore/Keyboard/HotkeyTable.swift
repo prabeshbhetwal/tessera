@@ -17,16 +17,23 @@ public struct HotkeyTable: Sendable {
     /// Warnings for the Shortcuts pane, keyed by binding id. Only enabled bindings are checked:
     /// duplicates, a match with an enabled system shortcut, and the trigger chord used as a hotkey.
     public static func conflicts(
-        _ bindings: [HotkeyBinding], chord: TriggerChord, systemHotkeys: Set<Hotkey>
+        _ bindings: [HotkeyBinding], chord: TriggerChord, systemHotkeys: Set<Hotkey>, ringKeyNavigation: Bool = true
     ) -> [String: String] {
         let enabled = bindings.filter(\.enabled)
         let chordModifiers = Modifiers(deviceKeyCodes: chord.keyCodes)
+        var idsByHotkey: [Hotkey: Set<String>] = [:]
+        for binding in enabled { idsByHotkey[binding.hotkey, default: []].insert(binding.id) }
         var result: [String: String] = [:]
 
         for b in enabled {
             var messages: [String] = []
-            let twins = enabled.filter { $0.id != b.id && $0.hotkey == b.hotkey }.map(\.id)
-            if !twins.isEmpty { messages.append("Same shortcut as \(twins.joined(separator: ", ")).") }
+            if (idsByHotkey[b.hotkey]?.count ?? 0) > 1 {
+                messages.append("Duplicate shortcut: only the first enabled action runs.")
+            }
+            if !chordModifiers.isEmpty, b.hotkey.modifiers.isSuperset(of: chordModifiers),
+               TriggerMachine.interceptsWhileOpen(b.hotkey.keyCode, ringKeyNavigation: ringKeyNavigation) {
+                messages.append("Intercepted while the ring is open; change this shortcut or the trigger chord.")
+            }
             if systemHotkeys.contains(b.hotkey) { messages.append("Matches a system shortcut.") }
             // "Chord with no key": a modifier keycode carrying exactly the chord's modifiers. Pressing a
             // real key with those modifiers is fine (it fires through the open ring, e.g. ⌃⌥⌘,).

@@ -11,7 +11,10 @@ enum SearchQuickToggles {
         var enabled: (TesseraSettings) -> Bool = { _ in true }
     }
 
-    static func `switch`(for entry: SettingsEntry) -> Switch? { all[entry.id] }
+    static func `switch`(for entry: SettingsEntry) -> Switch? {
+        if entry.id == "updates/Include beta versions", UpdatesPane.alwaysBeta { return nil }
+        return all[entry.id]
+    }
 
     private static let menuBar: (TesseraSettings) -> Bool = { $0.showMenuBarIcon }
     private static let learning: (TesseraSettings) -> Bool = { $0.learnSplits }
@@ -20,9 +23,10 @@ enum SearchQuickToggles {
 
     private static let all: [String: Switch] = {
         let all: [String: Switch] = [
-            "general/Apple Intelligence search": Switch(path: \.searchUsesAppleIntelligence),
+            "general/Keep Settings on top": Switch(path: \.keepsSettingsOnTop),
+            "general/Apple Intelligence search": Switch(path: \.searchUsesAppleIntelligence, enabled: { _ in SettingsAssistant.isAvailable }),
             "general/Show the menu bar icon": Switch(path: \.showMenuBarIcon),
-            "general/Show each item’s shortcut": Switch(path: \.menuBarItems.shortcutKeys, enabled: menuBar),
+            "general/Show each item's shortcut": Switch(path: \.menuBarItems.shortcutKeys, enabled: menuBar),
             "general/Status line (how to snap)": Switch(path: \.menuBarItems.statusLine, enabled: menuBar),
             "general/What Just Happened?": Switch(path: \.menuBarItems.explain, enabled: menuBar),
             "general/Snap Front Window submenu": Switch(path: \.menuBarItems.snapSubmenu, enabled: menuBar),
@@ -30,12 +34,12 @@ enum SearchQuickToggles {
             "general/Shortcuts…": Switch(path: \.menuBarItems.shortcuts, enabled: menuBar),
             "general/Undo Last Move": Switch(path: \.menuBarItems.undo, enabled: menuBar),
             "general/Check for Updates…": Switch(path: \.menuBarItems.checkForUpdates, enabled: menuBar),
-            "general/Show messages": Switch(path: \.showHUD),
-            "general/Show tips on their own": Switch(path: \.help.autoShow),
-            "general/Dim the screen behind tips": Switch(path: \.help.dimScreen),
+            "feedback/Show messages": Switch(path: \.showHUD),
+            "feedback/Show tips on their own": Switch(path: \.help.autoShow),
+            "feedback/Dim the screen behind tips": Switch(path: \.help.dimScreen),
             "shortcuts/Use global hotkeys": Switch(path: \.hotkeysEnabled),
-            "shortcuts/Navigate the open ring with the keyboard": Switch(path: \.ringKeyNavigation),
-            "shortcuts/Announce the selection with VoiceOver": Switch(path: \.announceSelection),
+            "ring/Navigate the open ring with the keyboard": Switch(path: \.ringKeyNavigation),
+            "feedback/Announce the selection with VoiceOver": Switch(path: \.announceSelection),
             "splits/Include covered windows when tiling": Switch(path: \.tileIncludesCoveredWindows),
             "splits/Learn from my adjustments": Switch(path: \.learnSplits),
             "splits/Resize neighbours to fill the display": Switch(path: \.splitReflowsNeighbours, enabled: learning),
@@ -53,8 +57,9 @@ enum SearchQuickToggles {
             }),
             "overlay/Frosted background": Switch(path: \.ring.frosted, enabled: ringShown),
             "overlay/Grid lines while picking a column": Switch(path: \.ring.showGrid),
-            "overlay/Number the grid’s columns": Switch(path: \.ring.showColumnNumbers, enabled: { $0.ring.showGrid }),
-            "overlay/Pointing hint": Switch(path: \.ring.showPointingHint, enabled: pointing),
+            "overlay/Number the grid's columns": Switch(path: \.ring.showColumnNumbers, enabled: { $0.ring.showGrid }),
+            "overlay/Pointing hint": Switch(path: \.ring.showPointingHint, enabled: { $0.ring.pointing && $0.ring.clickToSpan }),
+            "motion/Animate Ring selection": Switch(path: \.ring.selectionMotionEnabled),
             "motion/Animate the preview between selections": Switch(path: \.preview.morph),
             "updates/Check for updates automatically": Switch(path: \.updates.checkAutomatically),
             "updates/Download and install automatically": Switch(path: \.updates.installAutomatically, enabled: {

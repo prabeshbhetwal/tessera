@@ -65,8 +65,7 @@ public struct TriggerMachine: Sendable {
     /// Set by the owner (event tap) while the frontmost app is excluded: no ring, no hotkeys.
     public var frontmostExcluded = false
 
-    /// `ringKeyNavigation == false` makes an open ring treat keys as in M1 (Esc cancels and is swallowed,
-    /// any other key cancels and passes through). Hotkeys still run while the ring is closed.
+    /// When ring navigation is off, Escape and configured hotkeys still work. Other keys cancel and pass through.
     public init(chord: TriggerChord, hotkeys: [HotkeyBinding] = [], ringKeyNavigation: Bool = true) {
         self.chord = chord.keyCodes
         self.hotkeys = HotkeyTable(hotkeys)
@@ -74,6 +73,16 @@ public struct TriggerMachine: Sendable {
     }
 
     public mutating func handle(_ e: InputEvent) -> TriggerResult {
+        // Pass new input to the excluded app but still pair releases the tap previously swallowed.
+        if isOpen, frontmostExcluded {
+            isOpen = false
+            let result = handleEvent(e)
+            return TriggerResult(outputs: [.cancel] + result.outputs, suppress: result.suppress)
+        }
+        return handleEvent(e)
+    }
+
+    private mutating func handleEvent(_ e: InputEvent) -> TriggerResult {
         switch e {
         case .flagsChanged(let pressed, let location):
             return flagsChanged(pressed, location)
@@ -92,8 +101,7 @@ public struct TriggerMachine: Sendable {
             return TriggerResult(outputs: [.anchor(p)], suppress: true)
         case .leftMouseUp:
             // Pair every swallowed mouse-down with a swallowed mouse-up, even if the ring closed in between.
-            // An up whose down the app already saw (a title bar held before the chord) must pass through, or the
-            // app never sees the release and its drag sticks.
+            // Pass through an up whose down the app saw, such as a title bar held before the chord.
             guard swallowNextMouseUp else { return .ignored }
             swallowNextMouseUp = false
             return TriggerResult(outputs: [], suppress: true)
@@ -134,7 +142,7 @@ public struct TriggerMachine: Sendable {
     private mutating func keyDown(_ keyCode: UInt16, _ modifiers: Modifiers, isRepeat: Bool) -> TriggerResult {
         // Autorepeat never re-fires a command, apply or cancel; it only keeps swallowing what was swallowed.
         // Movement keys (arrows, digits, Tab, =/-) may repeat while the ring is open.
-        if isRepeat, !(isOpen && Self.repeatableNavKeyCodes.contains(keyCode)) {
+        if isRepeat, !(isOpen && ringKeyNavigation && Self.repeatableNavKeyCodes.contains(keyCode)) {
             return swallowedKeys.contains(keyCode) ? TriggerResult(outputs: [], suppress: true) : .ignored
         }
         guard isOpen else {
@@ -153,10 +161,10 @@ public struct TriggerMachine: Sendable {
                 if nav == .apply { isOpen = false }
                 return TriggerResult(outputs: [.nav(nav)], suppress: true)
             }
-            if let command = hotkeys.match(keyCode: keyCode, modifiers: modifiers) {
-                isOpen = false
-                return TriggerResult(outputs: [.cancel, .command(command)], suppress: true)
-            }
+        }
+        if let command = hotkeys.match(keyCode: keyCode, modifiers: modifiers) {
+            isOpen = false
+            return TriggerResult(outputs: [.cancel, .command(command)], suppress: true)
         }
         isOpen = false
         return TriggerResult(outputs: [.cancel], suppress: false)
@@ -178,6 +186,10 @@ public struct TriggerMachine: Sendable {
     }
 
     private static let repeatableNavKeyCodes: Set<UInt16> = Set(KeyCodes.digits).union([123, 124, 125, 126, 24, 27, 48])
+
+    static func interceptsWhileOpen(_ keyCode: UInt16, ringKeyNavigation: Bool) -> Bool {
+        keyCode == KeyCodes.escape || (ringKeyNavigation && navKey(keyCode, shift: false) != nil)
+    }
 
     private mutating func flagsChanged(_ pressed: Set<UInt16>, _ location: CGPoint) -> TriggerResult {
         var outputs: [TriggerOutput] = []

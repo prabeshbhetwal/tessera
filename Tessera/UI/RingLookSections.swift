@@ -34,13 +34,14 @@ struct RingLookSections: View {
         Section {
             // Not tied to Pointing: the arrow keys pick columns too, and show the grid while they do.
             Toggle("Grid lines while picking a column", isOn: ring.showGrid).settingAnchor("Grid lines while picking a column")
-            Toggle("Number the grid’s columns", isOn: ring.showColumnNumbers).settingAnchor("Number the grid’s columns")
+            Toggle("Number the grid’s columns", isOn: ring.showColumnNumbers).settingAnchor("Number the grid's columns")
                 .disabled(!r.showGrid)
             Toggle("Show \u{201C}click to add columns\u{201D} the first few times", isOn: ring.showPointingHint)
-                .disabled(!r.pointing)
+                .disabled(!r.pointing || !r.clickToSpan)
                 .settingAnchor("Pointing hint")
             Button("Show the hint again") { model.settings.ring.pointingHintsSeen = nil }
-                .disabled(!r.pointing || !r.showPointingHint || r.pointingHintDue)
+                .disabled(!r.pointing || !r.clickToSpan || !r.showPointingHint || r.pointingHintDue)
+                .settingAnchor("Show the hint again")
         } header: {
             InfoHeader("Grid and hints", info: "The grid shows while you point at a column, and when the arrow keys pick one.")
         }

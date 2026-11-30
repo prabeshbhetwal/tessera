@@ -4,6 +4,8 @@ import TesseraCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    nonisolated static let urlAutomationEnabledKey = "urlAutomationEnabled"
+    private static let maxPendingURLs = 8
     let model = SettingsModel()
     /// Sparkle starts once the loaded settings are first applied to it.
     let updates = UpdateService.shared
@@ -11,8 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var helpCenter: HelpCenter?
     private var permissionObserver: NSObjectProtocol?
-    /// URLs that arrive before the coordinator exists (app launched by a `tessera://` link).
+    /// Links delivered during startup or while an earlier link runs.
     private var pendingURLs: [URL] = []
+    private var drainingURLs = false
+    private var readyForURLs = false
     /// CLI endpoint; answers "still starting up" until the executor exists.
     private let socketServer = SocketServer()
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
@@ -29,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        // After the single-instance guard: start() replaces any existing socket file.
+        // After the single-instance guard, whose short startup window the socket also handles.
         socketServer.start()
         switch CLIInstaller.repairIfStale() {
         case .success(let link)?: log.info("repointed \(link.path, privacy: .public) at this build")
@@ -67,15 +71,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let loaded = await store.load()
             model.settings = loaded.settings
-            applyAppSettings(loaded.settings)
+            model.settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: loaded.settings.launchAtLogin)
+            applyAppSettings(model.settings)
             let coordinator = Coordinator(model: model, store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
             self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.executor = coordinator.executor
-            let queued = pendingURLs
-            pendingURLs = []
-            for url in queued { await handle(url, with: coordinator) }
+            if let refusal = loaded.saveRefusal {
+                model.saveError = loaded.notice?.message ?? refusal.localizedDescription
+                model.retrySave = nil
+            }
             if let notice = loaded.notice { showSettingsNotice(notice) }
             permissionObserver = Permissions.observeAccessibility { [weak self] granted in
                 self?.permissionChanged(granted)
@@ -93,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusItem?.accessibilityGranted = false
                 coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
+            readyForURLs = true
+            drainURLs()
         }
     }
 
@@ -125,18 +133,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        readyForURLs = false
+        pendingURLs.removeAll()
         socketServer.stop()
         coordinator?.stop()
     }
 
     /// `tessera://` URLs (M2 spec §5): fire-and-forget; errors are logged and shown in the HUD.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let coordinator else {
-            pendingURLs += urls
-            return
-        }
+        guard acceptsURLAutomation else { return }
+        pendingURLs.append(contentsOf: urls.prefix(Self.maxPendingURLs - pendingURLs.count))
+        drainURLs()
+    }
+
+    private var acceptsURLAutomation: Bool {
+        UserDefaults.standard.bool(forKey: Self.urlAutomationEnabledKey)
+    }
+
+    private func drainURLs() {
+        guard readyForURLs, !drainingURLs, !pendingURLs.isEmpty, let coordinator else { return }
+        drainingURLs = true
         Task {
-            for url in urls { await handle(url, with: coordinator) }
+            defer { drainingURLs = false }
+            while readyForURLs, acceptsURLAutomation, !pendingURLs.isEmpty {
+                await handle(pendingURLs.removeFirst(), with: coordinator)
+            }
+            pendingURLs.removeAll()
         }
     }
 
@@ -146,17 +168,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             command = try CommandParser.parse(url: url)
         } catch {
             let message = if case let CommandParseError.invalid(m) = error { m } else { error.localizedDescription }
-            log.notice("bad URL \(url.absoluteString, privacy: .public): \(message, privacy: .public)")
+            log.notice("Rejected automation URL: \(message, privacy: .private)")
             coordinator.showHUD(message)
             return
         }
-        // Any web page can open a URL, so file access stays with the CLI and AppleScript.
+        // URLs have a narrower command list than trusted local automation.
         switch command {
-        case .exportSettings, .importSettings:
-            log.notice("refused settings file command from URL")
-            coordinator.showHUD("Settings import/export isn’t available from URLs")
-        default:
+        case .apply, .cycle, .columns, .moveToDisplay, .tileWindows, .tileEvenly, .rememberSplit,
+             .explain, .undo, .openSettings:
             await coordinator.run(command, source: .automation)
+        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit:
+            log.notice("Refused restricted automation URL command")
         }
     }
 

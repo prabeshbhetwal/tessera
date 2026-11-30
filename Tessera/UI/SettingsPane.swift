@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Settings panes in sidebar order; ⌘1–9 select all but Updates and ⌘0 selects About.
+/// Settings destinations. The sidebar groups determine their visible order.
 /// `overlay` is shown as "Appearance"; its key stays `overlay` so search anchors and saved links keep working.
 enum SettingsPane: CaseIterable, Hashable {
-    case general, ring, shortcuts, cycles, excludedApps, displays, splits, overlay, motion, updates, about
+    case general, automation, ring, shortcuts, cycles, displays, splits, excludedApps, overlay, preview, motion, feedback, updates, about
 
     /// Case name, the pane key `SettingsCatalog` uses.
     var key: String { "\(self)" }
@@ -13,7 +13,7 @@ enum SettingsPane: CaseIterable, Hashable {
         self = pane
     }
 
-    /// The ⌘-digit that selects this pane, in sidebar order. Updates, rarely opened, has none.
+    /// Keep established shortcuts stable when adding or rearranging destinations.
     var shortcutKey: Character? {
         switch self {
         case .general: "1"
@@ -25,7 +25,7 @@ enum SettingsPane: CaseIterable, Hashable {
         case .splits: "7"
         case .overlay: "8"
         case .motion: "9"
-        case .updates: nil
+        case .updates, .automation, .preview, .feedback: nil
         case .about: "0"
         }
     }
@@ -33,6 +33,9 @@ enum SettingsPane: CaseIterable, Hashable {
     var title: String {
         switch self {
         case .general: "General"
+        case .automation: "Automation & Data"
+        case .preview: "Window Preview"
+        case .feedback: "Feedback"
         case .updates: "Updates"
         case .excludedApps: "Excluded Apps"
         case .shortcuts: "Shortcuts"
@@ -49,6 +52,9 @@ enum SettingsPane: CaseIterable, Hashable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .automation: "terminal"
+        case .preview: "rectangle.dashed"
+        case .feedback: "text.bubble"
         case .updates: "arrow.down.circle.fill"
         case .excludedApps: "hand.raised.fill"
         case .shortcuts: "command"
@@ -65,6 +71,9 @@ enum SettingsPane: CaseIterable, Hashable {
     var tint: Color {
         switch self {
         case .general: .gray
+        case .automation: .brown
+        case .preview: .indigo
+        case .feedback: .orange
         case .updates: .cyan
         case .excludedApps: .red
         case .shortcuts: .orange
@@ -81,7 +90,10 @@ enum SettingsPane: CaseIterable, Hashable {
     /// One short line under the pane title (at most 8 words): what the pane is for, in plain words.
     var blurb: String {
         switch self {
-        case .general: "Startup, menu bar, messages and tips."
+        case .general: "Startup, settings search and the menu bar."
+        case .automation: "Command-line tools, URL links and settings backups."
+        case .preview: "Window previews, labels and surrounding windows."
+        case .feedback: "Messages, tips and spoken feedback."
         case .updates: "Get new versions of Tessera."
         case .excludedApps: "Apps where Tessera stays out of the way."
         case .shortcuts: "Keyboard shortcuts for every action."
@@ -89,32 +101,33 @@ enum SettingsPane: CaseIterable, Hashable {
         case .splits: "Window layouts Tessera remembers for your apps."
         case .displays: "Columns and spacing for each screen."
         case .ring: "How you open the ring and pick layouts."
-        case .overlay: "How the ring and snap preview look."
-        case .motion: "How fast windows move into place."
+        case .overlay: "Window appearance, Ring styling and theme colours."
+        case .motion: "Ring selection, preview transitions and window movement."
         case .about: ""
         }
     }
 }
 
-/// Sidebar groups, by task, in ⌘-number order. The first and last have no title.
+/// Sidebar groups, ordered by task.
 enum SettingsGroup: CaseIterable {
     case app, controls, windows, look, info
 
     var title: String? {
         switch self {
-        case .app, .info: nil
+        case .app: "App"
+        case .info: "Tessera"
         case .controls: "Controls"
         case .windows: "Windows"
-        case .look: "Look"
+        case .look: "Presentation"
         }
     }
 
     var panes: [SettingsPane] {
         switch self {
-        case .app: [.general]
-        case .controls: [.ring, .shortcuts, .cycles, .excludedApps]
-        case .windows: [.displays, .splits]
-        case .look: [.overlay, .motion]
+        case .app: [.general, .automation]
+        case .controls: [.ring, .shortcuts, .cycles]
+        case .windows: [.displays, .splits, .excludedApps]
+        case .look: [.overlay, .preview, .motion, .feedback]
         case .info: [.updates, .about]
         }
     }

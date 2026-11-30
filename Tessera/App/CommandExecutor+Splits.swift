@@ -169,21 +169,29 @@ extension CommandExecutor {
         return CommandResult(ok: moved > 0, message: message)
     }
 
-    func undoLast() async throws(Failure) {
-        splitWatcher.undoSupersedesRecovery()
-        splitWatcher.cancelPendingWork(includingLooks: false)
+    func undoLast(expectedMarker: Int? = nil) async throws(Failure) {
+        if expectedMarker == nil {
+            splitWatcher.undoSupersedesRecovery()
+            splitWatcher.cancelPendingWork(includingLooks: false)
+        }
         // Bracketed so the restore is never read as a hand adjustment; its end re-arms the watchers.
         splitWatcher.beginOwnMove()
         // Apps excluded since the move are left alone: no command moves an excluded app's windows.
-        let outcome = await windows.undoLast(excluding: Set(model.settings.excludedBundleIDs))
+        let result = await windows.undoLastWithFrames(excluding: Set(model.settings.excludedBundleIDs),
+                                                      expectedMarker: expectedMarker)
         // Only the displays Undo touched: a pending look elsewhere (an app still opening) carries on.
-        let undone = await windows.lastUndoneFrames
-        let touched = Set(undone.compactMap { frame in displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey })
-        if !touched.isEmpty { windows.mutationContext.supersedeLayouts(on: touched) }
+        let touched = Set(result.frames.compactMap { frame in displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey })
+        if !touched.isEmpty {
+            windows.mutationContext.supersedeLayouts(on: touched)
+            if expectedMarker != nil {
+                splitWatcher.explicitLayout(on: touched, ticket: windows.mutationContext.capture())
+            }
+        }
         splitWatcher.endOwnMove()
-        switch outcome {
+        switch result.outcome {
         case .restored: return
-        case .nothing: throw Failure(message: "Nothing to undo")
+        case .nothing:
+            throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
         }
     }

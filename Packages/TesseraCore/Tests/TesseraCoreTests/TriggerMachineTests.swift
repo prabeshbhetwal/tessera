@@ -274,6 +274,22 @@ private func opened() -> TriggerMachine {
         #expect(key.outputs.isEmpty && !key.suppress)
     }
 
+    @Test func testExcludingTheFrontmostAppCancelsAnOpenRing() {
+        var m = TriggerMachine(chord: TriggerChord(keyCodes: chord), hotkeys: HotkeyBinding.defaults)
+        _ = m.handle(flags(chord))
+        #expect(m.handle(.leftMouseDown(here)).suppress)
+        m.frontmostExcluded = true
+        let next = m.handle(.keyDown(keyCode: 43, modifiers: [.control, .option, .command], location: here))
+        #expect(next == TriggerResult(outputs: [.cancel], suppress: false))
+        #expect(m.handle(.leftMouseUp(here)).suppress)
+        #expect(m.handle(flags([])).outputs.isEmpty)
+
+        m.frontmostExcluded = false
+        _ = m.handle(flags(chord))
+        m.frontmostExcluded = true
+        #expect(m.handle(flags([])) == TriggerResult(outputs: [.cancel], suppress: false))
+    }
+
     @Test func testShiftInChordDoesNotMeanExtend() {
         var m = TriggerMachine(chord: TriggerChord(keyCodes: [59, 58, 56]))  // ⌃⌥⇧
         _ = m.handle(flags([59, 58, 56]))

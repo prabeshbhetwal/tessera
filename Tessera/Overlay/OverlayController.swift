@@ -156,31 +156,33 @@ final class OverlayController {
         case .wedge(let index, _): index
         default: nil
         }
-        let gridKey: GridKey? = switch selection {
-        case .span(let id, let span) where pointMode && ring.showGrid:
+        let spanKey: GridKey? = switch selection {
+        case .span(let id, let span):
             displays.first { $0.id == id }.map { GridKey(display: $0, span: span) }
         default: nil
         }
         let visibleLayers = selection == .none ? nil : layers
+        let feedback = RingFeedback.make(selection: selection, ring: ring, keyboard: keyboard,
+                                         keyboardEnabled: keyboardEnabled, tapToTile: tapToTile,
+                                         cancelling: cancelling && hasMoved,
+                                         portrait: spanKey?.display.range.isPortrait ?? false)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, scene) in scenes {
-            if case let .span(displayID, span) = selection, let display = displays.first(where: { $0.id == displayID }) {
-                scene.ring.setSpan(span, columns: display.profile.columns, portrait: display.range.isPortrait)
+            if let spanKey {
+                scene.ring.setSpan(spanKey.span, columns: spanKey.display.profile.columns,
+                                   portrait: spanKey.display.range.isPortrait)
             } else { scene.ring.setActive(activeWedge) }
             scene.ring.setCancelling(cancelling)
             scene.ring.setPointMode(pointMode)
-            scene.caption.render(RingFeedback.make(selection: selection, ring: ring, keyboard: keyboard,
-                                                  keyboardEnabled: keyboardEnabled, tapToTile: tapToTile,
-                                                  cancelling: cancelling && hasMoved))
+            scene.caption.render(feedback)
             scene.material.alphaValue = pointMode ? 0.35 : 1
-            updateGrid(scene, key: gridKey?.display.id == id ? gridKey : nil)
-            // Only the display the preview is on draws it; the others just keep theirs cleared.
-            if let visibleLayers, scene.panel.frame.intersects(visibleLayers.frame) {
+            updateGrid(scene, key: pointMode && ring.showGrid && spanKey?.display.id == id ? spanKey : nil)
+            if let visibleLayers {
                 scene.preview.render(
-                    visibleLayers, image: image, offset: scene.origin, style: theme.preview,
-                    theme: theme, animate: visibleLayers.animate && !reduceMotion
+                    visibleLayers, image: image, on: scene.panel.frame, style: theme.preview,
+                    theme: theme, reduceMotion: reduceMotion
                 )
             } else {
                 scene.preview.clear()
@@ -190,12 +192,16 @@ final class OverlayController {
     }
 
     func hide() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         for scene in scenes.values {
             scene.panel.orderOut(nil)
+            scene.ring.clear()
             scene.preview.clear()
             scene.gridKey = nil
             scene.material.isHidden = true
         }
+        CATransaction.commit()
     }
 
     // MARK: HUD

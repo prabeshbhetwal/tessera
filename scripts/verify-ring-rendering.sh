@@ -16,8 +16,9 @@ OBJECT="$(find "$SCRATCH" -type f \( -name 'RingFeedback.swift.o' -o -name 'Ring
 [[ -n "$OBJECT" ]] || { echo "RingFeedback object not found under $SCRATCH; did the TesseraCore build succeed?" >&2; exit 1; }
 OBJECTS="$(dirname "$OBJECT")"
 xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
-  Tessera/Overlay/HexColor.swift Tessera/Overlay/RingLayer.swift \
-  Tessera/Overlay/RingGeometry.swift Tessera/Overlay/RingHubLayer.swift \
-  Tessera/Overlay/RingCaptionLayer.swift scripts/verify-ring-rendering.swift \
+  Tessera/Overlay/HexColor.swift Tessera/Overlay/RingLayer.swift Tessera/Overlay/RingLayer+Paths.swift \
+  Tessera/Overlay/RingGeometry.swift Tessera/Overlay/RingHubLayer.swift Tessera/Overlay/RingMotion.swift \
+  Tessera/UI/RingDiagram.swift \
+  Tessera/Overlay/RingCaptionLayer.swift Tessera/Overlay/PreviewLayer.swift scripts/verify-ring-rendering.swift \
   "$OBJECTS"/*.o -o "$SCRATCH/verify-ring-rendering"
 "$SCRATCH/verify-ring-rendering" "$OUTPUT"

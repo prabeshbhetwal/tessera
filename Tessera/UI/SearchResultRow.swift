@@ -27,7 +27,7 @@ struct ResultRow: View {
             .accessibilityAction(.default, onOpen)
             Spacer(minLength: 8)
             if let isOn {
-                // Named for the setting, so VoiceOver tells the rows' switches apart.
+                // The row's text already names the setting; the switch only adds its state.
                 Toggle(entry.title, isOn: isOn)
                     .labelsHidden()
                     .toggleStyle(.switch)

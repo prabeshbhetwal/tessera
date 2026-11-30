@@ -16,7 +16,7 @@ import TesseraCore
     @MainActor static func main() async {
         do {
             try await verify()
-            print("PASS: CLI socket framing, 64 KiB boundary, invalid requests and timeout recovery; bridge isolation.")
+            print("PASS: CLI socket ownership, framing, size limit, timeouts and command source policy.")
         } catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
             exit(1)
@@ -24,15 +24,62 @@ import TesseraCore
     }
 
     @MainActor private static func verify() async throws {
-        let url = URL(fileURLWithPath: "/tmp/tessera-socket-\(UUID().uuidString).sock")
+        let directory = URL(fileURLWithPath: "/tmp/tessera-socket-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("tessera.sock")
         let executor = TestExecutor()
-        CommandBridge.executor = executor
+        CommandBridge.executor = nil
+        let starting = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            CommandBridge.executor = executor
+        }
+        let started = await CommandBridge.execute(.listDisplays)
+        await starting.value
+        guard started.ok else { throw Failure(message: "Cold-start command was rejected before executor became ready") }
+        executor.calls = 0
+        print("PASS: Cold-start commands wait for the executor")
+
+        let fileCommands: [Command] = [.importSettings(path: "/unused.json"), .exportSettings(path: "/unused.json")]
+        for command in fileCommands {
+            let shortcut = await CommandBridge.execute(command, source: .hotkey)
+            guard !shortcut.ok, executor.calls == 0 else {
+                throw Failure(message: "A shortcut file command reached the executor")
+            }
+        }
+        for command in fileCommands {
+            let automation = await CommandBridge.execute(command, source: .automation)
+            guard automation.ok else { throw Failure(message: "An explicit automation file command was refused") }
+        }
+        guard executor.calls == fileCommands.count else { throw Failure(message: "Automation file commands were not passed through") }
+        executor.calls = 0
+        print("PASS: File commands require an explicit automation surface")
+
+        let occupied = directory.appendingPathComponent("occupied.sock")
+        let marker = Data("keep this file".utf8)
+        try marker.write(to: occupied, options: .withoutOverwriting)
+        let blocked = SocketServer(url: occupied)
+        blocked.start()
+        blocked.stop()
+        guard try Data(contentsOf: occupied) == marker else {
+            throw Failure(message: "A regular file at the socket path was modified")
+        }
         let server = SocketServer(url: url)
         server.start()
         defer { server.stop(); CommandBridge.executor = nil }
+        var original = stat()
+        guard lstat(url.path, &original) == 0 else { throw Failure(message: "Socket was not created") }
+        let duplicate = SocketServer(url: url)
+        duplicate.start()
+        duplicate.stop()
+        var retained = stat()
+        guard lstat(url.path, &retained) == 0, retained.st_ino == original.st_ino, retained.st_dev == original.st_dev else {
+            throw Failure(message: "A second server replaced the live socket")
+        }
 
         let command = try JSONEncoder().encode(Command.listDisplays)
-        let limit = 64 * 1024
+        let limit = SocketLine.requestLimit
         let cases: [(String, Data, Bool, Bool)] = [
             ("valid", command + Data([10]), true, true),
             ("at limit", command + Data(repeating: 32, count: limit - command.count) + Data([10]), true, true),
@@ -48,18 +95,30 @@ import TesseraCore
             print("PASS: \(name)")
         }
         guard executor.calls == 3 else { throw Failure(message: "Invalid requests reached CommandBridge") }
-        // A second instance must neither steal the live socket nor remove it when it stops.
-        let rival = SocketServer(url: url)
-        rival.start()
-        rival.stop()
-        let survivor = try await Task.detached { try request(command + Data([10]), path: url.path, endRequest: true) }.value
-        guard survivor.ok else { throw Failure(message: "Second instance took over the live socket") }
-        print("PASS: live socket kept from a second instance")
-        guard executor.calls == 4 else { throw Failure(message: "Second-instance probe reached CommandBridge") }
+
+        let replied = DispatchSemaphore(value: 0)
+        let waiting = Task.detached {
+            defer { replied.signal() }
+            return try request(command + Data([10]), path: url.path, endRequest: true)
+        }
+        guard waitWhileMainActorIsBusy(replied) else {
+            throw Failure(message: "A queued command kept its connection while the main actor was busy")
+        }
+        let expired = try await waiting.value
+        guard !expired.ok, expired.message?.contains("didn't start") == true, executor.calls == 3 else {
+            throw Failure(message: "An expired command was not rejected before execution")
+        }
+        print("PASS: Queued command expires while the main actor is busy")
+
         var mode = stat()
         guard lstat(url.path, &mode) == 0, mode.st_mode & 0o777 == 0o600 else {
             throw Failure(message: "Socket is not owner-only")
         }
+    }
+
+    @MainActor private static func waitWhileMainActorIsBusy(_ replied: DispatchSemaphore) -> Bool {
+        // Keep the fake executor's main actor from starting the queued command.
+        replied.wait(timeout: .now() + .seconds(7)) == .success
     }
 
     private static func request(_ payload: Data, path: String, endRequest: Bool) throws -> CommandResult {

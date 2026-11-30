@@ -18,7 +18,7 @@ struct DisplaysDemo: View {
             + "gap \(Int(settings.defaultGap)) · padding \(Int(settings.defaultPadding))"
         StagePlayer(display: laptop, settings: settings,
                     frames: [StageFrame(windows: [], grid: true, caption: caption)], detail: detail,
-                    anchor: "Ideal column width", overlay: { AnyView(edgeGrip(on: laptop, $0)) }) { _ in
+                    overlay: { AnyView(edgeGrip(on: laptop, $0)) }) { _ in
             // The second screen size, where the same widths give more columns.
             MiniGrid(display: ultrawide)
                 .aspectRatio(ultrawide.visibleFrame.width / ultrawide.visibleFrame.height, contentMode: .fit)

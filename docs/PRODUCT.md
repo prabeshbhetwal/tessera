@@ -27,12 +27,12 @@ Precise, quiet, native. Tessera should feel like a part of macOS that Apple forg
 
 ## Design Principles
 
-1. Native first. Standard macOS controls, grouped forms, sidebar navigation, system fonts. Familiarity is the feature.
-2. Show the setting. Every numeric control that shapes the overlay (ring zones, grid, preview) has a live diagram next to it.
-3. Keyboard complete. Every control reachable with Tab, every pane from the sidebar, and every pane but Updates with ⌘1 to ⌘9 and ⌘0 (Updates is the named exception: rarely opened, and giving it a digit would have moved every other pane's), every recorder operated with Space, Return, Delete and Esc.
+1. Native first. Tessera's floating Settings panels use standard macOS controls, grouped forms, sidebar navigation and system fonts. The 1100 × 740 pt Settings window stays above other standard windows by default. **General › Settings window** offers ordinary stacking when preferred.
+2. Show the setting in context. Live Preview follows the active control and uses isolated examples for window placement, Ring motion and other setting effects. It docks at the right down to 730 pt. Below that, it stays accessible in an open drawer below the form, with ⌥⌘P to collapse or reopen it. The sidebar adapts to the available space.
+3. Keyboard complete. Tab reaches controls and the sidebar. Arrow keys move between panes in either sidebar presentation. ⌘1–9 and ⌘0 retain the existing shortcuts, and ⌘F searches every pane. Recorders support Space, Return, Delete and Esc. See the [Settings map](SETTINGS-MAP.md).
 4. Honest state. Permission and conflict states are always visible where they matter, never only in a dialog.
 5. Nothing hidden. No Terminal-only defaults, and no setting silently changes another.
 
 ## Accessibility & Inclusion
 
-Target WCAG AA contrast in light and dark mode using system semantic colours. Full VoiceOver labels and values on recorders, diagrams and reorderable rows. Reduce Motion is honoured by the overlay and by the onboarding demo. Nothing conveyed by colour alone (permission state also uses symbol and text).
+Target WCAG AA contrast in light and dark mode using system semantic colours. Give recorders, diagrams and reorderable rows VoiceOver labels and values. Reduce Motion keeps the Ring selection marker stationary and pauses the onboarding demo. Visual status uses symbols or text as well as colour.

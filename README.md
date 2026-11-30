@@ -8,20 +8,20 @@ Tessera is free, open source (GPL-3.0) and in public beta. It needs macOS 15 Seq
 
 ## Features
 
-- **Flick or point.** Hold the trigger chord (Left Control + Left Option + Left Command by default). A short flick picks a layout from the ring: halves, quarters, maximise, centre. Move further and point at a column instead.
+- **Flick or point.** Hold the trigger chord (Left Control + Left Option + Left Command by default). A short flick picks a half, quarter, Maximise or Centre. Ripple + Orbit follows your selection with a short accent arc and a lift across neighbouring icons. Move further to point at a column.
 - **A grid per display.** Column counts come from each display's usable size. A 14" MacBook gets halves and quarters; a 49" 32:9 ultrawide starts at five columns. Scroll while holding to change the count, and Tessera remembers it per display. Click while pointing to span several columns.
 - **A clear preview.** Before you let go, Tessera shows the window in its new spot with its size, dims the windows it will cover and outlines where it was.
 - **Tile every window.** Tile All Windows and Tile Evenly arrange a whole display at once. Tessera learns the splits you adjust by hand and reuses them.
 - **Undo and explain.** ⌃⌥Z undoes any move. **What Just Happened?** in the menu bar says what the last move did and why.
 - **Keyboard first.** Every action has a hotkey, and the open ring works with arrow keys, numbers, Return and Esc.
-- **Automation.** A command-line tool, a `tessera://` URL scheme, AppleScript and Shortcuts actions all run the same commands.
+- **Automation.** Move and tile windows through the command-line tool, URL links, AppleScript or Shortcuts. The CLI also supports settings files and queries.
 - **Yours to change.** Trigger, hotkeys, cycles, column counts, colours, themes and motion are all settings. Export and import them as one JSON file.
 
 | General settings | Ring settings |
 |---|---|
-| ![Settings, General pane: trigger chord, launch at login, appearance and menu bar options](docs/images/settings-general.png) | ![Settings, Ring pane: gestures and the action for each ring direction](docs/images/settings-ring.png) |
+| ![General settings showing how the window floats above other apps](docs/images/settings-floating-light.png) | ![Ring controls with an interactive layout preview on the right](docs/images/settings-ring-motion.png) |
 
-The [User Guide](docs/USER-GUIDE.md) covers every setting with examples.
+Settings opens at 1100 × 740 pt with separate navigation, controls and Live Preview panels. The sidebar adapts to an icon rail on smaller screens. Below 730 pt wide, the preview opens as a drawer under the form. Use **⌥⌘P** to collapse or reopen it. The window stays above other standard windows by default. Turn off **Keep Settings on top** in **General › Settings window** for ordinary stacking. See the [User Guide](docs/USER-GUIDE.md) and [Settings map](docs/SETTINGS-MAP.md).
 
 ## Install
 
@@ -34,7 +34,7 @@ Tessera checks for updates in the background and installs them from the menu bar
 ## Permissions
 
 - **Accessibility (required):** to read, move and resize other apps' windows.
-- **Screen Recording (optional):** for the window snapshot in the preview. Without it, the preview shows a plain outline.
+- **Screen Recording (optional).** Window Preview uses this permission for snapshots. A tinted box appears while permission is unavailable.
 
 ## Privacy
 
@@ -73,11 +73,11 @@ Tessera has no analytics, no accounts and no telemetry. Settings stay on your Ma
 | ⌃⌥/ | What Just Happened? |
 | ⌃⌥⌘, | Open Settings |
 
-In Settings, ⌘1–9 and ⌘0 switch panes (all but Updates) and every control is reachable with Tab.
+In Settings, ⌘1–9 open the established panes and ⌘0 opens About. Use ⌘F or the sidebar for Automation & Data, Window Preview, Feedback and Updates. The sidebar is one Tab stop with ↑ and ↓ navigation. See the [Settings map](docs/SETTINGS-MAP.md).
 
 ## Automation
 
-Install the command-line tool from Settings › General › Advanced. It links `tessera` into `~/.local/bin`.
+Install the command-line tool in **Settings › Automation & Data › Command-line tool**. It links `tessera` into `~/.local/bin`.
 
 ```bash
 tessera apply --cols 2-4 --band top     # columns 2 to 4, top half
@@ -90,7 +90,7 @@ tessera displays --json
 tessera settings export ~/tessera.json
 ```
 
-- **URL scheme:** `open "tessera://apply?cols=2-4&band=top"`. URLs can't read or write files.
+- For the **URL scheme**, enable **Allow URL automation** in **Settings › Automation & Data › URL automation**. The switch is off by default. Once enabled, links from websites and other apps can move windows or change layouts. The command `open "tessera://apply?cols=2-4&band=top"` places a window in the top half across columns 2–4.
 - **AppleScript:** `tell application "Tessera" to apply columns "2-4" band top`
 - **Shortcuts and Spotlight:** search for "Tessera" in the Shortcuts app.
 
@@ -102,7 +102,8 @@ tessera settings export ~/tessera.json
 | Keyboard control and automation | In beta |
 | Drag to snap | Planned |
 | Saved layouts that restore when you dock | Planned |
-| Moving windows across displays and Spaces | Planned |
+| Moving windows across displays | In beta |
+| Moving windows between Spaces | Planned |
 
 ## Build from source
 
@@ -121,6 +122,7 @@ Checks that never move your windows:
 ```bash
 bash scripts/verify-automation.sh
 bash scripts/verify-ring-rendering.sh /tmp/tessera-ring-preview.png
+bash scripts/verify-settings-preview.sh "$app"
 bash scripts/verify-app-packaging.sh "$app"
 ```
 
@@ -132,9 +134,11 @@ Pushing to `main` doesn't publish an update. From a clean checkout of `main` tha
 scripts/release.sh 0.2.0 --notes /absolute/path/to/release-notes.md
 ```
 
-Use a version newer than every entry in `appcast.xml`; add `--beta` for a beta and `--dry-run` to rehearse. The script builds the app, signs the zip with the Sparkle key from the login keychain, uploads a GitHub release and pushes the updated feed. Never commit private keys.
+Use a version newer than every entry in `appcast.xml`. Add `--beta` for a beta or `--dry-run` to rehearse publishing. The script builds a snapshot of the selected commit, extracts the finished ZIP and verifies the packaged app. It signs and verifies both the ZIP and the updated appcast with the Sparkle key from the login keychain. Publishing uploads the verified ZIP to a GitHub release tagged at the build commit and pushes the signed feed. Keep private keys in the keychain.
 
 What has to be true before Tessera is called 1.0: [docs/RELEASE-1.0.md](docs/RELEASE-1.0.md).
+
+To compile a beta on GitHub Actions, push its source to a branch named `release/vX.Y.Z-beta.N`. CI builds and verifies the versioned bundle. After the successful source commit reaches main, pass `--github-run RUN_ID` to the release command and set `TESSERA_SPARKLE_TOOLS` to the pinned Sparkle distribution’s `bin` directory. The release command verifies the run, downloads its bundle, signs it with the existing Keychain identities and publishes the beta feed.
 
 ### Project layout
 

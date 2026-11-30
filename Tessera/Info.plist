@@ -47,6 +47,8 @@
 	<string>Tessera.sdef</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/prabeshbhetwal/tessera/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>

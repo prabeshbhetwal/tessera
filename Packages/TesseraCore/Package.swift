@@ -11,6 +11,6 @@ let package = Package(
     targets: [
         .target(name: "TesseraCore"),
         .executableTarget(name: "TesseraCLI", dependencies: ["TesseraCore"]),
-        .testTarget(name: "TesseraCoreTests", dependencies: ["TesseraCore"]),
+        .testTarget(name: "TesseraCoreTests", dependencies: ["TesseraCore"], resources: [.copy("Fixtures")]),
     ]
 )

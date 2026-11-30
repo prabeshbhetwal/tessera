@@ -2,7 +2,7 @@
 
 Tessera bundles the software below. Each notice is reproduced as its licence requires.
 
-## Sparkle 2.10.0
+## Sparkle 2.10.1
 
 Source: https://github.com/sparkle-project/Sparkle
 

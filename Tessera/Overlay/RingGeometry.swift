@@ -29,25 +29,23 @@ enum RingGeometry {
         return hypot(rect.maxX, rect.maxY)
     }
 
+    static func orbitRadius(_ ring: RingSettings) -> CGFloat {
+        let growth = (RingMotion.maximumScale - 1) / 2
+        var furthest: CGFloat = 0
+        for index in 0..<RingMotion.count {
+            let glyph = glyphRect(index: index, center: .zero, ring: ring, aspect: 1.6)
+            let angle = .pi / 2 - CGFloat(index) * .pi / 4
+            let lifted = glyph.insetBy(dx: -growth * glyph.width, dy: -growth * glyph.height)
+                .offsetBy(dx: cos(angle) * RingMotion.maximumLift, dy: sin(angle) * RingMotion.maximumLift)
+            furthest = max(furthest, hypot(max(abs(lifted.minX), abs(lifted.maxX)), max(abs(lifted.minY), abs(lifted.maxY))))
+        }
+        return max(furthest + 5, CGFloat(ring.radius + min(33, ring.radius * 0.42)))
+    }
+
     static func glyphRect(index: Int, center: CGPoint, ring: RingSettings, aspect: CGFloat) -> CGRect {
         let tile = tileRect(index: index, center: center, ring: ring)
         let height = tile.height * 0.57
         let width = min(height * min(max(aspect, 1.2), 1.7), tile.width - 5)
         return CGRect(x: tile.midX - width / 2, y: tile.midY - height / 2, width: width, height: height)
-    }
-
-    static func shortName(_ action: WindowAction) -> String {
-        switch action {
-        case .maximize: "Fill"
-        case .center: "Centre"
-        case .leftHalf: "Left"
-        case .rightHalf: "Right"
-        case .topHalf: "Top"
-        case .bottomHalf: "Bottom"
-        case .topLeftQuarter: "Top L"
-        case .topRightQuarter: "Top R"
-        case .bottomLeftQuarter: "Low L"
-        case .bottomRightQuarter: "Low R"
-        }
     }
 }

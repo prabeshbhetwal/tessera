@@ -69,6 +69,27 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(fixture.read(window) == before)
         print("PASS: Failed Undo remains retryable")
 
+        let coachFixture = WindowFixture()
+        let coachService = WindowService(readFrame: coachFixture.read, writeFrame: coachFixture.write,
+                                         mutationContext: context())
+        _ = await coachService.apply(target, to: window, primaryHeight: 1000, crossingDisplays: false)
+        let cardMarker = await coachService.undoMarker()
+        let newBatch = await coachService.newBatch()
+        let duringBatch = await coachService.undoLast(expectedMarker: cardMarker)
+        precondition(!duringBatch.restored && coachFixture.read(window) == target,
+                     "Coach Undo interfered with a newer batch that had yet to land")
+        _ = await coachService.finishBatch(newBatch)
+        let newTarget = target.offsetBy(dx: 100, dy: 0)
+        _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
+        let staleCard = await coachService.undoLast(expectedMarker: cardMarker)
+        precondition(!staleCard.restored && coachFixture.read(window) == newTarget,
+                     "A stale coach card undid a newer move")
+        let currentMarker = await coachService.undoMarker()
+        let currentCard = await coachService.undoLastWithFrames(excluding: [], expectedMarker: currentMarker)
+        precondition(currentCard.outcome.restored && currentCard.frames.count == 2 && coachFixture.read(window) == target,
+                     "Current coach card did not restore its own move and report the affected frames")
+        print("PASS: Coach Undo validates its step inside the window actor")
+
         fixture.state.withLock { $0.minimumHeight = 700 }
         let height: CGFloat = 1000
         _ = await service.apply(CGRect(x: 0,y: 0,width: 500,height: 500), to: window,

@@ -36,58 +36,17 @@ enum DemoCue: Hashable {
     case hotkey(String), cycle(String)
     case reflow, fillGap
 
-    /// The form row (its `settingAnchor`) this cue acts out, lit while the pointer is on the stage.
-    var anchor: String? {
-        switch self {
-        case .wedge: "Directions"
-        case .pointing: "Pointing: a longer move picks a column of the grid"
-        case .tapTiles: "Press and release without moving to tile all windows"
-        case .ringSize(let anchor): anchor
-        case .flickDistance: "Point threshold"
-        case .reflow: "Resize neighbours to fill the display"
-        case .fillGap: "Fill the space when a window closes"
-        case .hotkey, .cycle: nil
-        }
-    }
 }
 
-/// The cue last pointed at. Sticky: it changes only when another cued control is pointed at, so the stage
-/// doesn't restart every time the pointer crosses a gap between rows.
+/// The inspected control when an expanded demo opens, plus its editing state.
 @MainActor @Observable
 final class DemoCueState {
     var cue: DemoCue?
-    /// The form row the stage is about, lit (more softly than a search result) while the pointer is on the stage.
-    var spotlight: String?
     /// A handle on the stage is being dragged: the stage holds its frame instead of replaying at every change.
     var editing = false
     /// Changes the live settings from the stage's grips; set once by the Settings window. Nil (no grips) elsewhere.
     /// Observed, so the grips appear once it is set; it is set only once, so that costs a single redraw.
     var apply: SettingsApply?
-}
-
-extension View {
-    /// Pointing at this control (hover) makes the stage act out `cue`.
-    func demoCue(_ cue: DemoCue) -> some View { modifier(DemoCueModifier(cue: cue)) }
-}
-
-/// Sets the cue after the pointer rests on the control for a moment, so sweeping across the form on the way
-/// somewhere else doesn't restart the stage at every row.
-private struct DemoCueModifier: ViewModifier {
-    let cue: DemoCue
-    @Environment(DemoCueState.self) private var state: DemoCueState?
-    @State private var pending: Task<Void, Never>?
-
-    func body(content: Content) -> some View {
-        content.onHover { inside in
-            pending?.cancel()
-            guard inside, state?.cue != cue else { return }
-            pending = Task {
-                // Just long enough that sweeping the pointer across rows doesn't flicker the stage; 250 ms felt slow.
-                try? await Task.sleep(for: .milliseconds(80))
-                if !Task.isCancelled { state?.cue = cue }
-            }
-        }
-    }
 }
 
 /// Acts out a demo once each time its frames change (a setting moved, another control was pointed at, or the
@@ -102,8 +61,6 @@ struct StagePlayer<Accessory: View>: View {
     let frames: [StageFrame]
     /// The settings behind the demo, read back in one line ("Snap speed Smooth, 0.2 s").
     let detail: String
-    /// The form row the demo is about when no control has been pointed at.
-    var anchor: String?
     /// Grips the scene puts on the screen, placed with the screen's geometry.
     var overlay: ((StageGeometry) -> AnyView)?
     /// A small picture in the footer, only where it adds something the screen can't show (cycle steps, a time bar).
@@ -138,11 +95,7 @@ struct StagePlayer<Accessory: View>: View {
             StageFooter(headline: frame.caption, detail: detail) { accessory(shown) }
         }
         .task(id: Replay(frames: frames, replays: replays)) { await play() }
-        // Pointing at the stage lights the form row it is acting out: the link runs both ways.
-        .onHover { inside in
-            hovering = inside
-            cues?.spotlight = inside ? cues?.cue?.anchor ?? anchor : nil
-        }
+        .onHover { hovering = $0 }
     }
 
     /// While the pointer rests on a finished story: a hint that a click plays it again. Not a control (the stage
@@ -196,9 +149,9 @@ struct StagePlayer<Accessory: View>: View {
 }
 
 extension StagePlayer where Accessory == EmptyView {
-    init(display: DisplayContext, settings: TesseraSettings, frames: [StageFrame], detail: String, anchor: String? = nil,
+    init(display: DisplayContext, settings: TesseraSettings, frames: [StageFrame], detail: String,
          overlay: ((StageGeometry) -> AnyView)? = nil) {
-        self.init(display: display, settings: settings, frames: frames, detail: detail, anchor: anchor,
+        self.init(display: display, settings: settings, frames: frames, detail: detail,
                   overlay: overlay) { _ in EmptyView() }
     }
 }

@@ -43,7 +43,7 @@ struct ChordRecorder: View {
                 return nil
             }
             let held = ModifierKey.pressed(in: event.modifierFlags)
-            peak.formUnion(held)
+            if held.count >= peak.count { peak = held }
             if held.isEmpty, !peak.isEmpty {
                 chord = TriggerChord(keyCodes: peak)
                 stop()

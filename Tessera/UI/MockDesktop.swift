@@ -138,10 +138,18 @@ struct MockDesktop: View {
     }
 
     private var ring: some View {
-        RingDiagram(ring: settings.ring, fill: Color(hex: theme.ring.fillHex), tint: theme.ring.opacity,
-                    stroke: Color(hex: theme.ring.strokeHex), accent: Color(hex: theme.accentHex),
-                    active: frame.wedge, focused: nil, showBoundary: false)
+        var demoRing = settings.ring
+        demoRing.showRing = true
+        demoRing.showBoundary = false
+        let selected: Selection = if let index = frame.wedge, demoRing.wedges.indices.contains(index) {
+            .wedge(index: index, action: demoRing.wedges[index])
+        } else {
+            .none
+        }
+        return DirectionDial(ring: demoRing, theme: theme, active: 0, focused: 0,
+                             keyboardFocus: false, previewSelection: selected)
             .frame(width: ringSide, height: ringSide)
+            .allowsHitTesting(false)
             .opacity(settings.ring.showRing ? 1 : 0.25)
             .transition(.opacity.combined(with: .scale(scale: 0.95)))
     }
@@ -150,8 +158,8 @@ struct MockDesktop: View {
     /// its size, the point threshold and the pointer's flick in proportion, so a bigger radius shows bigger.
     static let ringScale: CGFloat = 0.8
 
-    /// `RingDiagram` fits the ring's extent into its frame less a 16 pt margin, so this frame draws it at `ringScale`.
-    private var ringSide: CGFloat { 2 * (RingGeometry.extent(settings.ring) * Self.ringScale + 16) }
+    /// The native dial fits the orbit and an 8 pt margin into its frame.
+    private var ringSide: CGFloat { 2 * (RingGeometry.orbitRadius(settings.ring) + 8) * Self.ringScale }
 
     private func thresholdCircle(_ radius: Double) -> some View {
         let side = 2 * radius * Self.ringScale

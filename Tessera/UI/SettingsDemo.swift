@@ -10,7 +10,7 @@ struct SettingsDemo: View {
     static func exists(for pane: SettingsPane) -> Bool {
         switch pane {
         case .ring, .shortcuts, .cycles, .displays, .splits, .overlay, .motion: true
-        case .general, .excludedApps, .updates, .about: false
+        case .general, .automation, .excludedApps, .preview, .feedback, .updates, .about: false
         }
     }
 
@@ -38,7 +38,7 @@ struct SettingsDemo: View {
         case .splits: SplitsDemo(settings: settings)
         case .motion: MotionDemo(settings: settings)
         case .overlay: AppearanceDemo(settings: settings)
-        case .general, .excludedApps, .updates, .about: EmptyView()
+        case .general, .automation, .excludedApps, .preview, .feedback, .updates, .about: EmptyView()
         }
     }
 }

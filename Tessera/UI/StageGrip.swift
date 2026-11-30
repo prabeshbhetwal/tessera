@@ -4,10 +4,16 @@ import TesseraCore
 
 extension RingSettings {
     /// The largest radius the ring can have: its outer edge (radius + thickness / 2) stays inside the point threshold,
-    /// which saving requires while pointing is on. Shared by the Ring pane's slider and the stage's handle.
-    var radiusCap: Double { max(20, min(150, flickDistance - thickness / 2)) }
+    /// which saving requires while pointing is on.
+    var radiusCap: Double {
+        let limits = SettingsGeometryLimits.ringRadius
+        return max(limits.lowerBound, min(limits.upperBound, flickDistance - thickness / 2))
+    }
     /// The thickest the ring can be, for the same reason, and never more than twice its radius.
-    var thicknessCap: Double { max(4, min(80, radius * 2, (flickDistance - radius) * 2)) }
+    var thicknessCap: Double {
+        let limits = SettingsGeometryLimits.ringThickness
+        return max(limits.lowerBound, min(limits.upperBound, radius * 2, (flickDistance - radius) * 2))
+    }
 }
 
 /// Which ring size the stage's handle edits: the cued slider's.
@@ -95,8 +101,10 @@ struct StageRingHandle: View {
             guard var sized = start else { return }
             let points = dx / MockDesktop.ringScale
             switch handle {
-            case .radius: sized.radius = min(max(sized.radius + points, 20), max(21, sized.radiusCap)).rounded()
-            case .thickness: sized.thickness = min(max(sized.thickness + points * 2, 4), max(5, sized.thicknessCap)).rounded()
+            case .radius:
+                sized.radius = min(max((sized.radius + points).rounded(), SettingsGeometryLimits.ringRadius.lowerBound), sized.radiusCap)
+            case .thickness:
+                sized.thickness = min(max((sized.thickness + points * 2).rounded(), SettingsGeometryLimits.ringThickness.lowerBound), sized.thicknessCap)
             }
             apply { $0.ring = sized }
         }, cancel: {

@@ -13,8 +13,7 @@ struct RingDemo: View {
     var body: some View {
         let display = DemoDisplay.context(DemoDisplay.stage, settings: settings)
         let story = Self.story(settings: settings, display: display, cue: cues?.cue)
-        StagePlayer(display: display, settings: settings, frames: story.frames, detail: Self.detail(settings, cue: cues?.cue),
-                    anchor: "Directions")
+        StagePlayer(display: display, settings: settings, frames: story.frames, detail: Self.detail(settings, cue: cues?.cue))
     }
 
     /// The settings behind a flick, read back.

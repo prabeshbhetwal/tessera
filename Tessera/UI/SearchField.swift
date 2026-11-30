@@ -22,13 +22,14 @@ struct SearchField: NSViewRepresentable {
         field.target = context.coordinator
         field.action = #selector(Coordinator.changed(_:))
         field.setAccessibilityLabel("Search Tessera settings")
-        field.setAccessibilityHelp("Up and Down choose a result, Return opens it, Option-Return flips its switch.")
+        field.setAccessibilityHelp("Use Up and Down to select a result, Return to open it, Option–Return to flip a switch, and Escape to clear the search.")
         field.toolTip = "Search Tessera settings (⌘F)"
         return field
     }
 
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.parent = self
+        field.isEnabled = context.environment.isEnabled
         if field.stringValue != text { field.stringValue = text }
         if context.coordinator.focusRequests != focusRequests {
             context.coordinator.focusRequests = focusRequests
@@ -57,6 +58,7 @@ struct SearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
             switch selector {
             case #selector(NSResponder.moveDown(_:)): parent.onKey(.move(1))
             case #selector(NSResponder.moveUp(_:)): parent.onKey(.move(-1))

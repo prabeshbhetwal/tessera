@@ -14,9 +14,11 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Lint scripts and appcast
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
@@ -36,24 +38,40 @@ jobs:
         run: TESSERA_RELIABILITY_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-window-reliability.sh
       - name: Production Ring rendering and geometry checks
         run: TESSERA_RING_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-ring-rendering.sh "$RUNNER_TEMP/tessera-ring-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.png"
-      # SwiftPM reads Sparkle's binary zip from this cache before downloading it. GitHub's release
-      # downloads fail in bursts, so keep the zip between runs; project.yml pins the Sparkle version.
+      # The build keeps resolved packages and artifacts inside its isolated DerivedData.
       - name: Restore Swift package artifacts
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/Library/Caches/org.swift.swiftpm/artifacts
-          key: swiftpm-artifacts-${{ hashFiles('project.yml') }}
+          path: ${{ runner.temp }}/tessera-app/SourcePackages
+          key: tessera-source-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'Packages/TesseraCore/Package.swift') }}
       - name: Build and verify app package
         run: |
-          APP="$(scripts/build-app.sh)"
+          APP="$(TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" TESSERA_REGISTER_APP=0 scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh "$APP"
           python3 scripts/verify-native-automation.py "$APP"
       - name: Build and verify Release package
         run: |
-          APP="$(CONFIGURATION=Release scripts/build-app.sh)"
+          version=""
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/release/v* ]]; then
+            version="${GITHUB_REF#refs/heads/release/v}"
+            python3 scripts/appcast_add_item.py --appcast appcast.xml --version "$version" --check-newer
+          fi
+          APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh "$APP"
+          if [[ -n "$version" ]]; then
+            bash scripts/verify-settings-preview.sh "$APP"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"
+          fi
+      - name: Upload the tested Release bundle for signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tessera-release-${{ github.sha }}
+          path: ${{ runner.temp }}/Tessera-ci.zip
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload production Ring fixture
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tessera-ring-${{ github.sha }}
           path: ${{ runner.temp }}/tessera-ring-${{ github.run_id }}-${{ github.run_attempt }}.png

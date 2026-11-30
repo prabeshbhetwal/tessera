@@ -6,7 +6,25 @@ import TesseraCore
 /// a specific pane.
 @MainActor @Observable
 final class SettingsNavigation {
-    var pane: SettingsPane = .general
+    var pane: SettingsPane = .general {
+        didSet {
+            if oldValue != pane { inspectedEntry = nil }
+        }
+    }
+    var inspectedEntry: SettingsEntry?
+    var ringIndex = 2
+    var displayKey: String?
+    var hotkeyID: String?
+    var cycleName: String?
+    var commandLineInstalled: Bool?
+
+    func inspect(_ anchor: String, in paneKey: String) {
+        guard pane.key == paneKey else { return }
+        let id = "\(paneKey)/\(anchor)"
+        if inspectedEntry?.id != id, let entry = Self.inspectorEntries[id] { inspectedEntry = entry }
+    }
+
+    private static let inspectorEntries = Dictionary(uniqueKeysWithValues: SettingsCatalog.entries.map { ($0.id, $0) })
     /// Id of the row a search result revealed; it is drawn highlighted until cleared.
     var highlight: String?
     /// Bumped on every reveal, so revealing the same row again scrolls to it again.
@@ -54,6 +72,7 @@ final class SettingsNavigation {
     /// Opens the entry's pane and asks the pane to scroll to its row and highlight it.
     func reveal(_ entry: SettingsEntry) {
         if let target = SettingsPane(key: entry.pane) { pane = target }
+        inspectedEntry = entry
         highlight = entry.anchor.map { "\(entry.pane)/\($0)" }
         reveals += 1
         // The highlight is visual; VoiceOver hears where it went.

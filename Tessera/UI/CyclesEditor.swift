@@ -4,10 +4,12 @@ import TesseraCore
 /// Ordered list of targets per named cycle (spec §6). Steps reorder with ⌘↑ / ⌘↓.
 struct CyclesEditor: View {
     @Binding var cycles: [Cycle]
+    @Environment(\.settingsInspector) private var inspector
     @FocusState private var focusedStep: StepID?
     @State private var removingCycle: Int?
+    @State private var nameError: String?
 
-    private static let info = "Each press of a cycle’s hotkey moves the window to its next step. Reorder steps with the arrows, or select a step’s number and press ⌘↑ or ⌘↓. Renaming a cycle doesn’t update the hotkeys that run it."
+    private static let info = "Each press of a cycle's hotkey moves the window to its next step. Reorder steps with the arrows, or select a step's number and press ⌘↑ or ⌘↓. Renaming a cycle updates its shortcuts. Removing a cycle disables its shortcuts."
 
     private struct StepID: Hashable {
         let cycle: Int
@@ -18,7 +20,16 @@ struct CyclesEditor: View {
         ForEach(cycles.indices, id: \.self) { c in
             let cycle = cycleBinding(c)
             Section {
-                TextField("Name", text: cycle.name)
+                TextField("Name", text: Binding(get: { cycle.wrappedValue.name }, set: { name in
+                    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          !cycles.enumerated().contains(where: { $0.offset != c && $0.element.name == name }) else {
+                        nameError = "Use a non-empty name that no other cycle uses."
+                        return
+                    }
+                    nameError = nil
+                    cycle.wrappedValue.name = name
+                }))
+                if let nameError { Caption(nameError) }
                 DisplaySelectorEditor(title: "Display", selector: cycle.display)
                 ForEach(cycles[c].steps.indices, id: \.self) { s in
                     stepRow(cycle: c, step: s)
@@ -41,7 +52,12 @@ struct CyclesEditor: View {
             } header: {
                 Text("Cycle “\(cycles[c].name)”")
             }
-            .demoCue(.cycle(cycles[c].name))
+            .onHover { over in
+                if over, cycles.indices.contains(c) {
+                    inspector?.cycleName = cycles[c].name
+                    inspector?.inspectedEntry = nil
+                }
+            }
         }
         Section {
             HStack {
@@ -195,6 +211,11 @@ struct ColumnStepper: View {
 struct DisplaySelectorEditor: View {
     let title: String
     @Binding var selector: DisplaySelector
+    private var connected: [(id: String, name: String)] {
+        NSScreen.screens.compactMap { screen in
+            DisplayService.context(for: screen, settings: .defaults).map { ($0.id.storageKey, screen.localizedName) }
+        }
+    }
 
     /// Connected displays by name, so nobody has to know a display's opaque storage key.
     private var connected: [(id: String, name: String)] {
@@ -241,12 +262,9 @@ struct DisplaySelectorEditor: View {
                         .accessibilityValue("\(n)")
                 case .id(let key):
                     Picker("Display", selection: Binding(get: { key }, set: { selector = .id($0) })) {
-                        // A saved display that isn't plugged in stays selected rather than being silently replaced.
                         if !connected.contains(where: { $0.id == key }) { Text("Not connected").tag(key) }
                         ForEach(connected, id: \.id) { Text($0.name).tag($0.id) }
-                    }
-                    .labelsHidden()
-                    .frame(minWidth: 120)
+                    }.labelsHidden().frame(minWidth: 120)
                 default:
                     EmptyView()
                 }

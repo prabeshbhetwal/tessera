@@ -6,7 +6,16 @@ struct AppearancePicker: View {
     @Binding var selection: AppearanceMode
 
     var body: some View {
-        ThumbnailPicker(selection: $selection, options: AppearanceMode.allCases, title: \.displayName) { thumbnail($0) }
+        ViewThatFits(in: .horizontal) {
+            ThumbnailPicker(selection: $selection, options: AppearanceMode.allCases, title: \.displayName) { thumbnail($0) }
+                .fixedSize(horizontal: true, vertical: false)
+            Picker("Tessera window appearance", selection: $selection) {
+                ForEach(AppearanceMode.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func thumbnail(_ mode: AppearanceMode) -> some View {
