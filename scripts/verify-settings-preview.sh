@@ -7,11 +7,19 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
 fi
 
 APP="$(cd "$1" && pwd -P)"
-# Xcode strips module maps and headers from embedded release frameworks.
-FRAMEWORKS="${TESSERA_PREVIEW_FRAMEWORKS:-$(dirname "$APP")}"
-if [[ ! -d "$FRAMEWORKS/Sparkle.framework/Modules" ]]; then
-  echo "Sparkle's build-time framework with Modules is missing from $FRAMEWORKS" >&2
-  echo "Pass the app inside its Xcode products directory or set TESSERA_PREVIEW_FRAMEWORKS." >&2
+# Xcode usually strips module maps and headers from the embedded release framework.
+FRAMEWORKS="${TESSERA_PREVIEW_FRAMEWORKS:-}"
+if [[ -z "$FRAMEWORKS" ]]; then
+  BUILD_PRODUCTS="$(dirname "$APP")"
+  for CANDIDATE in "$BUILD_PRODUCTS" "$BUILD_PRODUCTS/PackageFrameworks" "$APP/Contents/Frameworks"; do
+    if [[ -f "$CANDIDATE/Sparkle.framework/Modules/module.modulemap" ]]; then
+      FRAMEWORKS="$CANDIDATE"
+      break
+    fi
+  done
+fi
+if [[ -z "$FRAMEWORKS" || ! -f "$FRAMEWORKS/Sparkle.framework/Modules/module.modulemap" ]]; then
+  echo "Pass the app inside its Xcode products directory or set TESSERA_PREVIEW_FRAMEWORKS to Sparkle's build-time framework directory." >&2
   exit 2
 fi
 FRAMEWORKS="$(cd "$FRAMEWORKS" && pwd -P)"

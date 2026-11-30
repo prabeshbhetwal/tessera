@@ -211,11 +211,6 @@ struct ColumnStepper: View {
 struct DisplaySelectorEditor: View {
     let title: String
     @Binding var selector: DisplaySelector
-    private var connected: [(id: String, name: String)] {
-        NSScreen.screens.compactMap { screen in
-            DisplayService.context(for: screen, settings: .defaults).map { ($0.id.storageKey, screen.localizedName) }
-        }
-    }
 
     /// Connected displays by name, so nobody has to know a display's opaque storage key.
     private var connected: [(id: String, name: String)] {
