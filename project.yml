@@ -60,10 +60,20 @@ targets:
               xcrun swift build -c "$CONF" --package-path "$SRCROOT/Packages/TesseraCore" \
               --product tessera --scratch-path "$SCRATCH" "$@"
           }
-          run_swift
           DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
           mkdir -p "$DEST"
-          cp -f "$(run_swift --show-bin-path)/tessera" "$DEST/tessera"
+          if [ "$CONF" = release ] && [ "${TESSERA_CLI_UNIVERSAL:-NO}" = YES ]; then
+            SCRATCH="$OBJROOT/tessera-cli-x86_64"
+            run_swift --arch x86_64
+            INTEL_CLI="$(run_swift --arch x86_64 --show-bin-path)/tessera"
+            SCRATCH="$OBJROOT/tessera-cli-arm64"
+            run_swift --arch arm64
+            ARM_CLI="$(run_swift --arch arm64 --show-bin-path)/tessera"
+            xcrun lipo -create "$INTEL_CLI" "$ARM_CLI" -output "$DEST/tessera"
+          else
+            run_swift
+            cp -f "$(run_swift --show-bin-path)/tessera" "$DEST/tessera"
+          fi
           # Local symbols only matter to a debugger; the release CLI ships without them (signing comes after).
           if [ "$CONF" = "release" ]; then strip -x "$DEST/tessera"; fi
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"

@@ -77,7 +77,10 @@ if [[ -n "$RUN_ID" ]]; then
   : "${TESSERA_SPARKLE_TOOLS:?Set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory}"
   # Only accept the passing push of this exact version and source from the repository's own CI.
   META="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '[.event,.conclusion,.head_repository.full_name,.head_branch,.head_sha,.path] | join("|")')"
-  [[ "$META" == "push|success|$REPO|release/v$VERSION|$RELEASE_COMMIT|.github/workflows/ci.yml" ]] || die "unexpected CI run provenance or result"
+  case "$META" in
+    "push|success|$REPO|release/v$VERSION|$RELEASE_COMMIT|.github/workflows/ci.yml" |     "push|success|$REPO|release-intel/v$VERSION|$RELEASE_COMMIT|.github/workflows/ci.yml") ;;
+    *) die "unexpected CI run provenance or result" ;;
+  esac
   gh run download "$RUN_ID" --repo "$REPO" --name "tessera-release-$RELEASE_COMMIT" --dir "$WORK/ci"
   mkdir "$WORK/bundle"
   ditto -x -k "$WORK/ci/Tessera-ci.zip" "$WORK/bundle"

@@ -56,6 +56,9 @@ done
 BUILD_NUMBER="$(date -u +%Y%m%d.%H%M%S)"
 BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
 if [[ -n "${TESSERA_VERSION:-}" ]]; then BUILD_SETTINGS+=(MARKETING_VERSION="$TESSERA_VERSION"); fi
+if [[ "$CONFIG" == Release && "${TESSERA_UNIVERSAL_RELEASE:-0}" == 1 ]]; then
+  BUILD_SETTINGS+=(-destination "generic/platform=macOS" "ARCHS=x86_64 arm64" ONLY_ACTIVE_ARCH=NO TESSERA_CLI_UNIVERSAL=YES)
+fi
 xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
   "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
 
