@@ -52,9 +52,9 @@ public struct TriggerMachine: Sendable {
     /// Accumulated scroll distance that changes the column count by one.
     public static let scrollStepPoints: Double = 60
 
-    private let chord: Set<UInt16>
-    private let hotkeys: HotkeyTable
-    private let ringKeyNavigation: Bool
+    private var chord: Set<UInt16>
+    private var hotkeys: HotkeyTable
+    private var ringKeyNavigation: Bool
     private var armed = true
     public private(set) var isOpen = false
     private var scrollAccumulator: Double = 0
@@ -70,6 +70,20 @@ public struct TriggerMachine: Sendable {
         self.chord = chord.keyCodes
         self.hotkeys = HotkeyTable(hotkeys)
         self.ringKeyNavigation = ringKeyNavigation
+    }
+
+    /// The tap applies new settings while closed. Releases already intercepted belong to the same tap lifetime.
+    public mutating func updateConfiguration(chord: TriggerChord, hotkeys: [HotkeyBinding], ringKeyNavigation: Bool) {
+        guard !isOpen else { return }
+        self.chord = chord.keyCodes
+        self.hotkeys = HotkeyTable(hotkeys)
+        self.ringKeyNavigation = ringKeyNavigation
+    }
+
+    /// Main has already hidden the Ring. Retain the release pairs and wait for the held chord to be released.
+    public mutating func cancelOpenGesture() {
+        isOpen = false
+        scrollAccumulator = 0
     }
 
     public mutating func handle(_ e: InputEvent) -> TriggerResult {

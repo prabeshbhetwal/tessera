@@ -251,9 +251,11 @@ final class SplitWatcher {
            abs(before.width - after.width) > 1 || abs(before.height - after.height) > 1 {
             resizedByHand = handWindow
         }
-        if await reflow(visible, display: display) {
+        let didReflow = await reflow(visible, display: display)
+        guard generation == self.generation, !Task.isCancelled else { return }
+        if didReflow {
             // Learn once the neighbours have settled, from where they actually ended up.
-            if generation == self.generation { schedule() }
+            schedule()
             return
         }
         baseline = visible

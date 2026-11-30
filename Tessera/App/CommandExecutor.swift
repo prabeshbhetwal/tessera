@@ -53,10 +53,13 @@ final class CommandExecutor: CommandExecuting {
 
     // MARK: - Shared with Coordinator
 
+    static let ambiguousDisplayColumnsMessage = "Tessera can’t save columns for a display without a distinct identifier"
+
     /// Changes `display`'s column count, clamped to its range, and saves it as an override.
     /// Returns the new count, or nil when nothing changed.
     @discardableResult
     func setColumns(_ change: ColumnChange, on display: DisplayContext) -> Int? {
+        guard !display.id.hasTransientStorageKey else { return nil }
         let columns = change.resolved(from: display.profile.columns,
                                       within: display.range.minCols...display.range.maxCols)
         guard columns != display.profile.columns else { return nil }
@@ -76,18 +79,21 @@ final class CommandExecutor: CommandExecuting {
             let (window, frame) = try await frontmost()
             let display = try resolve(selector, windowFrame: frame)
             let goal = TargetResolver.frame(for: target, display: display, current: frame)
-            let note = try await move(window, from: frame, to: goal)
+            let note = try await move(window, from: frame, to: goal, destination: display, source: source)
             return CommandResult(ok: true, message: appliedTitle(target, on: display) + (note.map { " · \($0)" } ?? ""))
         case let .cycle(name):
-            return try await cycle(name)
+            return try await cycle(name, source: source)
         case let .columns(change, selector):
             let frame = try? await frontmost().frame
             let display = try resolve(selector, windowFrame: frame)
             try requireSettingsEditable()
+            guard !display.id.hasTransientStorageKey else {
+                throw Failure(message: Self.ambiguousDisplayColumnsMessage)
+            }
             let columns = setColumns(change, on: display) ?? display.profile.columns
             return CommandResult(ok: true, message: "\(columns) columns")
         case let .moveToDisplay(step):
-            return try await moveToDisplay(step)
+            return try await moveToDisplay(step, source: source)
         case let .tileWindows(selector):
             return try await tile(selector, evenly: false, source: source)
         case let .tileEvenly(selector):
@@ -100,11 +106,14 @@ final class CommandExecutor: CommandExecuting {
             onExplain?()
             return .success
         case .undo:
-            let expectedMarker = CommandBridge.coachEvent?.undoMarker
+            guard Permissions.isAccessibilityTrusted else {
+                throw Failure(message: "Tessera needs Accessibility permission to move windows")
+            }
+            let expectedMarker = CommandBridge.coachRequest?.event.undoMarker
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            try await undoLast(expectedMarker: expectedMarker)
+            try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
             return .success
         case .openSettings:
             presenter.showSettings()
@@ -135,7 +144,7 @@ final class CommandExecutor: CommandExecuting {
     }
 
     /// Next step of a named cycle; steps that would not change the window are skipped (one pass at most).
-    private func cycle(_ name: String) async throws(Failure) -> CommandResult {
+    private func cycle(_ name: String, source: CommandSource) async throws(Failure) -> CommandResult {
         guard let cycle = model.settings.cycles.first(where: { $0.name == name }), !cycle.steps.isEmpty else {
             throw Failure(message: "No cycle named \u{201C}\(name)\u{201D}")
         }
@@ -147,7 +156,7 @@ final class CommandExecutor: CommandExecuting {
             guard cycle.steps.indices.contains(index) else { break }
             let goal = TargetResolver.frame(for: cycle.steps[index], display: display, current: frame)
             if !Self.sameFrame(goal, frame) {
-                let note = try await move(window, from: frame, to: goal)
+                let note = try await move(window, from: frame, to: goal, destination: display, source: source)
                 let title = appliedTitle(cycle.steps[index], on: display)
                 return CommandResult(ok: true, message: title + (note.map { " · \($0)" } ?? ""))
             }
@@ -155,7 +164,7 @@ final class CommandExecutor: CommandExecuting {
         return CommandResult(ok: true, message: "Window already fits every step")
     }
 
-    private func moveToDisplay(_ step: DisplayStep) async throws(Failure) -> CommandResult {
+    private func moveToDisplay(_ step: DisplayStep, source: CommandSource) async throws(Failure) -> CommandResult {
         let (window, frame) = try await frontmost()
         let from = try resolve(.current, windowFrame: frame)
         guard let to = DisplayResolver.step(step, from: from, displays: displays.displays) else {
@@ -166,17 +175,17 @@ final class CommandExecutor: CommandExecuting {
         if let span = Self.nearestSpan(to: frame, on: from) {
             goal = GridGeometry.frame(for: TargetResolver.relocate(span: span, from: from, to: to), display: to)
         } else {
-            goal = Self.scale(frame, from: from.visibleFrame, to: to.visibleFrame)
+            goal = WindowRecovery.fitting(Self.scale(frame, from: from.visibleFrame, to: to.visibleFrame), in: to.visibleFrame)
         }
-        guard let note = try await move(window, from: frame, to: goal) else { return .success }
+        guard let note = try await move(window, from: frame, to: goal, destination: to, source: source) else { return .success }
         return CommandResult(ok: true, message: note)
     }
 
     private func describeWindow() async throws(Failure) -> CommandResult {
         let (window, frame) = try await frontmost()
         let ordered = DisplayResolver.ordered(displays.displays)
-        let centre = CGPoint(x: frame.midX, y: frame.midY)
-        let index = ordered.firstIndex { $0.frame.contains(centre) }.map { $0 + 1 }
+        let display = DisplayResolver.display(containing: frame, in: ordered)
+        let index = display.flatMap { selected in ordered.firstIndex { $0.id == selected.id } }.map { $0 + 1 }
         let app = NSRunningApplication(processIdentifier: window.pid)?.localizedName
         return CommandResult(ok: true, window: WindowInfo(app: app, bundleID: window.bundleID, frame: frame, displayIndex: index))
     }
@@ -231,11 +240,13 @@ final class CommandExecutor: CommandExecuting {
     }
 
     /// Nil, or a note to add to the result message when the app kept a different size.
-    private func move(_ window: WindowRef, from current: CGRect, to goal: CGRect) async throws(Failure) -> String? {
-        switch await place(window, current: current, goal: goal) {
+    private func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
+                      source: CommandSource) async throws(Failure) -> String? {
+        switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
-        case .applied, .superseded: return nil
+        case .applied: return nil
+        case .superseded: throw Failure(message: "Another move replaced this one")
         }
     }
 

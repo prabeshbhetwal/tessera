@@ -4,6 +4,7 @@ import json
 import math
 import difflib
 import copy
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -38,10 +39,11 @@ def export(name):
 
 def canonical_settings(settings):
     result = copy.deepcopy(settings)
-    # Only this schema field is a Set; all other arrays retain order and all keys retain multiplicity.
-    trigger = result.get("trigger", {})
-    if "keyCodes" in trigger:
-        trigger["keyCodes"] = sorted(trigger["keyCodes"])
+    # These two schema fields are sets. Preserve duplicates and all other arrays' original order.
+    for section, field in (("trigger", "keyCodes"), ("help", "seenMoments")):
+        group = result.get(section, {})
+        if field in group:
+            group[field] = sorted(group[field])
     return result
 
 def equal_settings(actual, expected):
@@ -53,14 +55,19 @@ def equal_settings(actual, expected):
     assert actual == expected, difference
 
 def check_comparison():
-    expected = {"trigger": {"keyCodes": [55, 59, 58]}, "cycles": [{"steps": ["left", "right"]}], "hudSeconds": 2}
+    expected = {"trigger": {"keyCodes": [55, 59, 58]}, "help": {"seenMoments": ["splitLearned", "tilePartial"]},
+                "cycles": [{"steps": ["left", "right"]}], "hudSeconds": 2}
     reordered = copy.deepcopy(expected)
     reordered["trigger"]["keyCodes"] = [58, 55, 59]
+    reordered["help"]["seenMoments"].reverse()
     assert canonical_settings(reordered) == canonical_settings(expected)
     for keys in ([55, 58], [55, 58, 60], [55, 58, 59, 59]):
         changed = copy.deepcopy(expected)
         changed["trigger"]["keyCodes"] = keys
         assert canonical_settings(changed) != canonical_settings(expected)
+    changed = copy.deepcopy(expected)
+    changed["help"]["seenMoments"].append("tilePartial")
+    assert canonical_settings(changed) != canonical_settings(expected)
     missing = copy.deepcopy(expected)
     del missing["trigger"]["keyCodes"]
     assert canonical_settings(missing) != canonical_settings(expected)
@@ -73,8 +80,9 @@ def check_comparison():
 
 check_comparison()
 
-with (fixture / "app.log").open("x") as log:
-    process = subprocess.Popen([str(app / "Contents/MacOS/Tessera")], stdout=log, stderr=subprocess.STDOUT)
+@contextmanager
+def running_app(log, *arguments):
+    process = subprocess.Popen([str(app / "Contents/MacOS/Tessera"), *arguments], stdout=log, stderr=subprocess.STDOUT)
     try:
         ready = None
         deadline = time.monotonic() + 15
@@ -91,12 +99,34 @@ with (fixture / "app.log").open("x") as log:
         assert ready and ready["ok"] and isinstance(ready["displays"], list), "App/CLI bridge did not become ready"
         print("PASS: Real app startup and CLI → socket → CommandBridge → executor display query")
 
+        yield process, ready
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+def check_denied_settings(process):
+    denied = request("window", expected=1)
+    assert not denied["ok"] and "Accessibility" in denied["message"], denied
+    assert request("settings", "open")["ok"]
+    subprocess.run(["xcrun", "swift", str(Path(__file__).with_name("verify-settings-without-accessibility.swift")),
+                    str(process.pid)], check=True, timeout=60)
+    denied = request("window", expected=1)
+    assert not denied["ok"] and "Accessibility" in denied["message"], denied
+    print("PASS: The real Settings window opened with Accessibility denied; window control remained blocked")
+
+with (fixture / "app.log").open("x") as log:
+    with running_app(log) as (process, ready):
         result = subprocess.run([str(cli), "window", "--json"], text=True, capture_output=True, timeout=10)
         response = json.loads(result.stdout)
         if result.returncode == 0:
             assert response["ok"] is True and isinstance(response.get("window"), dict), response
             window = response["window"]
-            assert isinstance(window.get("app"), str) and window["app"], window
+            assert window.get("app") is None or isinstance(window["app"], str), window
             if window.get("bundleID") is not None:
                 assert isinstance(window["bundleID"], str) and window["bundleID"], window
             origin, size = window["frame"]
@@ -109,9 +139,10 @@ with (fixture / "app.log").open("x") as log:
         else:
             assert result.returncode == 1 and response["ok"] is False and "Accessibility" in response["message"], response
             print("PASS: Accessibility denial contract; no permission grant requested")
+            check_denied_settings(process)
 
         original = export("original.json")
-        edited = dict(original, hudSeconds=2.0)
+        edited = dict(original, hudSeconds=2.0, help=dict(original["help"], seenMoments=["tilePartial", "splitLearned"]))
         assert request("settings", "import", str(write("edited.json", edited)))["ok"]
         equal_settings(export("after-import.json"), edited)
         invalid = dict(edited, schemaVersion=999)
@@ -128,11 +159,5 @@ with (fixture / "app.log").open("x") as log:
         equal_settings(json.loads(saved.read_text()), edited)
         print("PASS: Real settings export/import, invalid-import recovery and atomic persistence on fixture data")
 
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+    with running_app(log, "--tessera-fixture-deny-accessibility") as (process, _):
+        check_denied_settings(process)

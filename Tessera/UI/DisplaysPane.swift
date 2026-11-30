@@ -65,7 +65,8 @@ private struct DisplayRow: View {
     let tagged: Bool
 
     private var key: String { display.id.storageKey }
-    private var override: DisplayProfile? { model.settings.displayOverrides[key] }
+    private var canSaveProfile: Bool { !display.id.hasTransientStorageKey }
+    private var override: DisplayProfile? { display.id.storedProfile(in: model.settings.displayOverrides) }
     private var range: ColumnRange { display.range }
 
     /// The override if one exists, otherwise what the automatic rule gives.
@@ -98,9 +99,11 @@ private struct DisplayRow: View {
 
             StepperRow(title: range.isPortrait ? "Rows" : "Columns", value: binding(\.columns, anchor: "Columns"),
                        range: range.minCols...range.maxCols, anchor: tagged ? "Columns" : nil)
-                .disabled(range.minCols == range.maxCols)
+                .disabled(!canSaveProfile || range.minCols == range.maxCols)
             SliderRow(title: "Gap", value: binding(\.gap, anchor: "Gap"), range: 0...40, anchor: tagged ? "Gap" : nil)
+                .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
+                .disabled(!canSaveProfile)
         } header: {
             HStack {
                 Text(name)
@@ -114,7 +117,8 @@ private struct DisplayRow: View {
                 }
             }
         } footer: {
-            Footer(range.minCols == range.maxCols
+            Footer(!canSaveProfile ? "This display uses automatic settings because macOS reports a duplicate identifier."
+                : range.minCols == range.maxCols
                 ? "Fits exactly \(range.minCols) \(range.isPortrait ? "rows" : "columns")."
                 : override == nil
                     ? "Automatic: \(range.minCols) to \(range.maxCols) \(range.isPortrait ? "rows" : "columns") fit. Changes here are remembered for this display."
@@ -127,6 +131,7 @@ private struct DisplayRow: View {
         Binding(
             get: { profile[keyPath: field] },
             set: { newValue in
+                guard canSaveProfile else { return }
                 inspector?.displayKey = key
                 inspector?.inspect(anchor, in: "displays")
                 var p = profile

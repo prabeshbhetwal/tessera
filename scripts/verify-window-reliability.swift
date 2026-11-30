@@ -41,6 +41,9 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         // Only identity/validity is read from AX. Every frame read/write goes to the isolated fixture.
         let window = WindowRef(element: AXUIElementCreateApplication(app.processIdentifier), pid: app.processIdentifier,
                                windowID: 123456, bundleID: app.bundleIdentifier)
+        let unidentified = WindowRef(element: window.element, pid: window.pid, windowID: nil, bundleID: window.bundleID)
+        precondition(HelpEvent.windowIdentities([window, unidentified]) == nil)
+        precondition(HelpEvent.windowIdentities([window, window]) == nil)
         let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context())
         let before = CGRect(x: 0,y: 0,width: 1000,height: 1000)
         let target = CGRect(x: 500,y: 0,width: 500,height: 1000)
@@ -85,6 +88,12 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(!staleCard.restored && coachFixture.read(window) == newTarget,
                      "A stale coach card undid a newer move")
         let currentMarker = await coachService.undoMarker()
+        let staleScope = coachService.mutationContext.capture()
+        coachService.mutationContext.invalidateLayouts(on: ["fixture-main"])
+        let staleSpace = await WindowMutationScope.$ticket.withValue(staleScope) {
+            await coachService.undoLast(expectedMarker: currentMarker, expectedDisplay: "fixture-main")
+        }
+        precondition(!staleSpace.restored && coachFixture.read(window) == newTarget, "A stale Space consumed the card's Undo")
         let currentCard = await coachService.undoLastWithFrames(excluding: [], expectedMarker: currentMarker)
         precondition(currentCard.outcome.restored && currentCard.frames.count == 2 && coachFixture.read(window) == target,
                      "Current coach card did not restore its own move and report the affected frames")
@@ -113,6 +122,15 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         _ = await remaining.value
         guard fast.read(window) == before, slow.read(second) == before else { throw ReliabilityFailure.partialBatchUndo }
         print("PASS: One Undo restores completed and pending members of a tile batch")
+
+        let unmerged = await batchService.newBatch()
+        _ = await batchService.apply(target, to: window, primaryHeight: height, crossingDisplays: false, batch: unmerged)
+        _ = await batchService.apply(target, to: second, primaryHeight: height, crossingDisplays: false, batch: unmerged)
+        let rolledBack = await batchService.undoLast()
+        let finished = await batchService.finishBatch(unmerged)
+        guard rolledBack.restored, finished.cancelled, finished.undoMarker == nil,
+              fast.read(window) == before, slow.read(second) == before else { throw ReliabilityFailure.partialBatchUndo }
+        print("PASS: Undo restores both completed batch members before Tile finalises the group")
 
         let orderFast = WindowFixture(), orderSlow = WindowFixture()
         orderSlow.state.withLock { $0.minimumHeight = 700 }
@@ -187,6 +205,8 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifyWorkspaceRecovery.run()
         try await VerifyWindowPolicies.run()
         try await VerifyWorkspaceTransactions.run()
+        try await VerifyPendingSplitLifecycle.run()
+        try await DisplayPlacementChecks.verify()
     }
 }
 

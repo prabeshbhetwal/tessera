@@ -99,6 +99,7 @@ public enum SplitRestoration {
 
     private static func preferences(for windows: [(bundleID: String?, frame: CGRect)], along axis: Axis,
                                     usable: CGRect, gap: Double, display: String, splits: [LearnedSplit]) -> [Int: Preference] {
+        guard !DisplayID.isTransientStorageKey(display) else { return [:] }
         let apps = Dictionary(grouping: windows.indices.filter { index in
             windows[index].bundleID.map { $0 != SplitKey.unknownApp } ?? false
         }, by: { windows[$0].bundleID ?? SplitKey.unknownApp })

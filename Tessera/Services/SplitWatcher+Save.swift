@@ -16,6 +16,7 @@ extension SplitWatcher {
     func save(_ found: [(window: WindowRef, frame: CGRect)], display: DisplayContext, onlyIfChanged: Bool = false,
               resizedByHand: WindowRef? = nil)
         -> Result<(key: SplitKey, changed: Bool), SplitRejection> {
+        guard !display.id.hasTransientStorageKey else { return .failure(.ambiguousDisplay) }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         let learned = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)

@@ -2,7 +2,8 @@ import TesseraCore
 
 enum WindowLayoutPolicy {
     static func matches(_ a: TesseraSettings, _ b: TesseraSettings, display: String) -> Bool {
-        a.learnSplits == b.learnSplits && a.splitFillsClosedGap == b.splitFillsClosedGap
+        a.learnSplits == b.learnSplits && a.splitReflowsNeighbours == b.splitReflowsNeighbours
+            && a.splitFillsClosedGap == b.splitFillsClosedGap
             && a.splitOnMinimise == b.splitOnMinimise && a.splitOnCloseKeepsRunning == b.splitOnCloseKeepsRunning
             && a.splitTilesNewWindow == b.splitTilesNewWindow && a.splitNewWindowScope == b.splitNewWindowScope
             && a.splitNewWindowWait == b.splitNewWindowWait && a.splitRestoresOrder == b.splitRestoresOrder

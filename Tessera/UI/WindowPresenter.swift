@@ -28,10 +28,6 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     /// Opens Settings, optionally on a specific pane (the menu's "Shortcuts…" item passes `.shortcuts`).
     func showSettings(pane: SettingsPane? = nil) {
-        guard Permissions.isAccessibilityTrusted else {
-            showOnboarding(startStep: OnboardingView.accessibilityStep)
-            return
-        }
         if let pane { navigation.pane = pane }
         let window = settingsWindow ?? makeSettingsWindow()
         settingsWindow = window
@@ -46,10 +42,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         if window.level != level { window.level = level }
     }
 
-    /// Closes Settings, e.g. when Accessibility is revoked and setup has to be finished again.
-    func closeSettings() {
-        settingsWindow?.close()
-    }
+    var isSettingsVisible: Bool { settingsWindow?.isVisible == true }
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0) {

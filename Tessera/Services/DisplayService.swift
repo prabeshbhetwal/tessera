@@ -8,8 +8,23 @@ final class DisplayService {
     private(set) var displays: [DisplayContext] = []
     var onChange: (@MainActor () -> Void)?
 
+    private struct GridSettings: Equatable {
+        let sizing: SizingConstants
+        let overrides: [String: DisplayProfile]
+        let gap: Double
+        let padding: Double
+
+        init(_ settings: TesseraSettings) {
+            sizing = settings.sizing
+            overrides = settings.displayOverrides
+            gap = settings.defaultGap
+            padding = settings.defaultPadding
+        }
+    }
+
     private let settings: @MainActor () -> TesseraSettings
     private let suppliedSnapshots: (@MainActor () -> [DisplayContext])?
+    private var lastGridSettings: GridSettings?
     // ponytail: never removed; the service lives for the app's lifetime and the block holds self weakly.
     private var observer: NSObjectProtocol?
 
@@ -36,36 +51,52 @@ final class DisplayService {
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
     func refresh() {
+        let settings = settings()
+        WindowTopology.registerQualifiedFamilies(in: settings)
+        refresh(GridSettings(settings))
+    }
+
+    /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
+    func refreshForSettingsChange() {
+        let settings = settings()
+        let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
+        let current = GridSettings(settings)
+        guard newFamilies || current != lastGridSettings else { return }
+        refresh(current)
+    }
+
+    private func refresh(_ current: GridSettings) {
+        lastGridSettings = current
         if let suppliedSnapshots { displays = suppliedSnapshots(); return }
-        let current = settings()
-        displays = NSScreen.screens.compactMap { Self.context(for: $0, settings: current) }
+        displays = Self.connectedScreens(using: current).map(\.context)
     }
 
     func display(containing p: CGPoint) -> DisplayContext? {
         displays.display(at: p)
     }
 
-    static func context(for screen: NSScreen, settings: TesseraSettings) -> DisplayContext? {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        guard let number = screen.deviceDescription[key] as? NSNumber else { return nil }
-        let cgID = CGDirectDisplayID(number.uint32Value)
-        let id = DisplayID(
-            vendor: CGDisplayVendorNumber(cgID),
-            model: CGDisplayModelNumber(cgID),
-            serial: CGDisplaySerialNumber(cgID),
-            uuid: uuidString(for: cgID)
-        )
-
-        let override = settings.displayOverrides[id.storageKey]
-        // Sized from the visible frame before padding, so padding never costs a column (CHG90 → 3–6).
-        let range = SizingRule.range(for: screen.visibleFrame.size, constants: settings.sizing)
-        let profile = override?.clamped(to: range)
-            ?? .auto(range: range, gap: settings.defaultGap, padding: settings.defaultPadding)
-        return DisplayContext(id: id, frame: screen.frame, visibleFrame: screen.visibleFrame, range: range, profile: profile)
+    static func connectedScreens(settings: TesseraSettings) -> [(screen: NSScreen, context: DisplayContext)] {
+        connectedScreens(using: GridSettings(settings))
     }
 
-    private static func uuidString(for display: CGDirectDisplayID) -> String? {
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
-        return CFUUIDCreateString(nil, uuid) as String?
+    private static func connectedScreens(using current: GridSettings) -> [(screen: NSScreen, context: DisplayContext)] {
+        let screens = NSScreen.screens
+        // Use one Core Graphics topology for all screens, with the same key assignment as mutation tickets.
+        let topology = WindowTopology.system()
+        let identities = Dictionary(uniqueKeysWithValues: topology.displays.compactMap { display in
+            display.identity.map { (display.number, $0) }
+        })
+        return screens.compactMap { screen in
+            let key = NSDeviceDescriptionKey("NSScreenNumber")
+            guard let number = screen.deviceDescription[key] as? NSNumber,
+                  let id = identities[number.uint32Value] else { return nil }
+            let visible = screen.visibleFrame
+            // Sized before padding, so padding never costs a column.
+            let range = SizingRule.range(for: visible.size, constants: current.sizing)
+            let stored = id.storedProfile(in: current.overrides)
+            let profile = stored?.clamped(to: range)
+                ?? .auto(range: range, gap: current.gap, padding: current.padding)
+            return (screen, DisplayContext(id: id, frame: screen.frame, visibleFrame: visible, range: range, profile: profile))
+        }
     }
 }

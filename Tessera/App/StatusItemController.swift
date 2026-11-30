@@ -46,6 +46,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let snapItem = NSMenuItem(title: "Snap Front Window", action: nil, keyEquivalent: "")
     private let columnsItem = NSMenuItem(title: "Columns", action: nil, keyEquivalent: "")
     private let actionsSeparator = NSMenuItem.separator()
+    private let setupItem = NSMenuItem(title: "Finish Setup…", action: #selector(openSetup), keyEquivalent: "")
     private let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
     private let shortcutsItem = NSMenuItem(title: "Shortcuts…", action: #selector(openShortcuts), keyEquivalent: "")
     private let undoItem = NSMenuItem(title: "Undo Last Move", action: #selector(undoLastMove), keyEquivalent: "")
@@ -63,7 +64,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         menu.delegate = self
         status.isEnabled = false
-        for entry in [aboutItem, hotkeysOffItem, explainItem, settingsItem, shortcutsItem, undoItem, checkItem] { entry.target = self }
+        for entry in [aboutItem, hotkeysOffItem, explainItem, setupItem, settingsItem, shortcutsItem, undoItem, checkItem] { entry.target = self }
         snapItem.submenu = Self.submenu(
             [("Tile All Windows", .tileWindows(display: .current)), ("Remember Split", .rememberSplit(display: .current)),
              ("Tile Evenly", .tileEvenly(display: .current))]
@@ -72,7 +73,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         showColumns(for: nil)
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for entry in [aboutItem, .separator(), status, hotkeysOffItem, explainItem, statusSeparator, snapItem, columnsItem,
-                      actionsSeparator, settingsItem, shortcutsItem, undoItem, checkItem, .separator(), quit] {
+                      actionsSeparator, setupItem, settingsItem, shortcutsItem, undoItem, checkItem, .separator(), quit] {
             menu.addItem(entry)
         }
         item.menu = menu
@@ -107,11 +108,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         snapItem.isHidden = !items.snapSubmenu
         columnsItem.isHidden = !items.columnsSubmenu
         actionsSeparator.isHidden = snapItem.isHidden && columnsItem.isHidden
-        // Always available: routes to setup until Accessibility is granted, then to Settings.
-        settingsItem.title = granted ? "Settings…" : "Finish Setup…"
+        setupItem.isHidden = granted && !tapFailed
         shortcutsItem.isHidden = !items.shortcuts
         undoItem.isHidden = !items.undo
-        for entry in [explainItem, snapItem, columnsItem, shortcutsItem, undoItem] { entry.isEnabled = granted }
+        for entry in [explainItem, snapItem, columnsItem, undoItem] { entry.isEnabled = granted }
         // A waiting update shows its item even when hidden in settings, so the cue can reach the person;
         // clicking it brings Sparkle's alert forward.
         checkItem.title = updateWaiting ? "Update Available…" : "Check for Updates…"
@@ -120,7 +120,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         checkItem.isEnabled = updates.canCheckForUpdates
         // Read each time the menu opens, so a hotkey changed in Settings › Shortcuts shows straight away.
         // Global hotkeys off: the menu doesn't show them either, or they'd seem to work only while the menu is open.
-        let keys = items.shortcutKeys && s.hotkeysEnabled
+        let keys = s.showsMenuShortcuts
         explainItem.showShortcut(for: .explain, in: s.hotkeys, visible: keys)
         undoItem.showShortcut(for: .undo, in: s.hotkeys, visible: keys)
         settingsItem.showShortcut(for: .openSettings, in: s.hotkeys, visible: keys, fallback: (",", .command))
@@ -165,7 +165,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let s = model.settings
         for entry in menu?.items ?? [] {
             entry.showShortcut(for: (entry.representedObject as? CommandBox)?.command, in: s.hotkeys,
-                               visible: s.menuBarItems.shortcutKeys)
+                               visible: s.showsMenuShortcuts)
         }
     }
 
@@ -197,10 +197,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         run(box.command)
     }
 
-    @objc private func openSettings() {
-        // Settings would open (the grant reads as done), but the repair lives in setup's Accessibility step.
-        if tapFailed { presenter()?.showOnboarding(startStep: OnboardingView.accessibilityStep) } else { presenter()?.showSettings() }
-    }
+    @objc private func openSetup() { presenter()?.showOnboarding(startStep: OnboardingView.accessibilityStep) }
+    @objc private func openSettings() { presenter()?.showSettings() }
     @objc private func openShortcuts() { presenter()?.showSettings(pane: .shortcuts) }
     @objc private func openAbout() { presenter()?.showSettings(pane: .about) }
     @objc private func explain() { run(.explain) }

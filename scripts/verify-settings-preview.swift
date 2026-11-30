@@ -128,6 +128,13 @@ struct VerifySettingsPreview {
         guard CommandLine.arguments.count == 2 else { throw FixtureFailure(detail: "Pass a PNG output directory") }
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let application = NSApplication.shared
+        var menuSettings = TesseraSettings.defaults
+        let undoItem = NSMenuItem(title: "Undo Last Move", action: nil, keyEquivalent: "")
+        undoItem.showShortcut(for: .undo, in: menuSettings.hotkeys, visible: menuSettings.showsMenuShortcuts)
+        try require(!undoItem.keyEquivalent.isEmpty, "Expected the default Undo shortcut in the menu")
+        menuSettings.hotkeysEnabled = false
+        undoItem.showShortcut(for: .undo, in: menuSettings.hotkeys, visible: menuSettings.showsMenuShortcuts)
+        try require(undoItem.keyEquivalent.isEmpty && undoItem.keyEquivalentModifierMask.isEmpty, "Paused hotkeys left an Undo label")
         _ = application.setActivationPolicy(.prohibited)
         if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "png").flatMap(NSImage.init(contentsOf:)) {
             application.applicationIconImage = icon

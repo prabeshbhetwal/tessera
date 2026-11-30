@@ -24,7 +24,14 @@ enum AX {
     static func frame(_ element: AXUIElement) -> CGRect? {
         guard let origin = axValue(element, kAXPositionAttribute, .cgPoint, CGPoint.zero),
               let size = axValue(element, kAXSizeAttribute, .cgSize, CGSize.zero) else { return nil }
-        return CGRect(origin: origin, size: size)
+        let frame = CGRect(origin: origin, size: size)
+        return isUsableFrame(frame) ? frame : nil
+    }
+
+    static func isUsableFrame(_ frame: CGRect) -> Bool {
+        frame.origin.x.isFinite && frame.origin.y.isFinite
+            && frame.size.width > 0 && frame.size.height > 0
+            && frame.maxX.isFinite && frame.maxY.isFinite
     }
 
     static func setPosition(_ element: AXUIElement, _ point: CGPoint) -> AXError {

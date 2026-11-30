@@ -19,6 +19,7 @@ final class InputService: @unchecked Sendable {
         /// Bumped on every config change so the tap thread can detect it without comparing arrays.
         var generation = 0
         var primaryHeight: CGFloat = 0
+        var displayGeneration = 0
         /// Frontmost app is on the excluded list: the machine opens no ring and fires no hotkeys.
         var frontmostExcluded = false
         /// Main asked to drop an open ring it can't show (no window, no permission).
@@ -91,7 +92,7 @@ final class InputService: @unchecked Sendable {
         }
     }
 
-    /// Like `updateChord`: the machine is rebuilt at the next event while the ring is closed.
+    /// Like `updateChord`: takes effect at the next event while the ring is closed.
     func updateHotkeys(_ bindings: [HotkeyBinding], ringKeyNavigation: Bool) {
         shared.withLock {
             guard $0.config.hotkeys != bindings || $0.config.ringKeyNavigation != ringKeyNavigation else { return }
@@ -102,8 +103,12 @@ final class InputService: @unchecked Sendable {
     }
 
     /// Call from main whenever displays change (`DisplayService.primaryHeight`), and before `start()`.
-    func updatePrimaryHeight(_ height: CGFloat) {
-        shared.withLock { $0.primaryHeight = height }
+    func updatePrimaryHeight(_ height: CGFloat, cancelSelection: Bool = false) {
+        shared.withLock {
+            $0.primaryHeight = height
+            $0.displayGeneration += 1
+            if cancelSelection { $0.abortRequested = true }
+        }
     }
 
     /// Call from main when the frontmost app changes or the excluded list changes.
@@ -116,10 +121,11 @@ final class InputService: @unchecked Sendable {
         shared.withLock { $0.abortRequested = true }
     }
 
-    fileprivate func snapshot() -> (generation: Int, primaryHeight: CGFloat, excluded: Bool, abort: Bool) {
+    fileprivate func snapshot() -> (generation: Int, primaryHeight: CGFloat, displayGeneration: Int, excluded: Bool, abort: Bool) {
         shared.withLock { state in
             defer { state.abortRequested = false }
-            return (state.generation, state.primaryHeight, state.frontmostExcluded, state.abortRequested)
+            return (state.generation, state.primaryHeight, state.displayGeneration,
+                    state.frontmostExcluded, state.abortRequested)
         }
     }
 
@@ -156,6 +162,9 @@ private final class TapSession: @unchecked Sendable {
     var source: CFRunLoopSource?
     private var machine: TriggerMachine
     private var generation: Int
+    private var pointer: GesturePointer?
+    private var displayGeneration = 0
+    private var lastDisplay: (bounds: CGRect, interior: CGRect?)?
     private let control = OSAllocatedUnfairLock(uncheckedState: Control())
 
     init(service: InputService, config: InputService.MachineConfig, generation: Int) {
@@ -204,23 +213,76 @@ private final class TapSession: @unchecked Sendable {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Key-ups may have been lost while disabled: close the ring instead of leaving it stuck.
             for output in machine.reset() { service.onOutput(output) }
+            clearPointer()
             let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
             InputService.logger.debug("event tap disabled by \(reason, privacy: .public); re-enabling")
             service.tapWasDisabled(self)
             return false
         }
         let snapshot = service.snapshot()
-        if snapshot.abort { _ = machine.reset() }
-        machine.frontmostExcluded = snapshot.excluded
+        if snapshot.abort {
+            machine.cancelOpenGesture()
+            clearPointer()
+        }
+        if displayGeneration != snapshot.displayGeneration {
+            displayGeneration = snapshot.displayGeneration
+            lastDisplay = nil
+        }
         if snapshot.generation != generation, !machine.isOpen {
             let current = service.currentConfig()
             generation = current.generation
-            machine = Self.machine(current.config)
+            machine.updateConfiguration(chord: current.config.chord, hotkeys: current.config.hotkeys,
+                                        ringKeyNavigation: current.config.ringKeyNavigation)
         }
-        guard let input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
+        // Reapply exclusion after a configuration change and before evaluating this event.
+        machine.frontmostExcluded = snapshot.excluded
+        guard var input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
+        if machine.isOpen, !snapshot.excluded {
+            switch input {
+            case let .mouseMoved(point):
+                if let bounds = displayBounds(at: event.location) {
+                    let delta = CGSize(width: event.getDoubleValueField(.mouseEventDeltaX),
+                                       height: -event.getDoubleValueField(.mouseEventDeltaY))
+                    let bounds = CoordinateSpace.fromAX(bounds, primaryHeight: snapshot.primaryHeight)
+                    input = .mouseMoved(pointer?.move(to: point, delta: delta, bounds: bounds) ?? point)
+                }
+            case let .leftMouseDown(point):
+                input = .leftMouseDown(pointer?.translated(point) ?? point)
+            default: break
+            }
+        }
         let result = machine.handle(input)
-        for output in result.outputs { service.onOutput(output) }
+        for output in result.outputs {
+            if case let .open(origin) = output { pointer = GesturePointer(origin: origin) }
+            service.onOutput(output)
+        }
+        if !machine.isOpen { clearPointer() }
         return result.suppress
+    }
+
+    private func clearPointer() {
+        pointer = nil
+        lastDisplay = nil
+    }
+
+    private func displayBounds(at point: CGPoint) -> CGRect? {
+        if let lastDisplay, lastDisplay.interior?.contains(point) == true { return lastDisplay.bounds }
+        var display: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count > 0 else {
+            // Do not infer clipping against the primary screen when the event is outside every display.
+            return nil
+        }
+        let bounds = CGDisplayBounds(display)
+        if lastDisplay?.bounds != bounds {
+            // Shared edges and overlapping displays need Core Graphics' original selection order.
+            let interior = bounds.insetBy(dx: 1, dy: 1)
+            var matches: UInt32 = 0
+            let unique = !interior.isEmpty
+                && CGGetDisplaysWithRect(interior, 0, nil, &matches) == .success && matches == 1
+            lastDisplay = (bounds, unique ? interior : nil)
+        }
+        return bounds
     }
 
     private static func inputEvent(_ type: CGEventType, _ event: CGEvent, primaryHeight: CGFloat) -> InputEvent? {

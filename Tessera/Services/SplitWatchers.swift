@@ -100,16 +100,18 @@ final class SplitWatchers {
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
     /// the arrangement as a split (Tile Evenly).
-    func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) {
+    @discardableResult
+    func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) -> Bool {
+        guard rememberWorkspace(group, display: display) else { return false }
         nextReconciliation[display.id.storageKey] = nil
         missingAttempts[display.id.storageKey] = nil
-        guard rememberWorkspace(group, display: display) else { return }
         lifecycle.remember(group.map(\.window))
         let key = SplitKey(group, on: display)
         if learns { noLearn.remove(key) } else { noLearn.insert(key) }
         let watcher = watcher(for: display)
         if watcher.watches(group) { watcher.updateBaseline(group, learns: learns) }
         else { watcher.watch(group, display: display, learns: learns) }
+        return true
     }
 
     func save(_ found: [(window: WindowRef, frame: CGRect)], display: DisplayContext)

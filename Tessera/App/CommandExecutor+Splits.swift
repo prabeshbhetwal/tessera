@@ -63,7 +63,7 @@ extension CommandExecutor {
             throw Failure(message: "No split for these apps")
         }
         // A learn still pending from an earlier adjustment must not re-save the split just forgotten.
-        splitWatcher.stop()
+        splitWatcher.cancelLearning(on: key.display)
         model.settings.learnedSplits = SplitMemory.forget(key, in: model.settings.learnedSplits)
         splitWatcher.armSoon()
         onEvent?(.make(kind: .splitForgotten, source: source, display: display,
@@ -80,16 +80,41 @@ extension CommandExecutor {
         guard !tiling else { throw Failure(message: "Already tiling") }
         tiling = true
         defer { tiling = false }
-        let (display, found, skipped) = try await windowsOnDisplayCounted(
+        let (display, candidates, skipped) = try await windowsOnDisplayCounted(
             selector, includeCovered: model.settings.tileIncludesCoveredWindows)
+        let found: [(window: WindowRef, frame: CGRect)]
+        if source == .ring || source == .hotkey {
+            guard interactivePlacementAllowed(source: source) else {
+                throw Failure(message: "This app is excluded in Tessera settings")
+            }
+            let excluded = Set(model.settings.excludedBundleIDs)
+            // The window scan suspended this command, so its exclusion snapshot may be stale.
+            found = candidates.filter { !($0.window.bundleID.map(excluded.contains) ?? false) }
+        } else {
+            found = candidates
+        }
+        var restoreEvent: HelpEvent?
+        if source == .coach {
+            guard let request = CommandBridge.coachRequest, skipped == 0 else {
+                throw Failure(message: "Tessera couldn’t verify all the windows described by the card")
+            }
+            let event = request.event
+            guard event.stillMatches(SplitKey(found, on: display),
+                                     windows: HelpEvent.windowIdentities(found.map(\.window))) else {
+                throw Failure(message: "The windows described by the card have changed")
+            }
+            if request.action == .undoSplitChange {
+                try requireSettingsEditable()
+                restoreEvent = event
+            }
+        }
         let skippedNote = skipped > 0 ? " (\(skipped) skipped)" : ""
         guard !found.isEmpty else { throw Failure(message: "No windows to tile on this display" + skippedNote) }
         // Tile supersedes automatic split work on this display: queued fills and joins there are dropped.
         let original = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        guard let ticket = windows.mutationContext.overridingLayouts(original, on: [display.id.storageKey]) else {
-            throw Failure(message: "Display or Space changed; try again")
+        guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
+            throw Failure(message: "Display, Space or saved split changed; try again")
         }
-        splitWatcher.explicitLayout(on: [display.id.storageKey], ticket: ticket)
         splitWatcher.relinquish([display.id.storageKey], windows: found.map(\.window))
         do {
             return try await WindowMutationScope.$ticket.withValue(ticket) {
@@ -117,7 +142,7 @@ extension CommandExecutor {
         let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
             for (index, (entry, slot)) in zip(ordered, slots).enumerated() {
                 group.addTask {
-                    (index, await self.place(entry.window, current: entry.frame, goal: slot, batch: batch, manual: false))
+                    (index, await self.place(entry.window, current: entry.frame, goal: slot, batch: batch, manual: false, source: source))
                 }
             }
             var results = [ApplyResult](repeating: .superseded, count: ordered.count)
@@ -171,7 +196,7 @@ extension CommandExecutor {
         return CommandResult(ok: moved > 0, message: message)
     }
 
-    func undoLast(expectedMarker: Int? = nil) async throws(Failure) {
+    func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) {
         if expectedMarker == nil {
             splitWatcher.undoSupersedesRecovery()
             splitWatcher.cancelPendingWork(includingLooks: false)
@@ -180,7 +205,7 @@ extension CommandExecutor {
         splitWatcher.beginOwnMove()
         // Apps excluded since the move are left alone: no command moves an excluded app's windows.
         let result = await windows.undoLastWithFrames(excluding: Set(model.settings.excludedBundleIDs),
-                                                      expectedMarker: expectedMarker)
+                                                      expectedMarker: expectedMarker, expectedDisplay: expectedDisplay)
         // Only the displays Undo touched: a pending look elsewhere (an app still opening) carries on.
         let touched = Set(result.frames.compactMap { frame in displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey })
         if !touched.isEmpty {

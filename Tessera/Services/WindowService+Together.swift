@@ -1,7 +1,42 @@
 import AppKit
+import os
 import TesseraCore
 
+/// Coordinates the final main-actor publication with newer actor writes and Undo.
+final class WindowGroupCommit: Sendable {
+    private enum Status: Sendable, Equatable { case waiting, claimed, published, rejected }
+    private let status = OSAllocatedUnfairLock(initialState: Status.waiting)
+
+    var published: Bool { status.withLock { $0 == .published } }
+
+    func invalidate() {
+        status.withLock { if $0 == .waiting { $0 = .rejected } }
+    }
+
+    /// Claim after validating the workspace. The main-actor publication itself does not hold the lock.
+    @MainActor func publish(_ publish: (_ claim: () -> Bool) -> Bool) {
+        let accepted = publish {
+            self.status.withLock {
+                guard $0 == .waiting else { return false }
+                $0 = .claimed
+                return true
+            }
+        }
+        status.withLock {
+            if $0 == .claimed { $0 = accepted ? .published : .rejected }
+        }
+    }
+}
+
 extension WindowService {
+    typealias GroupPublisher = @MainActor @Sendable ([CGRect], WindowGroupCommit) async -> Void
+
+    func invalidateGroupCommits(for key: UndoKey) {
+        for pending in pendingGroupCommits.values where pending.keys.contains(key) {
+            pending.commit.invalidate()
+        }
+    }
+
     /// Moves every window to its goal at once, so with a snap speed set they glide together, as one undo step: one
     /// ⌃⌥Z puts them all back. Returns where each landed, in `moves` order (nil when its app refused or a newer move
     /// took over), and the undo marker right after the moves. With `gap`, the windows beside one that landed off its
@@ -9,20 +44,22 @@ extension WindowService {
     /// move runs under one mutation ticket, so a display or Space change stops the rest of the group. The moves at
     /// `retrying` are asked twice more when refused (a window still loading), inside the same undo step. With
     /// `undoingIfRefused` (each window's frame before), a refusal, unfilled seam or new overlap puts the group back in
-    /// the same step and reports nothing landed.
+    /// the same step and reports nothing landed. Reserved split slots can also require exact landings.
     func moveTogether(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
                       gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
-                      expectedFrames: [CGRect]? = nil)
+                      expectedFrames: [CGRect]? = nil, requiringExactLandings: Bool = false, publish: GroupPublisher? = nil)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap, retrying: retrying,
-                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused)
+                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
+                                     requiringExactLandings: requiringExactLandings, publish: publish)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?)
+                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?,
+                                    requiringExactLandings: Bool, publish: GroupPublisher?)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -61,8 +98,35 @@ extension WindowService {
                                    batch: batch)
         }
         let landed = results.map { $0.outcome.landed }
-        if let before = undoingIfRefused, before.count == moves.count,
-           !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed).isEmpty {
+        var accepted = true
+        if let before = undoingIfRefused {
+            accepted = before.count == moves.count
+                && Self.unfittedIndices(goals: moves.map(\.goal), landed: landed, exact: requiringExactLandings).isEmpty
+        }
+        if accepted, let publish {
+            let verified = landed.compactMap { $0 }
+            accepted = !Task.isCancelled && !cancelledBatches.contains(batch)
+                && verified.count == moves.count && moves.indices.allSatisfy { index in
+                    let window = moves[index].window
+                    let key = Self.key(for: window)
+                    guard inFlight[key] == nil, let actual = frame(of: window), Self.near(actual, verified[index]) else { return false }
+                    return undoingIfRefused.map { Self.near($0[index], actual) } == true
+                        || undo.latestMoveBelongs(to: batch, for: key)
+                }
+            if accepted {
+                let commit = WindowGroupCommit()
+                pendingGroupCommits[batch] = (Set(moves.map { Self.key(for: $0.window) }), commit)
+                await publish(verified, commit)
+                pendingGroupCommits[batch] = nil
+                accepted = commit.published
+            }
+        }
+        // Undo can take the unmerged batch while the workspace checks the cohort on the main actor.
+        if cancelledBatches.contains(batch) {
+            _ = mergeMoves(batch)
+            return (Array(repeating: nil, count: moves.count), nil)
+        }
+        if !accepted, let before = undoingIfRefused, before.count == moves.count {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
             // and partial writes in this batch; never take a superseded window back.
             if !Task.isCancelled, !cancelledBatches.contains(batch) {
@@ -74,7 +138,7 @@ extension WindowService {
                 }
                 _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
                                        primaryHeight: primaryHeight, duration: duration, batch: batch,
-                                       expected: back.map { results[$0].observed })
+                                       expected: back.map { results[$0].observed }, requiringBatchOwnership: true)
             }
             let allBack = moves.indices.allSatisfy { index in
                 results[index].outcome == .superseded ||
@@ -83,12 +147,15 @@ extension WindowService {
             if allBack { _ = undo.takeBatch(batch) }
             return (Array(repeating: nil, count: moves.count), mergeMoves(batch))
         }
-        return (landed, mergeMoves(batch))
+        return (accepted ? landed : Array(repeating: nil, count: moves.count), mergeMoves(batch))
     }
 
     /// Members that leave a row or column unfilled, or overlap beyond the requested geometry.
-    static func unfittedIndices(goals: [CGRect], landed: [CGRect?]) -> Set<Int> {
+    static func unfittedIndices(goals: [CGRect], landed: [CGRect?], exact: Bool = false) -> Set<Int> {
         guard goals.count == landed.count else { return Set(goals.indices) }
+        if exact {
+            return Set(goals.indices.filter { index in landed[index].map { !matches($0, goals[index]) } ?? true })
+        }
         if let line = SplitLinePlacement(goals: goals) { return line.unfittedIndices(landed: landed) }
         if goals.count == 1, let frame = landed[0], !frame.insetBy(dx: -2, dy: -2).contains(goals[0]) { return [0] }
         var indices = Set(landed.indices.filter { landed[$0] == nil })
@@ -167,20 +234,22 @@ extension WindowService {
     }
 
     private func applyObserved(_ goal: CGRect, to window: WindowRef, primaryHeight: CGFloat, duration: Double,
-                               batch: Int, expected: CGRect?) async -> Attempt {
+                               batch: Int, expected: CGRect?, requiringBatchOwnership: Bool) async -> Attempt {
         let outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
-                                  duration: duration, batch: batch, expectedFrame: expected)
+                                  duration: duration, batch: batch, expectedFrame: expected,
+                                  requiringBatchOwnership: requiringBatchOwnership)
         return Attempt(outcome: outcome, observed: outcome.failed ? frame(of: window) : outcome.landed)
     }
 
     private func applyResults(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                              batch: Int, expected: [CGRect?]? = nil) async -> [Attempt] {
+                              batch: Int, expected: [CGRect?]? = nil, requiringBatchOwnership: Bool = false) async -> [Attempt] {
         await withTaskGroup(of: (Int, Attempt).self) { group in
             for (index, move) in moves.enumerated() {
                 let expectedFrame = expected.flatMap { $0.count == moves.count ? $0[index] : nil }
                 group.addTask {
                     (index, await self.applyObserved(move.goal, to: move.window, primaryHeight: primaryHeight,
-                                                     duration: duration, batch: batch, expected: expectedFrame))
+                                                     duration: duration, batch: batch, expected: expectedFrame,
+                                                     requiringBatchOwnership: requiringBatchOwnership))
                 }
             }
             var results = [Attempt](repeating: .superseded, count: moves.count)

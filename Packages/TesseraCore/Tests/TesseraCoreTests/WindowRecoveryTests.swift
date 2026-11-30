@@ -10,6 +10,18 @@ import Testing
         let frame = CGRect(x: 900,y: 100,width: 400,height: 500)
         #expect(WindowRecovery.frame(frame, displays: [CGRect(x: 0,y: 0,width: 1000,height: 800)]) == frame)
     }
+    @Test func titleBarBeyondTheDisplayIsPulledBackEvenWhenTheBodyIsVisible() {
+        let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let stored = CGRect(x: 120, y: -60, width: 570, height: 460)
+        #expect(WindowRecovery.frame(stored, displays: [display]) == CGRect(x: 120, y: 0, width: 570, height: 460))
+    }
+
+    @Test func fittingKeepsARequestedCrossDisplayFrameInsideTheDestination() {
+        let destination = CGRect(x: -1000, y: -400, width: 1000, height: 800)
+        let stored = CGRect(x: -600, y: 380, width: 700, height: 900)
+        #expect(WindowRecovery.fitting(stored, in: destination) == CGRect(x: -700, y: -400, width: 700, height: 800))
+    }
+
     @Test func tallWindowInBottomSlotKeepsBottomEdge() {
         let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let bottom = CGRect(x: 0, y: 400, width: 500, height: 400)

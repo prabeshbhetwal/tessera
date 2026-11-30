@@ -59,7 +59,8 @@ extension SplitWatchers {
         var removed: [Bool] = []
         var unresolved = false
         for entry in group where !found.contains(where: { $0.window == entry.window }) {
-            if let kind = await windows.removalKind(of: entry.window) { removed.append(kind) }
+            if record.closedReservations.contains(entry.window) { removed.append(false) }
+            else if let kind = await windows.removalKind(of: entry.window) { removed.append(kind) }
             else { unresolved = true }
         }
         guard !Task.isCancelled, currentWorkspaceKeys().contains(origin),

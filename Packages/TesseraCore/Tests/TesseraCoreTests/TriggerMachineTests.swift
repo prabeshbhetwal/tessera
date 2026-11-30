@@ -290,6 +290,21 @@ private func opened() -> TriggerMachine {
         #expect(m.handle(flags([])) == TriggerResult(outputs: [.cancel], suppress: false))
     }
 
+    @Test func testExternalCancelKeepsReleasePairsAndRequiresAReleasedChord() {
+        var m = TriggerMachine(chord: TriggerChord(keyCodes: chord))
+        _ = m.handle(flags(chord))
+        #expect(m.handle(.leftMouseDown(here)).suppress)
+        #expect(m.handle(.keyDown(keyCode: 123, modifiers: [], location: here)).suppress)
+        m.cancelOpenGesture()
+        m.updateConfiguration(chord: TriggerChord(keyCodes: chord), hotkeys: [], ringKeyNavigation: false)
+        #expect(!m.isOpen)
+        #expect(m.handle(.leftMouseUp(here)).suppress)
+        #expect(m.handle(.keyUp(keyCode: 123)).suppress)
+        #expect(m.handle(flags(chord)).outputs.isEmpty)
+        #expect(m.handle(flags([])).outputs.isEmpty)
+        #expect(m.handle(flags(chord)).outputs == [.open(origin: here)])
+    }
+
     @Test func testShiftInChordDoesNotMeanExtend() {
         var m = TriggerMachine(chord: TriggerChord(keyCodes: [59, 58, 56]))  // ⌃⌥⇧
         _ = m.handle(flags([59, 58, 56]))

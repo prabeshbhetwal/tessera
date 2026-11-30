@@ -34,13 +34,16 @@ final class WindowMutationContext: @unchecked Sendable {
     private let state: OSAllocatedUnfairLock<State>
     private let sampling = OSAllocatedUnfairLock(initialState: ())
     private let topologyReader: @Sendable () -> WindowTopology
-    private let workspaceReader: @Sendable () -> [String: UInt64]?
+    private let workspaceReader: @Sendable (WindowTopology) -> [String: UInt64]?
 
     init(topology: @escaping @Sendable () -> WindowTopology = WindowTopology.system,
-         workspaces: @escaping @Sendable () -> [String: UInt64]? = SPI.activeWorkspaceIDs) {
+         workspaces: (@Sendable () -> [String: UInt64]?)? = nil) {
         topologyReader = topology
-        workspaceReader = workspaces
-        let first = topology(), spaces = workspaces()
+        let readSpaces: @Sendable (WindowTopology) -> [String: UInt64]?
+        if let workspaces { readSpaces = { _ in workspaces() } }
+        else { readSpaces = SPI.activeWorkspaceIDs(in:) }
+        workspaceReader = readSpaces
+        let first = topology(), spaces = readSpaces(first)
         state = OSAllocatedUnfairLock(initialState: State(topology: first, workspaces: spaces ?? [:],
             trustworthySpaces: spaces.map { first.keys.isSubset(of: Set($0.keys)) } ?? false, consumedTopology: first))
     }
@@ -137,7 +140,7 @@ final class WindowMutationContext: @unchecked Sendable {
         // (SkyLight), which is slow exactly during display and Space changes, and the main thread must not wait on them.
         sampling.withLockIfAvailable { _ in
             let topology = topologyReader()
-            let workspaceIDs = spaces ? workspaceReader() : nil
+            let workspaceIDs = spaces ? workspaceReader(topology) : nil
             state.withLock { state in
                 if topology != state.topology {
                     let touched = state.topology.keys.union(topology.keys)

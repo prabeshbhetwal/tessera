@@ -35,6 +35,16 @@ public enum CoachMoment: String, CaseIterable, Sendable {
 
 /// One thing the coach can explain: what happened, to which apps, and where they sit.
 public struct HelpEvent: Equatable, Sendable, Identifiable {
+    public struct WindowIdentity: Hashable, Sendable {
+        public let pid: Int32
+        public let windowID: UInt32
+
+        public init(pid: Int32, windowID: UInt32) {
+            self.pid = pid
+            self.windowID = windowID
+        }
+    }
+
     public let id: UUID
     public var kind: HelpEventKind
     public var source: CommandSource
@@ -57,6 +67,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
     public var previousSplit: LearnedSplit?
     /// The window undo history's marker right after the event's moves; the coach's Undo runs only while it still holds.
     public var undoMarker: Int?
+    /// Session-only identity for actions that must still refer to these exact windows.
+    public var windows: Set<WindowIdentity>?
 
     public init(
         id: UUID = UUID(),
@@ -72,7 +84,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         key: SplitKey?,
         split: LearnedSplit?,
         previousSplit: LearnedSplit?,
-        undoMarker: Int? = nil
+        undoMarker: Int? = nil,
+        windows: Set<WindowIdentity>? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -88,6 +101,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         self.split = split
         self.previousSplit = previousSplit
         self.undoMarker = undoMarker
+        self.windows = windows
     }
 
     public var moment: CoachMoment {
@@ -112,7 +126,18 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// Only restore the change this event recorded; a newer edit to the same apps takes precedence.
+    public func restoringPreviousSplit(in memory: [LearnedSplit]) -> [LearnedSplit]? {
+        guard let key, SplitMemory.lookup(key, in: memory) == split else { return nil }
+        return SplitMemory.restore(previousSplit, for: key, in: memory)
+    }
+
     public func stillMatches(_ current: SplitKey?) -> Bool {
         key != nil && key == current
+    }
+
+    public func stillMatches(_ current: SplitKey?, windows currentWindows: Set<WindowIdentity>?) -> Bool {
+        guard let windows, !windows.isEmpty else { return false }
+        return stillMatches(current) && windows == currentWindows
     }
 }

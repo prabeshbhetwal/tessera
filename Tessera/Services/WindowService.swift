@@ -72,6 +72,7 @@ actor WindowService {
     /// and those of them Undo cancelled midway.
     var batchOrders: [Int: Int] = [:]
     var cancelledBatches: Set<Int> = []
+    var pendingGroupCommits: [Int: (keys: Set<UndoKey>, commit: WindowGroupCommit)] = [:]
 
     func frontmostWindow() -> WindowRef? {
         // Never our own windows: AX calls on our own pid run in-process on this (non-main) thread and
@@ -103,7 +104,8 @@ actor WindowService {
     /// is tagged `batch` (see `newBatch`). A display or Space change on the displays involved stops the move at the
     /// next write: the producer's ticket (`WindowMutationScope`) no longer matches.
     func apply(_ target: CGRect, to window: WindowRef, primaryHeight: CGFloat, crossingDisplays: Bool,
-               duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil) async -> ApplyResult {
+               duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil,
+               destinationKey: String? = nil, requiringBatchOwnership: Bool = false) async -> ApplyResult {
         // Undo already took this batch back; its remaining moves must not land after it.
         if let batch, cancelledBatches.contains(batch) { return .superseded }
         guard !Task.isCancelled else { return .superseded }
@@ -111,13 +113,17 @@ actor WindowService {
         guard mutationContext.isCurrent(ticket, on: [], refreshSpaces: true) else { return .failed(Self.changedMessage) }
         let element = window.element
         AXUIElementSetMessagingTimeout(element, Self.timeout)
-        guard let now = readFrame(window) else { return .failed(Self.unreadableMessage) }
+        guard let now = readFrame(window), AX.isUsableFrame(now) else { return .failed(Self.unreadableMessage) }
         // A full-screen window accepts a write and stays put: refuse before writing, with nothing to undo.
         guard !fullscreen(window) else { return .failed(Self.fullScreenMessage) }
 
+        let topology = ticket.topology
         let goal = CoordinateSpace.toAX(target, primaryHeight: primaryHeight)
-        guard let destination = ticket.topology.key(containing: goal) else { return .failed(Self.changedMessage) }
-        let displayKeys = Set([destination] + [ticket.topology.key(containing: now)].compactMap { $0 })
+        guard AX.isUsableFrame(goal), let destination = topology.key(containing: goal),
+              destinationKey == nil || destinationKey == destination else { return .failed(Self.changedMessage) }
+        let source = topology.key(containing: now)
+        let crossDisplay = crossingDisplays || source != destination
+        let displayKeys = Set([destination] + [source].compactMap { $0 })
         let valid = { [mutationContext] in
             !Task.isCancelled && !(batch.map { self.cancelledBatches.contains($0) } ?? false)
                 && mutationContext.isCurrent(ticket, on: displayKeys)
@@ -125,6 +131,9 @@ actor WindowService {
         guard valid() else { return .failed(Self.changedMessage) }
 
         let key = Self.key(for: window)
+        if requiringBatchOwnership, batch.map({ undo.latestMoveBelongs(to: $0, for: key) }) != true {
+            return .superseded
+        }
         // A grouped correction owns only the frame it observed. Check here, in the same actor turn
         // as claiming the window, so a newer move cannot slip between validation and the write.
         if let expectedFrame {
@@ -132,6 +141,7 @@ actor WindowService {
             guard inFlight[key] == nil, Self.matches(actual, expectedFrame) else { return .superseded }
             if Self.matches(actual, target) { return .applied(actual) }
         }
+        invalidateGroupCommits(for: key)
         let before = glideStart[key] ?? now
         let placement = ticket.topology.placement(before)
         nextGeneration += 1
@@ -141,10 +151,13 @@ actor WindowService {
         let order = batch.flatMap { batchOrders[$0] } ?? generation
         inFlight[key] = (window, before, placement, batch, generation, order)
         glideStart[key] = before
-        // On failure, a window this move (or one it took over) already moved stays undoable.
+        // Retain the starting frame if the app only applied part of a write, or stopped reporting a frame afterward.
+        var attemptedWrite = !Self.matches(before, now)
         func failed(_ reason: String) -> ApplyResult {
-            if let actual = readFrame(window), !Self.matches(actual, before) {
+            let observed = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
+            if observed.map({ !Self.matches($0, before) }) ?? attemptedWrite {
                 undo.push(before, for: window, key: key, batch: batch, order: order, placement: placement)
+                if let observed, valid() { rememberPlacement(observed, of: window) }
             }
             return .failed(reason)
         }
@@ -153,6 +166,7 @@ actor WindowService {
             if inFlight[key]?.generation == generation { inFlight[key] = nil }
         }
         if duration > 0, now != goal {
+            attemptedWrite = true
             // False when a newer move or Undo took over mid-flight; that one does the final write and records undo.
             guard await glide(window, from: now, to: goal, duration: duration, key: key, generation: generation,
                               valid: valid) else {
@@ -163,11 +177,15 @@ actor WindowService {
         // Some apps apply a frame a beat late: read it back, and write again (twice at most) until it holds.
         var readBack: CGRect?
         for attempt in 0..<3 {
-            if let error = setFrame(goal, on: window, crossingDisplays: crossingDisplays, valid: valid) {
+            guard valid(), mutationContext.isCurrent(ticket, on: displayKeys, refreshSpaces: true) else {
+                return failed(Self.changedMessage)
+            }
+            if let error = setFrame(goal, on: window, crossingDisplays: crossDisplay, valid: valid) {
                 guard valid() else { return failed(Self.changedMessage) }
                 return failed(Self.unmovableReason(of: element) ?? Self.reason(for: error))
             }
-            readBack = readFrame(window)
+            attemptedWrite = true
+            readBack = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
             guard let landed = readBack, !Self.matches(landed, goal), attempt < 2 else { break }
             if attempt == 0, writeOverride == nil, let reason = Self.unmovableReason(of: element) { return failed(reason) }
             try? await Task.sleep(for: .milliseconds(40))
@@ -177,22 +195,31 @@ actor WindowService {
         guard var actual = readBack else { return failed(Self.unreadableMessage) }
 
         // A size-constrained window is re-anchored to the targeted edges, bottom and right included.
-        let bounds = ticket.topology.displays.first { $0.key == destination }?.bounds ?? Self.displayBounds(for: goal)
+        let bounds = topology.displays.first { $0.key == destination }?.bounds ?? Self.displayBounds(for: goal)
         let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
         if abs(actual.width - goal.width) > 1 || abs(actual.height - goal.height) > 1, anchored != actual.origin,
            setFrame(CGRect(origin: anchored, size: actual.size), on: window, crossingDisplays: false, valid: valid,
                     positionOnly: true) == nil {
-            actual = readFrame(window) ?? CGRect(origin: anchored, size: actual.size)
+            guard let observed = readFrame(window), AX.isUsableFrame(observed) else { return failed(Self.unreadableMessage) }
+            actual = observed
+        }
+        guard valid(), mutationContext.isCurrent(ticket, on: displayKeys, refreshSpaces: true) else {
+            return failed(Self.changedMessage)
+        }
+        if crossDisplay || destinationKey != nil {
+            guard topology.key(containing: actual) == destination else {
+                return failed("The app didn’t move the window to the requested display")
+            }
         }
         // The app acknowledged the writes but the window never moved: nothing to undo.
         if Self.matches(actual, now), !Self.matches(now, goal),
            max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2 {
             return failed(Self.refusedMessage)
         }
-        guard valid() else { return failed(Self.changedMessage) }
-
         rememberPlacement(actual, of: window)
-        undo.push(before, for: window, key: key, batch: batch, order: order, placement: placement)
+        if !Self.matches(actual, before) {
+            undo.push(before, for: window, key: key, batch: batch, order: order, placement: placement)
+        }
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)
         return Self.isConstrained(landed: actual.size, goal: goal.size) ? .constrained(landed) : .applied(landed)
     }

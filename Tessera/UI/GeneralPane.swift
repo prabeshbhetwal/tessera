@@ -6,6 +6,8 @@ import TesseraCore
 struct GeneralPane: View {
     @Bindable var model: SettingsModel
     @State private var loginError: String?
+    @Environment(\.appearsActive) private var appearsActive
+    @State private var needsAccessibility = false
     /// Read once per appearance; `SMAppService.status` is IPC and must never run in `body`.
     @State private var loginNeedsApproval = false
 
@@ -16,6 +18,13 @@ struct GeneralPane: View {
 
     var body: some View {
         Form {
+            if needsAccessibility {
+                Section("Permissions") {
+                    Callout(.info, "Allow Accessibility to move windows and use Ring gestures.") {
+                        Button("Grant Accessibility…") { Permissions.promptAccessibility() }
+                    }
+                }
+            }
             Section {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.settings.launchAtLogin },
@@ -102,7 +111,11 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: appearsActive) { _, active in
+            if active { needsAccessibility = !Permissions.isAccessibilityTrusted }
+        }
         .onAppear {
+            needsAccessibility = !Permissions.isAccessibilityTrusted
             // The system owns the truth: the user may have removed Tessera from Login Items.
             let status = SMAppService.mainApp.status
             loginNeedsApproval = status == .requiresApproval

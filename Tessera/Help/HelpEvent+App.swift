@@ -24,9 +24,18 @@ extension HelpEvent {
             apps: group.map { appName($0.window) }, frames: group.map(\.frame),
             usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
             portrait: display.range.isPortrait, key: SplitKey(group, on: display), split: split, previousSplit: previous,
-            undoMarker: undoMarker)
+            undoMarker: undoMarker, windows: windowIdentities(group.map(\.window)))
         assert(event.apps.count == event.frames.count, "apps and frames must pair up")
         return event
+    }
+
+    static func windowIdentities(_ windows: [WindowRef]) -> Set<WindowIdentity>? {
+        var identities: Set<WindowIdentity> = []
+        for window in windows {
+            guard window.pid > 0, let id = window.windowID, id != 0,
+                  identities.insert(WindowIdentity(pid: window.pid, windowID: id)).inserted else { return nil }
+        }
+        return identities
     }
 }
 

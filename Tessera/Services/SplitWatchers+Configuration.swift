@@ -39,12 +39,37 @@ extension SplitWatchers {
         }
     }
 
+    func cancelLearning(on display: String) {
+        watchers[display]?.cancelAdjustment()
+    }
+
     /// ⌃⌥Z supersedes automatic recovery still under way: once Undo puts the windows back, the vacancy that recovery
     /// was filling must not be filled again by the next re-arm.
     func undoSupersedesRecovery() {
         let interrupted = Set(pendingFills.keys).union(pendingResumes.keys)
         guard !interrupted.isEmpty else { return }
         explicitLayout(on: interrupted, ticket: windows.mutationContext.capture())
+    }
+
+    /// A Coach restore changes the learned layout synchronously. Carry its new layout epoch into
+    /// the tile while retaining the Space and screen topology on which the card was checked.
+    func beginExplicitTile(on display: String, using original: WindowMutationContext.Ticket,
+                           restoring event: HelpEvent?) -> WindowMutationContext.Ticket? {
+        let context = windows.mutationContext
+        let previous = model.settings.learnedSplits
+        let restored = event?.restoringPreviousSplit(in: previous)
+        if event != nil && (restored == nil || model.isReplacingSettings) { return nil }
+        guard var ticket = context.overridingLayouts(original, on: [display]) else { return nil }
+        if let restored, restored != previous {
+            model.settings.learnedSplits = restored
+            guard let updated = context.acceptingLayoutChange(ticket, on: [display]) else {
+                model.settings.learnedSplits = previous
+                return nil
+            }
+            ticket = updated
+        }
+        explicitLayout(on: [display], ticket: ticket)
+        return ticket
     }
 
     func explicitLayout(on displays: Set<String>, ticket: WindowMutationContext.Ticket) {
