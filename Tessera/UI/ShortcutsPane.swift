@@ -4,7 +4,7 @@ import TesseraCore
 /// Global hotkeys and their command bindings.
 struct ShortcutsPane: View {
     @Bindable var model: SettingsModel
-    @Environment(\.settingsInspector) private var inspector
+    var showLayoutDemo: (String) -> Void = { _ in }
     @State private var systemHotkeys: Set<Hotkey> = []
 
     private static let placeholder = HotkeyBinding(id: "", hotkey: .none, command: .undo, enabled: false)
@@ -48,11 +48,10 @@ struct ShortcutsPane: View {
                                 binding: binding(for: item.id),
                                 conflict: conflicts[item.id],
                                 cycleNames: cycleNames,
+                                preview: item.enabled && !item.hotkey.isNone && item.target(cycles: model.settings.cycles) != nil
+                                    ? { showLayoutDemo(item.id) } : nil,
                                 remove: { model.settings.hotkeys.removeAll { $0.id == item.id } }
                             )
-                            .onHover { over in
-                                if over { inspector?.hotkeyID = item.id; inspector?.inspectedEntry = nil }
-                            }
                         }
                     }
                     .disabled(!model.settings.hotkeysEnabled)
@@ -90,12 +89,14 @@ private struct HotkeyRow: View {
     @Binding var binding: HotkeyBinding
     let conflict: String?
     let cycleNames: [String]
+    let preview: (() -> Void)?
     let remove: () -> Void
 
     var body: some View {
         let summary = binding.command.summary
         DisclosureGroup {
             CommandEditor(command: $binding.command, cycleNames: cycleNames)
+            if let preview { Button("Preview layout", action: preview) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {

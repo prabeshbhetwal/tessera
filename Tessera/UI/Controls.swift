@@ -10,19 +10,21 @@ struct SliderRow: View {
     var format: (Double) -> String = SliderRow.points
     /// Search anchor: the title unless given; nil leaves the row untagged (a repeat of a tagged row).
     var anchor: String? = ""
+    var focus: FocusState<String?>.Binding? = nil
 
     var body: some View {
         LabeledContent(title) {
             HStack {
                 // No `step:` argument: AppKit draws a tick mark for every step. The binding rounds instead.
                 if range.lowerBound < range.upperBound {
-                    Slider(value: Binding(
+                    let slider = Slider(value: Binding(
                         get: { min(max(value, range.lowerBound), range.upperBound) },
                         set: { value = min(max((($0 - range.lowerBound) / step).rounded() * step + range.lowerBound, range.lowerBound), range.upperBound) }
                     ), in: range)
                         .labelsHidden()
                         .accessibilityLabel(title)
                         .accessibilityValue(format(value))
+                    if let focus { slider.focused(focus, equals: title) } else { slider }
                 }
                 Text(format(value))
                     .monospacedDigit()

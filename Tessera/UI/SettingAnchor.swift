@@ -29,10 +29,16 @@ private struct SettingAnchor: ViewModifier {
         let lit = highlight == id
         let inspected = inspector?.inspectedEntry?.id == id
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        content
-            .onHover { over in if over { inspector?.inspect(anchor, in: pane) } }
-            .simultaneousGesture(TapGesture().onEnded { inspector?.inspect(anchor, in: pane) })
-            .accessibilityAction(named: Text("Show in live preview")) { inspector?.inspect(anchor, in: pane) }
+        Group {
+            if let inspector, inspector.pane.key == pane, inspector.pane.previews(anchor) {
+                content
+                    .onHover { over in if over { inspector.inspect(anchor, in: pane) } }
+                    .simultaneousGesture(TapGesture().onEnded { inspector.inspect(anchor, in: pane) })
+                    .accessibilityAction(named: Text("Show in live preview")) { inspector.inspect(anchor, in: pane) }
+            } else {
+                content
+            }
+        }
             .id(id)
             .background {
                 shape.fill(Color.accentColor.opacity(lit ? 0.14 : inspected ? 0.06 : 0))

@@ -9,22 +9,13 @@ struct SettingsEffectView: View {
     let displays: [DisplayContext]
 
     @Environment(\.settingsInspector) private var navigation
-    @AppStorage(AppDelegate.urlAutomationEnabledKey) private var urlAutomationEnabled = false
+    var playbackEnabled = true
 
     private var anchor: String? { entry?.pane == pane.key ? entry?.anchor : nil }
 
     var body: some View {
         let settings = model.settings
         switch pane {
-        case .general:
-            SettingsGeneralEffect(settings: settings, anchor: anchor)
-        case .automation:
-            SettingsAutomationEffect(
-                anchor: anchor, urlEnabled: urlAutomationEnabled, saveError: model.saveError,
-                isReplacing: model.isReplacingSettings, cliInstalled: navigation?.commandLineInstalled ?? CLIInstaller.isInstalled
-            )
-        case .shortcuts:
-            SettingsShortcutsEffect(settings: settings, anchor: anchor, selectedID: navigation?.hotkeyID)
         case .cycles:
             SettingsCyclesEffect(
                 settings: settings, anchor: anchor, selectedName: navigation?.cycleName, displays: displays
@@ -33,15 +24,9 @@ struct SettingsEffectView: View {
             SettingsDisplaysEffect(settings: settings, anchor: anchor, selectedKey: navigation?.displayKey, displays: displays)
         case .splits:
             SettingsSplitsEffect(settings: settings, anchor: anchor, displays: displays)
-        case .excludedApps:
-            SettingsExclusionsEffect(bundleIDs: settings.excludedBundleIDs, anchor: anchor)
         case .feedback:
-            SettingsFeedbackEffect(settings: settings, anchor: anchor)
-        case .updates:
-            SettingsUpdatesEffect(settings: settings.updates, anchor: anchor)
-        case .about:
-            SettingsAboutEffect()
-        case .ring, .overlay, .preview, .motion:
+            SettingsFeedbackEffect(settings: settings, anchor: anchor, playbackEnabled: playbackEnabled)
+        case .general, .automation, .shortcuts, .excludedApps, .updates, .about, .ring, .overlay, .preview, .motion:
             EmptyView()
         }
     }

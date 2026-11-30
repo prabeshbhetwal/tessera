@@ -4,7 +4,7 @@ import TesseraCore
 @MainActor
 enum VisualSettingEffect {
     static func description(for entry: SettingsEntry?, pane: SettingsPane, settings s: TesseraSettings,
-                            direction: Int, reduceMotion: Bool) -> String {
+                            direction: Int) -> String {
         let anchor = entry?.anchor ?? ""
         let r = s.ring
         let p = s.preview
@@ -53,14 +53,6 @@ enum VisualSettingEffect {
             case "Dim the windows the preview covers", "Dim strength": return p.showNeighbours ? "A window covered by the destination dims by \(percent(p.dimStrength))." : "Covered windows retain their usual brightness."
             default: return p.showCurrentOutline ? "A dashed outline marks the window’s starting frame while the filled rectangle marks its destination." : "Only the destination is outlined. The moving window’s starting frame has no dashed outline."
             }
-        case .motion:
-            if reduceMotion { return "macOS Reduce Motion is on. This example changes immediately. Your selected timing applies when Reduce Motion is off." }
-            switch anchor {
-            case "Speed", "Duration": return s.snapSeconds == 0 ? "Snapped windows move to their new frames instantly." : "A snapped window takes \(seconds(s.snapSeconds)) to reach its new frame."
-            case "Animate the preview between selections", "Spring response":
-                return p.morph && p.springResponse > 0 ? "The destination moves between layouts with a \(seconds(p.springResponse)) spring response. Try the transition to see it." : "The destination changes immediately when you choose another layout."
-            default: return r.selectionMotionEnabled ? "The marker travels to the selected layout. Nearby icons lift briefly as it passes." : "The selection marker switches directly to the new layout."
-            }
         default:
             switch anchor {
             case "Appearance": return "Settings and setup use \(s.appearance.displayName). The overlay uses the colours in \(theme.name)."
@@ -92,5 +84,4 @@ enum VisualSettingEffect {
 
     private static func points(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(0...1)))) pt" }
     private static func percent(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(0))) }
-    private static func seconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(0...2)))) s" }
 }

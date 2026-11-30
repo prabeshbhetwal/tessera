@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 /// Failures show a plain sentence with a way to retry; the raw error goes to the log, never to the user.
 struct AutomationPane: View {
     @Bindable var model: SettingsModel
-    @Environment(\.settingsInspector) private var inspector
     @State private var importing = false
     private struct ImportReview {
         let url: URL
@@ -90,7 +89,6 @@ struct AutomationPane: View {
         }
         .formStyle(.grouped)
         .onAppear { refreshCLIStatus() }
-        .onChange(of: urlAutomationEnabled) { _, _ in inspector?.inspect("Allow URL automation", in: "automation") }
     }
 
     @ViewBuilder private func ioCallout(_ outcome: Outcome) -> some View {
@@ -172,11 +170,9 @@ struct AutomationPane: View {
 
     private func refreshCLIStatus() {
         cliInstalled = CLIInstaller.isInstalled
-        inspector?.commandLineInstalled = cliInstalled
     }
 
     private func installCLI() {
-        inspector?.inspect("Install Command-Line Tool", in: "automation")
         defer { refreshCLIStatus() }
         switch CLIInstaller.install() {
         case .success(let url):

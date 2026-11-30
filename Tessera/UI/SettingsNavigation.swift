@@ -12,16 +12,18 @@ final class SettingsNavigation {
         }
     }
     var inspectedEntry: SettingsEntry?
+    private(set) var motionPreviewRequests = 0
     var ringIndex = 2
     var displayKey: String?
     var hotkeyID: String?
     var cycleName: String?
-    var commandLineInstalled: Bool?
 
     func inspect(_ anchor: String, in paneKey: String) {
-        guard pane.key == paneKey else { return }
+        guard pane.key == paneKey, pane.previews(anchor) else { return }
         let id = "\(paneKey)/\(anchor)"
-        if inspectedEntry?.id != id, let entry = Self.inspectorEntries[id] { inspectedEntry = entry }
+        guard let entry = Self.inspectorEntries[id] else { return }
+        if pane == .motion { motionPreviewRequests += 1 }
+        if inspectedEntry?.id != id { inspectedEntry = entry }
     }
 
     private static let inspectorEntries = Dictionary(uniqueKeysWithValues: SettingsCatalog.entries.map { ($0.id, $0) })
@@ -72,7 +74,7 @@ final class SettingsNavigation {
     /// Opens the entry's pane and asks the pane to scroll to its row and highlight it.
     func reveal(_ entry: SettingsEntry) {
         if let target = SettingsPane(key: entry.pane) { pane = target }
-        inspectedEntry = entry
+        if let anchor = entry.anchor { inspect(anchor, in: entry.pane) }
         highlight = entry.anchor.map { "\(entry.pane)/\($0)" }
         reveals += 1
         // The highlight is visual; VoiceOver hears where it went.

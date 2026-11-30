@@ -4,7 +4,15 @@ import TesseraCore
 struct SettingsFeedbackEffect: View {
     let settings: TesseraSettings
     let anchor: String?
+    var playbackEnabled = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.appearsActive) private var appearsActive
+    @State private var receiptInView = false
+    @State private var receiptVisible = true
+
+    private static let fadeSeconds = 0.25
+    private static let restSeconds = 0.6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -61,7 +69,8 @@ struct SettingsFeedbackEffect: View {
     }
 
     private var receiptPreview: some View {
-        SettingsEffectCard {
+        let duration = playbackDuration
+        return SettingsEffectCard {
             ZStack(alignment: alignment) {
                 sampleWindows()
                 if settings.showHUD {
@@ -80,11 +89,38 @@ struct SettingsFeedbackEffect: View {
                                                                alpha: reduceTransparency ? 1 : 0.84)),
                                 in: .rect(cornerRadius: 8))
                     .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 18)
+                    .opacity(duration != nil && !receiptVisible ? 0 : 1)
                 }
             }
         }
+        .onScrollVisibilityChange { receiptInView = $0 }
+        .task(id: duration) { await playReceipt(duration: duration) }
         .accessibilityHidden(true)
+    }
+
+    private var playbackDuration: Double? {
+        guard anchor == "Stays for", settings.showHUD, playbackEnabled, appearsActive, receiptInView, !reduceMotion,
+              (0.3...10).contains(settings.hudSeconds) else { return nil }
+        return settings.hudSeconds
+    }
+
+    private func playReceipt(duration: Double?) async {
+        guard !Task.isCancelled else { return }
+        receiptVisible = true
+        guard let duration else { return }
+        do {
+            while !Task.isCancelled {
+                try await Task.sleep(for: .seconds(duration))
+                try Task.checkCancellation()
+                withAnimation(.easeOut(duration: Self.fadeSeconds)) { receiptVisible = false }
+                try await Task.sleep(for: .seconds(Self.fadeSeconds + Self.restSeconds))
+                try Task.checkCancellation()
+                receiptVisible = true
+            }
+        } catch {
+            // Losing the anchor or visibility cancels playback and leaves the static receipt.
+        }
     }
 
     private var alignment: Alignment {

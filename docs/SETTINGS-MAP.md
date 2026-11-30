@@ -14,9 +14,11 @@ Existing ⌘1–9 shortcuts keep their assignments and ⌘0 opens About. Automat
 
 ## Live preview
 
-The live preview sits to the right of Settings. In narrow windows it appears beneath the form and ⌥⌘P expands or collapses it. It starts with the pane's example and follows the control you point to, edit or open from search. Display, shortcut and cycle examples follow the current item.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback have visual examples. On these panes the preview sits beside the form, or opens underneath it on narrow windows. **⌥⌘P** expands or collapses the drawer. Point to a visual setting, edit it or open it from search to see its effect. Informational actions within a visual pane leave the sample in place.
 
-Ring, Appearance, Window Preview and Motion show the current overlay settings. Display examples use the same grid calculation as Tessera. Layout, menu and confirmation examples use the applicable settings. File operations, update checks and other actions show what would happen when you use the actual control.
+General, Automation & Data, Shortcuts, Excluded Apps, Updates and About use the full form width. Their controls, info buttons and confirmations explain their behaviour. A layout shortcut’s editor offers **Preview layout** for its assigned command.
+
+Motion automatically demonstrates Ring selection, moving a snapped window, or moving the translucent destination between layouts. Feedback’s **Stays for** shows a sample receipt for the configured time. Reduce Motion keeps the automatic examples still.
 
 ## App
 

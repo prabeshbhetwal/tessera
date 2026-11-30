@@ -28,7 +28,7 @@ Precise, quiet, native. Tessera should feel like a part of macOS that Apple forg
 ## Design Principles
 
 1. Native first. Tessera's floating Settings panels use standard macOS controls, grouped forms, sidebar navigation and system fonts. The 1100 × 740 pt Settings window stays above other standard windows by default. **General › Settings window** offers ordinary stacking when preferred.
-2. Show the setting in context. Live Preview follows the active control and uses isolated examples for window placement, Ring motion and other setting effects. It docks at the right down to 730 pt. Below that, it stays accessible in an open drawer below the form, with ⌥⌘P to collapse or reopen it. The sidebar adapts to the available space.
+2. Show the setting in context. Live Preview follows controls with a visual effect, such as window placement, Ring motion and message position. Preference and data-management panes give the available space to the form and its help. It docks at the right down to 730 pt. Below that, it stays accessible in an open drawer below the form, with ⌥⌘P to collapse or reopen it. The sidebar adapts to the available space.
 3. Keyboard complete. Tab reaches controls and the sidebar. Arrow keys move between panes in either sidebar presentation. ⌘1–9 and ⌘0 retain the existing shortcuts, and ⌘F searches every pane. Recorders support Space, Return, Delete and Esc. See the [Settings map](SETTINGS-MAP.md).
 4. Honest state. Permission and conflict states are always visible where they matter, never only in a dialog.
 5. Nothing hidden. No Terminal-only defaults, and no setting silently changes another.
