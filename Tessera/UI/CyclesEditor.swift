@@ -214,9 +214,8 @@ struct DisplaySelectorEditor: View {
 
     /// Connected displays by name, so nobody has to know a display's opaque storage key.
     private var connected: [(id: String, name: String)] {
-        NSScreen.screens.compactMap { screen in
-            DisplayService.context(for: screen, settings: .defaults).map { ($0.id.storageKey, screen.localizedName) }
-        }
+        DisplayService.connectedScreens(settings: .defaults)
+            .map { ($0.context.id.storageKey, $0.screen.localizedName) }
     }
 
     private enum Kind: Hashable { case current, cursor, index, id }

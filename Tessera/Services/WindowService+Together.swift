@@ -9,20 +9,22 @@ extension WindowService {
     /// move runs under one mutation ticket, so a display or Space change stops the rest of the group. The moves at
     /// `retrying` are asked twice more when refused (a window still loading), inside the same undo step. With
     /// `undoingIfRefused` (each window's frame before), a refusal, unfilled seam or new overlap puts the group back in
-    /// the same step and reports nothing landed.
+    /// the same step and reports nothing landed. Reserved split slots can also require exact landings.
     func moveTogether(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
                       gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
-                      expectedFrames: [CGRect]? = nil)
+                      expectedFrames: [CGRect]? = nil, requiringExactLandings: Bool = false)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap, retrying: retrying,
-                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused)
+                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
+                                     requiringExactLandings: requiringExactLandings)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?)
+                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?,
+                                    requiringExactLandings: Bool)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -62,7 +64,7 @@ extension WindowService {
         }
         let landed = results.map { $0.outcome.landed }
         if let before = undoingIfRefused, before.count == moves.count,
-           !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed).isEmpty {
+           !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed, exact: requiringExactLandings).isEmpty {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
             // and partial writes in this batch; never take a superseded window back.
             if !Task.isCancelled, !cancelledBatches.contains(batch) {
@@ -87,8 +89,11 @@ extension WindowService {
     }
 
     /// Members that leave a row or column unfilled, or overlap beyond the requested geometry.
-    static func unfittedIndices(goals: [CGRect], landed: [CGRect?]) -> Set<Int> {
+    static func unfittedIndices(goals: [CGRect], landed: [CGRect?], exact: Bool = false) -> Set<Int> {
         guard goals.count == landed.count else { return Set(goals.indices) }
+        if exact {
+            return Set(goals.indices.filter { index in landed[index].map { !matches($0, goals[index]) } ?? true })
+        }
         if let line = SplitLinePlacement(goals: goals) { return line.unfittedIndices(landed: landed) }
         if goals.count == 1, let frame = landed[0], !frame.insetBy(dx: -2, dy: -2).contains(goals[0]) { return [0] }
         var indices = Set(landed.indices.filter { landed[$0] == nil })

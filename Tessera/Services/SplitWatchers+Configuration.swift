@@ -39,6 +39,10 @@ extension SplitWatchers {
         }
     }
 
+    func cancelLearning(on display: String) {
+        watchers[display]?.cancelAdjustment()
+    }
+
     /// ⌃⌥Z supersedes automatic recovery still under way: once Undo puts the windows back, the vacancy that recovery
     /// was filling must not be filled again by the next re-arm.
     func undoSupersedesRecovery() {

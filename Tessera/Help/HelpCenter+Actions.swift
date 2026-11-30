@@ -30,16 +30,20 @@ extension HelpCenter {
         case .tileEvenly, .tileAll, .undoMove, .forgetSplit, .undoSplitChange:
             let generation = self.generation
             Task {
-                let current = try? await executor.windowsOnDisplay(.id(tour.event.displayKey))
+                guard !model.isReplacingSettings else { return }
+                let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
+                let current = try? await executor.windowsOnDisplayCounted(.id(tour.event.displayKey),
+                    includeCovered: tiles && model.settings.tileIncludesCoveredWindows)
                 var undoMarker: Int?
                 if action == .undoMove { undoMarker = await executor.windows.undoMarker() }
                 // The card closed or moved on while the windows were read; the click belonged to a card that's gone.
-                guard generation == self.generation else { return }
-                guard let current, tour.event.stillMatches(SplitKey(current.found, on: current.display)),
+                guard generation == self.generation, !model.isReplacingSettings else { return }
+                guard let current, tour.event.stillMatches(SplitKey(current.found, on: current.display),
+                    windows: HelpEvent.windowIdentities(current.found.map(\.window))),
                       undoes(action, event: tour.event, undoMarker: undoMarker) else {
                     return showChanged(tour)
                 }
-                await run(action, event: tour.event, current: current)
+                await run(action, event: tour.event, current: (current.display, current.found))
             }
         }
     }
@@ -52,7 +56,7 @@ extension HelpCenter {
         switch action {
         case .undoMove:
             return event.undoMarker != nil && undoMarker == event.undoMarker
-        case .undoSplitChange:
+        case .forgetSplit, .undoSplitChange:
             guard let key = event.key else { return false }
             return SplitMemory.lookup(key, in: model.settings.learnedSplits) == event.split
         default:
@@ -75,7 +79,7 @@ extension HelpCenter {
             forget(event, current: current)
         case .undoSplitChange:
             guard let key = event.key else { return }
-            changeSplits { SplitMemory.restore(event.previousSplit, for: key, in: $0) }
+            changeSplits(on: key.display) { SplitMemory.restore(event.previousSplit, for: key, in: $0) }
             await execute(.tileWindows(display: display), event: event)
         case .next, .done, .skip, .openSplitsSettings:
             break
@@ -94,7 +98,7 @@ extension HelpCenter {
     private func forget(_ event: HelpEvent, current: DisplayWindows) {
         guard let key = event.key, let tour else { return }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-        changeSplits { SplitMemory.forget(key, in: $0) }
+        changeSplits(on: key.display) { SplitMemory.forget(key, in: $0) }
         let forgotten = HelpEvent.make(
             kind: .splitForgotten, source: .coach, display: current.display,
             group: onScreenOrder(current.found, portrait: current.display.range.isPortrait), split: nil,
@@ -104,10 +108,9 @@ extension HelpCenter {
                   keyable: tour.keyable))
     }
 
-    /// Edits the learned splits with the watchers stopped, so a learn still pending from an earlier drag can't re-save
-    /// what was just changed; they re-arm once it's done.
-    private func changeSplits(_ change: ([LearnedSplit]) -> [LearnedSplit]) {
-        executor.splitWatcher.stop()
+    /// Discards the pending learn for the display whose remembered split is changing.
+    private func changeSplits(on display: String, _ change: ([LearnedSplit]) -> [LearnedSplit]) {
+        executor.splitWatcher.cancelLearning(on: display)
         model.settings.learnedSplits = change(model.settings.learnedSplits)
         executor.splitWatcher.armSoon()
     }

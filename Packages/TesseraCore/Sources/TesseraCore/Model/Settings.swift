@@ -239,6 +239,7 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var announceSelection = true
     /// Master switch for every global hotkey; each binding keeps its own switch too.
     public var hotkeysEnabled = true
+    public var showsMenuShortcuts: Bool { hotkeysEnabled && menuBarItems.shortcutKeys }
     /// Short messages near the bottom of the screen ("5 columns", "No window to move").
     public var showHUD = true
     public var hudPosition: HUDPosition = .bottom

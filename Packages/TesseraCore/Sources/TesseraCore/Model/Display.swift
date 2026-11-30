@@ -6,17 +6,30 @@ public struct DisplayID: Hashable, Codable, Sendable {
     public let model: UInt32
     public let serial: UInt32
     public let uuid: String?
+    private let disambiguator: String?
 
-    public init(vendor: UInt32, model: UInt32, serial: UInt32, uuid: String?) {
+    public init(vendor: UInt32, model: UInt32, serial: UInt32, uuid: String?, disambiguator: String? = nil) {
         self.vendor = vendor
         self.model = model
         self.serial = serial
         self.uuid = uuid
+        self.disambiguator = disambiguator
     }
 
-    /// Key used for per-display overrides in settings.
-    public var storageKey: String {
+    /// Existing persisted key for a display whose hardware identity is unambiguous.
+    public var legacyStorageKey: String {
         serial != 0 ? "\(vendor)-\(model)-\(serial)" : "uuid:\(uuid ?? "\(vendor)-\(model)")"
+    }
+
+    public var storageKey: String {
+        disambiguator.map { "\(legacyStorageKey)|\($0)" } ?? legacyStorageKey
+    }
+
+    public var hasTransientStorageKey: Bool { disambiguator?.hasPrefix("display:") == true }
+
+    /// A cycle that picked this uniquely identified display while it had a twin can still find it alone.
+    var qualifiedStorageKey: String? {
+        uuid.map { "\(legacyStorageKey)|uuid:\($0)" }
     }
 }
 

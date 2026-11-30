@@ -106,6 +106,20 @@ import Testing
         #expect(!Self.event(key: nil).stillMatches(nil))
     }
 
+    @Test func coachActionsRequireTheSameWindowIdentities() {
+        let key = Self.key()
+        let first = HelpEvent.WindowIdentity(pid: 10, windowID: 100)
+        let second = HelpEvent.WindowIdentity(pid: 20, windowID: 200)
+        var event = Self.event(key: key)
+        #expect(!event.stillMatches(key, windows: [first, second]))
+        event.windows = [first, second]
+        #expect(event.stillMatches(key, windows: [second, first]))
+        #expect(!event.stillMatches(key, windows: [first, .init(pid: 20, windowID: 201)]))
+        #expect(!event.stillMatches(key, windows: [first, .init(pid: 21, windowID: 200)]))
+        #expect(!event.stillMatches(Self.key(display: "elsewhere"), windows: [first, second]))
+        #expect(!event.stillMatches(key, windows: nil))
+    }
+
     @Test func undoMarkerRoundTripsAndDefaultsToNil() {
         #expect(Self.event().undoMarker == nil)
         let marked = HelpEvent(kind: .tilePartial(moved: 1, total: 2, stuck: ["Notes"]), source: .hotkey, displayKey: "d",

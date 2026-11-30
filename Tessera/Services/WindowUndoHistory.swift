@@ -95,8 +95,9 @@ struct WindowUndoHistory {
         return (step.moves, step.order)
     }
 
-    /// Puts back a step `popStep` took when none of it could be restored, in its place again.
+    /// Keeps only the unresolved members of an Undo at the original command order.
     mutating func reinstate(_ moves: [Move], order: Int) {
+        guard !moves.isEmpty else { return }
         marker += 1
         steps.append(Step(moves: moves, batch: nil, order: order))
     }

@@ -22,7 +22,8 @@ extension SplitWatchers {
         let unresolved = workspaceStore[origin]?.recovery?.frames(in: sourceTopology) ?? []
         var merged = group
         for entry in reserved + unresolved where !merged.contains(where: { $0.window == entry.window }) { merged.append(entry) }
-        workspaceStore.remember(merged, at: origin, topology: sourceTopology, baselineAt: baselineAt)
+        workspaceStore.remember(merged, at: origin, topology: sourceTopology, baselineAt: baselineAt,
+                                retainingReservations: true)
         workspaceStore[origin]?.recoveryPending = true
         workspaceStore[origin]?.recovery = .init(group: merged, topology: sourceTopology, baselineAt: baselineAt, minimised: minimised)
         workspaceStore[origin]?.pendingMinimised = minimised
@@ -101,8 +102,9 @@ extension SplitWatchers {
         let settings = model.settings
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let origin = workspaceKey(displayKey, ticket: ticket)
-        var revision = workspaceStore[origin]?.revision
-        let reserved = workspaceStore[origin].map { $0.project($0.reserved, into: ticket.topology) } ?? []
+        let record = workspaceStore[origin]
+        var revision = record?.revision
+        let reserved = record.map { $0.project($0.reserved, into: ticket.topology) } ?? []
         let group = initialGroup + reserved.filter { entry in !initialGroup.contains { $0.window == entry.window } }
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return .skipped }
         guard settings.learnSplits, settings.splitFillsClosedGap, !group.isEmpty,
@@ -126,7 +128,9 @@ extension SplitWatchers {
         var protectedMinis: [WindowRef] = []
         var closedRefs: [WindowRef] = []
         for entry in absent {
-            let removal = await windows.removalKind(of: entry.window)
+            let removal: Bool?
+            if record?.closedReservations.contains(entry.window) == true { removal = false }
+            else { removal = await windows.removalKind(of: entry.window) }
             guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
                   displays.displays.first(where: { $0.id.storageKey == displayKey }) == display else { return .notYet }
             if let removal {
@@ -164,7 +168,7 @@ extension SplitWatchers {
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
               displays.displays.first(where: { $0.id.storageKey == displayKey }) == display,
               workspaceStore[origin]?.revision == revision else { return .notYet }
-        workspaceStore.reserve(protected, at: origin)
+        workspaceStore.reserve(protected, at: origin, closed: closedRefs)
         for ref in protectedMinis { trackMinimised(ref, others: left.map(\.window), displayKey: displayKey, rejoin: false) }
         // A closed member's window ID is new again if the app shows that same window later (Dock reopen).
         lifecycle.forget(closedRefs)

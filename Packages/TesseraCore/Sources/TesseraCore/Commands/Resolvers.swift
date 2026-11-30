@@ -24,7 +24,12 @@ public enum DisplayResolver {
             let list = ordered(displays)
             return n > 0 && n <= list.count ? list[n - 1] : nil
         case .id(let key):
-            return displays.first { $0.id.storageKey == key }
+            if let exact = displays.first(where: { $0.id.storageKey == key }) { return exact }
+            let aliases = displays.filter { $0.id.qualifiedStorageKey == key }
+            // An alias names a physical display only while its UUID identifies exactly one screen.
+            guard aliases.count == 1, let alias = aliases.first,
+                  displays.lazy.filter({ $0.id.uuid == alias.id.uuid }).count == 1 else { return nil }
+            return alias
         }
     }
 

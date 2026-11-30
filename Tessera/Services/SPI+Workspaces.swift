@@ -7,7 +7,7 @@ extension SPI {
     private typealias CopySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
 
     /// Read-only optional Space identity. Tiling remains available when the OS does not expose this information.
-    static func activeWorkspaceIDs() -> [String: UInt64]? {
+    static func activeWorkspaceIDs(in topology: WindowTopology) -> [String: UInt64]? {
         guard let handle = workspaceSymbols,
               let main = dlsym(handle, "CGSMainConnectionID"),
               let copy = dlsym(handle, "CGSCopyManagedDisplaySpaces") else { return nil }
@@ -19,15 +19,17 @@ extension SPI {
             guard let uuid = row["Display Identifier"] as? String,
                   let current = row["Current Space"] as? [String: Any],
                   let number = (current["ManagedSpaceID"] ?? current["id64"]) as? NSNumber else { continue }
-            byUUID[uuid] = number.uint64Value
+            guard byUUID.updateValue(number.uint64Value, forKey: uuid) == nil else { return nil }
         }
-        let topology = WindowTopology.system()
+        return workspaceIDs(byUUID: byUUID, in: topology)
+    }
+
+    static func workspaceIDs(byUUID: [String: UInt64], in topology: WindowTopology) -> [String: UInt64]? {
         var result: [String: UInt64] = [:]
+        var assigned = Set<String>()
         for display in topology.displays {
-            guard let uuid = CGDisplayCreateUUIDFromDisplayID(display.number)?.takeRetainedValue(),
-                  let space = byUUID[CFUUIDCreateString(nil, uuid) as String] else { return nil }
-            // Ambiguous display identities cannot safely identify an origin workspace.
-            guard result[display.key] == nil else { return nil }
+            guard let uuid = display.uuid, assigned.insert(uuid).inserted,
+                  let space = byUUID[uuid], result[display.key] == nil else { return nil }
             result[display.key] = space
         }
         return result

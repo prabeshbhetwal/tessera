@@ -54,7 +54,8 @@ final class HelpCenter {
     /// Journals `event` and shows the coach when `CoachPolicy` says so. A learn for the windows a "try it" step waits
     /// on moves that tour on instead.
     func record(_ event: HelpEvent) {
-        if let tour, tour.step.waitsForLearn, case .splitLearned = event.kind, event.key == tour.event.key,
+        if let tour, tour.step.waitsForLearn, case .splitLearned = event.kind,
+           tour.event.stillMatches(event.key, windows: event.windows),
            tour.index + 1 < tour.steps.count {
             var next = tour
             // Where the windows ended up, and the split the learn replaced: the next step's Undo restores it.

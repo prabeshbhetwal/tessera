@@ -31,7 +31,7 @@ A short setup window walks you through five steps:
 | Step | What it does |
 |---|---|
 | Snap windows with the ring | An animation of the gesture. |
-| Allow Accessibility | **Required.** Tessera moves and resizes other apps' windows through macOS Accessibility. Nothing works until you allow it. Choose **Grant…** and turn Tessera on in System Settings. |
+| Allow Accessibility | **Required.** Tessera moves and resizes other apps' windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
 | Window snapshots | **Optional.** Screen Recording, used only for the *Window snapshot* preview style. Tessera takes one still picture per gesture and never records or saves anything. |
 | Tiling that remembers | How Tile All Windows learns your layout, and how closing a window fills its space (see [Splits](#7-learned-splits)). |
 | Try it | Practise the gesture on a real window. |
@@ -305,18 +305,18 @@ The buttons only act on the windows the card is about. If they've changed since 
 | Item | What it does |
 |---|---|
 | About Tessera | Opens About: the version, links and **Report an Issue**. |
-| Hold ⌃⌥⌘ to snap | A reminder of your trigger. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** then opens setup at Accessibility, where **Fix permission** resets the entry. |
+| Hold ⌃⌥⌘ to snap | A reminder of your trigger. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). The separate **Finish Setup…** item opens the Accessibility step. |
 | Hotkeys Off | Shown only while hotkeys are paused. Opens **Settings › Shortcuts**, where **Use global hotkeys** turns them back on. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Snap Front Window › | Tile All Windows, Remember Split, Tile Evenly, then every layout (Maximise, Centre, halves, quarters). |
 | Columns › | One More Column, One Fewer Column, then one item for each column count the front window's display allows (see [Columns and displays](#3-columns-and-displays)). The current count is ticked, and One More or One Fewer is greyed at the ends of the range. |
-| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Reads **Finish Setup…** until Accessibility is allowed, and also when Tessera can't read the trigger; it then opens setup at Accessibility. |
+| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. When permission or the trigger needs attention, **Finish Setup…** opens setup at the Accessibility step. |
 | Shortcuts… | Opens Settings › Shortcuts. |
 | Undo Last Move | Same as ⌃⌥Z. |
 | Check for Updates… | Reads **Update Available…** when a new version is waiting. |
 | Quit Tessera (⌘Q) | Quits. |
 
-Each item shows its hotkey at the right edge, the way any Mac menu does, and follows any change you make in **Settings › Shortcuts**. Items with no hotkey show none. Turn this off with **Show each item's shortcut**.
+Each item shows its hotkey at the right edge, the way any Mac menu does, and follows any change you make in **Settings › Shortcuts**. Items with no hotkey show none. Pausing global hotkeys also hides their menu labels. **Show each item's shortcut** controls the labels while global hotkeys are enabled.
 
 The icon turns into a warning triangle when Accessibility isn't granted. Otherwise it always shows the picture you chose, with a small badge for anything that needs you:
 
@@ -355,7 +355,7 @@ General, Automation & Data, Shortcuts, Excluded Apps, Updates and About give the
 
 ### General
 
-**Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style and shortcut labels. **Menu items** controls which commands appear.
+**Grant Accessibility…** appears here when permission is missing. **Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style and shortcut labels. **Menu items** controls which commands appear.
 
 **Settings window** controls window stacking and Apple Intelligence search. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking. **Understand searches with Apple Intelligence** uses the on-device model when it is available.
 

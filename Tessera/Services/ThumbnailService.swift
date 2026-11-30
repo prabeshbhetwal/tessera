@@ -6,14 +6,14 @@ import ScreenCaptureKit
 actor ThumbnailService {
     private static let budget: Duration = .milliseconds(150)
 
-    func snapshot(windowID: CGWindowID) async -> CGImage? {
+    func snapshot(windowID: CGWindowID, isAllowed: @escaping @MainActor @Sendable () -> Bool) async -> CGImage? {
         // Preflight only: never trigger the Screen Recording prompt from the hot path.
         guard CGPreflightScreenCaptureAccess() else { return nil }
         let gate = FirstResult()
         return await withCheckedContinuation { continuation in
             gate.arm(continuation)
             let capture = Task {
-                gate.finish(await Self.capture(windowID))
+                gate.finish(await Self.capture(windowID, isAllowed: isAllowed))
             }
             Task {
                 try? await Task.sleep(for: Self.budget)
@@ -23,10 +23,12 @@ actor ThumbnailService {
         }
     }
 
-    private static func capture(_ windowID: CGWindowID) async -> CGImage? {
+    private static func capture(_ windowID: CGWindowID, isAllowed: @MainActor @Sendable () -> Bool) async -> CGImage? {
         do {
             let content = try await SCShareableContent.current
-            guard let window = content.windows.first(where: { $0.windowID == windowID }) else { return nil }
+            // The window list is asynchronous. The Ring target may have been excluded or the session closed.
+            guard let window = content.windows.first(where: { $0.windowID == windowID }), !Task.isCancelled,
+                  await isAllowed(), !Task.isCancelled else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             let scale = CGFloat(filter.pointPixelScale)

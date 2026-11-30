@@ -30,9 +30,15 @@ final class SplitWorkspaceStore {
         let frame: CGRect
         let coveringMembers: Set<CGWindowID>
     }
+    struct ReopenedReservation {
+        let window: WindowRef
+        let previous: WindowRef
+        let frame: CGRect
+    }
     struct Record {
         var group: ManagedWindowGroup
         var reserved: ManagedWindowGroup = []
+        var closedReservations: [WindowRef] = []
         var topology: WindowTopology
         var baselineAt: ContinuousClock.Instant
         var closedOutOf: [String: [WindowRef]] = [:]
@@ -56,6 +62,27 @@ final class SplitWorkspaceStore {
         func project(_ entries: ManagedWindowGroup, into current: WindowTopology) -> ManagedWindowGroup {
             projectManagedFrames(entries, from: topology, into: current)
         }
+
+        func reopenedReservations(for joined: ManagedWindowGroup, into current: WindowTopology) -> [ReopenedReservation] {
+            var available = project(reserved.filter { closedReservations.contains($0.window) }, into: current)
+            guard !available.isEmpty else { return [] }
+            var result: [ReopenedReservation] = []
+            // Keep an exact window match ahead of app matches when two siblings arrive together.
+            let exact = joined.filter { entry in available.contains { $0.window == entry.window } }
+            for entry in exact + joined.filter({ candidate in !exact.contains { $0.window == candidate.window } }) {
+                guard !restores.contains(where: { $0.window == entry.window }) else { continue }
+                let index = available.firstIndex { $0.window == entry.window } ?? entry.window.bundleID.flatMap { bundle in
+                    available.indices.filter { available[$0].window.bundleID == bundle }.min {
+                        hypot(available[$0].frame.midX - entry.frame.midX, available[$0].frame.midY - entry.frame.midY)
+                            < hypot(available[$1].frame.midX - entry.frame.midX, available[$1].frame.midY - entry.frame.midY)
+                    }
+                }
+                guard let index else { continue }
+                let slot = available.remove(at: index)
+                result.append(.init(window: entry.window, previous: slot.window, frame: slot.frame))
+            }
+            return result
+        }
     }
     private(set) var records: [Key: Record] = [:]
     private let limit: Int
@@ -71,7 +98,7 @@ final class SplitWorkspaceStore {
             guard var value = newValue else { records[key] = nil; return }
             let old = records[key]
             let changed = old.map { $0.topology != value.topology || !sameManagedFrames($0.group, value.group)
-                || !sameManagedFrames($0.reserved, value.reserved) } ?? true
+                || !sameManagedFrames($0.reserved, value.reserved) || $0.closedReservations != value.closedReservations } ?? true
             if changed { nextRevision += 1; value.revision = nextRevision }
             else { value.revision = old?.revision ?? 0 }
             records[key] = value
@@ -79,14 +106,17 @@ final class SplitWorkspaceStore {
     }
 
     func remember(_ group: ManagedWindowGroup, at key: Key, topology: WindowTopology,
-                  baselineAt: ContinuousClock.Instant, now: Date = Date()) {
+                  baselineAt: ContinuousClock.Instant, now: Date = Date(), retainingReservations: Bool = false) {
         var record = records[key] ?? Record(group: group, topology: topology, baselineAt: baselineAt, updated: now)
         if record.topology != topology || record.group.count != group.count
             || !record.group.allSatisfy({ member in group.contains { $0.window == member.window } }) {
             record.backgroundWindows = [:]
         }
         record.reserved = record.project(record.reserved, into: topology)
-        record.reserved.removeAll { entry in group.contains { $0.window == entry.window } }
+        if !retainingReservations {
+            record.reserved.removeAll { entry in group.contains { $0.window == entry.window } }
+            record.closedReservations.removeAll { ref in !record.reserved.contains { $0.window == ref } }
+        }
         record.group = group
         record.topology = topology
         record.baselineAt = baselineAt
@@ -115,11 +145,14 @@ final class SplitWorkspaceStore {
         records[key]?.restores.append(Restore(window: window, others: others, rejoin: rejoin))
     }
 
-    func reserve(_ entries: ManagedWindowGroup, at key: Key) {
+    func reserve(_ entries: ManagedWindowGroup, at key: Key, closed: [WindowRef] = []) {
         guard var record = records[key] else { return }
         for entry in entries {
             record.reserved.removeAll { $0.window == entry.window }
             record.reserved.append(entry)
+            if closed.contains(entry.window), !record.closedReservations.contains(entry.window) {
+                record.closedReservations.append(entry.window)
+            }
         }
         self[key] = record
     }
@@ -127,6 +160,21 @@ final class SplitWorkspaceStore {
     func consumeReserved(_ windows: [WindowRef], at key: Key) {
         guard var record = records[key] else { return }
         record.reserved.removeAll { windows.contains($0.window) }
+        record.closedReservations.removeAll { windows.contains($0) }
+        self[key] = record
+    }
+
+    func consumeJoin(_ windows: [WindowRef], replacing reservations: [ReopenedReservation], at key: Key) {
+        guard var record = records[key] else { return }
+        let released = windows + reservations.map(\.previous)
+        record.reserved.removeAll { released.contains($0.window) }
+        record.closedReservations.removeAll { released.contains($0) }
+        for window in windows where !record.restores.contains(where: { $0.window == window }) {
+            if let bundle = window.bundleID, !record.closedReservations.contains(where: { $0.bundleID == bundle }) {
+                record.closedOutOf[bundle] = nil
+            }
+        }
+        record.restores.removeAll { windows.contains($0.window) }
         self[key] = record
     }
 
@@ -142,6 +190,30 @@ final class SplitWorkspaceStore {
 
     func consumeRestores(_ windows: [WindowRef], at key: Key) {
         records[key]?.restores.removeAll { windows.contains($0.window) }
+    }
+
+    func destroyedWhileMinimised(_ window: WindowRef, retainReopen: Bool) -> Set<Key> {
+        var affected: Set<Key> = []
+        for key in Array(records.keys) {
+            guard var record = records[key],
+                  let restore = record.restores.first(where: { $0.window == window }) else { continue }
+            record.restores.removeAll { $0.window == window }
+            if retainReopen, restore.rejoin, let bundle = window.bundleID, !restore.others.isEmpty {
+                record.closedOutOf[bundle] = restore.others
+            }
+            if let member = record.members.first(where: { $0.window == window }) {
+                if !record.reserved.contains(where: { $0.window == window }) { record.reserved.append(member) }
+                if !record.closedReservations.contains(window) { record.closedReservations.append(window) }
+                record.recoveryPending = true
+                record.pendingMinimised = false
+                record.retryAfter = nil
+                record.recoveryRetries = 0
+                affected.insert(key)
+            }
+            record.updated = Date()
+            self[key] = record
+        }
+        return affected
     }
 
     func terminated(_ pid: pid_t, retainReopen: Bool) -> Set<Key> {

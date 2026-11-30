@@ -90,6 +90,16 @@ public struct WindowInfo: Codable, Equatable, Sendable {
     public let frame: CGRect
     public let displayIndex: Int?
 
+    /// The integer-point frame used by the Describe Window Shortcut.
+    public var frameDescription: String? {
+        guard frame.size.width > 0, frame.size.height > 0,
+              let width = Int(exactly: frame.width.rounded(.towardZero)),
+              let height = Int(exactly: frame.height.rounded(.towardZero)),
+              let x = Int(exactly: frame.minX.rounded(.towardZero)),
+              let y = Int(exactly: frame.minY.rounded(.towardZero)) else { return nil }
+        return "\(width)×\(height) at \(x), \(y)"
+    }
+
     public init(app: String?, bundleID: String?, frame: CGRect, displayIndex: Int?) {
         self.app = app
         self.bundleID = bundleID

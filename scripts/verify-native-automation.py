@@ -109,6 +109,10 @@ with (fixture / "app.log").open("x") as log:
         else:
             assert result.returncode == 1 and response["ok"] is False and "Accessibility" in response["message"], response
             print("PASS: Accessibility denial contract; no permission grant requested")
+            assert request("settings", "open")["ok"]
+            subprocess.run(["xcrun", "swift", str(Path(__file__).with_name("verify-settings-without-accessibility.swift")),
+                            str(process.pid)], check=True, timeout=60)
+            print("PASS: Settings opened while window operations remained permission-gated")
 
         original = export("original.json")
         edited = dict(original, hudSeconds=2.0)

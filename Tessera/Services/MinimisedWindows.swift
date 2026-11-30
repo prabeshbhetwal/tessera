@@ -10,6 +10,7 @@ import ApplicationServices
 @MainActor
 final class MinimisedWindows {
     var onRestored: ((_ window: WindowRef, _ others: [WindowRef], _ displayKey: String) -> Void)?
+    var onClosed: ((WindowRef) -> Void)?
 
     private static let notifications = [kAXWindowDeminiaturizedNotification, kAXUIElementDestroyedNotification]
     private var entries: [(window: WindowRef, others: [WindowRef], displayKey: String, observer: AXObserver)] = []
@@ -51,8 +52,13 @@ final class MinimisedWindows {
     fileprivate func handle(_ notification: String, element: AXUIElement) {
         guard let entry = entries.first(where: { CFEqual($0.window.element, element) }) else { return }
         forget { $0 == entry.window }
-        guard notification == kAXWindowDeminiaturizedNotification else { return }
-        onRestored?(entry.window, entry.others, entry.displayKey)
+        switch notification {
+        case kAXWindowDeminiaturizedNotification:
+            onRestored?(entry.window, entry.others, entry.displayKey)
+        case kAXUIElementDestroyedNotification:
+            onClosed?(entry.window)
+        default: break
+        }
     }
 }
 

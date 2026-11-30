@@ -104,18 +104,38 @@ extension SplitWatchers {
         return members.map { windows[$0] }
     }
 
-    private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals: [CGRect],
+    private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals proposedGoals: [CGRect],
                         joined: [(window: WindowRef, frame: CGRect)], display: DisplayContext, usedSplit: Bool,
                         restored: Bool, settings: TesseraSettings) async -> Bool {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return false }
+        let key = display.id.storageKey
+        let record = workspaceStore[workspaceKey(key, ticket: ticket)]
+        let reopened = record?.reopenedReservations(for: joined, into: ticket.topology) ?? []
+        let usedSplit = usedSplit && reopened.isEmpty
+        let goals = reopened.isEmpty ? proposedGoals : ordered.map { entry in
+            reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
+        }
+        let opening = ordered.map(\.window) + reopened.map(\.previous)
+        let reserved = record.map { value in
+            value.project(value.reserved.filter { !opening.contains($0.window) }, into: ticket.topology).map(\.frame)
+        } ?? []
+        let exact = !reopened.isEmpty || !reserved.isEmpty
+        if exact {
+            let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile).insetBy(dx: -2, dy: -2)
+            guard goals.indices.allSatisfy({ i in
+                usable.contains(goals[i])
+                    && !reserved.contains { overlapsWindow($0, goals[i]) }
+                    && !goals.dropFirst(i + 1).contains { overlapsWindow($0, goals[i]) }
+            }) else { return false }
+        }
         let moves = ordered.indices.filter { !CommandExecutor.sameFrame(ordered[$0].frame, goals[$0]) }
         // Already in its place (an app reopening a window where it was last tiled): nothing moves, so no move's end
         // re-arms the watchers. Re-arm here, or the group is watched without it and its close leaves a gap.
         guard !moves.isEmpty else {
+            consumeJoinContext(joined.map(\.window), replacing: reopened, displayKey: key, revision: record?.revision)
             watch(ordered, display: display)
-            consumeJoinContext(joined.map(\.window), displayKey: display.id.storageKey)
             armSoon(after: .zero)
             return true
         }
@@ -129,8 +149,8 @@ extension SplitWatchers {
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
         let (landed, undoMarker) = await windows.moveTogether(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
-            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: display.profile.gap,
-            retrying: newcomers, undoingIfRefused: ordered.map(\.frame))
+            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: exact ? nil : display.profile.gap,
+            retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact)
         guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey) else { return false }
 
@@ -139,8 +159,8 @@ extension SplitWatchers {
             frame.map { (entry.window, $0) }
         }
         guard finals.count == ordered.count else { return false }
+        consumeJoinContext(joined.map(\.window), replacing: reopened, displayKey: key, revision: record?.revision)
         watch(finals, display: display)
-        consumeJoinContext(joined.map(\.window), displayKey: display.id.storageKey)
         let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
                                               usedSplit: usedSplit, restored: restored)
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil

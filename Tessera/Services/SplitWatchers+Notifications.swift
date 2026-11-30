@@ -26,6 +26,7 @@ extension SplitWatchers {
             }
         }
         minimisedWindows.onRestored = { [weak self] window, _, _ in self?.restoredWindow(window) }
+        minimisedWindows.onClosed = { [weak self] window in self?.closedMinimisedWindow(window) }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }

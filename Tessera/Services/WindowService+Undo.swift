@@ -6,8 +6,8 @@ extension WindowService {
     /// Undoes the most recent step: one move, or every window of a tile. A move still under way (gliding, or a Tile
     /// whose windows are still landing) counts as the most recent: it stops and goes back. Windows of apps in
     /// `excluding` (excluded after the move) are left alone. A step whose windows are all gone is dropped and the one
-    /// before it tried; a step every live window refused is put back, so the next ⌃⌥Z can try again; a step held only
-    /// by excluded apps is dropped and undo stops there, never reaching back to an older, unrelated step.
+    /// before it tried; live windows that did not restore stay available for another Undo. A step held only
+    /// by excluded apps stops Undo there, preserving older unrelated steps.
     func undoLast(excluding: Set<String> = [], expectedMarker: Int? = nil) -> UndoOutcome {
         lastUndoneFrames = []
         if let expectedMarker {
@@ -64,37 +64,48 @@ extension WindowService {
 
     /// Puts each window of `moves` back. Nil when every window is gone, so the caller tries the step before.
     private func restore(_ moves: [WindowUndoHistory.Move], order: Int, excluding: Set<String>) -> UndoOutcome? {
-        let topology = (WindowMutationScope.ticket ?? mutationContext.capture()).topology
+        let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
+        let topology = ticket.topology
         let displays = topology.recoveryDisplays
         var restored = false
-        var refused: WindowRef?
+        var retry: [WindowUndoHistory.Move] = []
         var excluded = false
         for move in moves {
             if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
-            // A glide of this window still in flight would overwrite the restored frame on its next
-            // tick; dropping its generation makes it stop (see `glide`).
             generations[move.key] = nil
             glideStart[move.key] = nil
-            // Mapped onto a display that is still connected, so Undo never strands a window off screen.
-            let frame = move.placement?.resolved(in: displays) ?? move.frame
+            inFlight[move.key] = nil
+
+            // A former display may have moved or disconnected. Undo uses the current physical display if identifiable,
+            // or brings the old title bar within reach on a remaining screen.
+            let goal = move.placement?.resolved(in: displays) ?? WindowRecovery.frame(move.frame, displays: displays.map(\.bounds))
             let leaving = readFrame(move.ref)
-            // Origin display unknown here, so use the cross-display order (safe on one display too).
-            guard let error = setFrame(frame, on: move.ref, crossingDisplays: true) else {
-                // Both ends of a restore that happened: the display the window left and the one it went back to.
-                for end in [leaving, frame].compactMap({ $0 }) {
-                    lastUndoneFrames.append(CoordinateSpace.fromAX(end, primaryHeight: topology.primaryHeight))
-                }
-                if let actual = readFrame(move.ref) { rememberPlacement(actual, of: move.ref) }
-                restored = true
+            let touched = Set([leaving, goal].compactMap { $0 }.compactMap { topology.key(containing: $0) })
+            let valid = { [mutationContext] in
+                !Task.isCancelled && mutationContext.isCurrent(ticket, on: touched)
+            }
+            guard AX.isUsableFrame(goal), valid(), mutationContext.isCurrent(ticket, on: touched, refreshSpaces: true) else {
+                retry.append(move)
                 continue
             }
-            if refused == nil, !Self.isGone(move.ref, error: error) { refused = move.ref }
+            let error = setFrame(goal, on: move.ref, crossingDisplays: true, valid: valid)
+            let actual = readFrame(move.ref).flatMap { AX.isUsableFrame($0) ? $0 : nil }
+            let stillCurrent = valid() && mutationContext.isCurrent(ticket, on: touched, refreshSpaces: true)
+            if let actual, leaving.map({ !Self.matches($0, actual) }) ?? true {
+                for end in [leaving, actual].compactMap({ $0 }) {
+                    lastUndoneFrames.append(CoordinateSpace.fromAX(end, primaryHeight: topology.primaryHeight))
+                }
+                if stillCurrent { rememberPlacement(actual, of: move.ref) }
+            }
+            if let actual, Self.matches(actual, goal), stillCurrent {
+                restored = true
+            } else if actual != nil || (error.map { !Self.isGone(move.ref, error: $0) } ?? true) {
+                retry.append(move)
+            }
         }
+        undo.reinstate(retry, order: order)
         if restored { return .restored }
-        if let refused {
-            undo.reinstate(moves, order: order)
-            return .refused(refused)
-        }
+        if let refused = retry.first { return .refused(refused.ref) }
         return excluded ? .nothing : nil
     }
 }

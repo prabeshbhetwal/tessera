@@ -201,9 +201,11 @@ struct DescribeWindowIntent: AppIntent {
         guard let window = try await IntentRunner.run(.describeWindow).window else {
             throw TesseraIntentError(message: "There’s no front window.")
         }
-        let f = window.frame
+        guard let frame = window.frameDescription else {
+            throw TesseraIntentError(message: "The front window reported an invalid frame.")
+        }
         let display = window.displayIndex.map { " on display \($0)" } ?? ""
-        let text = "\(window.app ?? "Unknown app"): \(Int(f.width))×\(Int(f.height)) at \(Int(f.minX)), \(Int(f.minY))\(display)"
+        let text = "\(window.app ?? "Unknown app"): \(frame)\(display)"
         return .result(value: text, dialog: "\(text)")
     }
 }

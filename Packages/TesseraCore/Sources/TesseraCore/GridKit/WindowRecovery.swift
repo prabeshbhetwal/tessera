@@ -3,15 +3,37 @@ import CoreGraphics
 /// Keeps a remembered frame reachable when its display has disconnected, while preserving intentional placements.
 public enum WindowRecovery {
     public static func frame(_ stored: CGRect, displays: [CGRect]) -> CGRect {
-        guard !displays.contains(where: { $0.intersects(stored) }),
-              let display = displays.filter({ !$0.isEmpty }).min(by: {
-                  hypot($0.midX - stored.midX, $0.midY - stored.midY)
-                    < hypot($1.midX - stored.midX, $1.midY - stored.midY)
-              }) else { return stored }
+        guard isUsable(stored) else { return stored }
+        let displays = displays.filter(isUsable)
+        // AX uses a top-left origin. A visible sliver of window content does not help move it.
+        let titleBand = CGRect(x: stored.minX, y: stored.minY, width: stored.width, height: min(24, stored.height))
+        guard !displays.contains(where: { display in
+            let visible = display.intersection(titleBand)
+            return !visible.isNull && visible.width >= min(48, titleBand.width) && visible.height >= min(12, titleBand.height)
+        }), let display = displays.min(by: {
+            // Prefer a nearby edge to the centre of an unfamiliar display.
+            distance(from: titleBand.origin, to: $0) < distance(from: titleBand.origin, to: $1)
+        }) else { return stored }
+        return fitting(stored, in: display)
+    }
+
+    /// Fits an existing rectangle inside a usable display in either coordinate system.
+    public static func fitting(_ stored: CGRect, in display: CGRect) -> CGRect {
+        guard isUsable(stored), isUsable(display) else { return stored }
         let size = CGSize(width: min(stored.width, display.width), height: min(stored.height, display.height))
         return CGRect(x: min(max(stored.minX, display.minX), display.maxX - size.width),
                       y: min(max(stored.minY, display.minY), display.maxY - size.height),
                       width: size.width, height: size.height)
+    }
+
+    private static func distance(from point: CGPoint, to display: CGRect) -> CGFloat {
+        hypot(point.x - min(max(point.x, display.minX), display.maxX),
+              point.y - min(max(point.y, display.minY), display.maxY))
+    }
+
+    static func isUsable(_ frame: CGRect) -> Bool {
+        frame.origin.x.isFinite && frame.origin.y.isFinite && frame.size.width > 0 && frame.size.height > 0
+            && frame.maxX.isFinite && frame.maxY.isFinite
     }
 
     /// Where a window that kept its own `size` (a minimum size, or it refuses resizing) goes so it still hugs the edges

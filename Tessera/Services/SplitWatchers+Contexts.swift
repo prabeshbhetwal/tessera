@@ -91,7 +91,10 @@ extension SplitWatchers {
         activeWorkspaceKeys[displayKey] = next
         watchedDisplays[displayKey] = display
         workspaceStore.remember(group, at: next, topology: ticket.topology, baselineAt: .now)
-        workspaceStore[next]?.reserved.removeAll { model.settings.excludedBundleIDs.contains($0.window.bundleID ?? "") }
+        if let record = workspaceStore[next] {
+            let excluded = record.reserved.map(\.window).filter { model.settings.excludedBundleIDs.contains($0.bundleID ?? "") }
+            if !excluded.isEmpty { workspaceStore.consumeReserved(excluded, at: next) }
+        }
         workspaceStore.prune(active: currentWorkspaceKeys())
         return true
     }
@@ -100,7 +103,8 @@ extension SplitWatchers {
         for (display, key) in activeWorkspaceKeys {
             guard let old = workspaceStore[key] else { continue }
             if let group = fillGroups[display], !group.isEmpty {
-                workspaceStore.remember(group, at: key, topology: old.topology, baselineAt: old.baselineAt)
+                workspaceStore.remember(group, at: key, topology: old.topology, baselineAt: old.baselineAt,
+                                        retainingReservations: true)
                 workspaceStore[key]?.recoveryPending = true
             } else if let snapshot = watchers[display]?.settledGroup, !snapshot.group.isEmpty {
                 workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at)
@@ -170,6 +174,15 @@ extension SplitWatchers {
         }
     }
 
+    func closedMinimisedWindow(_ window: WindowRef) {
+        let keepReopen = model.settings.learnSplits && model.settings.splitFillsClosedGap
+        let affected = workspaceStore.destroyedWhileMinimised(window, retainReopen: keepReopen)
+        for origin in affected.intersection(currentWorkspaceKeys()) {
+            cancelLayouts([origin.display])
+            resumeWorkspace(origin)
+        }
+    }
+
     func reserveMembers(_ refs: [WindowRef], on displayKey: String, minimised: Bool) async {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
@@ -197,14 +210,14 @@ extension SplitWatchers {
         workspaceStore[key]?.retryAfter = nil
     }
 
-    func consumeJoinContext(_ joined: [WindowRef], displayKey: String) {
+    func consumeJoinContext(_ joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],
+                            displayKey: String, revision: UInt64?) {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return }
         let key = workspaceKey(displayKey, ticket: ticket)
-        for window in joined {
-            if let bundle = window.bundleID { workspaceStore[key]?.closedOutOf[bundle] = nil }
-        }
-        workspaceStore.consumeRestores(joined, at: key)
+        let sameCohort = workspaceStore[key]?.revision == revision
+        workspaceStore.consumeJoin(joined, replacing: reservations, at: key)
+        guard sameCohort else { return }
         workspaceStore[key]?.recoveryPending = false
         workspaceStore[key]?.recovery = nil
         workspaceStore[key]?.retryAfter = nil

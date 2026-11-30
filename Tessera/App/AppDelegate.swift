@@ -214,8 +214,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             tapRecovered()
             coordinator?.stop()
-            coordinator?.presenter.closeSettings()
-            coordinator?.presenter.showOnboarding(startStep: OnboardingView.accessibilityStep)
+            if let presenter = coordinator?.presenter, !presenter.isSettingsVisible {
+                presenter.showOnboarding(startStep: OnboardingView.accessibilityStep)
+            }
         }
     }
 

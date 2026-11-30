@@ -36,6 +36,8 @@ jobs:
         run: TESSERA_AUTOMATION_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-automation.sh
       - name: Window actor and settings reliability checks
         run: TESSERA_RELIABILITY_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-window-reliability.sh
+      - name: Native Ring input and screen-edge checks
+        run: TESSERA_INPUT_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-input-reliability.sh
       - name: Production Ring rendering and geometry checks
         run: TESSERA_RING_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-ring-rendering.sh "$RUNNER_TEMP/tessera-ring-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.png"
       # The build keeps resolved packages and artifacts inside its isolated DerivedData.
