@@ -1,6 +1,11 @@
 import TesseraCore
 
 extension SettingsModel {
+    var editableCycles: [Cycle] {
+        get { settings.cycles }
+        set { updateCycles(newValue) }
+    }
+
     /// Keeps name-based shortcuts valid during a rename; removed cycles remain visible as disabled bindings.
     func updateCycles(_ cycles: [Cycle]) {
         var next = settings

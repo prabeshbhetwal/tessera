@@ -7,7 +7,7 @@ struct CyclesPane: View {
 
     var body: some View {
         Form {
-            CyclesEditor(cycles: Binding(get: { model.settings.cycles }, set: model.updateCycles))
+            CyclesEditor(cycles: $model.editableCycles)
             ResetSection { model.updateCycles(Cycle.defaults) }
         }
         .formStyle(.grouped)
