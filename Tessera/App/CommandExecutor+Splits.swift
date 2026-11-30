@@ -43,6 +43,7 @@ extension CommandExecutor {
     /// Saves how the windows on the display are arranged now, then watches them; Tile reuses the split.
     func rememberSplit(_ selector: DisplaySelector) async throws(Failure) -> CommandResult {
         let (display, found) = try await windowsOnDisplay(selector)
+        try requireSettingsEditable()
         switch splitWatcher.save(found, display: display) {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
@@ -56,6 +57,7 @@ extension CommandExecutor {
     /// Forgets the learned split for the apps on the display now.
     func forgetSplit(_ selector: DisplaySelector, source: CommandSource) async throws(Failure) -> CommandResult {
         let (display, found) = try await windowsOnDisplay(selector)
+        try requireSettingsEditable()
         let key = SplitKey(found, on: display)
         guard let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits) else {
             throw Failure(message: "No split for these apps")

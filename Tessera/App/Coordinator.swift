@@ -286,7 +286,7 @@ final class Coordinator {
         // nothing; after an aborted open it still hides the sample panels.
         cancelSession()
         // Every early return closes the tap's ring too, so nav keys and clicks aren't swallowed invisibly.
-        guard Permissions.isAccessibilityTrusted else { input?.abortSession(); return }
+        guard !model.isReplacingSettings, Permissions.isAccessibilityTrusted else { input?.abortSession(); return }
         if let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
            model.settings.excludedBundleIDs.contains(bundle) { input?.abortSession(); return }
         sessionCounter += 1
@@ -491,6 +491,7 @@ final class Coordinator {
             resolved.current = found.frame
             resolved.targetFrame = targetFrame(for: s.selection, in: resolved)  // centre needs the size
         }
+        guard !model.isReplacingSettings else { return }
         guard let target = resolved.target, let frame = resolved.targetFrame else {
             showHUD(await windows.whyNoWindow(nil) ?? CommandExecutor.noWindowMessage, always: true)
             return

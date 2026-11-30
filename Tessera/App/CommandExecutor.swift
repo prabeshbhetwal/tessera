@@ -83,6 +83,7 @@ final class CommandExecutor: CommandExecuting {
         case let .columns(change, selector):
             let frame = try? await frontmost().frame
             let display = try resolve(selector, windowFrame: frame)
+            try requireSettingsEditable()
             let columns = setColumns(change, on: display) ?? display.profile.columns
             return CommandResult(ok: true, message: "\(columns) columns")
         case let .moveToDisplay(step):
@@ -124,6 +125,12 @@ final class CommandExecutor: CommandExecuting {
             do { repairs = try await apply(url, false) } catch { throw Self.failure(error) }
             let repaired = repairs.isEmpty ? "" : " (\(repairs.count) repaired)"
             return CommandResult(ok: true, message: "Imported \(url.lastPathComponent)\(repaired)")
+        }
+    }
+
+    func requireSettingsEditable() throws(Failure) {
+        guard !model.isReplacingSettings else {
+            throw Failure(message: "Settings are being imported. Try again after the import finishes.")
         }
     }
 

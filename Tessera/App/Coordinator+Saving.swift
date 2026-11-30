@@ -79,6 +79,9 @@ extension Coordinator {
             try await store.save(settings)
             saveFailing = false
             model.saveError = nil
+        } catch is CancellationError {
+            // Debounce replacement, import and quit all cancel pending saves. Keep the current edit for retry.
+            if unsavedSettings == nil, settings == model.settings { unsavedSettings = settings }
         } catch let refusal as SettingsStore.SaveRefusal {
             // The launch alert already said changes aren't saved this run (the file on disk is being kept);
             // a HUD per edit would only repeat it. Logged once.
