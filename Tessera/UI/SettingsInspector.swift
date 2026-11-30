@@ -8,10 +8,11 @@ struct SettingsInspector: View {
     let navigation: SettingsNavigation
     let context: Context
     let displays: [DisplayContext]
+    var playbackEnabled = true
     let showDemo: () -> Void
 
     private var entry: SettingsEntry? { navigation.inspectedEntry }
-    private var pane: SettingsPane { entry.flatMap { SettingsPane(key: $0.pane) } ?? navigation.pane }
+    private var pane: SettingsPane { navigation.pane }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -26,7 +27,11 @@ struct SettingsInspector: View {
                 Divider()
             }
             switch pane {
-            case .ring, .overlay, .preview, .motion:
+            case .motion:
+                MotionDemo(settings: model.settings, entry: entry, direction: navigation.ringIndex,
+                           compact: context == .drawer, playbackEnabled: playbackEnabled)
+                    .id(navigation.motionPreviewRequests)
+            case .ring, .overlay, .preview:
                 VisualSettingsPreview(settings: model.settings, pane: pane, entry: entry,
                                       direction: navigation.ringIndex, compact: context == .drawer)
             default:
@@ -36,7 +41,7 @@ struct SettingsInspector: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                SettingsEffectView(model: model, pane: pane, entry: entry, displays: displays)
+                SettingsEffectView(model: model, pane: pane, entry: entry, displays: displays, playbackEnabled: playbackEnabled)
             }
             if context == .drawer { demoButton }
         }
@@ -61,19 +66,15 @@ private struct VisualSettingsPreview: View {
     let entry: SettingsEntry?
     let direction: Int
     let compact: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var alternate = false
 
     private var anchor: String { entry?.anchor ?? "" }
     private var ring: RingSettings { settings.ring }
     private var index: Int { ring.wedges.indices.contains(direction) ? direction : 2 }
     private var action: WindowAction { ring.wedges.indices.contains(index) ? ring.wedges[index] : .rightHalf }
-    private var alternateAction: WindowAction { action == .leftHalf ? .rightHalf : .leftHalf }
 
     private var ringExample: Bool {
         switch pane {
         case .ring: true
-        case .motion: entry == nil || anchor == "Animate Ring selection"
         case .overlay: entry?.section != "Preview and label colours"
         default: false
         }
@@ -95,18 +96,9 @@ private struct VisualSettingsPreview: View {
                     GestureRangeSample(ring: ring, anchor: anchor)
                 }
             } else {
-                OverlaySample(theme: settings.activeTheme, action: alternate && pane == .motion ? alternateAction : action)
+                OverlaySample(theme: settings.activeTheme, action: action)
                 if pane == .preview && ["Corner radius", "Match the window's corner radius", "Border width"].contains(anchor) {
                     cornerDetail
-                }
-                if pane == .motion {
-                    Button {
-                        withAnimation(exampleAnimation) { alternate.toggle() }
-                    } label: { Label("Try transition", systemImage: "play.fill") }
-                    .controlSize(.small)
-                    .onChange(of: settings.snapSeconds) { _, _ in withAnimation(exampleAnimation) { alternate.toggle() } }
-                    .onChange(of: settings.preview.springResponse) { _, _ in withAnimation(exampleAnimation) { alternate.toggle() } }
-                    .onChange(of: settings.preview.morph) { _, _ in withAnimation(exampleAnimation) { alternate.toggle() } }
                 }
             }
             if !compact { explanation }
@@ -129,7 +121,7 @@ private struct VisualSettingsPreview: View {
     }
 
     private var explanation: some View {
-        Text(VisualSettingEffect.description(for: entry, pane: pane, settings: settings, direction: index, reduceMotion: reduceMotion))
+        Text(VisualSettingEffect.description(for: entry, pane: pane, settings: settings, direction: index))
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -139,17 +131,7 @@ private struct VisualSettingsPreview: View {
         switch pane {
         case .overlay: settings.themeName
         case .preview: settings.preview.style.displayName
-        case .motion: "Ring selection"
         default: action.displayName
         }
-    }
-
-    private var exampleAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        if entry?.section == "Preview morph" {
-            guard settings.preview.morph && settings.preview.springResponse > 0 else { return nil }
-            return .spring(response: settings.preview.springResponse, dampingFraction: 0.85)
-        }
-        return settings.snapSeconds > 0 ? .easeOut(duration: settings.snapSeconds) : nil
     }
 }

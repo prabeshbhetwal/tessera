@@ -9,8 +9,11 @@ struct SettingsRingPreview: View {
     let showsMotionDemo: Bool
     var previewGrid = false
     var keyboardNavigation = true
+    var automaticallyDemonstratesMotion = false
+    var playbackEnabled = true
+    var reduceMotionOverride: Bool? = nil
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var chosenIndex: Int?
     @State private var showsGrid = false
     @State private var replay: Task<Void, Never>?
@@ -20,14 +23,24 @@ struct SettingsRingPreview: View {
     private static let span = ColumnSpan(columns: 1...2, band: .full)
 
     private var index: Int { min(max(chosenIndex ?? actionIndex, 0), max(ring.wedges.count - 1, 0)) }
+    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
+    private var displayRing: RingSettings {
+        var style = ring
+        if reduceMotion { style.selectionMotionEnabled = false }
+        return style
+    }
     private var gridAvailable: Bool { ring.pointing || keyboardNavigation }
-    private var showsSpan: Bool { gridAvailable && (showsGrid || !ring.directions) }
+    private var showsSpan: Bool { !automaticallyDemonstratesMotion && gridAvailable && (showsGrid || !ring.directions) }
     private var keyboardSpan: Bool { showsSpan && !ring.pointing }
     private var showsPointingHint: Bool {
         showsSpan && ring.pointing && ring.clickToSpan && ring.pointingHintDue
             && theme.preview.showLabel && (theme.preview.labelShowsSize || theme.preview.labelShowsSlot)
     }
     private var canReplay: Bool { ring.showRing && ring.directions && ring.selectionMotionEnabled && !reduceMotion }
+    private var automaticPlayback: AutomaticPlayback {
+        AutomaticPlayback(enabled: automaticallyDemonstratesMotion && playbackEnabled && ring.showRing && ring.directions && !reduceMotion,
+                          animated: ring.selectionMotionEnabled, startingIndex: actionIndex)
+    }
     private var selection: Selection {
         if showsSpan { return .span(display: Self.display, span: Self.span) }
         if ring.directions, ring.wedges.indices.contains(index) { return .wedge(index: index, action: ring.wedges[index]) }
@@ -47,7 +60,9 @@ struct SettingsRingPreview: View {
             }
             .padding(4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topTrailing) { controls.padding(6) }
+            .overlay(alignment: .topTrailing) {
+                if !automaticallyDemonstratesMotion { controls.padding(6) }
+            }
         }
         .frame(minHeight: 0, idealHeight: 196)
         .background(.quinary, in: RoundedRectangle(cornerRadius: 12))
@@ -69,6 +84,19 @@ struct SettingsRingPreview: View {
         .onChange(of: ring.topBand) { _, _ in showGridExample() }
         .onChange(of: ring.bottomBand) { _, _ in showGridExample() }
         .onDisappear { stopReplay() }
+        .accessibilityHidden(automaticallyDemonstratesMotion)
+        .task(id: automaticPlayback) {
+            guard automaticPlayback.enabled else { return }
+            chosenIndex = nil
+            let starting = index
+            do {
+                for (step, offset) in [2, 4, 0].enumerated() {
+                    try await Task.sleep(for: .milliseconds(step == 0 ? 240 : 1_200))
+                    try Task.checkCancellation()
+                    chosenIndex = (starting + offset) % RingMotion.count
+                }
+            } catch { return }
+        }
     }
 
     private var artwork: some View {
@@ -80,7 +108,7 @@ struct SettingsRingPreview: View {
                         .mask(DialMaterialMask(ring: ring))
                         .opacity(showsSpan ? 0.35 : 1)
                 }
-                DirectionDial(ring: ring, theme: theme, active: index, focused: index, keyboardFocus: false,
+                DirectionDial(ring: displayRing, theme: theme, active: index, focused: index, keyboardFocus: false,
                               previewSelection: selection, previewColumns: Self.columns)
                 if showsPointingHint && !(ring.showRing && ring.showActionLabels) {
                     Text("Click to add columns")
@@ -92,19 +120,19 @@ struct SettingsRingPreview: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { point in
-                guard ring.showRing, ring.directions,
+                guard !automaticallyDemonstratesMotion, ring.showRing, ring.directions,
                       let wedge = RingDiagram.wedge(at: point, size: canvas.size, ring: ring, includesBoundary: true) else { return }
                 choose(wedge)
             }
         }
-        .focusable(ring.showRing && ring.directions)
+        .focusable(!automaticallyDemonstratesMotion && ring.showRing && ring.directions)
         .onKeyPress(.leftArrow) { step(-1) }
         .onKeyPress(.rightArrow) { step(1) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ring preview")
         .accessibilityValue(feedback.title)
         .accessibilityAdjustableAction { direction in
-            guard ring.showRing, ring.directions else { return }
+            guard !automaticallyDemonstratesMotion, ring.showRing, ring.directions else { return }
             switch direction {
             case .increment: choose((index + 1) % RingMotion.count)
             case .decrement: choose((index + RingMotion.count - 1) % RingMotion.count)
@@ -186,7 +214,7 @@ struct SettingsRingPreview: View {
     }
 
     private func step(_ offset: Int) -> KeyPress.Result {
-        guard ring.showRing, ring.directions else { return .ignored }
+        guard !automaticallyDemonstratesMotion, ring.showRing, ring.directions else { return .ignored }
         choose((index + offset + RingMotion.count) % RingMotion.count)
         return .handled
     }
@@ -214,6 +242,12 @@ struct SettingsRingPreview: View {
     private func stopReplay() {
         replay?.cancel()
         replay = nil
+    }
+
+    private struct AutomaticPlayback: Equatable {
+        let enabled: Bool
+        let animated: Bool
+        let startingIndex: Int
     }
 }
 

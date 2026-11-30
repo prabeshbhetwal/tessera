@@ -4,19 +4,13 @@ import TesseraCore
 @MainActor
 extension SettingsNavigation {
     func inspectChange(from old: TesseraSettings, to new: TesseraSettings) {
-        let changePane = showsResults ? inspectedEntry.flatMap { SettingsPane(key: $0.pane) } ?? pane : pane
-        if changePane == .shortcuts, old.hotkeys != new.hotkeys {
-            let previous = Dictionary(uniqueKeysWithValues: old.hotkeys.map { ($0.id, $0) })
-            hotkeyID = new.hotkeys.first { previous[$0.id] != $0 }?.id ?? hotkeyID
-            inspectedEntry = nil
-            return
-        }
-        if changePane == .cycles, old.cycles != new.cycles {
+        guard pane.hasLivePreview else { return }
+        if pane == .cycles, old.cycles != new.cycles {
             cycleName = new.cycles.first { !old.cycles.contains($0) }?.name ?? new.cycles.first?.name
             inspectedEntry = nil
             return
         }
-        if changePane == .displays, old.displayOverrides != new.displayOverrides {
+        if pane == .displays, old.displayOverrides != new.displayOverrides {
             let modified = new.displayOverrides.keys.sorted().first { old.displayOverrides[$0] != new.displayOverrides[$0] }
             displayKey = modified ?? old.displayOverrides.keys.sorted().first { new.displayOverrides[$0] == nil }
             if let key = displayKey, let previous = old.displayOverrides[key], let current = new.displayOverrides[key] {
@@ -26,8 +20,9 @@ extension SettingsNavigation {
             } else if modified == nil { inspect("Display profile", in: "displays") }
             return
         }
-        let entries = SettingsCatalog.entries.filter { $0.pane == changePane.key }
+        let entries = SettingsCatalog.entries.filter { $0.pane == pane.key }
         let matches = entries.filter { entry in
+            guard let anchor = entry.anchor, pane.previews(anchor) else { return false }
             if let toggle = SearchQuickToggles.switch(for: entry) {
                 return old[keyPath: toggle.path] != new[keyPath: toggle.path]
             }
@@ -36,10 +31,10 @@ extension SettingsNavigation {
         // Keep an explicitly chosen composite action or preset when it changed multiple values.
         if matches.count == 1 {
             inspectedEntry = matches[0]
-        } else if matches.count > 1, inspectedEntry?.anchor != "Restore Defaults",
+        } else if matches.count > 1,
                   !matches.contains(where: { $0.id == inspectedEntry?.id }) {
             // Editing a built-in colour also forks its theme. Show the edited colour in that case.
-            inspectedEntry = changePane == .overlay && old.customThemes != new.customThemes
+            inspectedEntry = pane == .overlay && old.customThemes != new.customThemes
                 ? matches.first(where: { $0.section.contains("colours") }) ?? matches[0] : matches[0]
         }
     }
@@ -49,7 +44,6 @@ extension SettingsNavigation {
     }
 
     private static let valueChanges: [String: (TesseraSettings, TesseraSettings) -> Bool] = [
-        "general/Launch at login": changed(\.launchAtLogin), "general/Icon": changed(\.menuBarIcon),
         "displays/New displays gap": changed(\.defaultGap), "displays/New displays padding": changed(\.defaultPadding),
         "displays/Minimum column width": changed(\.sizing.minColumnWidth),
         "displays/Ideal column width": changed(\.sizing.idealColumnWidth),
@@ -61,7 +55,6 @@ extension SettingsNavigation {
         "splits/Make room on": changed(\.splitNewWindowScope), "splits/Wait before tiling a new app": changed(\.splitNewWindowWait),
         "splits/Restore last order": changed(\.splitRestoresOrder),
         "splits/Empty space when order changes": changed(\.splitGapPlacement), "splits/Learned splits": changed(\.learnedSplits),
-        "excludedApps/Apps": changed(\.excludedBundleIDs),
         "ring/Chord": changed(\.trigger), "ring/Directions": changed(\.ring.wedges),
         "ring/Radius": changed(\.ring.radius), "ring/Thickness": changed(\.ring.thickness),
         "ring/Point threshold": changed(\.ring.flickDistance),
@@ -80,8 +73,7 @@ extension SettingsNavigation {
         "preview/Size in points": changed(\.preview.labelShowsSize), "preview/Slot name": changed(\.preview.labelShowsSlot),
         "preview/Position": changed(\.preview.labelPosition), "preview/Dim the windows the preview covers": changed(\.preview.showNeighbours),
         "preview/Dim strength": changed(\.preview.dimStrength), "preview/Outline where the window is now (dashed)": changed(\.preview.showCurrentOutline),
-        "motion/Duration": changed(\.snapDuration), "motion/Spring response": changed(\.preview.springResponse),
+        "motion/Speed": changed(\.snapDuration), "motion/Duration": changed(\.snapDuration), "motion/Spring response": changed(\.preview.springResponse),
         "feedback/Position": changed(\.hudPosition), "feedback/Stays for": changed(\.hudSeconds),
-        "feedback/Show Tips Again": changed(\.help.seenMoments), "updates/Frequency": changed(\.updates.interval),
     ]
 }

@@ -39,7 +39,8 @@ struct SettingsView: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = SettingsLayout(size: geometry.size, fittedSidebar: fittedWidth,
-                                        prefersCompact: navigation.compactSidebar, rememberedSidebar: navigation.sidebarWidth)
+                                        prefersCompact: navigation.compactSidebar, rememberedSidebar: navigation.sidebarWidth,
+                                        hasLivePreview: navigation.pane.hasLivePreview)
             shell(layout)
                 .toolbar {
                     ToolbarItem(placement: .navigation) { sidebarButton(forcedCompact: layout.forcesCompactSidebar) }
@@ -81,17 +82,19 @@ struct SettingsView: View {
                         resizable: !layout.forcesCompactSidebar)
                 VStack(spacing: layout.gap) {
                     pane(width: layout.paneWidth)
-                    if !layout.previewDocked { previewDrawer(layout) }
+                    if layout.showsPreviewDrawer { previewDrawer(layout) }
                 }
                 .frame(width: layout.paneWidth)
                 if layout.previewDocked {
                     panel(ScrollView {
-                        SettingsInspector(model: model, navigation: navigation, context: .docked, displays: displays, showDemo: { showsExpandedDemo = true })
+                        SettingsInspector(model: model, navigation: navigation, context: .docked, displays: displays,
+                                          playbackEnabled: !showsExpandedDemo, showDemo: { showsExpandedDemo = true })
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .id(inspectorID)
                     .frame(width: layout.previewWidth)
                     .frame(maxHeight: .infinity))
+                    .accessibilityIdentifier("settings-live-preview")
                 }
             }
         }
@@ -135,7 +138,8 @@ struct SettingsView: View {
             if previewExpanded {
                 Divider()
                 ScrollView {
-                    SettingsInspector(model: model, navigation: navigation, context: .drawer, displays: displays, showDemo: { showsExpandedDemo = true })
+                    SettingsInspector(model: model, navigation: navigation, context: .drawer, displays: displays,
+                                      playbackEnabled: !showsExpandedDemo, showDemo: { showsExpandedDemo = true })
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .id(inspectorID)
@@ -144,6 +148,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: layout.paneWidth))
+        .accessibilityIdentifier("settings-preview-drawer")
     }
 
     private func panel<Content: View>(_ content: Content) -> some View {
@@ -180,22 +185,17 @@ struct SettingsView: View {
     }
 
     private func sidebar(compact: Bool, width: CGFloat, resizable: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 17)
+        let shape = SettingsSidebarMetrics.surface
         return VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                if compact {
-                    SettingsRail(navigation: navigation).transition(.opacity)
-                } else {
-                    SettingsSidebar(navigation: navigation).transition(.opacity)
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
+            SettingsSidebar(navigation: navigation, compact: compact)
+                .frame(maxHeight: .infinity, alignment: .top)
             Divider().padding(.horizontal, compact ? 10 : 12)
             SidebarBrand(navigation: navigation, compact: compact)
         }
         .frame(width: width, alignment: .leading)
         .background(.regularMaterial, in: shape)
         .clipShape(shape)
+        .contentShape(shape)
         .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
         .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
         .overlay(alignment: .trailing) {
@@ -258,6 +258,11 @@ struct SettingsView: View {
             .accessibilityHidden(true)
     }
 
+    private func presentShortcutDemo(_ id: String) {
+        navigation.hotkeyID = id
+        showsExpandedDemo = true
+    }
+
     private func toggleSidebar() {
         withAnimation(glide) { navigation.compactSidebar.toggle() }
     }
@@ -281,7 +286,7 @@ struct SettingsView: View {
         case .general: GeneralPane(model: model)
         case .updates: UpdatesPane(model: model)
         case .excludedApps: ExcludedAppsPane(model: model)
-        case .shortcuts: ShortcutsPane(model: model)
+        case .shortcuts: ShortcutsPane(model: model, showLayoutDemo: presentShortcutDemo)
         case .cycles: CyclesPane(model: model)
         case .splits: SplitsPane(model: model, displays: displays)
         case .displays: DisplaysPane(model: model, displays: displays)

@@ -5,6 +5,8 @@ import TesseraCore
 struct MotionPane: View {
     @Bindable var model: SettingsModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.settingsInspector) private var navigation
+    @FocusState private var focusedControl: String?
 
     var body: some View {
         let p = $model.settings.preview
@@ -19,6 +21,7 @@ struct MotionPane: View {
 
             Section {
                 Toggle("Animate Ring selection", isOn: $model.settings.ring.selectionMotionEnabled)
+                    .focused($focusedControl, equals: "Animate Ring selection")
                     .settingAnchor("Animate Ring selection")
             } header: {
                 InfoHeader("Ring selection", info: "A marker follows your direction around the Ring and neighbouring layouts lift briefly. Reduce Motion uses a stationary marker.")
@@ -32,17 +35,21 @@ struct MotionPane: View {
                     ForEach(SnapSpeed.allCases, id: \.self) { Text($0.displayName).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
+                .focused($focusedControl, equals: "Speed")
                 .settingAnchor("Speed")
                 SliderRow(title: "Duration", value: $model.settings.snapSeconds, range: 0...SnapSpeed.maxSeconds,
-                          step: 0.01, format: { $0 == 0 ? "Instant" : String(format: "%.2f s", $0) })
+                          step: 0.01, format: { $0 == 0 ? "Instant" : String(format: "%.2f s", $0) }, focus: $focusedControl)
                 if SnapSpeed(seconds: seconds) == nil { Caption("Custom speed. Pick a preset to go back to a set speed.") }
             } header: {
                 InfoHeader("Snap speed", info: "How long a window takes to glide into place, for the ring and shortcuts alike. Instant jumps straight there.")
             }
 
             Section {
-                Toggle("Animate the preview between selections", isOn: p.morph).settingAnchor("Animate the preview between selections")
-                SliderRow(title: "Spring response", value: p.springResponse, range: 0...0.4, step: 0.01, format: SliderRow.seconds)
+                Toggle("Animate the preview between selections", isOn: p.morph)
+                    .focused($focusedControl, equals: "Animate the preview between selections")
+                    .settingAnchor("Animate the preview between selections")
+                SliderRow(title: "Spring response", value: p.springResponse, range: 0...SettingsGeometryLimits.maxSpringResponse,
+                          step: 0.01, format: SliderRow.seconds, focus: $focusedControl)
                     .disabled(!s.morph)
                 if !s.morph { Caption("Turn on the morph to adjust it.") }
             } header: {
@@ -60,6 +67,9 @@ struct MotionPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: focusedControl) { _, anchor in
+            if let anchor { navigation?.inspect(anchor, in: "motion") }
+        }
     }
 }
 

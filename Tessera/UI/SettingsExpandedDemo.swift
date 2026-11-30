@@ -16,9 +16,16 @@ struct SettingsExpandedDemo: View {
             }
             .padding(14)
             Divider()
-            SettingsDemo(pane: navigation.pane, settings: model.settings)
-                .environment(cues)
-                .frame(height: 490)
+            if navigation.pane == .motion {
+                MotionDemo(settings: model.settings, entry: navigation.inspectedEntry,
+                           direction: navigation.ringIndex, artworkHeight: 240)
+                    .padding()
+                    .frame(minWidth: 300, idealWidth: 440)
+            } else {
+                SettingsDemo(pane: navigation.pane, settings: model.settings)
+                    .environment(cues)
+                    .frame(height: 490)
+            }
         }
         .onAppear {
             cues.cue = initialCue

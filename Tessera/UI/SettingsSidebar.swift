@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+enum SettingsSidebarMetrics {
+    static let cornerRadius: CGFloat = 17
+    static var surface: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+
+    static func rowInset(compact: Bool) -> CGFloat { compact ? 6 : 8 }
+
+    static func rowSurface(compact: Bool) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius - rowInset(compact: compact), style: .continuous)
+    }
+}
+
 /// The Settings navigation is one keyboard stop and scrolls independently of the form.
 struct SettingsSidebar: View {
     @Bindable var navigation: SettingsNavigation
@@ -20,6 +31,7 @@ struct SettingsSidebar: View {
     private var rowHeight: CGFloat { compact ? 34 : titleSize + 16 }
 
     var body: some View {
+        let rowInset = SettingsSidebarMetrics.rowInset(compact: compact)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 7 : 10) {
@@ -41,10 +53,11 @@ struct SettingsSidebar: View {
                         }
                     }
                 }
-                .padding(.horizontal, compact ? 6 : 8)
-                .padding(.vertical, 10)
-                .animation(compact ? SettingsMotion.paneChange(reduceMotion: reduceMotion) : nil, value: navigation.pane)
-                .animation(SettingsMotion.quick, value: hovered)
+                .padding(.horizontal, rowInset)
+                .padding(.top, rowInset)
+                .padding(.bottom, 10)
+                .animation(compact && !reduceMotion ? SettingsMotion.paneChange(reduceMotion: false) : nil, value: navigation.pane)
+                .animation(reduceMotion ? nil : SettingsMotion.quick, value: hovered)
             }
             .scrollBounceBehavior(.basedOnSize)
             .task(id: navigation.pane) {
@@ -66,7 +79,7 @@ struct SettingsSidebar: View {
 
     private func row(_ pane: SettingsPane) -> some View {
         let selected = navigation.pane == pane
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let shape = SettingsSidebarMetrics.rowSurface(compact: compact)
         return Button {
             navigation.pane = pane
             focused = true
@@ -82,20 +95,27 @@ struct SettingsSidebar: View {
             .foregroundStyle(.primary)
             .padding(.horizontal, compact ? 0 : 8)
             .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: compact ? .center : .leading)
-            .background {
-                if selected && compact {
-                    shape.fill(Color.accentColor.opacity(0.15))
-                        .matchedGeometryEffect(id: "settings-selection", in: selectionPlate)
-                } else if selected {
-                    shape.fill(Color.accentColor.opacity(0.15))
-                } else if hovered == pane {
-                    shape.fill(.quinary)
-                }
-            }
-            .overlay { shape.strokeBorder(selected && focused ? Color.accentColor.opacity(0.65) : .clear) }
             .contentShape(shape)
         }
         .buttonStyle(PressableStyle())
+        .background {
+            // Press feedback scales the label while the inset plate keeps its corner alignment.
+            if selected && compact && !reduceMotion {
+                shape.fill(Color.accentColor.opacity(0.15))
+                    .matchedGeometryEffect(id: "settings-selection", in: selectionPlate)
+            } else if selected {
+                shape.fill(Color.accentColor.opacity(0.15))
+            } else if hovered == pane {
+                shape.fill(.quinary)
+            }
+        }
+        .overlay {
+            if selected && focused {
+                shape.strokeBorder(Color.accentColor.opacity(0.65))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .onHover { inside in
             if inside { hovered = pane } else if hovered == pane { hovered = nil }
         }

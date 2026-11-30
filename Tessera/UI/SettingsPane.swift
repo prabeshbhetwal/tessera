@@ -8,6 +8,29 @@ enum SettingsPane: CaseIterable, Hashable {
     /// Case name, the pane key `SettingsCatalog` uses.
     var key: String { "\(self)" }
 
+    /// Reserve space for an example only when the pane edits something a person can see.
+    var hasLivePreview: Bool {
+        switch self {
+        case .ring, .cycles, .displays, .splits, .overlay, .preview, .motion, .feedback: true
+        case .general, .automation, .shortcuts, .excludedApps, .updates, .about: false
+        }
+    }
+
+    /// Administrative controls in a visual pane leave the current example in place.
+    func previews(_ anchor: String) -> Bool {
+        guard hasLivePreview, anchor != "Restore Defaults" else { return false }
+        switch (self, anchor) {
+        case (.ring, "Chord"), (.ring, "Scroll while holding to change the column count"),
+             (.overlay, "Save theme"), (.overlay, "Show on Screen"), (.overlay, "Show the hint again"),
+             (.splits, "Forget All…"), (.splits, "Make room on"), (.splits, "Wait before tiling a new app"),
+             (.feedback, "Announce the selection with VoiceOver"), (.feedback, "Show Tips Again"),
+             (.feedback, "Preview Shortcut"):
+            return false
+        default:
+            return true
+        }
+    }
+
     init?(key: String) {
         guard let pane = Self.allCases.first(where: { $0.key == key }) else { return nil }
         self = pane

@@ -17,11 +17,7 @@ Tessera is free, open source (GPL-3.0) and in public beta. It needs macOS 15 Seq
 - **Automation.** Move and tile windows through the command-line tool, URL links, AppleScript or Shortcuts. The CLI also supports settings files and queries.
 - **Yours to change.** Trigger, hotkeys, cycles, column counts, colours, themes and motion are all settings. Export and import them as one JSON file.
 
-| General settings | Ring settings |
-|---|---|
-| ![General settings showing how the window floats above other apps](docs/images/settings-floating-light.png) | ![Ring controls with an interactive layout preview on the right](docs/images/settings-ring-motion.png) |
-
-Settings opens at 1100 × 740 pt with separate navigation, controls and Live Preview panels. The sidebar adapts to an icon rail on smaller screens. Below 730 pt wide, the preview opens as a drawer under the form. Use **⌥⌘P** to collapse or reopen it. The window stays above other standard windows by default. Turn off **Keep Settings on top** in **General › Settings window** for ordinary stacking. See the [User Guide](docs/USER-GUIDE.md) and [Settings map](docs/SETTINGS-MAP.md).
+Settings keeps the full form width for General, Automation & Data, Shortcuts, Excluded Apps, Updates and About. Layout and appearance controls have a live example beside the form, or in the **⌥⌘P** drawer on narrow screens. In Motion, selecting a setting plays its effect automatically. The window floats above other apps by default. Change that in **General › Settings window › Keep Settings on top**. See the [User Guide](docs/USER-GUIDE.md) and [Settings map](docs/SETTINGS-MAP.md).
 
 ## Install
 

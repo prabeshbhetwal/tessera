@@ -7,40 +7,22 @@ enum AppDelegate {
     static let urlAutomationEnabledKey = "urlAutomationEnabled"
 }
 
-private struct FixtureFailure: LocalizedError {
+struct FixtureFailure: LocalizedError {
     let detail: String
     var errorDescription: String? { detail }
 }
 
-private final class FixtureWindow: NSWindow {
+@MainActor
+final class FixtureWindow: NSWindow {
     // Treat this fixture as key for local shortcut dispatch without ordering the window.
     override var canBecomeKey: Bool { true }
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
-}
 
-@MainActor
-private final class SettingsFixture {
-    let model: SettingsModel
-    let navigation: SettingsNavigation
-    let window: FixtureWindow
-
-    init(_ pane: SettingsPane, appearance: NSAppearance.Name = .darkAqua,
-         size: CGSize = CGSize(width: SettingsView.width, height: SettingsView.height)) {
-        var settings = TesseraSettings.defaults
-        settings.searchUsesAppleIntelligence = false
-        model = SettingsModel(settings: settings)
-        navigation = SettingsNavigation()
-        navigation.pane = pane
-        let display = DisplayContext(
-            id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: nil),
-            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 945),
-            range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
-            profile: DisplayProfile(columns: 2, gap: 8, padding: 8)
-        )
-        let controller = NSHostingController(rootView: SettingsView(model: model, navigation: navigation, displays: [display]))
+    static func holding(_ content: some View, size: CGSize, appearance: NSAppearance.Name = .darkAqua) -> FixtureWindow {
+        let controller = NSHostingController(rootView: content)
         controller.sizingOptions = []
-        window = FixtureWindow(contentViewController: controller)
+        let window = FixtureWindow(contentViewController: controller)
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.title = "Tessera Settings"
         window.titleVisibility = .hidden
@@ -48,23 +30,55 @@ private final class SettingsFixture {
         window.appearance = NSAppearance(named: appearance)
         window.setContentSize(size)
         window.isReleasedWhenClosed = false
+        return window
+    }
+
+    func bitmap(after delay: TimeInterval = 0.35, includingChrome: Bool = true) throws -> NSBitmapImageRep {
+        contentView?.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(delay))
+        try require(!isVisible, "Fixture window became visible")
+        let frame = includingChrome ? (contentView?.superview ?? contentView) : contentView
+        guard let frame else { throw FixtureFailure(detail: "Settings window has no content") }
+        frame.layoutSubtreeIfNeeded()
+        guard let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
+            throw FixtureFailure(detail: "Could not render Settings")
+        }
+        frame.cacheDisplay(in: frame.bounds, to: image)
+        return image
+    }
+}
+
+@MainActor
+final class SettingsFixture {
+    let model: SettingsModel
+    let navigation: SettingsNavigation
+    let window: FixtureWindow
+
+    init(_ pane: SettingsPane, appearance: NSAppearance.Name = .darkAqua,
+         size: CGSize = CGSize(width: SettingsView.width, height: SettingsView.height),
+         compactSidebar: Bool = false, sidebarWidth: CGFloat = 0,
+         initialSettings: TesseraSettings = .defaults) {
+        var settings = initialSettings
+        settings.searchUsesAppleIntelligence = false
+        model = SettingsModel(settings: settings)
+        navigation = SettingsNavigation()
+        navigation.pane = pane
+        navigation.compactSidebar = compactSidebar
+        navigation.sidebarWidth = sidebarWidth
+        let display = DisplayContext(
+            id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: nil),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 945),
+            range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 2, gap: 8, padding: 8)
+        )
+        let root = SettingsView(model: model, navigation: navigation, displays: [display])
+        window = .holding(root, size: size, appearance: appearance)
         window.level = model.settings.keepsSettingsOnTop ? .floating : .normal
     }
 
     func capture(_ name: String, in output: URL) throws -> NSBitmapImageRep {
-        window.contentView?.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
-        try require(!window.isVisible, "Fixture window became visible")
-        guard let frame = window.contentView?.superview ?? window.contentView,
-              let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
-            throw FixtureFailure(detail: "Could not render Settings for \(name)")
-        }
-        frame.layoutSubtreeIfNeeded()
-        frame.cacheDisplay(in: frame.bounds, to: image)
-        guard let png = image.representation(using: .png, properties: [:]) else {
-            throw FixtureFailure(detail: "Could not encode Settings for \(name)")
-        }
-        try png.write(to: output.appendingPathComponent(name + ".png"), options: .withoutOverwriting)
+        let image = try window.bitmap()
+        try writeBitmap(image, named: name, in: output)
         return image
     }
 
@@ -77,8 +91,16 @@ private final class SettingsFixture {
     }
 }
 
-private func require(_ condition: Bool, _ detail: String) throws {
+func require(_ condition: Bool, _ detail: String) throws {
     if !condition { throw FixtureFailure(detail: detail) }
+}
+
+@MainActor
+func writeBitmap(_ image: NSBitmapImageRep, named name: String, in output: URL) throws {
+    guard let png = image.representation(using: .png, properties: [:]) else {
+        throw FixtureFailure(detail: "Could not encode Settings for \(name)")
+    }
+    try png.write(to: output.appendingPathComponent(name + ".png"), options: .withoutOverwriting)
 }
 
 @MainActor
@@ -164,6 +186,10 @@ struct VerifySettingsPreview {
         try require(compact.navigation.pane == .splits, "Command–7 did not open Splits in the compact layout")
         compact.window.close()
         print("PASS Command–7 opens Splits in compact Settings")
+        try verifyPreviewRouting()
+        try verifySidebarGeometry(in: output)
+        try verifyAutomaticMotion(in: output)
+        try captureFullWindowExamples(in: output)
         print("Rendered Settings to \(output.path)")
     }
 }

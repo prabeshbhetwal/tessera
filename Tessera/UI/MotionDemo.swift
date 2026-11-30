@@ -1,41 +1,249 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 import TesseraCore
 
-/// Motion pane stage: a window snapping from the left half to the right at the snap speed, with the time it
-/// takes drawn as a bar. Instant jumps; under Reduce Motion every speed jumps, as on screen.
+/// The same examples are shown beside the form and in the expanded Motion sheet.
 struct MotionDemo: View {
     let settings: TesseraSettings
+    var entry: SettingsEntry? = nil
+    var direction = 2
+    var compact = false
+    var artworkHeight: CGFloat? = nil
+    var playbackEnabled = true
+    var reduceMotionOverride: Bool? = nil
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
+    private var ring: RingSettings { settings.ring }
+    private var motion: Example {
+        switch entry?.section {
+        case "Snap speed": .snap
+        case "Preview morph": .morph
+        default: .ring
+        }
+    }
+
+    private enum Example: Equatable { case ring, snap, morph }
 
     var body: some View {
-        let display = DemoDisplay.context(DemoDisplay.stage, settings: settings)
-        let seconds = settings.snapSeconds
-        let speed = SnapSpeed(seconds: seconds)?.displayName ?? "Custom"
-        let time = seconds <= 0 ? "no time at all" : "\(seconds.formatted(.number.precision(.fractionLength(0...2)))) s"
-        let frames = [WindowAction.leftHalf, .rightHalf].enumerated().map { i, action in
-            StageFrame(windows: [DemoWindow(id: 0, frame: GridGeometry.frame(for: action, display: display, current: display.visibleFrame), live: true)],
-                       caption: i == 0 ? "Snap it to the other half." : "\(speed): the move takes \(time).",
-                       seconds: seconds)
-        }
-        StagePlayer(display: display, settings: settings, frames: frames,
-                    detail: "The same speed for the ring and shortcuts.") { index in
-            // The time the move takes, on a scale from instant to the slowest allowed.
-            VStack(alignment: .leading, spacing: 6) {
-                GeometryReader { geometry in
-                    Capsule().fill(.quaternary)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Color.accentColor)
-                                .frame(width: index == 1 ? geometry.size.width * max(seconds / SnapSpeed.maxSeconds, 0.02) : 0)
-                        }
-                }
-                .frame(height: 8)
-                HStack {
-                    Text("Instant")
-                    Spacer()
-                    Text("1 s")
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(entry?.title ?? "Ring selection")
+                .font(.system(.title3, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            switch motion {
+            case .ring:
+                SettingsRingPreview(ring: ring, theme: settings.activeTheme, actionIndex: direction,
+                                    showsMotionDemo: false, keyboardNavigation: settings.ringKeyNavigation,
+                                    automaticallyDemonstratesMotion: true, playbackEnabled: playbackEnabled,
+                                    reduceMotionOverride: reduceMotion)
+                    .frame(height: artworkHeight ?? (compact ? 96 : 190))
+                    .id(reduceMotion)
+            case .snap, .morph:
+                MotionWindowSample(showsDestination: motion == .morph, seconds: duration, theme: settings.activeTheme,
+                                   playbackEnabled: playbackEnabled, reduceMotion: reduceMotion)
+                    .frame(height: artworkHeight ?? (compact ? 96 : 148))
+                    .id(reduceMotion)
             }
+            Text(explanation)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .id(entry?.id)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var duration: Double {
+        if motion == .snap { return settings.snapSeconds }
+        let preview = settings.preview
+        return preview.morph && preview.springResponse.isFinite
+            ? min(max(preview.springResponse, 0), SettingsGeometryLimits.maxSpringResponse) : 0
+    }
+
+    private var explanation: String {
+        if entry?.anchor == "Restore Defaults" {
+            return "Restores Ring animation, snap speed and the selected theme’s preview transition settings."
+        }
+        switch motion {
+        case .ring:
+            if !ring.showRing { return "The Ring is hidden. Turn on Show the Ring in Appearance to see its selection change." }
+            if !ring.directions { return "Turn on Directions in Ring Settings to see a selection change." }
+            if reduceMotion { return "With Reduce Motion on, the marker switches immediately when you select a direction." }
+            return ring.selectionMotionEnabled
+                ? "While choosing a direction, the marker travels and nearby layout icons lift."
+                : "The marker switches directly to the next direction. The layout icons stay still."
+        case .snap:
+            if reduceMotion { return "With Reduce Motion on, the window jumps to its destination after you snap it." }
+            return duration > 0
+                ? "After you snap, the window glides into place in \(formattedDuration)."
+                : "After you snap, the window jumps to its destination immediately."
+        case .morph:
+            if reduceMotion { return "With Reduce Motion on, the destination jumps between selections. The sample window stays in place." }
+            if duration > 0 {
+                return "While you choose a layout, the destination follows with a \(formattedDuration) spring response. The sample window stays in place."
+            }
+            let status = settings.preview.morph ? "The spring response is zero." : "Preview morph is off."
+            return "\(status) The destination jumps between selections while the sample window stays in place."
+        }
+    }
+
+    private var formattedDuration: String { "\(duration.formatted(.number.precision(.fractionLength(0...2)))) s" }
+}
+
+/// A snap moves the sample window. A morph moves only the translucent destination over it.
+private struct MotionWindowSample: View {
+    let showsDestination: Bool
+    let seconds: Double
+    let theme: Theme
+    let playbackEnabled: Bool
+    let reduceMotion: Bool
+    @State private var showsRight = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let left = MotionWindowLayout.slot(in: size, right: false)
+            let right = MotionWindowLayout.slot(in: size, right: true)
+            let destination = showsRight || reduceMotion ? right : left
+            ZStack {
+                Color(nsColor: .underPageBackgroundColor)
+                ForEach([false, true], id: \.self) { rightSide in
+                    let slot = rightSide ? right : left
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: slot.width, height: slot.height)
+                        .position(x: slot.midX, y: slot.midY)
+                }
+                if showsDestination {
+                    let window = MotionWindowLayout.window(in: size)
+                    sampleWindow(in: window)
+                    DestinationMotionLayer(theme: theme, right: showsRight || reduceMotion, response: reduceMotion ? 0 : seconds)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    sampleWindow(in: destination)
+                }
+            }
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.7)).allowsHitTesting(false) }
+        .accessibilityHidden(true)
+        .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion)) {
+            guard playbackEnabled, !reduceMotion else { return }
+            setSide(false)
+            let motionTime = showsDestination && seconds > 0
+                ? CASpringAnimation(perceptualDuration: seconds, bounce: 0).settlingDuration : seconds
+            let dwell = 0.9 + (motionTime.isFinite ? min(max(motionTime, 0), 2) : 0)
+            do {
+                for (step, right) in [true, false, true].enumerated() {
+                    try await Task.sleep(for: step == 0 ? .milliseconds(240) : .seconds(dwell))
+                    try Task.checkCancellation()
+                    if !showsDestination, seconds > 0 {
+                        // WindowService glides with cubic ease-out.
+                        withAnimation(.timingCurve(1.0 / 3, 1, 2.0 / 3, 1, duration: seconds)) { showsRight = right }
+                    } else {
+                        setSide(right)
+                    }
+                }
+            } catch { return }
+        }
+    }
+
+    private func setSide(_ right: Bool) {
+        var instant = Transaction(animation: nil)
+        instant.disablesAnimations = true
+        withTransaction(instant) { showsRight = right }
+    }
+
+    private func sampleWindow(in frame: CGRect) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0).frame(width: 5, height: 5) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 14)
+            .background(.quaternary)
+            Rectangle().fill(.background)
+        }
+        .frame(width: frame.width, height: frame.height)
+        .clipShape(.rect(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
+        .shadow(color: .black.opacity(0.17), radius: 3, y: 1)
+        .position(x: frame.midX, y: frame.midY)
+    }
+
+    private struct Playback: Equatable {
+        let seconds: Double
+        let enabled: Bool
+    }
+}
+
+private enum MotionWindowLayout {
+    static func slot(in size: CGSize, right: Bool) -> CGRect {
+        let inset = min(12, min(size.width, size.height) / 6)
+        let width = max(0, (size.width - 3 * inset) / 2)
+        return CGRect(x: right ? size.width - inset - width : inset, y: inset,
+                      width: width, height: max(0, size.height - 2 * inset))
+    }
+
+    static func window(in size: CGSize) -> CGRect {
+        CGRect(x: size.width * 0.25, y: size.height * 0.19, width: size.width * 0.5, height: size.height * 0.62)
+    }
+}
+
+/// Use the same Core Animation spring and layers as the desktop overlay without opening a panel.
+private struct DestinationMotionLayer: NSViewRepresentable {
+    let theme: Theme
+    let right: Bool
+    let response: Double
+
+    func makeNSView(context: Context) -> SampleView { SampleView() }
+
+    func updateNSView(_ view: SampleView, context: Context) {
+        view.theme = theme
+        view.right = right
+        view.response = response
+        view.needsLayout = true
+    }
+
+    @MainActor final class SampleView: NSView {
+        var theme = Theme.default
+        var right = false
+        var response = 0.0
+        private let preview = PreviewLayer()
+        private var lastSize = CGSize.zero
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.addSublayer(preview.root)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            var style = PreviewSettings.default
+            style.morph = response > 0
+            style.springResponse = response
+            style.showLabel = false
+            style.showNeighbours = false
+            let bounds = CGRect(origin: .zero, size: self.bounds.size)
+            let selection = Selection.wedge(index: right ? 2 : 6, action: right ? .rightHalf : .leftHalf)
+            let example = PreviewModel.layers(
+                PreviewInput(target: MotionWindowLayout.slot(in: bounds.size, right: right), current: nil,
+                             neighbours: [], selection: selection, reduceMotion: bounds.size != lastSize),
+                settings: style
+            )
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            preview.layout(bounds: bounds, scale: window?.backingScaleFactor ?? 2)
+            preview.render(example, image: nil, on: bounds, style: style, theme: theme)
+            lastSize = bounds.size
         }
     }
 }

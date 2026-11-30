@@ -333,7 +333,7 @@ Choose which items show, and the icon's picture, in **Settings › General › M
 
 ## 10. Settings, pane by pane
 
-Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera again. It opens at 1100 × 740 pt where the display has room. Navigation, controls and Live Preview sit on separate rounded panels. Use the sidebar button (**⌃⌘S**) to switch between names and icons. The icon rail appears automatically when space is limited. Hover an icon to see its name. Use Tab to focus the sidebar and ↑ or ↓ to step through its panes.
+Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera again. It opens at 1100 × 740 pt where the display has room. The sidebar sits beside the settings form. A live example appears on panes that change what you see. Use the sidebar button (**⌃⌘S**) to switch between names and icons. The icon rail appears automatically when space is limited. Hover an icon to see its name. Use Tab to focus the sidebar and ↑ or ↓ to step through its panes.
 
 | Sidebar group | Panes and shortcuts |
 |---|---|
@@ -347,11 +347,11 @@ Press **⌘F** to search Settings. Use ↑ or ↓ and Return to open a result. T
 
 ### Live Preview
 
-Hover over a setting, click it, change its value or open it from search to see its effect. The preview follows the direction you select in **Ring › Directions**. Try the replay in **Motion**, inspect a display grid and its gaps, or see the effect of a message or menu bar option. VoiceOver offers **Show in live preview** on settings that have an example.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback include visual examples. Point to a visual control, edit its value or open it from search to see the effect. VoiceOver offers **Show in live preview** on those controls. On narrow screens the example appears below the form, where **⌥⌘P** collapses or reopens it.
 
-Live Preview stays on the right at widths of 730 pt and above. In smaller windows, it opens as a drawer below the form. Click **Live Preview** or press **⌥⌘P** to collapse or reopen the drawer.
+In **Motion**, select a snap speed to see the sample window move. Select a preview morph to see its translucent destination move while the window stays put. Ring selection demonstrates the change between directions. These examples play automatically when selected or edited. In **Feedback › Messages**, **Stays for** demonstrates the lifetime of a sample message. With macOS Reduce Motion enabled, automatic demonstrations stay still.
 
-Open the expanded demo to try dragging example windows. The examples run inside Settings. The replay and preview controls leave real windows and automation alone. Changes you make in the form still apply to Tessera. **Appearance › Show on Screen** is a separate overlay sample that uses the Right direction's layout.
+General, Automation & Data, Shortcuts, Excluded Apps, Updates and About give the full width to their controls and inline help. To try an assigned layout shortcut, open its editor and choose **Preview layout**. The demos run inside Settings. **Appearance › Show on Screen** still displays an explicit sample on your desktop.
 
 ### General
 

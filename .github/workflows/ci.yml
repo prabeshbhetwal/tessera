@@ -58,8 +58,8 @@ jobs:
           fi
           APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh "$APP"
+          bash scripts/verify-settings-preview.sh "$APP" "$RUNNER_TEMP/settings-previews"
           if [[ -n "$version" ]]; then
-            bash scripts/verify-settings-preview.sh "$APP"
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"
           fi
       - name: Upload the tested Release bundle for signing
@@ -69,6 +69,14 @@ jobs:
           name: tessera-release-${{ github.sha }}
           path: ${{ runner.temp }}/Tessera-ci.zip
           if-no-files-found: error
+          retention-days: 7
+      - name: Upload Settings renders
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tessera-settings-${{ github.sha }}
+          path: ${{ runner.temp }}/settings-previews/*.png
+          if-no-files-found: warn
           retention-days: 7
       - name: Upload production Ring fixture
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
