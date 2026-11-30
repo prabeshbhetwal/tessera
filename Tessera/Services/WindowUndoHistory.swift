@@ -79,6 +79,11 @@ struct WindowUndoHistory {
     /// The batch tag of the latest step, while its moves are still separate steps (before `merge`).
     var lastBatch: Int? { latestIndex.flatMap { steps[$0].batch } }
 
+    /// Latest observed write order for a specific window. A rollback must still own that write.
+    func latestMoveBelongs(to batch: Int, for key: Key) -> Bool {
+        steps.last { step in step.moves.contains { $0.key == key } }?.batch == batch
+    }
+
     /// Removes every step tagged `batch` and returns their moves, oldest first: a batch Undo cancelled midway.
     mutating func takeBatch(_ batch: Int) -> [Move] {
         let moves = steps.filter { $0.batch == batch }.flatMap(\.moves)

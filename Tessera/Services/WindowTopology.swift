@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 struct WindowTopology: Equatable, Sendable {
@@ -65,6 +66,37 @@ struct WindowTopology: Equatable, Sendable {
                    abs(expected.minY - display.frame.minY), abs(expected.maxY - display.frame.maxY)) <= 1
     }
 
+    /// Keep a named twin’s qualified key across attachment changes. A saved qualified record also
+    /// identifies the family on relaunch, without changing older singleton records on disk.
+    private static let collisionFamilies = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    @discardableResult
+    static func registerQualifiedFamilies(in settings: TesseraSettings) -> Bool {
+        func key(_ selector: DisplaySelector) -> String? {
+            if case .id(let key) = selector { return key }
+            return nil
+        }
+        let hotkeyKeys = settings.hotkeys.compactMap { binding -> String? in
+            switch binding.command {
+            case let .apply(_, selector), let .columns(_, selector), let .tileWindows(selector), let .tileEvenly(selector),
+                 let .rememberSplit(selector), let .forgetSplit(selector): return key(selector)
+            default: return nil
+            }
+        }
+        let namedKeys = settings.cycles.compactMap { key($0.display) } + hotkeyKeys
+        let storedKeys = Array(settings.displayOverrides.keys) + settings.learnedSplits.map(\.key.display) + namedKeys
+        let families = knownFamilies(from: storedKeys)
+        return collisionFamilies.withLock { observed in
+            let before = observed.count
+            observed.formUnion(families)
+            return before != observed.count
+        }
+    }
+
+    static func knownFamilies(from keys: [String]) -> Set<String> {
+        Set(keys.compactMap(DisplayID.qualifiedFamily(for:)))
+    }
+
     static func system() -> WindowTopology {
         var count: UInt32 = 0
         let primary = CGMainDisplayID()
@@ -82,7 +114,13 @@ struct WindowTopology: Equatable, Sendable {
                                       serial: CGDisplaySerialNumber(number),
                                       uuid: uuid.map { CFUUIDCreateString(nil, $0) as String }))
         })
-        let identities = disambiguated(raw)
+        let known = collisionFamilies.withLock { families in
+            for (legacy, group) in Dictionary(grouping: raw.values, by: \.legacyStorageKey) where group.count > 1 {
+                families.insert(legacy)
+            }
+            return families
+        }
+        let identities = disambiguated(raw, knownFamilies: known)
         let uuids = Dictionary(grouping: raw.values.compactMap(\.uuid), by: { $0 })
         let displays = active.compactMap { number -> Display? in
             guard let identity = identities[number] else { return nil }
@@ -93,12 +131,15 @@ struct WindowTopology: Equatable, Sendable {
         return WindowTopology(primary: primary, displays: displays)
     }
 
-    /// Single displays retain their persisted key. A simultaneous collision uses a distinct UUID where available,
+    /// A singleton keeps its legacy key until its hardware family is known to collide.
+    /// A colliding family uses a distinct UUID where available,
     /// or the OS display number for the current attachment. The unsuffixed key belongs to neither twin.
-    static func disambiguated(_ identities: [CGDirectDisplayID: DisplayID]) -> [CGDirectDisplayID: DisplayID] {
+    static func disambiguated(_ identities: [CGDirectDisplayID: DisplayID],
+                              knownFamilies: Set<String> = []) -> [CGDirectDisplayID: DisplayID] {
         var result = identities
-        for group in Dictionary(grouping: identities, by: { $0.value.legacyStorageKey }).values where group.count > 1 {
-            let uuids = Dictionary(grouping: group.compactMap { $0.value.uuid }, by: { $0 })
+        let uuids = Dictionary(grouping: identities.values.compactMap(\.uuid), by: { $0 })
+        for (legacy, group) in Dictionary(grouping: identities, by: { $0.value.legacyStorageKey })
+        where group.count > 1 || knownFamilies.contains(legacy) {
             for (number, identity) in group {
                 let stable = identity.uuid.flatMap { uuids[$0]?.count == 1 ? $0 : nil }
                 let suffix = stable.map { "uuid:\($0)" } ?? "display:\(number)"

@@ -38,7 +38,7 @@ extension HelpCenter {
                 if action == .undoMove { undoMarker = await executor.windows.undoMarker() }
                 // The card closed or moved on while the windows were read; the click belonged to a card that's gone.
                 guard generation == self.generation, !model.isReplacingSettings else { return }
-                guard let current, tour.event.stillMatches(SplitKey(current.found, on: current.display),
+                guard let current, current.skipped == 0, tour.event.stillMatches(SplitKey(current.found, on: current.display),
                     windows: HelpEvent.windowIdentities(current.found.map(\.window))),
                       undoes(action, event: tour.event, undoMarker: undoMarker) else {
                     return showChanged(tour)
@@ -70,26 +70,24 @@ extension HelpCenter {
         let display = DisplaySelector.id(event.displayKey)
         switch action {
         case .tileEvenly:
-            await execute(.tileEvenly(display: display), event: event)
+            await execute(.tileEvenly(display: display), event: event, action: action)
         case .tileAll:
-            await execute(.tileWindows(display: display), event: event)
+            await execute(.tileWindows(display: display), event: event, action: action)
         case .undoMove:
-            await execute(.undo, event: event)
+            await execute(.undo, event: event, action: action)
         case .forgetSplit:
             forget(event, current: current)
         case .undoSplitChange:
-            guard let key = event.key else { return }
-            changeSplits(on: key.display) { SplitMemory.restore(event.previousSplit, for: key, in: $0) }
-            await execute(.tileWindows(display: display), event: event)
+            await execute(.tileWindows(display: display), event: event, action: action)
         case .next, .done, .skip, .openSplitsSettings:
             break
         }
     }
 
     /// Closes the card, then runs `command` as the menu bar does: the HUD shows its message, or why it failed.
-    private func execute(_ command: Command, event: HelpEvent) async {
+    private func execute(_ command: Command, event: HelpEvent, action: CoachAction) async {
         close()
-        let result = await CommandBridge.execute(command, source: .coach, coachEvent: event)
+        let result = await CommandBridge.execute(command, source: .coach, coachRequest: .init(event: event, action: action))
         if let message = result.ok ? result.message : (result.message ?? "Command failed") { showHUD(message) }
     }
 
@@ -98,7 +96,7 @@ extension HelpCenter {
     private func forget(_ event: HelpEvent, current: DisplayWindows) {
         guard let key = event.key, let tour else { return }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-        changeSplits(on: key.display) { SplitMemory.forget(key, in: $0) }
+        changeSplits(on: current.display.id.storageKey) { SplitMemory.forget(key, in: $0) }
         let forgotten = HelpEvent.make(
             kind: .splitForgotten, source: .coach, display: current.display,
             group: onScreenOrder(current.found, portrait: current.display.range.isPortrait), split: nil,

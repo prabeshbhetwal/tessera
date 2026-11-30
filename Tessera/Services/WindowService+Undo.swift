@@ -91,13 +91,18 @@ extension WindowService {
             let error = setFrame(goal, on: move.ref, crossingDisplays: true, valid: valid)
             let actual = readFrame(move.ref).flatMap { AX.isUsableFrame($0) ? $0 : nil }
             let stillCurrent = valid() && mutationContext.isCurrent(ticket, on: touched, refreshSpaces: true)
-            if let actual, leaving.map({ !Self.matches($0, actual) }) ?? true {
-                for end in [leaving, actual].compactMap({ $0 }) {
-                    lastUndoneFrames.append(CoordinateSpace.fromAX(end, primaryHeight: topology.primaryHeight))
+            let verified = stillCurrent && (actual.map { Self.matches($0, goal) } ?? false)
+            if let actual {
+                let moved = leaving.map { !Self.matches($0, actual) } ?? true
+                if moved {
+                    for end in [leaving, actual].compactMap({ $0 }) {
+                        lastUndoneFrames.append(CoordinateSpace.fromAX(end, primaryHeight: topology.primaryHeight))
+                    }
                 }
-                if stillCurrent { rememberPlacement(actual, of: move.ref) }
+                // Even a cancelled glide that never left its starting frame confirms the newest placement.
+                if stillCurrent && (moved || verified) { rememberPlacement(actual, of: move.ref) }
             }
-            if let actual, Self.matches(actual, goal), stillCurrent {
+            if verified {
                 restored = true
             } else if actual != nil || (error.map { !Self.isGone(move.ref, error: $0) } ?? true) {
                 retry.append(move)

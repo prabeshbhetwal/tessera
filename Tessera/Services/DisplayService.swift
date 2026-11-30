@@ -50,12 +50,18 @@ final class DisplayService {
     /// Height of the primary (menu-bar) screen, used for AX ↔ AppKit conversion. 0 when headless.
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
-    func refresh() { refresh(GridSettings(settings())) }
+    func refresh() {
+        let settings = settings()
+        WindowTopology.registerQualifiedFamilies(in: settings)
+        refresh(GridSettings(settings))
+    }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
     func refreshForSettingsChange() {
-        let current = GridSettings(settings())
-        guard current != lastGridSettings else { return }
+        let settings = settings()
+        let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
+        let current = GridSettings(settings)
+        guard newFamilies || current != lastGridSettings else { return }
         refresh(current)
     }
 
@@ -87,7 +93,8 @@ final class DisplayService {
             let visible = screen.visibleFrame
             // Sized before padding, so padding never costs a column.
             let range = SizingRule.range(for: visible.size, constants: current.sizing)
-            let profile = current.overrides[id.storageKey]?.clamped(to: range)
+            let stored = id.storedProfile(in: current.overrides)
+            let profile = stored?.clamped(to: range)
                 ?? .auto(range: range, gap: current.gap, padding: current.padding)
             return (screen, DisplayContext(id: id, frame: screen.frame, visibleFrame: visible, range: range, profile: profile))
         }

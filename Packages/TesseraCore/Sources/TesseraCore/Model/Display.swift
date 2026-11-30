@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// Stable identity of a physical display, survives re-docking.
 public struct DisplayID: Hashable, Codable, Sendable {
@@ -25,7 +26,22 @@ public struct DisplayID: Hashable, Codable, Sendable {
         disambiguator.map { "\(legacyStorageKey)|\($0)" } ?? legacyStorageKey
     }
 
-    public var hasTransientStorageKey: Bool { disambiguator?.hasPrefix("display:") == true }
+    public var hasTransientStorageKey: Bool { Self.isTransientStorageKey(storageKey) }
+
+    public func storedProfile(in overrides: [String: DisplayProfile]) -> DisplayProfile? {
+        hasTransientStorageKey ? nil : overrides[storageKey]
+    }
+
+    public static func isTransientStorageKey(_ key: String) -> Bool {
+        key.range(of: "|display:") != nil
+    }
+
+    /// The legacy hardware family of an explicitly UUID-qualified persisted display key.
+    public static func qualifiedFamily(for key: String) -> String? {
+        guard let marker = key.range(of: "|uuid:"), marker.lowerBound != key.startIndex,
+              marker.upperBound != key.endIndex else { return nil }
+        return String(key[..<marker.lowerBound])
+    }
 
     /// A cycle that picked this uniquely identified display while it had a twin can still find it alone.
     var qualifiedStorageKey: String? {

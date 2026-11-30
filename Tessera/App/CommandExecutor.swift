@@ -57,6 +57,7 @@ final class CommandExecutor: CommandExecuting {
     /// Returns the new count, or nil when nothing changed.
     @discardableResult
     func setColumns(_ change: ColumnChange, on display: DisplayContext) -> Int? {
+        guard !display.id.hasTransientStorageKey else { return nil }
         let columns = change.resolved(from: display.profile.columns,
                                       within: display.range.minCols...display.range.maxCols)
         guard columns != display.profile.columns else { return nil }
@@ -84,6 +85,9 @@ final class CommandExecutor: CommandExecuting {
             let frame = try? await frontmost().frame
             let display = try resolve(selector, windowFrame: frame)
             try requireSettingsEditable()
+            guard !display.id.hasTransientStorageKey else {
+                throw Failure(message: "Tessera can’t save columns for a display without a distinct identifier")
+            }
             let columns = setColumns(change, on: display) ?? display.profile.columns
             return CommandResult(ok: true, message: "\(columns) columns")
         case let .moveToDisplay(step):
@@ -103,7 +107,7 @@ final class CommandExecutor: CommandExecuting {
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
             }
-            let expectedMarker = CommandBridge.coachEvent?.undoMarker
+            let expectedMarker = CommandBridge.coachRequest?.event.undoMarker
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }

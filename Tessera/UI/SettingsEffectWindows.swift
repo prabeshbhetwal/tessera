@@ -32,7 +32,7 @@ struct SettingsDisplaysEffect: View {
 
     private func snapshot(_ display: DisplayContext, automatic: Bool = false) -> DisplayContext {
         let range = SizingRule.range(for: display.visibleFrame.size, constants: settings.sizing)
-        let override = automatic ? nil : settings.displayOverrides[display.id.storageKey]
+        let override = automatic ? nil : display.id.storedProfile(in: settings.displayOverrides)
         var profile = override?.clamped(to: range) ?? .auto(range: range, gap: settings.defaultGap, padding: settings.defaultPadding)
         profile.isUserOverride = override != nil
         return DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame, range: range, profile: profile)

@@ -93,10 +93,22 @@ extension CommandExecutor {
         } else {
             found = candidates
         }
+        var restoredMemory: [LearnedSplit]?
         if source == .coach {
-            guard let event = CommandBridge.coachEvent,
-                  event.stillMatches(SplitKey(found, on: display), windows: HelpEvent.windowIdentities(found.map(\.window))) else {
+            guard let request = CommandBridge.coachRequest, skipped == 0 else {
+                throw Failure(message: "Tessera couldn’t verify all the windows described by the card")
+            }
+            let event = request.event
+            guard event.stillMatches(SplitKey(found, on: display),
+                                     windows: HelpEvent.windowIdentities(found.map(\.window))) else {
                 throw Failure(message: "The windows described by the card have changed")
+            }
+            if request.action == .undoSplitChange {
+                try requireSettingsEditable()
+                guard let memory = event.restoringPreviousSplit(in: model.settings.learnedSplits) else {
+                    throw Failure(message: "The saved split described by the card has changed")
+                }
+                restoredMemory = memory
             }
         }
         let skippedNote = skipped > 0 ? " (\(skipped) skipped)" : ""
@@ -107,6 +119,7 @@ extension CommandExecutor {
             throw Failure(message: "Display or Space changed; try again")
         }
         splitWatcher.explicitLayout(on: [display.id.storageKey], ticket: ticket)
+        if let restoredMemory { model.settings.learnedSplits = restoredMemory }
         splitWatcher.relinquish([display.id.storageKey], windows: found.map(\.window))
         do {
             return try await WindowMutationScope.$ticket.withValue(ticket) {

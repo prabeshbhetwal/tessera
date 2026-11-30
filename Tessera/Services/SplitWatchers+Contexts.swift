@@ -211,16 +211,16 @@ extension SplitWatchers {
     }
 
     func consumeJoinContext(_ joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],
-                            displayKey: String, revision: UInt64?) {
+                            displayKey: String, revision: UInt64?) -> Bool {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return }
+        guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return false }
         let key = workspaceKey(displayKey, ticket: ticket)
-        let sameCohort = workspaceStore[key]?.revision == revision
+        guard workspaceStore[key]?.revision == revision else { return false }
         workspaceStore.consumeJoin(joined, replacing: reservations, at: key)
-        guard sameCohort else { return }
         workspaceStore[key]?.recoveryPending = false
         workspaceStore[key]?.recovery = nil
         workspaceStore[key]?.retryAfter = nil
+        return true
     }
 
     func unhiddenApp(_ pid: pid_t) {

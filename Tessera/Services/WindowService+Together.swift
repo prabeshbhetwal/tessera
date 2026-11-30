@@ -12,19 +12,20 @@ extension WindowService {
     /// the same step and reports nothing landed. Reserved split slots can also require exact landings.
     func moveTogether(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
                       gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
-                      expectedFrames: [CGRect]? = nil, requiringExactLandings: Bool = false)
+                      expectedFrames: [CGRect]? = nil, requiringExactLandings: Bool = false,
+                      shouldCommit: (@MainActor @Sendable () -> Bool)? = nil)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap, retrying: retrying,
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
-                                     requiringExactLandings: requiringExactLandings)
+                                     requiringExactLandings: requiringExactLandings, shouldCommit: shouldCommit)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
                                     gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?,
-                                    requiringExactLandings: Bool)
+                                    requiringExactLandings: Bool, shouldCommit: (@MainActor @Sendable () -> Bool)?)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -63,8 +64,9 @@ extension WindowService {
                                    batch: batch)
         }
         let landed = results.map { $0.outcome.landed }
+        let current = await shouldCommit?() ?? true
         if let before = undoingIfRefused, before.count == moves.count,
-           !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed, exact: requiringExactLandings).isEmpty {
+           !current || !Self.unfittedIndices(goals: moves.map(\.goal), landed: landed, exact: requiringExactLandings).isEmpty {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
             // and partial writes in this batch; never take a superseded window back.
             if !Task.isCancelled, !cancelledBatches.contains(batch) {
@@ -76,7 +78,7 @@ extension WindowService {
                 }
                 _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
                                        primaryHeight: primaryHeight, duration: duration, batch: batch,
-                                       expected: back.map { results[$0].observed })
+                                       expected: back.map { results[$0].observed }, requiringBatchOwnership: true)
             }
             let allBack = moves.indices.allSatisfy { index in
                 results[index].outcome == .superseded ||
@@ -172,20 +174,22 @@ extension WindowService {
     }
 
     private func applyObserved(_ goal: CGRect, to window: WindowRef, primaryHeight: CGFloat, duration: Double,
-                               batch: Int, expected: CGRect?) async -> Attempt {
+                               batch: Int, expected: CGRect?, requiringBatchOwnership: Bool) async -> Attempt {
         let outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
-                                  duration: duration, batch: batch, expectedFrame: expected)
+                                  duration: duration, batch: batch, expectedFrame: expected,
+                                  requiringBatchOwnership: requiringBatchOwnership)
         return Attempt(outcome: outcome, observed: outcome.failed ? frame(of: window) : outcome.landed)
     }
 
     private func applyResults(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                              batch: Int, expected: [CGRect?]? = nil) async -> [Attempt] {
+                              batch: Int, expected: [CGRect?]? = nil, requiringBatchOwnership: Bool = false) async -> [Attempt] {
         await withTaskGroup(of: (Int, Attempt).self) { group in
             for (index, move) in moves.enumerated() {
                 let expectedFrame = expected.flatMap { $0.count == moves.count ? $0[index] : nil }
                 group.addTask {
                     (index, await self.applyObserved(move.goal, to: move.window, primaryHeight: primaryHeight,
-                                                     duration: duration, batch: batch, expected: expectedFrame))
+                                                     duration: duration, batch: batch, expected: expectedFrame,
+                                                     requiringBatchOwnership: requiringBatchOwnership))
                 }
             }
             var results = [Attempt](repeating: .superseded, count: moves.count)

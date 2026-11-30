@@ -6,11 +6,11 @@ typealias ManagedWindowGroup = [(window: WindowRef, frame: CGRect)]
 /// Runtime ownership, separate from persisted app-multiset layout memory.
 @MainActor
 final class SplitWorkspaceStore {
-    struct Key: Hashable {
+    struct Key: Hashable, Sendable {
         let display: String
         let space: UInt64?
     }
-    struct Restore {
+    struct Restore: Equatable {
         let window: WindowRef
         let others: [WindowRef]
         let rejoin: Bool
@@ -98,7 +98,8 @@ final class SplitWorkspaceStore {
             guard var value = newValue else { records[key] = nil; return }
             let old = records[key]
             let changed = old.map { $0.topology != value.topology || !sameManagedFrames($0.group, value.group)
-                || !sameManagedFrames($0.reserved, value.reserved) || $0.closedReservations != value.closedReservations } ?? true
+                || !sameManagedFrames($0.reserved, value.reserved) || $0.closedReservations != value.closedReservations
+                || $0.restores != value.restores || $0.recoveryPending != value.recoveryPending } ?? true
             if changed { nextRevision += 1; value.revision = nextRevision }
             else { value.revision = old?.revision ?? 0 }
             records[key] = value
@@ -141,8 +142,17 @@ final class SplitWorkspaceStore {
     }
 
     func trackRestore(_ window: WindowRef, others: [WindowRef], at key: Key, rejoin: Bool = true) {
-        for origin in Array(records.keys) { records[origin]?.restores.removeAll { $0.window == window } }
-        records[key]?.restores.append(Restore(window: window, others: others, rejoin: rejoin))
+        for origin in Array(records.keys) where origin != key {
+            self[origin]?.restores.removeAll { $0.window == window }
+        }
+        guard var record = records[key] else { return }
+        let restore = Restore(window: window, others: others, rejoin: rejoin)
+        if let index = record.restores.firstIndex(where: { $0.window == window }) {
+            record.restores[index] = restore
+        } else {
+            record.restores.append(restore)
+        }
+        self[key] = record
     }
 
     func reserve(_ entries: ManagedWindowGroup, at key: Key, closed: [WindowRef] = []) {
@@ -181,7 +191,7 @@ final class SplitWorkspaceStore {
     func restored(_ window: WindowRef) -> (Key, Restore)? {
         for key in Array(records.keys) {
             if let index = records[key]?.restores.firstIndex(where: { $0.window == window }) {
-                records[key]?.restores[index].restored = true
+                self[key]?.restores[index].restored = true
                 if let restore = records[key]?.restores[index] { return (key, restore) }
             }
         }
@@ -189,7 +199,7 @@ final class SplitWorkspaceStore {
     }
 
     func consumeRestores(_ windows: [WindowRef], at key: Key) {
-        records[key]?.restores.removeAll { windows.contains($0.window) }
+        self[key]?.restores.removeAll { windows.contains($0.window) }
     }
 
     func destroyedWhileMinimised(_ window: WindowRef, retainReopen: Bool) -> Set<Key> {
@@ -237,7 +247,7 @@ final class SplitWorkspaceStore {
             }
             record.restores.removeAll { $0.window.pid == pid }
             record.updated = Date()
-            records[key] = record
+            self[key] = record
         }
         return affected
     }

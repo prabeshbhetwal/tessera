@@ -104,7 +104,7 @@ actor WindowService {
     /// next write: the producer's ticket (`WindowMutationScope`) no longer matches.
     func apply(_ target: CGRect, to window: WindowRef, primaryHeight: CGFloat, crossingDisplays: Bool,
                duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil,
-               destinationKey: String? = nil) async -> ApplyResult {
+               destinationKey: String? = nil, requiringBatchOwnership: Bool = false) async -> ApplyResult {
         // Undo already took this batch back; its remaining moves must not land after it.
         if let batch, cancelledBatches.contains(batch) { return .superseded }
         guard !Task.isCancelled else { return .superseded }
@@ -130,6 +130,9 @@ actor WindowService {
         guard valid() else { return .failed(Self.changedMessage) }
 
         let key = Self.key(for: window)
+        if requiringBatchOwnership, batch.map({ undo.latestMoveBelongs(to: $0, for: key) }) != true {
+            return .superseded
+        }
         // A grouped correction owns only the frame it observed. Check here, in the same actor turn
         // as claiming the window, so a newer move cannot slip between validation and the write.
         if let expectedFrame {

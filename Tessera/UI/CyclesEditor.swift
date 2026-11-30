@@ -213,9 +213,8 @@ struct DisplaySelectorEditor: View {
     @Binding var selector: DisplaySelector
 
     /// Connected displays by name, so nobody has to know a display's opaque storage key.
-    private var connected: [(id: String, name: String)] {
-        DisplayService.connectedScreens(settings: .defaults)
-            .map { ($0.context.id.storageKey, $0.screen.localizedName) }
+    private var connected: [(screen: NSScreen, context: DisplayContext)] {
+        DisplayService.connectedScreens(settings: .defaults).filter { !$0.context.id.hasTransientStorageKey }
     }
 
     private enum Kind: Hashable { case current, cursor, index, id }
@@ -237,7 +236,7 @@ struct DisplaySelectorEditor: View {
                     case .current: selector = .current
                     case .cursor: selector = .cursor
                     case .index: selector = .index(1)
-                    case .id: selector = connected.first.map { .id($0.id) } ?? .current
+                    case .id: selector = connected.first.map { .id($0.context.id.storageKey) } ?? .current
                     }
                 }) {
                     Text("Window’s display").tag(Kind.current)
@@ -255,9 +254,14 @@ struct DisplaySelectorEditor: View {
                         .labelsHidden()
                         .accessibilityValue("\(n)")
                 case .id(let key):
+                    let candidates = connected
+                    let selected = DisplayResolver.resolve(.id(key), displays: candidates.map(\.context),
+                                                           windowFrame: nil, cursor: .zero)
                     Picker("Display", selection: Binding(get: { key }, set: { selector = .id($0) })) {
-                        if !connected.contains(where: { $0.id == key }) { Text("Not connected").tag(key) }
-                        ForEach(connected, id: \.id) { Text($0.name).tag($0.id) }
+                        if selected == nil { Text("Not connected").tag(key) }
+                        ForEach(candidates, id: \.context.id) { item in
+                            Text(item.screen.localizedName).tag(item.context.id == selected?.id ? key : item.context.id.storageKey)
+                        }
                     }.labelsHidden().frame(minWidth: 120)
                 default:
                     EmptyView()

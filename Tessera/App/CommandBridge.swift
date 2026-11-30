@@ -10,10 +10,14 @@ protocol CommandExecuting: AnyObject {
 @MainActor
 enum CommandBridge {
     static var executor: (any CommandExecuting)?
-    @TaskLocal static var coachEvent: HelpEvent?
+    struct CoachRequest: Sendable {
+        let event: HelpEvent
+        let action: CoachAction
+    }
+    @TaskLocal static var coachRequest: CoachRequest?
 
     static func execute(_ command: Command, source: CommandSource = .automation,
-                        coachEvent event: HelpEvent? = nil) async -> CommandResult {
+                        coachRequest request: CoachRequest? = nil) async -> CommandResult {
         if source == .hotkey {
             switch command {
             case .exportSettings, .importSettings:
@@ -27,7 +31,7 @@ enum CommandBridge {
             catch { return .failure("Command cancelled while Tessera was starting up.") }
         }
         guard let executor else { return .failure("Tessera is still starting up.") }
-        return await $coachEvent.withValue(source == .coach ? event : nil) {
+        return await $coachRequest.withValue(source == .coach ? request : nil) {
             await executor.execute(command, source: source)
         }
     }

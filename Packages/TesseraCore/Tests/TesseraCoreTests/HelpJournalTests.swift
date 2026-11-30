@@ -120,6 +120,18 @@ import Testing
         #expect(!event.stillMatches(key, windows: nil))
     }
 
+    @Test func coachCannotRestoreOverANewerSplit() {
+        let key = Self.key()
+        var event = Self.event(.splitForgotten, key: key)
+        let old = LearnedSplit(key: key, slots: [], updated: .distantPast)
+        let newer = LearnedSplit(key: key, slots: [], updated: .distantFuture)
+        event.previousSplit = old
+        #expect(event.restoringPreviousSplit(in: []) == [old])
+        #expect(event.restoringPreviousSplit(in: [newer]) == nil)
+        event.split = newer
+        #expect(event.restoringPreviousSplit(in: [newer]) == [old])
+    }
+
     @Test func undoMarkerRoundTripsAndDefaultsToNil() {
         #expect(Self.event().undoMarker == nil)
         let marked = HelpEvent(kind: .tilePartial(moved: 1, total: 2, stuck: ["Notes"]), source: .hotkey, displayKey: "d",

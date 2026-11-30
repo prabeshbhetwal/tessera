@@ -76,10 +76,41 @@ enum DisplayPlacementChecks {
         let swappedNumbers = WindowTopology.disambiguated([9: a, 7: b])
         precondition(swappedNumbers[9] == together[7] && swappedNumbers[7] == together[9])
 
+        let selectedKey = "4-12-8|uuid:a"
+        let profiles = ["4-12-8": DisplayProfile(columns: 2), selectedKey: DisplayProfile(columns: 4)]
+        let learned = LearnedSplit(key: SplitKey(display: selectedKey, bundleIDs: ["editor", "terminal"]),
+                                   slots: [], updated: .distantPast)
+        let known = WindowTopology.knownFamilies(from: Array(profiles.keys) + [learned.key.display])
+        let aloneA = WindowTopology.disambiguated([7: a], knownFamilies: known)[7]!
+        let aloneB = WindowTopology.disambiguated([9: b], knownFamilies: known)[9]!
+        precondition(aloneA.storageKey == selectedKey && aloneA.storedProfile(in: profiles)?.columns == 4)
+        precondition(aloneB.storageKey == "4-12-8|uuid:b" && aloneB.storedProfile(in: profiles) == nil)
+        precondition(SplitMemory.lookup(SplitKey(display: aloneA.storageKey, bundleIDs: ["terminal", "editor"]),
+                                        in: [learned]) == learned)
+        precondition(SplitMemory.lookup(SplitKey(display: aloneB.storageKey, bundleIDs: ["terminal", "editor"]),
+                                        in: [learned]) == nil)
+        let target = DisplayContext(id: aloneA, visibleFrame: Self.left.bounds,
+                                    range: SizingRule.range(for: Self.left.bounds.size, constants: .default),
+                                    profile: DisplayProfile(columns: 4))
+        precondition(DisplayResolver.resolve(.id(selectedKey), displays: [target], windowFrame: nil, cursor: .zero) == target)
+
         let unknown = DisplayID(vendor: 4, model: 12, serial: 8, uuid: nil)
         let ambiguous = WindowTopology.disambiguated([7: unknown, 9: unknown])
         precondition(ambiguous[7]?.storageKey != ambiguous[9]?.storageKey &&
                      ambiguous[7]?.hasTransientStorageKey == true && ambiguous[9]?.hasTransientStorageKey == true)
+        let temporary = ambiguous[7]!
+        let staleSplit = LearnedSplit(key: SplitKey(display: temporary.storageKey, bundleIDs: ["editor", "terminal"]),
+                                      slots: [], updated: .distantPast)
+        precondition(temporary.storedProfile(in: [temporary.storageKey: DisplayProfile(columns: 8)]) == nil)
+        precondition(SplitMemory.lookup(staleSplit.key, in: [staleSplit]) == nil)
+        precondition(SplitMemory.upsert(staleSplit, into: [learned]) == [learned])
+        let temporaryTarget = DisplayContext(id: temporary, visibleFrame: target.visibleFrame,
+                                             range: target.range, profile: target.profile)
+        precondition(DisplayResolver.resolve(.id(temporary.storageKey), displays: [temporaryTarget],
+                                             windowFrame: nil, cursor: .zero) == nil)
+        precondition(DisplayResolver.resolve(.index(1), displays: [temporaryTarget],
+                                             windowFrame: nil, cursor: .zero) == temporaryTarget)
+
         let sameUUID = WindowTopology.disambiguated([1: a, 2: a])
         precondition(sameUUID[1]?.hasTransientStorageKey == true && sameUUID[2]?.hasTransientStorageKey == true)
         let left = Self.left, right = Self.right
@@ -88,7 +119,7 @@ enum DisplayPlacementChecks {
         let separate = SPI.workspaceIDs(byUUID: ["left-uuid": 11, "right-uuid": 22],
                                         in: .init(primary: 1, displays: [left, right]))
         precondition(separate == ["left": 11, "right": 22])
-        print("PASS: Identical display keys separate without changing single-display keys or guessing ambiguous Spaces")
+        print("PASS: Identical display keys stay distinct; saved profiles, splits and selectors follow only a qualified display")
     }
 
     @MainActor private static func checkDisplayRefresh() {

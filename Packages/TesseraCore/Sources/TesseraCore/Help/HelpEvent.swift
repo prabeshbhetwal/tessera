@@ -126,6 +126,12 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// Only restore the change this event recorded; a newer edit to the same apps takes precedence.
+    public func restoringPreviousSplit(in memory: [LearnedSplit]) -> [LearnedSplit]? {
+        guard let key, SplitMemory.lookup(key, in: memory) == split else { return nil }
+        return SplitMemory.restore(previousSplit, for: key, in: memory)
+    }
+
     public func stillMatches(_ current: SplitKey?) -> Bool {
         key != nil && key == current
     }
