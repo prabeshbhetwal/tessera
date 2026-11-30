@@ -171,27 +171,52 @@ func captureFullWindowExamples(in output: URL) throws {
 
     var settings = TesseraSettings.defaults
     settings.snapSeconds = 0.48
-    let motion = SettingsFixture(.motion, appearance: .aqua, inspecting: "Duration", initialSettings: settings)
+    let motion = SettingsFixture(.motion, appearance: .aqua, initialSettings: settings)
     defer { motion.window.close() }
-    try require(motion.navigation.inspectedEntry?.id == "motion/Duration", "Motion did not open on Duration")
-    let before = try motion.window.bitmap(after: 0.10)
-    let rightPanel = PixelRegion(horizontal: 0.76..<0.975, vertical: 0.10..<0.47)
+    // Mount the production shell before directing its inspector to the duration control.
+    _ = try motion.window.bitmap()
+    motion.navigation.inspect("Duration", in: "motion")
+    let before = try motion.window.bitmap(after: 0.06)
+    let beforeEntry = motion.navigation.inspectedEntry?.id
+    try writeBitmap(before, named: "settings-motion-duration-full-before-light", in: output)
+
+    let rightPanel = PixelRegion(horizontal: 0.76..<0.975, vertical: 0.07..<0.93)
     let settled = try motion.window.bitmap(after: 0.75)
+    let settledEntry = motion.navigation.inspectedEntry?.id
+    let changes = try motionPixelChanges(before, settled, region: rightPanel)
+    let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let probe = "Motion full-window sample \(beforeEntry ?? "none") → \(settledEntry ?? "none"), "
+        + "system Reduce Motion \(reduced), \(changes) changed right-panel samples"
+    FileHandle.standardError.write(Data((probe + "\n").utf8))
+    if beforeEntry != "motion/Duration" || settledEntry != "motion/Duration" {
+        try writeBitmap(settled, named: "settings-motion-duration-full-settled-probe-light", in: output)
+        throw FixtureFailure(detail: "Motion › Duration was displaced during full-window rendering")
+    }
+    if reduced {
+        try writeBitmap(settled, named: "settings-motion-duration-full-after-light", in: output)
+        let later = try motion.window.bitmap(after: 0.65)
+        let laterChanges = try motionPixelChanges(settled, later, region: rightPanel)
+        try require(changes <= 2 && laterChanges <= 2, "Full Settings Motion advanced under Reduce Motion")
+        print("PASS Motion › Duration stays still in full Settings under system Reduce Motion")
+        return
+    }
+
     let after: NSBitmapImageRep
-    if try motionPixelChanges(before, settled, region: rightPanel) > 12 {
+    if changes > 12 {
         after = settled
     } else if let changed = try awaitMotionChange(in: motion.window, from: before,
                                                   region: rightPanel, includingChrome: true) {
         after = changed
     } else {
-        throw FixtureFailure(detail: "Motion › Duration did not advance in the full Settings window")
+        try writeBitmap(settled, named: "settings-motion-duration-full-settled-probe-light", in: output)
+        throw FixtureFailure(detail: "Motion › Duration did not advance in the full Settings window "
+                             + "(\(changes) changed right-panel samples, system Reduce Motion \(reduced))")
     }
 
+    try writeBitmap(after, named: "settings-motion-duration-full-after-light", in: output)
     let form = PixelRegion(horizontal: 0.24..<0.71, vertical: 0.10..<0.47)
     let formChanges = try motionPixelChanges(before, after, region: form)
     try require(formChanges <= 8, "The Motion form changed alongside the example (\(formChanges) samples)")
-    try writeBitmap(before, named: "settings-motion-duration-full-before-light", in: output)
-    try writeBitmap(after, named: "settings-motion-duration-full-after-light", in: output)
     print("PASS Motion › Duration moves only the right-panel example in full Settings")
 }
 
