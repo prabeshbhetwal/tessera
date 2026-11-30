@@ -63,7 +63,7 @@ jobs:
           if [[ -n "$version" ]]; then
             if [[ "$universal" == 1 ]]; then
               for binary in "$APP/Contents/MacOS/Tessera" "$APP/Contents/Helpers/tessera" "$APP/Contents/Frameworks/Sparkle.framework/Sparkle"; do
-                xcrun lipo -verify_arch x86_64 arm64 "$binary"
+                xcrun lipo "$binary" -verify_arch x86_64 arm64
               done
             fi
             bash scripts/verify-settings-preview.sh "$APP"
