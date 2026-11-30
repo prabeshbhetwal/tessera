@@ -53,6 +53,8 @@ final class CommandExecutor: CommandExecuting {
 
     // MARK: - Shared with Coordinator
 
+    static let ambiguousDisplayColumnsMessage = "Tessera can’t save columns for a display without a distinct identifier"
+
     /// Changes `display`'s column count, clamped to its range, and saves it as an override.
     /// Returns the new count, or nil when nothing changed.
     @discardableResult
@@ -86,7 +88,7 @@ final class CommandExecutor: CommandExecuting {
             let display = try resolve(selector, windowFrame: frame)
             try requireSettingsEditable()
             guard !display.id.hasTransientStorageKey else {
-                throw Failure(message: "Tessera can’t save columns for a display without a distinct identifier")
+                throw Failure(message: Self.ambiguousDisplayColumnsMessage)
             }
             let columns = setColumns(change, on: display) ?? display.profile.columns
             return CommandResult(ok: true, message: "\(columns) columns")
@@ -111,7 +113,7 @@ final class CommandExecutor: CommandExecuting {
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            try await undoLast(expectedMarker: expectedMarker)
+            try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
             return .success
         case .openSettings:
             presenter.showSettings()
@@ -182,8 +184,8 @@ final class CommandExecutor: CommandExecuting {
     private func describeWindow() async throws(Failure) -> CommandResult {
         let (window, frame) = try await frontmost()
         let ordered = DisplayResolver.ordered(displays.displays)
-        let centre = CGPoint(x: frame.midX, y: frame.midY)
-        let index = ordered.firstIndex { $0.frame.contains(centre) }.map { $0 + 1 }
+        let display = DisplayResolver.display(containing: frame, in: ordered)
+        let index = display.flatMap { selected in ordered.firstIndex { $0.id == selected.id } }.map { $0 + 1 }
         let app = NSRunningApplication(processIdentifier: window.pid)?.localizedName
         return CommandResult(ok: true, window: WindowInfo(app: app, bundleID: window.bundleID, frame: frame, displayIndex: index))
     }

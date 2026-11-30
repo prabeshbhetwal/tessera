@@ -29,23 +29,29 @@ extension HelpCenter {
             presenter.showSettings(pane: .splits)
         case .tileEvenly, .tileAll, .undoMove, .forgetSplit, .undoSplitChange:
             let generation = self.generation
+            let ticket = executor.windows.mutationContext.capture()
             Task {
-                guard !model.isReplacingSettings else { return }
-                let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
-                let current = try? await executor.windowsOnDisplayCounted(.id(tour.event.displayKey),
-                    includeCovered: tiles && model.settings.tileIncludesCoveredWindows)
-                var undoMarker: Int?
-                if action == .undoMove { undoMarker = await executor.windows.undoMarker() }
-                // The card closed or moved on while the windows were read; the click belonged to a card that's gone.
-                guard generation == self.generation, !model.isReplacingSettings else { return }
-                guard let current, current.skipped == 0, tour.event.stillMatches(SplitKey(current.found, on: current.display),
-                    windows: HelpEvent.windowIdentities(current.found.map(\.window))),
-                      undoes(action, event: tour.event, undoMarker: undoMarker) else {
-                    return showChanged(tour)
+                await WindowMutationScope.$ticket.withValue(ticket) {
+                    await performChecked(action, tour: tour, generation: generation, ticket: ticket)
                 }
-                await run(action, event: tour.event, current: (current.display, current.found))
             }
         }
+    }
+
+    private func performChecked(_ action: CoachAction, tour: Tour, generation: Int, ticket: WindowMutationContext.Ticket) async {
+        guard generation == self.generation, !model.isReplacingSettings else { return }
+        let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
+        let current = try? await executor.windowsOnDisplayCounted(.id(tour.event.displayKey),
+            includeCovered: tiles && model.settings.tileIncludesCoveredWindows)
+        let marker: Int?
+        if action == .undoMove { marker = await executor.windows.undoMarker() } else { marker = nil }
+        guard generation == self.generation, !model.isReplacingSettings else { return }
+        guard let current, current.skipped == 0,
+              executor.windows.mutationContext.isCurrent(ticket, on: [tour.event.displayKey], refreshSpaces: true),
+              tour.event.stillMatches(SplitKey(current.found, on: current.display),
+                                      windows: HelpEvent.windowIdentities(current.found.map(\.window))),
+              undoes(action, event: tour.event, undoMarker: marker) else { return showChanged(tour) }
+        await run(action, event: tour.event, current: (current.display, current.found))
     }
 
     /// An Undo reverses only what the card describes: the window history's latest step is still the event's own (a

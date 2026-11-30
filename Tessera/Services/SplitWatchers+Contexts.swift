@@ -210,13 +210,16 @@ extension SplitWatchers {
         workspaceStore[key]?.retryAfter = nil
     }
 
-    func consumeJoinContext(_ joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],
-                            displayKey: String, revision: UInt64?) -> Bool {
-        let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return false }
+    func publishJoinedGroup(_ group: ManagedWindowGroup, joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],
+                            display: DisplayContext, ticket: WindowMutationContext.Ticket, revision: UInt64?,
+                            claim: () -> Bool = { true }) -> Bool {
+        let displayKey = display.id.storageKey
         let key = workspaceKey(displayKey, ticket: ticket)
-        guard workspaceStore[key]?.revision == revision else { return false }
-        workspaceStore.consumeJoin(joined, replacing: reservations, at: key)
+        guard !Task.isCancelled, displays.displays.contains(display), workspaceStore[key]?.revision == revision,
+              ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true),
+              claim(),
+              WindowMutationScope.$ticket.withValue(ticket, operation: { watch(group, display: display) }),
+              workspaceStore.consumeJoin(joined, replacing: reservations, at: key) else { return false }
         workspaceStore[key]?.recoveryPending = false
         workspaceStore[key]?.recovery = nil
         workspaceStore[key]?.retryAfter = nil

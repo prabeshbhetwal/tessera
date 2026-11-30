@@ -525,8 +525,12 @@ final class Coordinator {
         guard let s = session, allowsRingTarget(s.target) else { return }
         let ordered = DisplayResolver.ordered(s.displays)
         let navDisplay = s.nav.flatMap { ordered.indices.contains($0.displayIndex) ? ordered[$0.displayIndex] : nil }
-        guard let display = navDisplay ?? s.displays.display(at: s.cursor),
-              executor.setColumns(.delta(delta), on: display) != nil else { return }
+        guard let display = navDisplay ?? s.displays.display(at: s.cursor) else { return }
+        guard !display.id.hasTransientStorageKey else {
+            showHUD(CommandExecutor.ambiguousDisplayColumnsMessage, always: true)
+            return
+        }
+        guard executor.setColumns(.delta(delta), on: display) != nil else { return }
         // setColumns mutated settings → settingsChanged already refreshed `displays`.
         session?.displays = displays.displays
         // The column change bumped this display's layout version; the ring's own move may still use it.

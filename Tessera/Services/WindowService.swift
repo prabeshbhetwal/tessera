@@ -72,6 +72,7 @@ actor WindowService {
     /// and those of them Undo cancelled midway.
     var batchOrders: [Int: Int] = [:]
     var cancelledBatches: Set<Int> = []
+    var pendingGroupCommits: [Int: (keys: Set<UndoKey>, commit: WindowGroupCommit)] = [:]
 
     func frontmostWindow() -> WindowRef? {
         // Never our own windows: AX calls on our own pid run in-process on this (non-main) thread and
@@ -140,6 +141,7 @@ actor WindowService {
             guard inFlight[key] == nil, Self.matches(actual, expectedFrame) else { return .superseded }
             if Self.matches(actual, target) { return .applied(actual) }
         }
+        invalidateGroupCommits(for: key)
         let before = glideStart[key] ?? now
         let placement = ticket.topology.placement(before)
         nextGeneration += 1

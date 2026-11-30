@@ -2,9 +2,34 @@ import AppKit
 import TesseraCore
 
 enum VerifyWindowPolicies {
+    @MainActor private static func verifyCoachRestore(elementPID: pid_t) {
+        let fixture = WorkspaceFixture(elementPID: elementPID)
+        let model = SettingsModel()
+        let context = WindowMutationContext(topology: fixture.topology, workspaces: fixture.spaces)
+        let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        let displays = DisplayService(settings: { model.settings }, snapshotProvider: fixture.displays)
+        let watchers = SplitWatchers(windows: windows, displays: displays, model: model)
+        model.onChange = { watchers.configurationChanged($0) }
+        defer { model.onChange = nil; watchers.stop() }
+        let display = displays.displays[0]
+        let key = SplitKey(display: display.id.storageKey, bundleIDs: ["test.a", "test.b"])
+        let split = LearnedSplit(key: key, slots: [], updated: .distantPast)
+        let card = HelpEvent(kind: .splitForgotten, source: .menu, displayKey: key.display, displayName: "Fixture",
+            apps: key.apps, frames: [], usable: display.visibleFrame, portrait: false, key: key, split: nil, previousSplit: split)
+        let stale = context.capture()
+        context.invalidateLayouts(on: [key.display])
+        precondition(watchers.beginExplicitTile(on: key.display, using: stale, restoring: card) == nil)
+        precondition(model.settings.learnedSplits.isEmpty, "Stale card restored memory without a valid tiling context")
+        let tile = watchers.beginExplicitTile(on: key.display, using: context.capture(), restoring: card)
+        precondition(tile.map { context.isCurrent($0, on: [key.display]) } == true && model.settings.learnedSplits == [split],
+                     "The card's own settings write invalidated its window placement")
+        print("PASS: Coach restores a split only on its original Space and its new tiling ticket survives that edit")
+    }
+
     @MainActor static func run() async throws {
         let pid = NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular }?.processIdentifier
             ?? ProcessInfo.processInfo.processIdentifier
+        verifyCoachRestore(elementPID: pid)
         let fixture = WorkspaceFixture(elementPID: pid), model = SettingsModel()
         model.settings.snapSeconds = 0
         model.settings.splitOnMinimise = .leaveSpace

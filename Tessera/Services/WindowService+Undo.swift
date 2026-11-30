@@ -8,8 +8,12 @@ extension WindowService {
     /// `excluding` (excluded after the move) are left alone. A step whose windows are all gone is dropped and the one
     /// before it tried; live windows that did not restore stay available for another Undo. A step held only
     /// by excluded apps stops Undo there, preserving older unrelated steps.
-    func undoLast(excluding: Set<String> = [], expectedMarker: Int? = nil) -> UndoOutcome {
+    func undoLast(excluding: Set<String> = [], expectedMarker: Int? = nil, expectedDisplay: String? = nil) -> UndoOutcome {
         lastUndoneFrames = []
+        if let expectedDisplay {
+            guard let ticket = WindowMutationScope.ticket,
+                  mutationContext.isCurrent(ticket, on: [expectedDisplay], refreshSpaces: true) else { return .nothing }
+        }
         if let expectedMarker {
             let previousOrder = undo.lastOrder
             guard undo.marker == expectedMarker, previousOrder >= 0,
@@ -26,8 +30,8 @@ extension WindowService {
     }
 
     /// The outcome and display frames must belong to the same actor operation.
-    func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?) -> (outcome: UndoOutcome, frames: [CGRect]) {
-        let outcome = undoLast(excluding: excluding, expectedMarker: expectedMarker)
+    func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?, expectedDisplay: String? = nil) -> (outcome: UndoOutcome, frames: [CGRect]) {
+        let outcome = undoLast(excluding: excluding, expectedMarker: expectedMarker, expectedDisplay: expectedDisplay)
         return (outcome, lastUndoneFrames)
     }
 
@@ -47,7 +51,10 @@ extension WindowService {
         } else {
             return nil
         }
-        if let batch { cancelledBatches.insert(batch) }
+        if let batch {
+            cancelledBatches.insert(batch)
+            pendingGroupCommits[batch]?.commit.invalidate()
+        }
         // Landed moves first: a window moved twice in its batch goes back to where it began.
         var moves = batch.map { undo.takeBatch($0) } ?? []
         let stopping = inFlight.filter { batch != nil ? $0.value.batch == batch : $0.value.order == order }
@@ -72,6 +79,7 @@ extension WindowService {
         var excluded = false
         for move in moves {
             if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
+            invalidateGroupCommits(for: move.key)
             generations[move.key] = nil
             glideStart[move.key] = nil
             inFlight[move.key] = nil

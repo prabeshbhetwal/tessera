@@ -174,8 +174,9 @@ final class SplitWorkspaceStore {
         self[key] = record
     }
 
-    func consumeJoin(_ windows: [WindowRef], replacing reservations: [ReopenedReservation], at key: Key) {
-        guard var record = records[key] else { return }
+    @discardableResult
+    func consumeJoin(_ windows: [WindowRef], replacing reservations: [ReopenedReservation], at key: Key) -> Bool {
+        guard var record = records[key] else { return false }
         let released = windows + reservations.map(\.previous)
         record.reserved.removeAll { released.contains($0.window) }
         record.closedReservations.removeAll { released.contains($0) }
@@ -186,6 +187,7 @@ final class SplitWorkspaceStore {
         }
         record.restores.removeAll { windows.contains($0.window) }
         self[key] = record
+        return true
     }
 
     func restored(_ window: WindowRef) -> (Key, Restore)? {

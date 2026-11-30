@@ -111,8 +111,24 @@ enum DisplayPlacementChecks {
         precondition(DisplayResolver.resolve(.index(1), displays: [temporaryTarget],
                                              windowFrame: nil, cursor: .zero) == temporaryTarget)
 
+        let middle = CGPoint(x: temporaryTarget.frame.midX, y: temporaryTarget.frame.midY)
+        precondition(DisplayResolver.resolve(.cursor, displays: [temporaryTarget],
+                                             windowFrame: nil, cursor: middle) == temporaryTarget)
+        precondition(DisplayResolver.resolve(.current, displays: [temporaryTarget],
+                                             windowFrame: temporaryTarget.frame, cursor: .zero) == temporaryTarget)
         let sameUUID = WindowTopology.disambiguated([1: a, 2: a])
         precondition(sameUUID[1]?.hasTransientStorageKey == true && sameUUID[2]?.hasTransientStorageKey == true)
+        var history = WindowTopology.IdentityHistory()
+        history.observe([1: a, 2: a])
+        let attachments: [CGDirectDisplayID] = [1, 2]
+        for number in attachments {
+            let alone = history.identify([number: a])[number]!
+            precondition(alone.hasTransientStorageKey && history.trustworthyUUID(for: alone) == nil,
+                         "A shared UUID became durable when one of its displays disconnected")
+            precondition(alone.storedProfile(in: [selectedKey: DisplayProfile(columns: 8)]) == nil)
+        }
+        let unique = history.identify([3: b])[3]!
+        precondition(unique.storageKey == "4-12-8|uuid:b" && history.trustworthyUUID(for: unique) == "b")
         let left = Self.left, right = Self.right
         let duplicate = WindowTopology.Display(number: 2, key: right.key, bounds: right.bounds, uuid: left.uuid)
         precondition(SPI.workspaceIDs(byUUID: ["left-uuid": 11], in: .init(primary: 1, displays: [left, duplicate])) == nil)

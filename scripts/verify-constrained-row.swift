@@ -54,7 +54,9 @@ private final class RowFixture: Sendable {
 }
 
 enum VerifyConstrainedRow {
-    private enum Failure: Error { case rowDidNotFit, undoDidNotRestore, incumbentRefusalLeftPartialJoin, supersededJoin }
+    private enum Failure: Error {
+        case rowDidNotFit, undoDidNotRestore, incumbentRefusalLeftPartialJoin, supersededJoin, latePublication
+    }
 
     static func run() async throws {
         // Five columns on the reported display. Two neighbours exceed their requested column widths.
@@ -71,6 +73,10 @@ enum VerifyConstrainedRow {
 
         try await changedIncumbent()
         print("PASS: A join discovered before a newer move leaves the new position and its Undo intact")
+
+        try await publicationInvalidated(byUndo: false)
+        try await publicationInvalidated(byUndo: true)
+        print("PASS: Newer placement and Undo both invalidate a pending group publication")
     }
 
     private static func fit(width: CGFloat, minimums: [CGFloat], expectedClamps: Set<Int>) async throws {
@@ -130,5 +136,25 @@ enum VerifyConstrainedRow {
         guard result.landed.allSatisfy({ $0 == nil }), result.undoMarker == nil, fixture.frames == expected,
               await service.undoLast().restored, fixture.frames == original,
               case .nothing = await service.undoLast() else { throw Failure.supersededJoin }
+    }
+
+    private static func publicationInvalidated(byUndo: Bool) async throws {
+        let initial = rect(x: 0, width: 800), target = rect(x: 200, width: 600), newer = rect(x: 240, width: 600)
+        let fixture = RowFixture(frames: [initial], minimums: [0])
+        let service = fixture.service(width: 1800), window = fixture.windows[0]
+        let result = await service.moveTogether([(window, target)], primaryHeight: 1050, duration: 0,
+            undoingIfRefused: [initial], publish: { _, commit in
+                if byUndo {
+                    _ = await service.undoLast()
+                } else {
+                    _ = await service.apply(newer, to: window, primaryHeight: 1050, crossingDisplays: false)
+                    _ = await service.apply(target, to: window, primaryHeight: 1050, crossingDisplays: false)
+                }
+                commit.publish { claim in claim() }
+            })
+        guard result.landed == [nil], fixture.frames == [byUndo ? initial : target] else { throw Failure.latePublication }
+        if !byUndo {
+            guard await service.undoLast().restored, fixture.frames == [newer] else { throw Failure.undoDidNotRestore }
+        }
     }
 }

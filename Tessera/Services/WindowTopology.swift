@@ -66,9 +66,28 @@ struct WindowTopology: Equatable, Sendable {
                    abs(expected.minY - display.frame.minY), abs(expected.maxY - display.frame.maxY)) <= 1
     }
 
-    /// Keep a named twin’s qualified key across attachment changes. A saved qualified record also
-    /// identifies the family on relaunch, without changing older singleton records on disk.
-    private static let collisionFamilies = OSAllocatedUnfairLock(initialState: Set<String>())
+    /// Keep qualified keys stable across attachment changes without trusting a previously shared UUID.
+    struct IdentityHistory: Sendable {
+        var families: Set<String> = []
+        private(set) var sharedUUIDs: Set<String> = []
+
+        mutating func observe(_ identities: [CGDirectDisplayID: DisplayID]) {
+            let families = Dictionary(grouping: identities.values, by: \.legacyStorageKey)
+            for (key, displays) in families where displays.count > 1 { self.families.insert(key) }
+            let uuids = Dictionary(grouping: identities.values.compactMap(\.uuid), by: { $0 })
+            for (key, displays) in uuids where displays.count > 1 { sharedUUIDs.insert(key) }
+        }
+
+        func trustworthyUUID(for display: DisplayID) -> String? {
+            display.uuid.flatMap { sharedUUIDs.contains($0) ? nil : $0 }
+        }
+
+        func identify(_ identities: [CGDirectDisplayID: DisplayID]) -> [CGDirectDisplayID: DisplayID] {
+            WindowTopology.disambiguated(identities, knownFamilies: families, sharedUUIDs: sharedUUIDs)
+        }
+    }
+
+    private static let identityHistory = OSAllocatedUnfairLock(initialState: IdentityHistory())
 
     @discardableResult
     static func registerQualifiedFamilies(in settings: TesseraSettings) -> Bool {
@@ -86,10 +105,10 @@ struct WindowTopology: Equatable, Sendable {
         let namedKeys = settings.cycles.compactMap { key($0.display) } + hotkeyKeys
         let storedKeys = Array(settings.displayOverrides.keys) + settings.learnedSplits.map(\.key.display) + namedKeys
         let families = knownFamilies(from: storedKeys)
-        return collisionFamilies.withLock { observed in
-            let before = observed.count
-            observed.formUnion(families)
-            return before != observed.count
+        return identityHistory.withLock { history in
+            let before = history.families.count
+            history.families.formUnion(families)
+            return before != history.families.count
         }
     }
 
@@ -114,19 +133,15 @@ struct WindowTopology: Equatable, Sendable {
                                       serial: CGDisplaySerialNumber(number),
                                       uuid: uuid.map { CFUUIDCreateString(nil, $0) as String }))
         })
-        let known = collisionFamilies.withLock { families in
-            for (legacy, group) in Dictionary(grouping: raw.values, by: \.legacyStorageKey) where group.count > 1 {
-                families.insert(legacy)
-            }
-            return families
+        let history = identityHistory.withLock { history in
+            history.observe(raw)
+            return history
         }
-        let identities = disambiguated(raw, knownFamilies: known)
-        let uuids = Dictionary(grouping: raw.values.compactMap(\.uuid), by: { $0 })
+        let identities = history.identify(raw)
         let displays = active.compactMap { number -> Display? in
             guard let identity = identities[number] else { return nil }
-            let uuid = identity.uuid.flatMap { uuids[$0]?.count == 1 ? $0 : nil }
             return Display(number: number, key: identity.storageKey, bounds: CGDisplayBounds(number),
-                           identity: identity, uuid: uuid)
+                           identity: identity, uuid: history.trustworthyUUID(for: identity))
         }
         return WindowTopology(primary: primary, displays: displays)
     }
@@ -135,13 +150,13 @@ struct WindowTopology: Equatable, Sendable {
     /// A colliding family uses a distinct UUID where available,
     /// or the OS display number for the current attachment. The unsuffixed key belongs to neither twin.
     static func disambiguated(_ identities: [CGDirectDisplayID: DisplayID],
-                              knownFamilies: Set<String> = []) -> [CGDirectDisplayID: DisplayID] {
+                              knownFamilies: Set<String> = [], sharedUUIDs: Set<String> = []) -> [CGDirectDisplayID: DisplayID] {
         var result = identities
         let uuids = Dictionary(grouping: identities.values.compactMap(\.uuid), by: { $0 })
         for (legacy, group) in Dictionary(grouping: identities, by: { $0.value.legacyStorageKey })
         where group.count > 1 || knownFamilies.contains(legacy) {
             for (number, identity) in group {
-                let stable = identity.uuid.flatMap { uuids[$0]?.count == 1 ? $0 : nil }
+                let stable = identity.uuid.flatMap { uuids[$0]?.count == 1 && !sharedUUIDs.contains($0) ? $0 : nil }
                 let suffix = stable.map { "uuid:\($0)" } ?? "display:\(number)"
                 result[number] = DisplayID(vendor: identity.vendor, model: identity.model, serial: identity.serial,
                                            uuid: identity.uuid, disambiguator: suffix)

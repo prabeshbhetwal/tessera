@@ -127,7 +127,7 @@ Each display gets its own grid, sized from its usable width. Tessera aims for co
 
 A portrait display uses **rows** instead of columns, stacked top to bottom.
 
-**Changing the count** (Tessera remembers it per display, even after you unplug and reconnect):
+**Changing the count** (Tessera remembers it for displays it can identify across reconnects):
 - scroll while holding the trigger
 - **⌃⌥=** / **⌃⌥−**
 - the menu bar's **Columns** submenu
@@ -287,7 +287,7 @@ Example, after your first **⌃⌥T** with Dia, Claude and Codex:
 2. **Try it: drag this edge.** The seam between Dia and Claude pulses. Drag it; Claude and Codex move with it. **Skip** ends the tour.
 3. **Claude and Codex followed.** Tessera saved this as your split. **Undo** puts the split back as it was and tiles the windows again.
 
-The buttons only act on the windows the card is about. If they've changed since (an app closed, another opened), the card reads "These windows have changed since then." and nothing moves. **Forget This Split** forgets the split the card describes, not whatever is on screen now, and its card offers **Undo**. `tessera explain` opens the card from the command line.
+The buttons only act on the windows the card is about. If a window was closed and replaced, even by another window from the same app, the card reads "These windows have changed since then." and nothing moves. **Forget This Split** forgets the split the card describes, not whatever is on screen now, and its card offers **Undo**. `tessera explain` opens the card from the command line.
 
 **Settings › Feedback › Tips:**
 
@@ -378,6 +378,8 @@ Build and edit named sequences of window layouts. See [Cycles](#5-cycles).
 ### Displays
 
 Choose columns or portrait rows, gap and padding for each connected display. **Use Automatic** returns that display to automatic sizing. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit.
+
+Identical displays get separate profiles when macOS gives each a distinct identifier. A profile or learned split saved for a named display follows it when its twin is unplugged. Older singleton settings stay saved under their original identifier. If macOS reports two displays with the same identifier, Tessera can still target either by its current window, pointer or display number. Those displays use automatic sizing and cannot save individual profiles, learned splits or a specific-display binding. A lone display with no distinct hardware identifier can still share the legacy key of an indistinguishable display used while Tessera was closed.
 
 ### Splits
 

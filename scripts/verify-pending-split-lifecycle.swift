@@ -1,7 +1,29 @@
 import AppKit
+import os
 import TesseraCore
 
 @MainActor enum VerifyPendingSplitLifecycle {
+    private final class NextWriteGate: Sendable {
+        private let state = OSAllocatedUnfairLock(initialState: (armed: false, entered: false))
+        private let proceed = DispatchSemaphore(value: 0)
+        let window: WindowRef
+
+        init(window: WindowRef) { self.window = window }
+        func arm() { state.withLock { $0.armed = true } }
+        var entered: Bool { state.withLock { $0.entered } }
+        func release() { proceed.signal() }
+
+        func pauseIfArmed(_ candidate: WindowRef) {
+            guard candidate == window, state.withLock({ state in
+                guard state.armed else { return false }
+                state.armed = false
+                state.entered = true
+                return true
+            }) else { return }
+            _ = proceed.wait(timeout: .now() + 5)
+        }
+    }
+
     @MainActor private struct Fixture {
         let frames: WorkspaceFixture
         let model: SettingsModel
@@ -10,7 +32,7 @@ import TesseraCore
         let displays: DisplayService
         let watchers: SplitWatchers
 
-        init(frames: WorkspaceFixture, replacing replacement: WindowRef? = nil) {
+        init(frames: WorkspaceFixture, replacing replacement: WindowRef? = nil, writeGate: NextWriteGate? = nil) {
             self.frames = frames
             let model = SettingsModel()
             model.settings.snapSeconds = 0
@@ -18,7 +40,10 @@ import TesseraCore
             model.settings.splitOnCloseKeepsRunning = .retile
             self.model = model
             context = WindowMutationContext(topology: frames.topology, workspaces: frames.spaces)
-            windows = WindowService(readFrame: frames.read, writeFrame: frames.write,
+            windows = WindowService(readFrame: frames.read, writeFrame: { goal, ref, crossing in
+                    writeGate?.pauseIfArmed(ref)
+                    return frames.write(goal, ref, crossing)
+                },
                 visibleWindows: { frame, _, _, _ in
                     let found = frames.visible(frame)
                     guard let replacement else { return found }
@@ -37,6 +62,7 @@ import TesseraCore
         try verifyForgetScope(fixture)
         try await verifyMinimisedClose(fixture)
         try await verifyReopenedSlot(WorkspaceFixture(elementPID: pid))
+        try verifyTwoReopenedSlots(fixture.frames)
         try await verifyHandResize(Fixture(frames: WorkspaceFixture(elementPID: pid)))
     }
 
@@ -125,7 +151,8 @@ import TesseraCore
         let former = frames.refs[0], incumbent = frames.refs[2], candidate = frames.refs[3]
         let sibling = WindowRef(element: former.element, pid: former.pid, windowID: frames.refs[1].windowID, bundleID: former.bundleID)
         let reopening = WindowRef(element: former.element, pid: former.pid, windowID: candidate.windowID, bundleID: former.bundleID)
-        let fixture = Fixture(frames: frames, replacing: reopening)
+        let gate = NextWriteGate(window: reopening)
+        let fixture = Fixture(frames: frames, replacing: reopening, writeGate: gate)
         let display = fixture.displays.displays[0], key = display.id.storageKey
         let origin = fixture.watchers.workspaceKey(key)
         let closedSlot = CGRect(x: 0, y: 0, width: 400, height: 800)
@@ -154,6 +181,45 @@ import TesseraCore
               fixture.watchers.workspaceStore[origin]?.reserved.count == 2 else { throw Failure.rejectedJoinLostReservation }
         frames.state.withLock { $0.minimumWidths = [:] }
 
+        gate.arm()
+        let joining = Task { await fixture.watchers.join(request) }
+        for _ in 0..<200 where !gate.entered { try await Task.sleep(for: .milliseconds(15)) }
+        guard gate.entered else {
+            gate.release()
+            _ = await joining.value
+            throw Failure.joinWriteNotStarted
+        }
+        // The newly opening window minimises while its attempted placement is awaiting AX.
+        fixture.watchers.workspaceStore.trackRestore(reopening, others: [incumbent], at: origin, rejoin: false)
+        frames.state.withLock { $0.visible[key]?[11] = [incumbent.windowID!] }
+        gate.release()
+        let superseded = await joining.value
+        guard superseded.0 == .notFound, frames.read(reopening) == openingFrame,
+              fixture.watchers.workspaceStore[origin]?.closedReservations == [former],
+              fixture.watchers.workspaceStore[origin]?.restores.map(\.window) == [sibling, reopening],
+              fixture.watchers.watchers[key]?.watched == [incumbent] else { throw Failure.staleJoinReplacedCohort }
+        print("PASS: A minimisation during join invalidates publication and rolls back its own write")
+        fixture.watchers.workspaceStore.consumeRestores([reopening], at: origin)
+        frames.state.withLock { $0.visible[key]?[11] = [incumbent.windowID!, reopening.windowID!] }
+
+        let revision = fixture.watchers.workspaceStore[origin]?.revision
+        let replacement = fixture.watchers.workspaceStore[origin]?.reopenedReservations(
+            for: [(reopening, openingFrame)], into: ticket.topology) ?? []
+        let stale = await fixture.windows.moveTogether([(reopening, closedSlot)], primaryHeight: 800, duration: 0,
+            undoingIfRefused: [openingFrame], requiringExactLandings: true, publish: { verified, commit in
+                fixture.watchers.workspaceStore.trackRestore(reopening, others: [incumbent], at: origin, rejoin: false)
+                commit.publish { claim in
+                    fixture.watchers.publishJoinedGroup([(incumbent, incumbentSlot), (reopening, verified[0])],
+                        joined: [reopening], replacing: replacement, display: display, ticket: ticket, revision: revision,
+                        claim: claim)
+                }
+            })
+        guard stale.landed == [nil], frames.read(reopening) == openingFrame,
+              fixture.watchers.workspaceStore[origin]?.closedReservations == [former],
+              fixture.watchers.watchers[key]?.watched == [incumbent] else { throw Failure.staleJoinReplacedCohort }
+        fixture.watchers.workspaceStore.consumeRestores([reopening], at: origin)
+        print("PASS: A cohort change at final publication rolls back verified landings")
+
         let accepted = await fixture.watchers.join(request)
         guard accepted.0 == .tiled, frames.read(reopening) == closedSlot, frames.read(incumbent) == incumbentSlot,
               fixture.watchers.workspaceStore[origin]?.closedReservations.isEmpty == true,
@@ -162,6 +228,30 @@ import TesseraCore
             throw Failure.reopenTouchedSibling
         }
         print("PASS: A reopened sibling fits its exact slot, with rollback on constraint and the minimised sibling's slot retained")
+    }
+
+    private static func verifyTwoReopenedSlots(_ fixture: WorkspaceFixture) throws {
+        let first = fixture.refs[0]
+        func sibling(_ id: CGWindowID) -> WindowRef {
+            WindowRef(element: first.element, pid: first.pid, windowID: id, bundleID: first.bundleID)
+        }
+        let second = sibling(590001), minimised = sibling(590002), replacement = sibling(590003)
+        let left = CGRect(x: 0, y: 0, width: 250, height: 800)
+        let centre = CGRect(x: 250, y: 0, width: 250, height: 800)
+        let right = CGRect(x: 500, y: 0, width: 250, height: 800)
+        let key = SplitWorkspaceStore.Key(display: WorkspaceFixture.a, space: 11), cache = SplitWorkspaceStore()
+        cache.remember([], at: key, topology: fixture.topology(), baselineAt: .now)
+        cache.reserve([(first, left), (second, centre), (minimised, right)], at: key, closed: [first, second])
+        cache.trackRestore(minimised, others: [], at: key, rejoin: false)
+        let matches = cache[key]?.reopenedReservations(for: [(replacement, centre), (second, left)], into: fixture.topology()) ?? []
+        guard matches.count == 2,
+              matches.contains(where: { $0.window == second && $0.previous == second && $0.frame == centre }),
+              matches.contains(where: { $0.window == replacement && $0.previous == first && $0.frame == left }) else {
+            throw Failure.reopenedSlotsNotUnique
+        }
+        cache.consumeJoin([replacement, second], replacing: matches, at: key)
+        guard cache[key]?.reserved.map(\.window) == [minimised] else { throw Failure.reopenedSlotsNotUnique }
+        print("PASS: Same-app windows reclaim each closed slot once, with exact window identity first")
     }
 
     private static func verifyHandResize(_ fixture: Fixture) async throws {
@@ -195,6 +285,6 @@ import TesseraCore
     private enum Failure: Error {
         case reflowStillCurrent, reflowWroteAfterDisable, forgetCancelledOtherDisplay
         case reservationMissing, destroyedWindowStillReserved, rejectedJoinLostReservation, reopenTouchedSibling
-        case resizeEvidenceMismatch
+        case joinWriteNotStarted, staleJoinReplacedCohort, reopenedSlotsNotUnique, resizeEvidenceMismatch
     }
 }

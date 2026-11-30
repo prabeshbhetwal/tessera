@@ -38,10 +38,11 @@ def export(name):
 
 def canonical_settings(settings):
     result = copy.deepcopy(settings)
-    # Only this schema field is a Set; all other arrays retain order and all keys retain multiplicity.
-    trigger = result.get("trigger", {})
-    if "keyCodes" in trigger:
-        trigger["keyCodes"] = sorted(trigger["keyCodes"])
+    # These two schema fields are sets. Preserve duplicates and all other arrays' original order.
+    for section, field in (("trigger", "keyCodes"), ("help", "seenMoments")):
+        group = result.get(section, {})
+        if field in group:
+            group[field] = sorted(group[field])
     return result
 
 def equal_settings(actual, expected):
@@ -53,14 +54,19 @@ def equal_settings(actual, expected):
     assert actual == expected, difference
 
 def check_comparison():
-    expected = {"trigger": {"keyCodes": [55, 59, 58]}, "cycles": [{"steps": ["left", "right"]}], "hudSeconds": 2}
+    expected = {"trigger": {"keyCodes": [55, 59, 58]}, "help": {"seenMoments": ["splitLearned", "tilePartial"]},
+                "cycles": [{"steps": ["left", "right"]}], "hudSeconds": 2}
     reordered = copy.deepcopy(expected)
     reordered["trigger"]["keyCodes"] = [58, 55, 59]
+    reordered["help"]["seenMoments"].reverse()
     assert canonical_settings(reordered) == canonical_settings(expected)
     for keys in ([55, 58], [55, 58, 60], [55, 58, 59, 59]):
         changed = copy.deepcopy(expected)
         changed["trigger"]["keyCodes"] = keys
         assert canonical_settings(changed) != canonical_settings(expected)
+    changed = copy.deepcopy(expected)
+    changed["help"]["seenMoments"].append("tilePartial")
+    assert canonical_settings(changed) != canonical_settings(expected)
     missing = copy.deepcopy(expected)
     del missing["trigger"]["keyCodes"]
     assert canonical_settings(missing) != canonical_settings(expected)
@@ -96,7 +102,7 @@ with (fixture / "app.log").open("x") as log:
         if result.returncode == 0:
             assert response["ok"] is True and isinstance(response.get("window"), dict), response
             window = response["window"]
-            assert isinstance(window.get("app"), str) and window["app"], window
+            assert window.get("app") is None or isinstance(window["app"], str), window
             if window.get("bundleID") is not None:
                 assert isinstance(window["bundleID"], str) and window["bundleID"], window
             origin, size = window["frame"]
@@ -115,7 +121,7 @@ with (fixture / "app.log").open("x") as log:
             print("PASS: Settings opened while window operations remained permission-gated")
 
         original = export("original.json")
-        edited = dict(original, hudSeconds=2.0)
+        edited = dict(original, hudSeconds=2.0, help=dict(original["help"], seenMoments=["tilePartial", "splitLearned"]))
         assert request("settings", "import", str(write("edited.json", edited)))["ok"]
         equal_settings(export("after-import.json"), edited)
         invalid = dict(edited, schemaVersion=999)

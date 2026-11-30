@@ -88,6 +88,12 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(!staleCard.restored && coachFixture.read(window) == newTarget,
                      "A stale coach card undid a newer move")
         let currentMarker = await coachService.undoMarker()
+        let staleScope = coachService.mutationContext.capture()
+        coachService.mutationContext.invalidateLayouts(on: ["fixture-main"])
+        let staleSpace = await WindowMutationScope.$ticket.withValue(staleScope) {
+            await coachService.undoLast(expectedMarker: currentMarker, expectedDisplay: "fixture-main")
+        }
+        precondition(!staleSpace.restored && coachFixture.read(window) == newTarget, "A stale Space consumed the card's Undo")
         let currentCard = await coachService.undoLastWithFrames(excluding: [], expectedMarker: currentMarker)
         precondition(currentCard.outcome.restored && currentCard.frames.count == 2 && coachFixture.read(window) == target,
                      "Current coach card did not restore its own move and report the affected frames")

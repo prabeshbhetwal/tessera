@@ -133,12 +133,13 @@ extension SplitWatchers {
             }) else { return false }
         }
         let moves = ordered.indices.filter { !CommandExecutor.sameFrame(ordered[$0].frame, goals[$0]) }
+        let newMembers = joined.map(\.window)
         // Already in its place (an app reopening a window where it was last tiled): nothing moves, so no move's end
         // re-arms the watchers. Re-arm here, or the group is watched without it and its close leaves a gap.
         guard !moves.isEmpty else {
-            guard consumeJoinContext(joined.map(\.window), replacing: reopened, displayKey: key, revision: revision)
+            guard publishJoinedGroup(ordered, joined: newMembers, replacing: reopened,
+                                     display: display, ticket: ticket, revision: revision)
             else { return false }
-            watch(ordered, display: display)
             armSoon(after: .zero)
             return true
         }
@@ -154,9 +155,13 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: exact ? nil : display.profile.gap,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
-            shouldCommit: { [weak self] in
-                guard let self else { return false }
-                return self.workspaceStore[origin]?.revision == revision
+            publish: { [weak self] verified, commit in
+                commit.publish { claim in
+                    guard let self, self.layoutSettingsMatch(settings, on: key) else { return false }
+                    let finals = zip(ordered, verified).map { ($0.window, $1) }
+                    return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
+                                                   display: display, ticket: ticket, revision: revision, claim: claim)
+                }
             })
         guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey) else { return false }
@@ -166,9 +171,6 @@ extension SplitWatchers {
             frame.map { (entry.window, $0) }
         }
         guard finals.count == ordered.count else { return false }
-        guard consumeJoinContext(joined.map(\.window), replacing: reopened, displayKey: key, revision: revision)
-        else { return false }
-        watch(finals, display: display)
         let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
                                               usedSplit: usedSplit, restored: restored)
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
