@@ -4,6 +4,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.36</title>
+            <pubDate>Mon, 30 Nov 2026 17:26:35 +0000</pubDate>
+            <sparkle:version>20261130.171910</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.36</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- General, Automation &amp; Data, Shortcuts, Excluded Apps, Updates and About give the full form width to their controls. Layout shortcuts retain an optional example in the shortcut editor.
+- Motion now demonstrates Ring selection, window snap speed and preview transitions automatically when you focus or change a control. Feedback shows how long a message stays visible. macOS Reduce Motion keeps these examples still.
+- Sidebar selection, hover and keyboard focus use consistent inset corners in both the icon rail and the expanded sidebar.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.36/Tessera-0.2.0-beta.36.zip" length="4462303" type="application/octet-stream" sparkle:edSignature="cjmhvavJmheEl1YajZHygx5BV802zf1zyWxI2aFDktjk6bDl6Z5biqWoyaDfjBUUPMxcM+yPgIhGGdfh6h5QBA=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.35</title>
             <pubDate>Mon, 30 Nov 2026 14:42:33 +0000</pubDate>
             <sparkle:version>20261130.143723</sparkle:version>
@@ -528,6 +540,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: v6ou1NbafPypKAlpgwyefX6ACswsZlPmARgUnwuG2Ye/QaLDLHjxvx89XwiPgP7bso0lMPZlUy3PU3+EdKOFCg==
-length: 49122
+edSignature: WlEadqsHYJDDCQde87cMVyR/9ai7TY/FDjefmg8FDMdJzvuCS/uhWeqBCtQ+sJA04ioGnGqzDtcuGbDdPEEJBQ==
+length: 50453
 -->
