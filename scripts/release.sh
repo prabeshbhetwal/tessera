@@ -74,7 +74,7 @@ fi
 
 if [[ -n "$RUN_ID" ]]; then
   step "Retrieving the Release bundle built and tested by GitHub Actions"
-  : "${TESSERA_SPARKLE_TOOLS:?Set TESSERA_SPARKLE_TOOLS to the pinned Sparkle binary distribution's bin directory}"
+  : "${TESSERA_SPARKLE_TOOLS:?Set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory}"
   # Only accept the passing push of this exact version and source from the repository's own CI.
   META="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '[.event,.conclusion,.head_repository.full_name,.head_branch,.head_sha,.path] | join("|")')"
   [[ "$META" == "push|success|$REPO|release/v$VERSION|$RELEASE_COMMIT|.github/workflows/ci.yml" ]] || die "unexpected CI run provenance or result"
