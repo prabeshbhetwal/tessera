@@ -4,6 +4,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.38</title>
+            <pubDate>Tue, 01 Dec 2026 02:24:06 +0000</pubDate>
+            <sparkle:version>20261201.021726</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.38</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- Splits shows the saved layout and compares what happens when empty space stays between the same layout positions or moves with its neighbouring window.
+- Cycles includes an interactive layout example and a direct way to set or edit the shortcut for each cycle.
+- Settings previews make Ring zones and spans, display spacing, window labels and feedback timing easier to see. Motion includes still comparisons when Reduce Motion is on.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.38/Tessera-0.2.0-beta.38.zip" length="4732937" type="application/octet-stream" sparkle:edSignature="b7ovjXoO2kTCAq1qNY9dQUUOpvQoeEHXh5pm2xdAgeLvqTimUwe8pmD6S/WTa6BfUaZmWRf8b4V67smmpfIMDw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.37</title>
             <pubDate>Tue, 01 Dec 2026 00:36:03 +0000</pubDate>
             <sparkle:version>20261201.003054</sparkle:version>
@@ -554,6 +566,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: R3P4rLzhU572IIqAAtQEnzvNUNczEdGngR7swuURQ8iZ8JTkcrfK10OzkQhN9iETOX5EPuavV1alKdw7xgfdCA==
-length: 52191
+edSignature: Nn0Il58NdOJcraqG9Yvrp28+6tWgQen8M6uBuBbyfrh+zyJVGnb0CABLtbabqrQjgBTXn/wa8oNK/1AwUFaxCA==
+length: 53414
 -->
