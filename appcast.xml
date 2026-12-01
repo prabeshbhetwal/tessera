@@ -4,6 +4,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.37</title>
+            <pubDate>Tue, 01 Dec 2026 00:36:03 +0000</pubDate>
+            <sparkle:version>20261201.003054</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.37</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- The Ring can select outward layouts at screen edges. Click-to-span uses the same pointer position as the Ring, and Tessera rechecks app exclusions before moving a window.
+- Coach actions check that the original windows are still present before applying a layout or restoring a saved split.
+- Tessera verifies that cross-display moves land on the requested display, keeps partial moves undoable, and brings unreachable title bars back into view when restoring windows. Matching monitors can keep separate profiles when macOS provides distinct identifiers.
+- Reopening a window can reclaim its own slot without disturbing a minimised sibling. Turning off neighbour reflow cancels queued changes, and Forget Split leaves other displays alone.
+- Settings opens before Accessibility is granted. Window control still requires the permission. Describe Window handles invalid frame values, and menu shortcut labels disappear when global hotkeys are paused.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.37/Tessera-0.2.0-beta.37.zip" length="4553611" type="application/octet-stream" sparkle:edSignature="ZjzsQ1Ap2lLZgDl/ngdJRy8lwKlLiwpK4PqnphSQIhyicz1wixPCmv/1aSqabnuaLShD+N7smOqtrcXpZwanBQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.36</title>
             <pubDate>Mon, 30 Nov 2026 17:26:35 +0000</pubDate>
             <sparkle:version>20261130.171910</sparkle:version>
@@ -540,6 +554,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: WlEadqsHYJDDCQde87cMVyR/9ai7TY/FDjefmg8FDMdJzvuCS/uhWeqBCtQ+sJA04ioGnGqzDtcuGbDdPEEJBQ==
-length: 50453
+edSignature: R3P4rLzhU572IIqAAtQEnzvNUNczEdGngR7swuURQ8iZ8JTkcrfK10OzkQhN9iETOX5EPuavV1alKdw7xgfdCA==
+length: 52191
 -->
