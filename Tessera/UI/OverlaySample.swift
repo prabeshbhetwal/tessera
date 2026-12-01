@@ -42,11 +42,20 @@ struct OverlaySample: View {
                     }
                     .frame(width: neighbour.width, height: neighbour.height)
                     .position(x: neighbour.midX, y: neighbour.midY)
+                let source = scaled(current, sx: sx, sy: sy)
+                MockWindow()
+                    .opacity(0.65)
+                    .frame(width: source.width, height: source.height)
+                    .position(x: source.midX, y: source.midY)
                 if let outline = example.fromOutline {
                     let frame = scaled(outline, sx: sx, sy: sy)
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(Color(hex: theme.outlineHex), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        .shadow(color: .black.opacity(0.4), radius: 1)
+                    let shape = RoundedRectangle(cornerRadius: 10 * scale)
+                    let halo = HexColor.isLight(theme.outlineHex) ? Color.black : Color.white
+                    shape
+                        .strokeBorder(halo.opacity(0.35), style: StrokeStyle(lineWidth: 3, dash: [4, 3]))
+                        .overlay {
+                            shape.strokeBorder(Color(hex: theme.outlineHex), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                 }
@@ -54,21 +63,23 @@ struct OverlaySample: View {
                 shape.fill(colour.opacity(style.opacity))
                     .overlay {
                         switch style.style {
-                        case .snapshot: MockWindow().padding(5)
-                        case .appIcon: Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFit().padding(6).frame(maxWidth: 40)
-                        case .tint: EmptyView()
+                        case .snapshot:
+                            MockWindow().aspectRatio(current.width / current.height, contentMode: .fit).clipShape(shape)
+                        case .appIcon:
+                            let side = min(96 * scale, min(target.width, target.height) / 3)
+                            Image(systemName: "macwindow")
+                                .font(.system(size: max(1, side * 0.55), weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: side, height: side)
+                                .background(.indigo.gradient, in: .rect(cornerRadius: side * 0.22))
+                        case .tint:
+                            EmptyView()
                         }
                     }
                     .overlay { shape.strokeBorder(colour, lineWidth: style.borderWidth * scale) }
                     .overlay(alignment: style.labelPosition == .bottom ? .bottom : .center) {
                         if let label = example.label {
-                            Text(label)
-                                .font(.caption2.weight(.semibold))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                                .foregroundStyle(Color(hex: theme.labelTextHex))
-                                .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(Color(hex: theme.labelHex), in: Capsule())
-                                .padding(2)
+                            sampleLabel(label)
                         }
                     }
                     .frame(width: target.width, height: target.height)
@@ -77,6 +88,23 @@ struct OverlaySample: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5) }
+    }
+
+    private func sampleLabel(_ label: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(label)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(label.replacingOccurrences(of: " · ", with: "\n"))
+                .lineLimit(2)
+                .minimumScaleFactor(0.72)
+                .multilineTextAlignment(.center)
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(Color(hex: theme.labelTextHex))
+        .padding(.horizontal, 4).padding(.vertical, 2)
+        .background(Color(hex: theme.labelHex).opacity(0.82), in: Capsule())
+        .padding(2)
     }
 
     private static let display = DisplayContext(

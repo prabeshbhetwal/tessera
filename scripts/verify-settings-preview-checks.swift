@@ -141,7 +141,12 @@ func verifyAutomaticMotion(in output: URL) throws {
         guard let entry = SettingsCatalog.entries.first(where: { $0.id == id }) else {
             throw FixtureFailure(detail: "Missing Motion route \(id)")
         }
-        let moving = motionWindow(settings: settings, entry: entry, reduceMotion: false)
+        var sampleSettings = settings
+        if name == "ring" {
+            sampleSettings.ring.showRing = false
+            sampleSettings.ring.directions = false
+        }
+        let moving = motionWindow(settings: sampleSettings, entry: entry, reduceMotion: false)
         defer { moving.close() }
         let before = try moving.bitmap(after: 0.10, includingChrome: false)
         let changed = try awaitMotionChange(in: moving, from: before)

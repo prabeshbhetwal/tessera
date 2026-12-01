@@ -7,7 +7,9 @@ struct SettingsRingPreview: View {
     let theme: Theme
     let actionIndex: Int
     let showsMotionDemo: Bool
-    var previewGrid = false
+    var initialSpan: ColumnSpan? = nil
+    var activationBand: Band? = nil
+    var keyboardSelection = false
     var keyboardNavigation = true
     var automaticallyDemonstratesMotion = false
     var playbackEnabled = true
@@ -20,7 +22,7 @@ struct SettingsRingPreview: View {
 
     private static let columns = 4
     private static let display = DisplayID(vendor: 0, model: 0, serial: 0, uuid: nil)
-    private static let span = ColumnSpan(columns: 1...2, band: .full)
+    private var span: ColumnSpan { initialSpan ?? ColumnSpan(columns: 1...1, band: .full) }
 
     private var index: Int { min(max(chosenIndex ?? actionIndex, 0), max(ring.wedges.count - 1, 0)) }
     private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
@@ -30,8 +32,8 @@ struct SettingsRingPreview: View {
         return style
     }
     private var gridAvailable: Bool { ring.pointing || keyboardNavigation }
-    private var showsSpan: Bool { !automaticallyDemonstratesMotion && gridAvailable && (showsGrid || !ring.directions) }
-    private var keyboardSpan: Bool { showsSpan && !ring.pointing }
+    private var showsSpan: Bool { !automaticallyDemonstratesMotion && gridAvailable && (showsGrid || (!ring.directions && ring.pointing)) }
+    private var keyboardSpan: Bool { showsSpan && (keyboardSelection || !ring.pointing) }
     private var showsPointingHint: Bool {
         showsSpan && ring.pointing && ring.clickToSpan && ring.pointingHintDue
             && theme.preview.showLabel && (theme.preview.labelShowsSize || theme.preview.labelShowsSlot)
@@ -42,7 +44,7 @@ struct SettingsRingPreview: View {
                           animated: ring.selectionMotionEnabled, startingIndex: actionIndex)
     }
     private var selection: Selection {
-        if showsSpan { return .span(display: Self.display, span: Self.span) }
+        if showsSpan { return .span(display: Self.display, span: span) }
         if ring.directions, ring.wedges.indices.contains(index) { return .wedge(index: index, action: ring.wedges[index]) }
         return .none
     }
@@ -70,11 +72,11 @@ struct SettingsRingPreview: View {
         .onChange(of: actionIndex) { _, _ in
             stopReplay()
             chosenIndex = nil
-            showsGrid = previewGrid
+            showsGrid = initialSpan != nil
         }
-        .onChange(of: previewGrid, initial: true) { _, grid in
+        .onChange(of: initialSpan, initial: true) { _, span in
             stopReplay()
-            showsGrid = grid
+            showsGrid = span != nil
         }
         .onChange(of: canReplay) { _, enabled in if !enabled { stopReplay() } }
         .onChange(of: ring.showGrid) { _, _ in showGridExample() }
@@ -102,7 +104,12 @@ struct SettingsRingPreview: View {
     private var artwork: some View {
         GeometryReader { canvas in
             ZStack {
-                if showsSpan && ring.showGrid { grid }
+                if showsSpan {
+                    RingGridSample(ring: ring, theme: theme, span: span, columns: Self.columns,
+                                   activationBand: activationBand)
+                } else if !ring.showRing, case let .wedge(_, action) = selection {
+                    OverlaySample(theme: theme, action: action).padding(8)
+                }
                 if ring.frosted && ring.showRing {
                     Rectangle().fill(.regularMaterial)
                         .mask(DialMaterialMask(ring: ring))
@@ -143,7 +150,7 @@ struct SettingsRingPreview: View {
 
     private var controls: some View {
         HStack(spacing: 4) {
-            if gridAvailable && ring.directions {
+            if gridAvailable && (ring.directions || !ring.pointing) {
                 let title = showsSpan ? "Show directions" : ring.pointing ? "Show pointing" : "Show keyboard grid"
                 Button(title, systemImage: showsSpan ? "circle.dotted" : "rectangle.split.3x1") {
                     stopReplay()
@@ -176,35 +183,6 @@ struct SettingsRingPreview: View {
         .padding(.vertical, compact ? 4 : 6)
         .background(Color(cgColor: HexColor.cgColor(theme.labelHex, alpha: 0.96)), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityHidden(true)
-    }
-
-    private var grid: some View {
-        Canvas { context, size in
-            let frame = CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 5)
-            guard frame.width > 0, frame.height > 0 else { return }
-            let width = frame.width / CGFloat(Self.columns)
-            let line = Color(cgColor: HexColor.cgColor(theme.ring.gridHex, alpha: 0.55))
-            let accent = Color(cgColor: HexColor.cgColor(theme.accentHex))
-            let span = CGRect(x: frame.minX + width, y: frame.minY, width: 2 * width, height: frame.height)
-            context.fill(Path(span), with: .color(accent.opacity(0.07)))
-            for i in 0..<Self.columns {
-                let column = CGRect(x: frame.minX + width * CGFloat(i), y: frame.minY, width: width, height: frame.height)
-                context.stroke(Path(column), with: .color(line), lineWidth: 1)
-                if ring.showColumnNumbers {
-                    context.draw(Text("\(i + 1)").font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Self.span.columns.contains(i) ? accent : .secondary),
-                                 at: CGPoint(x: column.midX, y: column.minY + 10))
-                }
-            }
-            for fraction in [ring.topBand, 1 - ring.bottomBand] where fraction > 0 && fraction < 1 {
-                let y = frame.minY + frame.height * fraction
-                var band = Path()
-                band.move(to: CGPoint(x: frame.minX, y: y))
-                band.addLine(to: CGPoint(x: frame.maxX, y: y))
-                context.stroke(band, with: .color(line), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-            }
-            context.stroke(Path(span), with: .color(accent), lineWidth: 1.5)
-        }
     }
 
     private func choose(_ direction: Int) {

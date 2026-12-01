@@ -3,9 +3,8 @@ import TesseraCore
 
 /// Learned splits (window arrangements remembered per display): how they are learned, and a list to forget.
 struct SplitsPane: View {
-    private static let waitInfo = "A window opened next to tiled windows waits this many seconds and is tiled in "
-        + "equal shares only if it’s still open, so an app you open for a moment (Wispr Flow, Finder) is left alone. "
-        + "Apps you’ve arranged together before get their split straight away. 0 tiles right away."
+    private static let waitInfo = "Before tiling a new app in equal shares, Tessera waits to see if its window stays open. "
+        + "Choose 0 for no extra wait. A saved split skips this delay."
     @Bindable var model: SettingsModel
     let displays: [DisplayContext]
     @State private var confirmingForgetAll = false
@@ -100,6 +99,12 @@ struct SplitsPane: View {
                 .settingAnchor("Empty space when order changes")
             } header: {
                 Text("Restoring a split")
+            } footer: {
+                if model.settings.splitRestoresOrder {
+                    Footer("The gap choice is saved. While Restore last order is on, windows and gaps return to their saved slots.")
+                } else {
+                    Footer("The gap choice applies when the order changes within a saved row, or a stacked column on a portrait display.")
+                }
             }
 
             // One short row per display, so the pane stays short with any number of displays; each display's

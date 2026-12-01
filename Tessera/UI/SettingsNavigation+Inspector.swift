@@ -11,13 +11,16 @@ extension SettingsNavigation {
             return
         }
         if pane == .displays, old.displayOverrides != new.displayOverrides {
-            let modified = new.displayOverrides.keys.sorted().first { old.displayOverrides[$0] != new.displayOverrides[$0] }
-            displayKey = modified ?? old.displayOverrides.keys.sorted().first { new.displayOverrides[$0] == nil }
-            if let key = displayKey, let previous = old.displayOverrides[key], let current = new.displayOverrides[key] {
-                if previous.columns != current.columns { inspect("Columns", in: "displays") }
-                else if previous.gap != current.gap { inspect("Gap", in: "displays") }
-                else if previous.padding != current.padding { inspect("Padding", in: "displays") }
-            } else if modified == nil { inspect("Display profile", in: "displays") }
+            // The row explicitly selects its example for Use Automatic. A bulk reset can
+            // remove many profiles and should leave the inspector on the current topic.
+            if let modified = new.displayOverrides.keys.sorted().first(where: { old.displayOverrides[$0] != new.displayOverrides[$0] }) {
+                displayKey = modified
+                if let previous = old.displayOverrides[modified], let current = new.displayOverrides[modified] {
+                    if previous.columns != current.columns { inspect("Columns", in: "displays") }
+                    else if previous.gap != current.gap { inspect("Gap", in: "displays") }
+                    else if previous.padding != current.padding { inspect("Padding", in: "displays") }
+                }
+            }
             return
         }
         let entries = SettingsCatalog.entries.filter { $0.pane == pane.key }

@@ -34,7 +34,7 @@ FIXTURE="$WORK/SettingsPreviewFixture.app/Contents"
 mkdir -p "$FIXTURE/MacOS" "$FIXTURE/Resources" "$WORK/source/Tessera"
 cp Tessera/Assets.xcassets/AppIcon.appiconset/icon_256x256.png "$FIXTURE/Resources/AppIcon.png"
 rsync -a Tessera/ "$WORK/source/Tessera/"
-cp scripts/verify-settings-preview{,-checks}.swift "$WORK/source/"
+cp scripts/verify-settings-preview{,-checks}.swift scripts/verify-settings-visual-examples.swift "$WORK/source/"
 PLIST="$FIXTURE/Info.plist"
 plutil -create xml1 "$PLIST"
 plutil -insert CFBundleIdentifier -string "local.tessera.settings-preview-check.$(uuidgen)" "$PLIST"
@@ -59,6 +59,6 @@ xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$
   Tessera/UI/*.swift Tessera/Overlay/*.swift Tessera/App/SettingsModel{,+Cycles}.swift \
   Tessera/App/{MenuBarGlyph,MenuShortcuts}.swift \
   Tessera/Services/{DisplayService,WindowTopology,Permissions,UpdateService}.swift \
-  Tessera/Automation/CLIInstaller.swift verify-settings-preview{,-checks}.swift \
+  Tessera/Automation/CLIInstaller.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift \
   "$(dirname "$OBJECT")"/*.o -o "$FIXTURE/MacOS/verify-settings-preview"
 "$FIXTURE/MacOS/verify-settings-preview" "$OUTPUT"

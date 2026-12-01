@@ -49,7 +49,7 @@ struct SettingsView: View {
                     }
                 }
         }
-        .sheet(isPresented: $showsExpandedDemo) { SettingsExpandedDemo(model: model, navigation: navigation) }
+        .sheet(isPresented: $showsExpandedDemo) { SettingsExpandedDemo(model: model, navigation: navigation, displays: displays) }
         .disabled(model.isReplacingSettings)
         .onChange(of: model.settings) { old, new in navigation.inspectChange(from: old, to: new) }
         .animation(SettingsMotion.dropAnimation(reduceMotion: reduceMotion), value: navigation.showsResults)
@@ -287,7 +287,7 @@ struct SettingsView: View {
         case .updates: UpdatesPane(model: model)
         case .excludedApps: ExcludedAppsPane(model: model)
         case .shortcuts: ShortcutsPane(model: model, showLayoutDemo: presentShortcutDemo)
-        case .cycles: CyclesPane(model: model)
+        case .cycles: CyclesPane(model: model, showPreview: { withAnimation(glide) { previewExpanded = true } })
         case .splits: SplitsPane(model: model, displays: displays)
         case .displays: DisplaysPane(model: model, displays: displays)
         case .ring: RingPane(model: model)

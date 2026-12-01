@@ -17,10 +17,11 @@ struct SettingsFeedbackEffect: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             switch anchor {
-            case "Show tips on their own", "Dim the screen behind tips", "Show Tips Again":
+            case "Show tips on their own", "Dim the screen behind tips":
                 tipPreview
-            case "Announce the selection with VoiceOver", "Restore Defaults":
-                EmptyView()
+            case "Stays for":
+                durationScale
+                receiptPreview
             default:
                 receiptPreview
             }
@@ -36,24 +37,12 @@ struct SettingsFeedbackEffect: View {
         case "Dim the screen behind tips":
             SettingsEffect(summary: "The coach can dim the rest of the display behind a tip.",
                 facts: [.init("Dim behind tips", SettingsEffect.onOff(settings.help.dimScreen))])
-        case "Show Tips Again":
-            SettingsEffect(summary: "Clears your tip history so each tip can appear again.",
-                facts: [.init("Tip types already shown", settings.help.seenMoments.count.formatted())])
-        case "Announce the selection with VoiceOver":
-            SettingsEffect(summary: "VoiceOver speaks the new layout name as you change your selection in the Ring.",
-                facts: [.init("Selection announcements", SettingsEffect.onOff(settings.announceSelection)),
-                        .init("VoiceOver in macOS", SettingsEffect.onOff(NSWorkspace.shared.isVoiceOverEnabled))])
-        case "Preview Shortcut":
-            SettingsEffect(summary: "Shows the “Right half” confirmation on the display under the pointer.",
-                facts: messageFacts)
         case "Position":
             SettingsEffect(summary: "Sets where confirmations appear on the display under the pointer.",
                 facts: messageFacts)
         case "Stays for":
-            SettingsEffect(summary: "Sets how long a confirmation remains visible.",
+            SettingsEffect(summary: "The message stays visible for the highlighted time, then fades.",
                 facts: messageFacts)
-        case "Restore Defaults":
-            SettingsEffect(summary: "Restores messages, automatic tips, dimming and spoken feedback. Your tip history is kept.")
         default:
             SettingsEffect(summary: "Short messages and shortcut confirmations can appear after Tessera acts on a window.",
                 facts: messageFacts)
@@ -97,6 +86,34 @@ struct SettingsFeedbackEffect: View {
         .onScrollVisibilityChange { receiptInView = $0 }
         .task(id: duration) { await playReceipt(duration: duration) }
         .accessibilityHidden(true)
+    }
+
+    private var durationScale: some View {
+        SettingsEffectCard {
+            VStack(alignment: .leading, spacing: 6) {
+                let seconds = settings.hudSeconds
+                Text("Visible for \(SettingsEffect.number(seconds, unit: "s"))")
+                    .font(.caption.weight(.semibold))
+                GeometryReader { geometry in
+                    let end = max(5, seconds)
+                    let width = geometry.size.width * min(max(seconds / end, 0), 1)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.secondary.opacity(0.20))
+                        Capsule().fill(.tint).frame(width: width)
+                    }
+                }
+                .frame(height: 7)
+                .accessibilityHidden(true)
+                HStack {
+                    Text("0 s")
+                    Spacer()
+                    Text(SettingsEffect.number(max(5, seconds), unit: "s"))
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            }
+        }
     }
 
     private var playbackDuration: Double? {

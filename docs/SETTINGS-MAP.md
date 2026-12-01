@@ -14,7 +14,7 @@ Existing ⌘1–9 shortcuts keep their assignments and ⌘0 opens About. Automat
 
 ## Live preview
 
-Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback have visual examples. On these panes the preview sits beside the form, or opens underneath it on narrow windows. **⌥⌘P** expands or collapses the drawer. Point to a visual setting, edit it or open it from search to see its effect. Informational actions within a visual pane leave the sample in place.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback have visual examples. On these panes the preview sits beside the form, or opens underneath it on narrow windows. **⌥⌘P** expands or collapses the drawer. Point to a visual setting, edit it or open it from search to see its effect. Illustrations show the geometry or timing the control changes. A labelled comparison explains settings that apply only under certain conditions. Informational actions within a visual pane leave the sample in place.
 
 General, Automation & Data, Shortcuts, Excluded Apps, Updates and About use the full form width. Their controls, info buttons and confirmations explain their behaviour. A layout shortcut’s editor offers **Preview layout** for its assigned command.
 
@@ -57,7 +57,7 @@ Motion automatically demonstrates Ring selection, moving a snapped window, or mo
 | Splits · Learning and adjustment | **Learn from my adjustments** and **Resize neighbours to fill the display** set `learnSplits` and `splitReflowsNeighbours`. |
 | Splits · Closing windows | **Fill the space when a window closes** sets `splitFillsClosedGap`. `splitOnMinimise` and `splitOnCloseKeepsRunning` choose whether the remaining windows re-tile or the space stays empty. |
 | Splits · Opening windows | `splitTilesNewWindow` enables automatic room-making. `splitNewWindowScope` chooses tiled displays, also remembered app groups, or every display. `splitNewWindowWait` delays equal-share placement for a newly opened window by 0–60 seconds. A remembered split applies immediately. |
-| Splits · Restoring a split | **Restore last order** controls `splitRestoresOrder`. **Empty space when order changes** sets `splitGapPlacement` to keep an existing gap's position or move it with its neighbour. |
+| Splits · Restoring a split | **Restore last order** controls `splitRestoresOrder`. **Empty space when order changes** sets `splitGapPlacement` to keep an existing gap between the same two positions in the row or move it with its neighbour. It applies when Tessera keeps the current window order. |
 | Splits · Learned splits | Manage by connected or disconnected display. Filter by app, select or forget individual layouts, or confirm forgetting on a display or across all displays. `learnedSplits` stores `key.display`, `key.apps`, `slots` (each `bundleID` with normalised `rect.x`, `.y`, `.width` and `.height`), `updated` and optional `resizePreferences` observations (`slot`, `count`, `updated`). |
 | Excluded Apps | Add a running app or choose an application, then filter or remove by bundle ID. `excludedBundleIDs` controls exclusions from Tessera interaction and automatic window decisions. |
 

@@ -46,13 +46,13 @@ struct SplitsDemo: View {
 
         // The pointer clicks the middle window's close button; the window closes. The first window was used last,
         // so it grows into the gap when it can.
-        func close(_ frames: [CGRect]) -> [StageFrame] {
+        func close(_ frames: [CGRect], caption: String = "Close the middle window.") -> [StageFrame] {
             var press = windows(frames)
             press[1].closing = true
             let left = [frames[0], frames[2]]
             let after = fills ? SplitFill.frames(filling: frames[1], frames: left, gap: gap) ?? left : left
             return [
-                StageFrame(windows: press, pointer: press[1].closeButton, caption: "Close the middle window."),
+                StageFrame(windows: press, pointer: press[1].closeButton, caption: caption),
                 StageFrame(windows: [DemoWindow(id: 0, frame: after[0]), DemoWindow(id: 2, frame: after[1])],
                             pointer: press[1].closeButton,
                             caption: fills ? "It closes, and the window beside it fills the gap." : "It closes, and the gap stays open."),
@@ -66,7 +66,8 @@ struct SplitsDemo: View {
             return [invite]
         case .reflow: return [start, drag]
         case .fillGap: return [start] + close(tiles)
-        default: return [start, drag] + close(adjusted)
+        default:
+            return [start, drag] + (reflows ? close(adjusted) : close(tiles, caption: "From the tiled row, close the middle window."))
         }
     }
 
@@ -80,7 +81,7 @@ struct SplitsDemo: View {
         moved[0].size.width += offset
         let after = reflows ? SplitReflow.frames(before: tiles, after: moved, usable: usable, gap: display.profile.gap) ?? moved : moved
         return StageFrame(windows: windows(after, live: 0),
-                          caption: reflows ? "The neighbour follows as you drag." : "The neighbour stays put; they overlap.")
+                          caption: reflows ? "The neighbour follows as you drag." : "The neighbour stays put as you drag.")
     }
 
     /// A grip on the seam between the first two windows, shown while "Resize neighbours" is pointed at. Dragging it

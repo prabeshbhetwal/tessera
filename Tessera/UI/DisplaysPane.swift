@@ -110,7 +110,11 @@ private struct DisplayRow: View {
                     .settingAnchor(tagged ? "Display profile" : nil)
                 Spacer()
                 if override != nil {
-                    Button("Use Automatic") { model.settings.displayOverrides[key] = nil }
+                    Button("Use Automatic") {
+                        inspector?.displayKey = key
+                        inspector?.inspect("Display profile", in: "displays")
+                        model.settings.displayOverrides[key] = nil
+                    }
                         .controlSize(.small)
                         .accessibilityLabel("Use automatic settings for \(name)")
                         .help("Go back to the automatic columns, gap and padding")

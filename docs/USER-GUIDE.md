@@ -178,7 +178,7 @@ A cycle is a list of positions that one hotkey steps through. Press it again wit
 
 Edit cycles in **Settings › Cycles**. Each step is either an **Action** (such as Left half) or a **Columns** range with a band (full, top or bottom). A cycle can also be pinned to a display. Reorder steps with the arrows, or select a step's number and press ⌘↑ / ⌘↓.
 
-> Renaming a cycle doesn't update the hotkeys that run it. Re-pick the cycle in **Settings › Shortcuts**.
+> Renaming a cycle updates the shortcuts that run it. Deleting a cycle leaves its shortcuts disabled.
 
 ---
 
@@ -257,7 +257,7 @@ The next **Tile All Windows** with the same apps on the same display reuses it. 
 | Make room on | Any display with two or more apps | Starts a layout on an untiled display when you open an app beside another: their split, otherwise equal shares. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room beside windows already side by side. A saved **Displays already tiled** from 0.2.0-beta.32 or earlier moves to the new default once; choose it again to keep it. |
 | Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before it is tiled in equal shares (up to 60 seconds). Apps you've arranged together before get their split straight away. 0 tiles right away. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
 | Restore last order | Off | Off: windows keep their current order and take their app's learned **size**. On: each app goes back to its exact learned **position**. |
-| Empty space when order changes | Stays in place | When windows are in a new order, a learned gap either stays where it was or follows the window it sat beside. |
+| Empty space when order changes | Stays in place | When Tessera keeps a new window order, the gap either stays between the same two positions in the row or follows the window it sat beside. With **Restore last order** on, the saved windows and gaps return to their original positions. |
 
 Below the settings, **Learned splits** lists each display once, with how many splits it holds. A display that isn't connected is labelled **Not connected**. **Manage…** opens that display's splits: search by app, click a split's **⊖** to forget it, or select several and press Delete. **Forget All on This Display…** clears one display; **Forget All…** in the pane clears every display. A forgotten app set tiles in equal shares again.
 
@@ -373,7 +373,7 @@ Enable, record and edit global hotkeys. See [Hotkeys](#4-hotkeys).
 
 ### Cycles
 
-Build and edit named sequences of window layouts. See [Cycles](#5-cycles).
+Choose **Next layout** in Live Preview to step through the selected cycle and return to its first layout. To use it with a real window, choose **Set Shortcut…** next to the cycle and record the keys in Shortcuts. See [Cycles](#5-cycles).
 
 ### Displays
 
@@ -385,7 +385,9 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 **Include covered windows when tiling** lets Tile All Windows and Tile Evenly include resizable windows hidden behind other windows on that display and Space.
 
-Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display. See [Learned splits](#7-learned-splits).
+Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display.
+
+**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
 ### Excluded Apps
 
