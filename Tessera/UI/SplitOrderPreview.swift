@@ -99,6 +99,7 @@ struct SplitOrderComparison: View {
     private func column(_ title: String, detail: String, frames: [CGRect], selected: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption.weight(.semibold))
+                .lineLimit(comparesGaps ? 2 : 1, reservesSpace: comparesGaps)
                 .fixedSize(horizontal: false, vertical: true)
             SplitPreviewDiagram(screen: SplitOrderSample.screen, windows: frames, labels: SplitOrderSample.labels,
                                 emptySpace: SplitOrderSample.gap(in: frames))

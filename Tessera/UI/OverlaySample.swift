@@ -79,13 +79,7 @@ struct OverlaySample: View {
                     .overlay { shape.strokeBorder(colour, lineWidth: style.borderWidth * scale) }
                     .overlay(alignment: style.labelPosition == .bottom ? .bottom : .center) {
                         if let label = example.label {
-                            Text(label)
-                                .font(.caption2.weight(.semibold))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                                .foregroundStyle(Color(hex: theme.labelTextHex))
-                                .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(Color(hex: theme.labelHex).opacity(0.82), in: Capsule())
-                                .padding(2)
+                            sampleLabel(label)
                         }
                     }
                     .frame(width: target.width, height: target.height)
@@ -94,6 +88,23 @@ struct OverlaySample: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5) }
+    }
+
+    private func sampleLabel(_ label: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(label)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(label.replacingOccurrences(of: " · ", with: "\n"))
+                .lineLimit(2)
+                .minimumScaleFactor(0.72)
+                .multilineTextAlignment(.center)
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(Color(hex: theme.labelTextHex))
+        .padding(.horizontal, 4).padding(.vertical, 2)
+        .background(Color(hex: theme.labelHex).opacity(0.82), in: Capsule())
+        .padding(2)
     }
 
     private static let display = DisplayContext(
