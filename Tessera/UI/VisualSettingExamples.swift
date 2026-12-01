@@ -30,6 +30,12 @@ enum VisualSettingExamples {
             ring.showRing = true
             notes.append("Example with the Ring shown.")
         }
+
+        mutating func enableDirections() {
+            guard !ring.directions else { return }
+            ring.directions = true
+            notes.append("Example with Directions on.")
+        }
     }
 
     struct WindowExample {
@@ -39,6 +45,11 @@ enum VisualSettingExamples {
 
     static func ring(for entry: SettingsEntry?, pane: SettingsPane, settings: TesseraSettings) -> RingExample {
         var sample = RingExample(ring: settings.ring, theme: settings.activeTheme)
+        if pane == .motion {
+            sample.revealRing()
+            sample.enableDirections()
+            return sample
+        }
         let anchor = entry?.anchor ?? ""
         let single = ColumnSpan(columns: 1...1, band: .full)
         switch anchor {
@@ -80,17 +91,11 @@ enum VisualSettingExamples {
         case "Dashed circle where pointing begins":
             sample.revealRing()
             sample.enablePointing()
-            if !sample.ring.directions {
-                sample.ring.directions = true
-                sample.notes.append("Example with Directions on.")
-            }
+            sample.enableDirections()
         case "Action name and input hints", "Layout icons", "Frosted background",
             "Ring", "Ring tint", "Lines and icons", "Selected layout", "Radius", "Thickness":
             sample.revealRing()
-            if !sample.ring.directions {
-                sample.ring.directions = true
-                sample.notes.append("Example with Directions on.")
-            }
+            sample.enableDirections()
             if ["Ring", "Ring tint"].contains(anchor), sample.ring.iconStyle == .arrows {
                 sample.ring.iconStyle = .layouts
                 sample.notes.append("Example with layout pictures, which use the ring tint behind their glyphs.")

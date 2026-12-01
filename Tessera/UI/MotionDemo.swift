@@ -15,7 +15,6 @@ struct MotionDemo: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
-    private var ring: RingSettings { settings.ring }
     private var motion: Example {
         switch entry?.section {
         case "Snap speed": .snap
@@ -34,11 +33,7 @@ struct MotionDemo: View {
                 .accessibilityAddTraits(.isHeader)
             switch motion {
             case .ring:
-                SettingsRingPreview(ring: ring, theme: settings.activeTheme, actionIndex: direction,
-                                    showsMotionDemo: false, keyboardNavigation: settings.ringKeyNavigation,
-                                    automaticallyDemonstratesMotion: true, playbackEnabled: playbackEnabled,
-                                    reduceMotionOverride: reduceMotion)
-                    .frame(height: artworkHeight ?? (compact ? 96 : 190))
+                ringMotion
                     .id(reduceMotion)
             case .snap, .morph:
                 MotionWindowSample(showsDestination: motion == .morph, seconds: duration, theme: settings.activeTheme,
@@ -55,6 +50,44 @@ struct MotionDemo: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var ringMotion: some View {
+        let sample = VisualSettingExamples.ring(for: entry, pane: .motion, settings: settings)
+        return VStack(alignment: .leading, spacing: 6) {
+            if !sample.notes.isEmpty {
+                Text(sample.notes.joined(separator: " "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Group {
+                if reduceMotion {
+                    HStack(alignment: .top, spacing: 8) {
+                        ringStill("Before", sample: sample, index: direction)
+                        ringStill("After", sample: sample, index: (direction + 2) % RingMotion.count)
+                    }
+                } else {
+                    ringExample(sample, index: direction)
+                }
+            }
+            .frame(height: artworkHeight ?? (compact ? 96 : 190))
+        }
+    }
+
+    private func ringStill(_ title: String, sample: VisualSettingExamples.RingExample, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption.weight(.semibold))
+            ringExample(sample, index: index)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func ringExample(_ sample: VisualSettingExamples.RingExample, index: Int) -> some View {
+        SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index,
+                            showsMotionDemo: false, keyboardNavigation: settings.ringKeyNavigation,
+                            automaticallyDemonstratesMotion: true, playbackEnabled: playbackEnabled,
+                            reduceMotionOverride: reduceMotion)
+    }
+
     private var duration: Double {
         if motion == .snap { return settings.snapSeconds }
         let preview = settings.preview
@@ -68,10 +101,8 @@ struct MotionDemo: View {
         }
         switch motion {
         case .ring:
-            if !ring.showRing { return "The Ring is hidden. Turn on Show the Ring in Appearance to see its selection change." }
-            if !ring.directions { return "Turn on Directions in Ring Settings to see a selection change." }
             if reduceMotion { return "With Reduce Motion on, the marker switches immediately when you select a direction." }
-            return ring.selectionMotionEnabled
+            return settings.ring.selectionMotionEnabled
                 ? "While choosing a direction, the marker travels and nearby layout icons lift."
                 : "The marker switches directly to the next direction. The layout icons stay still."
         case .snap:
