@@ -35,26 +35,29 @@ func verifyVisualExamples(in output: URL) throws {
                 "Stays in place did not keep the interior gap in the swapped order")
     try require(SplitOrderSample.gap(in: follow).map { abs($0.minX - 120) < 0.1 } == true,
                 "Follows its neighbour did not move the gap after A in the swapped order")
+    try require(SplitOrderSample.gap(in: locked).map { abs($0.minX - 48) < 0.1 } == true,
+                "The saved-order illustration lost its original gap")
     try require(locked == SplitOrderSample.frames(restoresOrder: true, gapPlacement: .followsNeighbour),
                 "The gap example changed the saved layout when Restore last order was enabled")
 
-    let splits = SettingsFixture(.splits, appearance: .aqua)
+    var originalOrder = TesseraSettings.defaults
+    originalOrder.splitRestoresOrder = true
+    let splits = SettingsFixture(.splits, appearance: .aqua, initialSettings: originalOrder)
     defer { splits.window.close() }
     splits.navigation.inspect("Empty space when order changes", in: "splits")
-    splits.model.settings.splitRestoresOrder = true
-    let restored = try splits.capture("split-gap-with-original-order", in: output)
+    _ = try splits.capture("split-gap-with-original-order", in: output)
+    try require(splits.navigation.inspectedEntry?.id == "splits/Empty space when order changes", "The inactive split-gap example was displaced")
     splits.model.settings.splitGapPlacement = .followsNeighbour
     _ = try splits.capture("split-gap-stored-while-original-order-enabled", in: output)
     splits.model.settings.splitRestoresOrder = false
+    _ = try splits.window.bitmap() // Apply the model notification before choosing the next example.
     splits.navigation.inspect("Empty space when order changes", in: "splits")
     let follows = try splits.capture("split-gap-follows-window", in: output)
     splits.model.settings.splitGapPlacement = .staysInPlace
     let fixed = try splits.capture("split-gap-fixed-on-screen", in: output)
     try changedArtwork(fixed, follows, topic: "Split gap policy when the current order is kept")
-    try changedArtwork(restored, follows, topic: "Restoring the original order versus keeping the current order")
     try verifyCycleTeaching(in: output)
     try verifyConditionalArtwork(in: output)
-
 }
 
 @MainActor
@@ -128,7 +131,37 @@ private func verifyCycleTeaching(in output: URL) throws {
     let fixture = SettingsFixture(.cycles, appearance: .aqua)
     defer { fixture.window.close() }
     _ = try fixture.capture("cycles-guidance-and-preview", in: output)
+    try verifyCycleRecorder()
     print("PASS Cycles demonstrates the real layout sequence, wraps, and distinguishes assigned, paused and unassigned shortcuts")
+}
+
+@MainActor
+private func verifyCycleRecorder() throws {
+    var settings = TesseraSettings.defaults
+    let cycle = Cycle(name: "Fixture cycle", steps: [.action(.leftHalf), .action(.rightHalf)])
+    settings.cycles.append(cycle)
+    let fixture = SettingsFixture(.cycles, appearance: .aqua, initialSettings: settings)
+    defer { fixture.window.close() }
+    let count = settings.hotkeys.count
+
+    fixture.model.settings.hotkeysEnabled = false
+    fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
+    try require(fixture.navigation.highlight == "shortcuts/Use global hotkeys" &&
+                fixture.model.settings.hotkeys.count == count && !fixture.model.settings.hotkeysEnabled,
+                "Opening the Cycle shortcut while paused changed its global state or bindings")
+
+    fixture.model.settings.hotkeysEnabled = true
+    fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
+    guard let binding = CycleShortcutStatus.selection(for: cycle.name, in: fixture.model.settings).binding else {
+        throw FixtureFailure(detail: "Set Shortcut did not prepare a recorder for the selected cycle")
+    }
+    try require(binding.hotkey.isNone && !binding.enabled &&
+                fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
+                "Set Shortcut did not open the exact unassigned recorder")
+    fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
+    try require(fixture.model.settings.hotkeys.count == count + 1 &&
+                fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
+                "Reopening a Cycle recorder duplicated its shortcut")
 }
 
 @MainActor

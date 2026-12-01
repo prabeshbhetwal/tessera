@@ -102,32 +102,17 @@ private struct MotionWindowSample: View {
     @State private var showsRight = false
 
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let left = MotionWindowLayout.slot(in: size, right: false)
-            let right = MotionWindowLayout.slot(in: size, right: true)
-            let destination = showsRight || reduceMotion ? right : left
-            ZStack {
-                Color(nsColor: .underPageBackgroundColor)
-                ForEach([false, true], id: \.self) { rightSide in
-                    let slot = rightSide ? right : left
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        .frame(width: slot.width, height: slot.height)
-                        .position(x: slot.midX, y: slot.midY)
+        Group {
+            if reduceMotion {
+                // A still comparison conveys the movement while respecting the system preference.
+                HStack(alignment: .top, spacing: 8) {
+                    stillFrame("Before", rightSelected: false)
+                    stillFrame("After", rightSelected: true)
                 }
-                if showsDestination {
-                    let window = MotionWindowLayout.window(in: size)
-                    sampleWindow(in: window)
-                    DestinationMotionLayer(theme: theme, right: showsRight || reduceMotion, response: reduceMotion ? 0 : seconds)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    sampleWindow(in: destination)
-                }
+            } else {
+                scene(rightSelected: showsRight, response: seconds)
             }
         }
-        .clipShape(.rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.7)).allowsHitTesting(false) }
         .accessibilityHidden(true)
         .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion)) {
             guard playbackEnabled, !reduceMotion else { return }
@@ -148,6 +133,43 @@ private struct MotionWindowSample: View {
                 }
             } catch { return }
         }
+    }
+
+    private func stillFrame(_ label: String, rightSelected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.caption.weight(.semibold))
+            scene(rightSelected: rightSelected, response: 0)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func scene(rightSelected: Bool, response: Double) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let left = MotionWindowLayout.slot(in: size, right: false)
+            let right = MotionWindowLayout.slot(in: size, right: true)
+            let destination = rightSelected ? right : left
+            ZStack {
+                Color(nsColor: .underPageBackgroundColor)
+                ForEach([false, true], id: \.self) { rightSide in
+                    let slot = rightSide ? right : left
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: slot.width, height: slot.height)
+                        .position(x: slot.midX, y: slot.midY)
+                }
+                if showsDestination {
+                    let window = MotionWindowLayout.window(in: size)
+                    sampleWindow(in: window)
+                    DestinationMotionLayer(theme: theme, right: rightSelected, response: response)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    sampleWindow(in: destination)
+                }
+            }
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.7)).allowsHitTesting(false) }
     }
 
     private func setSide(_ right: Bool) {

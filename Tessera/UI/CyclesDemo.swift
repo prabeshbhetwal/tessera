@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TesseraCore
 
@@ -6,17 +7,22 @@ enum CycleShortcutStatus: Equatable {
     case assigned(Hotkey), paused(Hotkey), disabled(Hotkey), intercepted(Hotkey), unassigned
 
     static func resolve(for cycle: Cycle, in settings: TesseraSettings) -> Self {
-        let command = Command.cycle(name: cycle.name)
-        let recorded = settings.hotkeys.filter { $0.command == command && !$0.hotkey.isNone }
+        selection(for: cycle.name, in: settings).status
+    }
+
+    static func selection(for name: String, in settings: TesseraSettings) -> (binding: HotkeyBinding?, status: Self) {
+        let command = Command.cycle(name: name)
+        let bindings = settings.hotkeys.filter { $0.command == command }
+        let recorded = bindings.filter { !$0.hotkey.isNone }
+        guard let first = recorded.first else { return (bindings.first, .unassigned) }
         let table = HotkeyTable(settings.hotkeys)
-        if let key = recorded.first(where: { binding in
+        if let binding = recorded.first(where: { binding in
             binding.enabled && table.match(keyCode: binding.hotkey.keyCode, modifiers: binding.hotkey.modifiers) == command
-        })?.hotkey {
-            return settings.hotkeysEnabled ? .assigned(key) : .paused(key)
+        }) {
+            return (binding, settings.hotkeysEnabled ? .assigned(binding.hotkey) : .paused(binding.hotkey))
         }
-        if let key = recorded.first(where: \.enabled)?.hotkey { return .intercepted(key) }
-        if let key = recorded.first?.hotkey { return .disabled(key) }
-        return .unassigned
+        if let binding = recorded.first(where: \.enabled) { return (binding, .intercepted(binding.hotkey)) }
+        return (first, .disabled(first.hotkey))
     }
 
     var description: String {
@@ -27,11 +33,6 @@ enum CycleShortcutStatus: Equatable {
         case .intercepted(let key): return "Another action uses \(key.displayString)"
         case .unassigned: return "No shortcut assigned"
         }
-    }
-
-    var previewButton: String {
-        if case .assigned(let key) = self { return "Press \(key.displayString)" }
-        return "Try next layout"
     }
 }
 
@@ -83,13 +84,15 @@ struct CyclesDemo: View {
         guard let cycle = settings.cycles.first(where: { $0.name == name }) ?? settings.cycles.first else { return nil }
         let display: DisplayContext?
         switch cycle.display {
-        case .current, .cursor: display = displays.first
-        case .id, .index: display = DisplayResolver.resolve(cycle.display, displays: displays, windowFrame: nil, cursor: .zero)
+        case .current: display = displays.first
+        case .cursor, .id, .index:
+            display = DisplayResolver.resolve(cycle.display, displays: displays, windowFrame: nil, cursor: NSEvent.mouseLocation)
         }
         let description: String
         switch cycle.display {
         case .current: description = display == nil ? "Sample display" : "Window’s display"
-        case .cursor: description = display == nil ? "Sample display" : "Display under the pointer"
+        case .cursor: description = display.map { "Under the pointer · \(SettingsEffect.displayName($0))" }
+            ?? "Sample display"
         case .id, .index: description = display.map(SettingsEffect.displayName) ?? "Selected display unavailable · Sample display"
         }
         return Plan(cycle: cycle, display: display ?? sampleDisplay, displayDescription: description)
@@ -119,7 +122,7 @@ struct CyclesDemo: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     if !cycle.steps.isEmpty {
-                        Button(shortcut.previewButton) { advance(plan) }
+                        Button("Next layout") { advance(plan) }
                             .controlSize(.small)
                             .accessibilityLabel("Advance sample for \(cycle.name)")
                             .accessibilityIdentifier("cycle-preview-advance")

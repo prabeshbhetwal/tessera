@@ -71,6 +71,28 @@ final class SettingsNavigation {
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
+    static func shortcutAnchor(_ id: String) -> String { "Hotkey \(id)" }
+
+    /// Reveal a cycle's existing recorder or make a placeholder after a deliberate Set Shortcut action.
+    func revealCycleShortcut(_ name: String, model: SettingsModel) {
+        guard model.settings.cycles.contains(where: { $0.name == name }) else { return }
+        guard model.settings.hotkeysEnabled else {
+            if let entry = Self.inspectorEntries["shortcuts/Use global hotkeys"] { reveal(entry) }
+            return
+        }
+        let binding: HotkeyBinding
+        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
+            binding = existing
+        } else {
+            binding = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
+            model.settings.hotkeys.append(binding)
+        }
+        pane = .shortcuts
+        highlight = "\(pane.key)/\(Self.shortcutAnchor(binding.id))"
+        reveals += 1
+        AccessibilityNotification.Announcement("Shortcut for \(name), \(pane.title)").post()
+    }
+
     /// Opens the entry's pane and asks the pane to scroll to its row and highlight it.
     func reveal(_ entry: SettingsEntry) {
         if let target = SettingsPane(key: entry.pane) { pane = target }

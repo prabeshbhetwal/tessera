@@ -57,10 +57,11 @@ struct SplitOrderComparison: View {
             if settings.splitRestoresOrder {
                 Label("Restore last order is on", systemImage: "info.circle")
                     .font(.callout.weight(.semibold))
-                Text("Windows return to A · gap · B. These alternatives apply when Restore last order is off.")
-                    .font(.caption)
+                restoredStrip
+                Divider()
+                Text("If Restore last order is off")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .top, spacing: 8) {
                     gapChoice(.staysInPlace, title: "Stays in place", detail: "B · gap · A")
                     gapChoice(.followsNeighbour, title: "Follows its neighbour", detail: "B · A · gap")
@@ -79,6 +80,17 @@ struct SplitOrderComparison: View {
         }
     }
 
+    private var restoredStrip: some View {
+        let frames = SplitOrderSample.frames(restoresOrder: true, gapPlacement: settings.splitGapPlacement)
+        let strip = CGAffineTransform(scaleX: 1, y: 0.3)
+        return SplitPreviewDiagram(screen: SplitOrderSample.screen.applying(strip),
+                                   windows: frames.map { $0.applying(strip) },
+                                   labels: SplitOrderSample.labels, emptySpace: SplitOrderSample.gap(in: frames)?.applying(strip))
+            .frame(height: 36)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Restored layout: A, then a gap, then B")
+    }
+
     private func gapChoice(_ placement: SplitGapPlacement, title: String, detail: String) -> some View {
         let frames = SplitOrderSample.frames(restoresOrder: false, gapPlacement: placement)
         return column(title, detail: detail, frames: frames, selected: settings.splitGapPlacement == placement)
@@ -90,7 +102,7 @@ struct SplitOrderComparison: View {
                 .fixedSize(horizontal: false, vertical: true)
             SplitPreviewDiagram(screen: SplitOrderSample.screen, windows: frames, labels: SplitOrderSample.labels,
                                 emptySpace: SplitOrderSample.gap(in: frames))
-                .frame(height: diagramHeight)
+                .frame(height: comparesGaps && settings.splitRestoresOrder ? diagramHeight * 0.84 : diagramHeight)
             Text(detail).font(.caption).foregroundStyle(.secondary)
             if selected && comparesGaps {
                 Text(settings.splitRestoresOrder ? "Saved choice" : "In use")

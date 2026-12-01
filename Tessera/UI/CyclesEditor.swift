@@ -5,6 +5,8 @@ import TesseraCore
 struct CyclesEditor: View {
     @Binding var cycles: [Cycle]
     var showPreview: () -> Void = {}
+    var recordedShortcuts: Set<String> = []
+    var openShortcut: ((String) -> Void)?
     @Environment(\.settingsInspector) private var inspector
     @FocusState private var focusedStep: StepID?
     @State private var removingCycle: Int?
@@ -32,6 +34,13 @@ struct CyclesEditor: View {
                 }))
                 if let nameError { Caption(nameError) }
                 DisplaySelectorEditor(title: "Display", selector: cycle.display)
+                if let openShortcut {
+                    let name = cycles[c].name
+                    let title = recordedShortcuts.contains(name) ? "Edit Shortcut…" : "Set Shortcut…"
+                    Button(title) { openShortcut(name) }
+                        .accessibilityLabel("\(title) for \(name)")
+                        .accessibilityIdentifier("cycle-shortcut-\(name)")
+                }
                 ForEach(cycles[c].steps.indices, id: \.self) { s in
                     stepRow(cycle: c, step: s)
                 }

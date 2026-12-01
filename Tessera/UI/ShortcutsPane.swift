@@ -52,6 +52,7 @@ struct ShortcutsPane: View {
                                     ? { showLayoutDemo(item.id) } : nil,
                                 remove: { model.settings.hotkeys.removeAll { $0.id == item.id } }
                             )
+                            .settingAnchor(SettingsNavigation.shortcutAnchor(item.id))
                         }
                     }
                     .disabled(!model.settings.hotkeysEnabled)

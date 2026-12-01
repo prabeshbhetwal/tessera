@@ -8,6 +8,10 @@ struct CyclesPane: View {
     @Environment(\.settingsInspector) private var navigation
 
     var body: some View {
+        let recorded = Set(model.settings.hotkeys.compactMap { binding -> String? in
+            guard !binding.hotkey.isNone, case .cycle(let name) = binding.command else { return nil }
+            return name
+        })
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
@@ -18,29 +22,24 @@ struct CyclesPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if model.settings.cycles.isEmpty {
                         Caption("Add a cycle and its steps below.")
-                    } else if navigation != nil {
-                        Caption(model.settings.hotkeysEnabled
-                            ? "To assign a shortcut, choose Add Hotkey, then Run Cycle and the cycle’s name. Record the keys in that row."
-                            : "Turn on Use global hotkeys in Shortcuts to use your cycle shortcuts.")
-                        Button("Open Shortcuts", action: openShortcuts)
-                            .controlSize(.small)
+                    } else if let navigation, !model.settings.hotkeysEnabled {
+                        Caption("Global hotkeys are paused. Turn them on in Shortcuts to set and use cycle shortcuts.")
+                        Button("Open Shortcuts") {
+                            if let entry = SettingsCatalog.entries.first(where: { $0.id == "shortcuts/Use global hotkeys" }) {
+                                navigation.reveal(entry)
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 }
                 .padding(.vertical, 4)
             }
-            CyclesEditor(cycles: $model.editableCycles, showPreview: showPreview)
+            CyclesEditor(cycles: $model.editableCycles, showPreview: showPreview, recordedShortcuts: recorded,
+                         openShortcut: model.settings.hotkeysEnabled && navigation != nil
+                            ? { name in navigation?.revealCycleShortcut(name, model: model) } : nil)
             ResetSection { model.updateCycles(Cycle.defaults) }
         }
         .formStyle(.grouped)
-    }
-
-    private func openShortcuts() {
-        let title = model.settings.hotkeysEnabled ? "Add Hotkey" : "Use global hotkeys"
-        if let entry = SettingsCatalog.entries.first(where: { $0.id == "shortcuts/\(title)" }) {
-            navigation?.reveal(entry)
-        } else {
-            navigation?.pane = .shortcuts
-        }
     }
 }
 

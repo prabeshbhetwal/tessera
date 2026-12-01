@@ -15,6 +15,7 @@ struct RingGridSample: View {
             guard frame.width > 0, frame.height > 0 else { return }
             let width = frame.width / CGFloat(columns)
             let guide = Color(hex: theme.ring.gridHex).opacity(0.55)
+            let halo = (HexColor.isLight(theme.ring.gridHex) ? Color.black : Color.white).opacity(0.30)
             let preview = Color(hex: theme.previewHex)
             if let activation = activationRect(in: frame) {
                 context.fill(Path(activation), with: .color(.accentColor.opacity(0.22)))
@@ -37,6 +38,7 @@ struct RingGridSample: View {
             if ring.showGrid {
                 for index in 0..<columns {
                     let column = CGRect(x: frame.minX + CGFloat(index) * width, y: frame.minY, width: width, height: frame.height)
+                    context.stroke(Path(column), with: .color(halo), lineWidth: 3)
                     context.stroke(Path(column), with: .color(guide), lineWidth: 1)
                     if ring.showColumnNumbers {
                         let number = Text("\(index + 1)").font(.system(size: 10, weight: .semibold))
@@ -49,6 +51,7 @@ struct RingGridSample: View {
                     var guidePath = Path()
                     guidePath.move(to: CGPoint(x: frame.minX, y: y))
                     guidePath.addLine(to: CGPoint(x: frame.maxX, y: y))
+                    context.stroke(guidePath, with: .color(halo), style: StrokeStyle(lineWidth: 3, dash: [3, 4]))
                     context.stroke(guidePath, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 }
             }

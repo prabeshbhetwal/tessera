@@ -15,7 +15,7 @@ struct DisplaySpacingDetail: View {
                 GeometryReader { geometry in
                     drawing(in: geometry.size)
                 }
-                .frame(height: 58)
+                .frame(height: 66)
                 Text("Close-up · \(SettingsEffect.number(spacing, unit: "pt"))")
                     .font(.caption)
                     .foregroundStyle(.secondary)

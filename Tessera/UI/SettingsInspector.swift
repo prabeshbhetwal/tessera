@@ -96,15 +96,17 @@ struct VisualSettingsPreview: View {
             RingTapSample(tilesOnRelease: ring.tapTilesWindows, artworkHeight: expanded ? 120 : 61)
         } else if pane == .preview || entry?.section == "Preview and label colours" {
             let sample = VisualSettingExamples.window(for: entry, pane: pane, settings: settings)
+            if compact, let note = sample.note { sampleNote(note) }
             OverlaySample(theme: sample.theme, action: .rightHalf)
                 .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)
             if pane == .preview && ["Corner radius", "Match the window's corner radius", "Border width"].contains(anchor) {
                 cornerDetail(theme: sample.theme)
             }
-            if let note = sample.note { sampleNote(note) }
+            if !compact, let note = sample.note { sampleNote(note) }
         } else {
             let sample = VisualSettingExamples.ring(for: entry, pane: pane, settings: settings)
             let showsTheme = pane == .overlay && (entry == nil || anchor == "Theme")
+            if compact, let note = sample.notes.first { sampleNote(note) }
             SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index, showsMotionDemo: pane != .overlay,
                                 initialSpan: sample.span, activationBand: sample.activationBand, keyboardSelection: sample.keyboard,
                                 keyboardNavigation: settings.ringKeyNavigation)
@@ -115,7 +117,8 @@ struct VisualSettingsPreview: View {
             } else if pane == .ring && entry?.section == "Size and zones" && sample.activationBand == nil {
                 GestureRangeSample(ring: sample.ring, anchor: anchor)
             }
-            if !sample.notes.isEmpty { sampleNote(sample.notes.joined(separator: " ")) }
+            let details = compact ? sample.notes.dropFirst() : sample.notes[...]
+            if !details.isEmpty { sampleNote(details.joined(separator: " ")) }
         }
     }
 
