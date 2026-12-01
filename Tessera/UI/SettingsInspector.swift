@@ -60,58 +60,72 @@ struct SettingsInspector: View {
     }
 }
 
-private struct VisualSettingsPreview: View {
+struct VisualSettingsPreview: View {
     let settings: TesseraSettings
     let pane: SettingsPane
     let entry: SettingsEntry?
     let direction: Int
     let compact: Bool
+    var expanded = false
 
     private var anchor: String { entry?.anchor ?? "" }
     private var ring: RingSettings { settings.ring }
     private var index: Int { ring.wedges.indices.contains(direction) ? direction : 2 }
     private var action: WindowAction { ring.wedges.indices.contains(index) ? ring.wedges[index] : .rightHalf }
 
-    private var ringExample: Bool {
-        switch pane {
-        case .ring: true
-        case .overlay: entry?.section != "Preview and label colours"
-        default: false
-        }
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(entry?.title ?? defaultTitle)
                 .font(.system(.title3, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if compact { explanation }
-            if ringExample {
-                SettingsRingPreview(ring: ring, theme: settings.activeTheme, actionIndex: index, showsMotionDemo: pane != .overlay,
-                                    previewGrid: entry?.section == "Grid and hints" || entry?.section == "Ring keyboard" || anchor == "Grid",
-                                    keyboardNavigation: settings.ringKeyNavigation)
-                    .frame(height: compact ? 125 : 195)
-                if pane == .ring && entry?.section == "Size and zones" {
-                    GestureRangeSample(ring: ring, anchor: anchor)
-                }
-            } else {
-                OverlaySample(theme: settings.activeTheme, action: action)
-                if pane == .preview && ["Corner radius", "Match the window's corner radius", "Border width"].contains(anchor) {
-                    cornerDetail
-                }
-            }
-            if !compact { explanation }
+            artwork
+            Text(VisualSettingEffect.description(for: entry, pane: pane, settings: settings, direction: index))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var cornerDetail: some View {
-        let p = settings.preview
-        let colour = Color(hex: settings.activeTheme.previewHex)
-        let shape = RoundedRectangle(cornerRadius: p.useWindowCornerRadius ? 10 : p.cornerRadius)
+    @ViewBuilder private var artwork: some View {
+        if pane == .overlay && anchor == "Appearance" {
+            WindowAppearanceSample(appearance: settings.appearance)
+                .scaleEffect(expanded ? 1.3 : 1)
+                .frame(height: expanded ? 122 : nil)
+        } else if pane == .ring && anchor == "Press and release without moving to tile all windows" {
+            RingTapSample(tilesOnRelease: ring.tapTilesWindows, artworkHeight: expanded ? 120 : 61)
+        } else if pane == .preview || entry?.section == "Preview and label colours" {
+            let sample = VisualSettingExamples.window(for: entry, pane: pane, settings: settings)
+            OverlaySample(theme: sample.theme, action: .rightHalf)
+                .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)
+            if pane == .preview && ["Corner radius", "Match the window's corner radius", "Border width"].contains(anchor) {
+                cornerDetail(theme: sample.theme)
+            }
+            if let note = sample.note { sampleNote(note) }
+        } else {
+            let sample = VisualSettingExamples.ring(for: entry, pane: pane, settings: settings)
+            let showsTheme = pane == .overlay && (entry == nil || anchor == "Theme")
+            SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index, showsMotionDemo: pane != .overlay,
+                                initialSpan: sample.span, activationBand: sample.activationBand, keyboardSelection: sample.keyboard,
+                                keyboardNavigation: settings.ringKeyNavigation)
+                .frame(height: expanded ? 252 : compact ? 112 : showsTheme ? 158 : 195)
+            if showsTheme {
+                OverlaySample(theme: sample.theme, action: .rightHalf)
+                    .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)
+            } else if pane == .ring && entry?.section == "Size and zones" && sample.activationBand == nil {
+                GestureRangeSample(ring: sample.ring, anchor: anchor)
+            }
+            if !sample.notes.isEmpty { sampleNote(sample.notes.joined(separator: " ")) }
+        }
+    }
+
+    private func cornerDetail(theme: Theme) -> some View {
+        let preview = theme.preview
+        let colour = Color(hex: theme.previewHex)
+        let shape = RoundedRectangle(cornerRadius: preview.useWindowCornerRadius ? 10 : preview.cornerRadius)
         return HStack(spacing: 9) {
-            shape.fill(colour.opacity(p.opacity))
-                .overlay { shape.strokeBorder(colour, lineWidth: p.borderWidth) }
+            shape.fill(colour.opacity(preview.opacity))
+                .overlay { shape.strokeBorder(colour, lineWidth: preview.borderWidth) }
                 .frame(width: 92, height: 72)
                 .frame(width: 58, height: 40, alignment: .topLeading)
                 .clipped()
@@ -120,10 +134,8 @@ private struct VisualSettingsPreview: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var explanation: some View {
-        Text(VisualSettingEffect.description(for: entry, pane: pane, settings: settings, direction: index))
-            .font(.callout)
-            .foregroundStyle(.secondary)
+    private func sampleNote(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 

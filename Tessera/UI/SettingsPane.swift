@@ -22,7 +22,7 @@ enum SettingsPane: CaseIterable, Hashable {
         switch (self, anchor) {
         case (.ring, "Chord"), (.ring, "Scroll while holding to change the column count"),
              (.overlay, "Save theme"), (.overlay, "Show on Screen"), (.overlay, "Show the hint again"),
-             (.splits, "Forget All…"), (.splits, "Make room on"), (.splits, "Wait before tiling a new app"),
+             (.splits, "Forget All…"),
              (.feedback, "Announce the selection with VoiceOver"), (.feedback, "Show Tips Again"),
              (.feedback, "Preview Shortcut"):
             return false

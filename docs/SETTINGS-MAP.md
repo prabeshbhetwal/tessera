@@ -14,7 +14,7 @@ Existing ⌘1–9 shortcuts keep their assignments and ⌘0 opens About. Automat
 
 ## Live preview
 
-Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback have visual examples. On these panes the preview sits beside the form, or opens underneath it on narrow windows. **⌥⌘P** expands or collapses the drawer. Point to a visual setting, edit it or open it from search to see its effect. Informational actions within a visual pane leave the sample in place.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback have visual examples. On these panes the preview sits beside the form, or opens underneath it on narrow windows. **⌥⌘P** expands or collapses the drawer. Point to a visual setting, edit it or open it from search to see its effect. Illustrations show the geometry or timing the control changes. A labelled comparison explains settings that apply only under certain conditions. Informational actions within a visual pane leave the sample in place.
 
 General, Automation & Data, Shortcuts, Excluded Apps, Updates and About use the full form width. Their controls, info buttons and confirmations explain their behaviour. A layout shortcut’s editor offers **Preview layout** for its assigned command.
 

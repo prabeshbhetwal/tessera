@@ -22,18 +22,29 @@ enum VisualSettingEffect {
         case .ring:
             switch anchor {
             case "Chord": return "Hold \(ModifierKey.describe(s.trigger.keyCodes)) to open the Ring. Release the chord to apply the selected layout."
-            case "Directions: flick towards a layout": return r.directions ? "A short movement towards an icon selects its layout." : "Selecting a layout by flicking is off."
-            case "Pointing: a longer move picks a column of the grid": return r.pointing ? "Move beyond the direction area to select a column or portrait row." : "Moving beyond the Ring keeps the gesture out of grid selection."
-            case "Click while pointing to span several columns": return r.clickToSpan && r.pointing ? "Click while pointing to start a span, then move across the columns to include." : "Click-to-span is inactive. It needs Pointing and the span option enabled."
+            case "Directions: flick towards a layout":
+                if r.directions { return "A short movement towards an icon selects its layout." }
+                return r.pointing ? "A move outside the centre goes straight to the grid." : "Enable a pointer gesture to choose a layout by moving."
+            case "Pointing: a longer move picks a column of the grid":
+                if r.pointing { return "Move beyond the direction area to select a column or portrait row." }
+                return r.directions ? "A longer movement continues to select direction layouts." : "Enable a pointer gesture to choose a layout by moving."
+            case "Click while pointing to span several columns":
+                guard r.pointing else { return "Enable Pointing to use click-to-span." }
+                return r.clickToSpan ? "Click an anchor column and move across the columns to include." : "Pointing selects one column at a time."
             case "Scroll while holding to change the column count": return r.scrollChangesColumns ? "Scrolling while the chord is held changes how many slots fit across the display." : "Scrolling while holding the chord leaves the slot count unchanged."
-            case "Press and release without moving to tile all windows": return r.tapTilesWindows ? "Pressing and releasing the chord in place tiles eligible windows on the display." : "Releasing the chord in the middle cancels the gesture."
+            case "Press and release without moving to tile all windows":
+                return r.tapTilesWindows
+                    ? "Press and release in place to tile eligible windows. The example uses equal shares for a group without a saved split."
+                    : "The chord release cancels and the windows stay where they are."
             case "Radius": return "The layout icons sit \(points(r.radius)) from the centre. Letting go within \(points(r.cancelRadius)) cancels."
             case "Thickness": return "The direction band is \(points(r.thickness)) wide. Its inner edge sets a cancellation radius of \(points(r.cancelRadius))."
             case "Point threshold": return "At \(points(r.flickDistance)) from the centre a flick becomes a grid selection when both gestures are enabled."
-            case "Top band": return "Pointing in the top \(percent(r.topBand)) of a landscape display selects the top half of a column."
-            case "Bottom band": return "Pointing in the bottom \(percent(r.bottomBand)) of a landscape display selects the bottom half of a column."
+            case "Top band": return r.topBand > 0 ? "Pointing in the top \(percent(r.topBand)) of a landscape display selects the top half of a column." : "The top zone is off. Pointing at the top selects the full column."
+            case "Bottom band": return r.bottomBand > 0 ? "Pointing in the bottom \(percent(r.bottomBand)) of a landscape display selects the bottom half of a column." : "The bottom zone is off. Pointing at the bottom selects the full column."
             case "Navigate the open ring with the keyboard": return s.ringKeyNavigation ? "With the Ring open, use the arrow keys to choose slots and Return to apply." : "The open Ring ignores navigation keys."
-            default: return "\(RingPane.directions[direction]) is assigned to \(name). Changing its layout updates that direction in the Ring."
+            default:
+                let facing = RingPane.directions.indices.contains(direction) ? RingPane.directions[direction] : "Right"
+                return "\(facing) is assigned to \(name). Changing its layout updates that direction in the Ring."
             }
         case .preview:
             switch anchor {
@@ -45,12 +56,19 @@ enum VisualSettingEffect {
                 }
             case "Fill opacity": return "The destination fill is \(percent(p.opacity)) opaque. The outline and label are drawn separately."
             case "Border width": return p.borderWidth == 0 ? "The destination frame has no border." : "The destination frame has a \(points(p.borderWidth)) border."
-            case "Corner radius", "Match the window's corner radius": return p.useWindowCornerRadius ? "The preview follows the standard window corner radius." : "The preview uses a corner radius of \(points(p.cornerRadius))."
+            case "Corner radius":
+                return p.useWindowCornerRadius ? "The saved \(points(p.cornerRadius)) radius applies when window corner matching is off."
+                    : "The preview uses a corner radius of \(points(p.cornerRadius))."
+            case "Match the window's corner radius":
+                return p.useWindowCornerRadius ? "The preview uses a standard 10 pt window corner radius."
+                    : "The preview uses a custom corner radius of \(points(p.cornerRadius))."
             case "Show a label on the preview", "Size in points", "Slot name", "Position":
                 let parts = [p.labelShowsSize ? "size in points" : nil, p.labelShowsSlot ? "layout name" : nil].compactMap { $0 }
-                guard p.showLabel && !parts.isEmpty else { return "The destination label is hidden. Enable the label and at least one of its two parts to show it." }
+                guard p.showLabel && !parts.isEmpty else { return "Enable the destination label and at least one of its two parts to show it." }
                 return "The label shows the \(parts.joined(separator: " and ")) at the \(p.labelPosition == .bottom ? "bottom" : "centre") of the destination."
-            case "Dim the windows the preview covers", "Dim strength": return p.showNeighbours ? "A window covered by the destination dims by \(percent(p.dimStrength))." : "Covered windows retain their usual brightness."
+            case "Dim strength": return "A covered window dims by \(percent(p.dimStrength)) when dimming is enabled."
+            case "Dim the windows the preview covers":
+                return p.showNeighbours ? "A window covered by the destination dims by \(percent(p.dimStrength))." : "Covered windows retain their usual brightness."
             default: return p.showCurrentOutline ? "A dashed outline marks the window’s starting frame while the filled rectangle marks its destination." : "Only the destination is outlined. The moving window’s starting frame has no dashed outline."
             }
         default:

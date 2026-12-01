@@ -373,7 +373,7 @@ Enable, record and edit global hotkeys. See [Hotkeys](#4-hotkeys).
 
 ### Cycles
 
-Build and edit named sequences of window layouts. See [Cycles](#5-cycles).
+Press the sample shortcut in Live Preview to step through the selected cycle and return to its first layout. To use it with a real window, assign its command in Shortcuts. See [Cycles](#5-cycles).
 
 ### Displays
 
@@ -385,7 +385,9 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 **Include covered windows when tiling** lets Tile All Windows and Tile Evenly include resizable windows hidden behind other windows on that display and Space.
 
-Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display. See [Learned splits](#7-learned-splits).
+Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display.
+
+**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
 ### Excluded Apps
 

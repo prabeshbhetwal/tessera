@@ -4,6 +4,7 @@ import TesseraCore
 /// Ordered list of targets per named cycle (spec §6). Steps reorder with ⌘↑ / ⌘↓.
 struct CyclesEditor: View {
     @Binding var cycles: [Cycle]
+    var showPreview: () -> Void = {}
     @Environment(\.settingsInspector) private var inspector
     @FocusState private var focusedStep: StepID?
     @State private var removingCycle: Int?
@@ -50,14 +51,23 @@ struct CyclesEditor: View {
                         }
                     }
             } header: {
-                Text("Cycle “\(cycles[c].name)”")
-            }
-            .onHover { over in
-                if over, cycles.indices.contains(c) {
-                    inspector?.cycleName = cycles[c].name
-                    inspector?.inspectedEntry = nil
+                HStack {
+                    Text("Cycle “\(cycles[c].name)”")
+                    Spacer()
+                    if inspector != nil {
+                        Button("Show in preview") {
+                            inspectCycle(at: c)
+                            showPreview()
+                        }
+                            .buttonStyle(.link)
+                            .accessibilityLabel("Show \(cycles[c].name) in live preview")
+                    }
                 }
             }
+            .onHover { over in if over { inspectCycle(at: c) } }
+        }
+        .onChange(of: focusedStep) { _, focused in
+            if let focused { inspectCycle(at: focused.cycle) }
         }
         Section {
             HStack {
@@ -103,6 +113,12 @@ struct CyclesEditor: View {
             move(cycle: c, step: s, by: press.key == .upArrow ? -1 : 1)
             return .handled
         }
+    }
+
+    private func inspectCycle(at index: Int) {
+        guard cycles.indices.contains(index), inspector?.pane == .cycles else { return }
+        if inspector?.cycleName != cycles[index].name { inspector?.cycleName = cycles[index].name }
+        if inspector?.inspectedEntry != nil { inspector?.inspectedEntry = nil }
     }
 
     // Index-checked bindings: a row can be re-evaluated once more after its cycle or step is removed.

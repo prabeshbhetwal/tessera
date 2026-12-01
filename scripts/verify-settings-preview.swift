@@ -197,6 +197,7 @@ struct VerifySettingsPreview {
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)
         try captureFullWindowExamples(in: output)
+        try verifyVisualExamples(in: output)
         print("Rendered Settings to \(output.path)")
     }
 }

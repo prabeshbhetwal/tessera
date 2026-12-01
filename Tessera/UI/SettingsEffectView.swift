@@ -17,9 +17,7 @@ struct SettingsEffectView: View {
         let settings = model.settings
         switch pane {
         case .cycles:
-            SettingsCyclesEffect(
-                settings: settings, anchor: anchor, selectedName: navigation?.cycleName, displays: displays
-            )
+            CyclesDemo(settings: settings, selectedName: navigation?.cycleName, displays: displays)
         case .displays:
             SettingsDisplaysEffect(settings: settings, anchor: anchor, selectedKey: navigation?.displayKey, displays: displays)
         case .splits:
