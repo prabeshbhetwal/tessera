@@ -4,6 +4,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.39</title>
+            <pubDate>Thu, 03 Dec 2026 14:37:25 +0000</pubDate>
+            <sparkle:version>20261203.143103</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.39</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- Choose a group tiling layout for each display in Settings. Set minimum tile sizes, maximum rows and columns, and the full-height side for three-window stacks.
+- Live Preview shows the selected display’s layout and how many of 2–9 sample windows fit.
+- Tile windows side by side or in a fitting grid, including 2×2 and 3×3 layouts. Saved splits and reserved slots take priority. If a new group exceeds capacity, the current tiles stay in place.
+- Tessera verifies that apps fit their tiles and rolls back a group placement it can’t complete. A stationary Ring tap can tile the display when no eligible window is in front, if tap-to-tile is enabled.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.39/Tessera-0.2.0-beta.39.zip" length="4843906" type="application/octet-stream" sparkle:edSignature="Jio/LWdp54f4TrlpXpViRNm5MvzKjUhxjTVYPMRpEO+RQUeJr9DCdgPbAx9pbPx6G41jMdPacIUcksVqKUFhBQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.38</title>
             <pubDate>Tue, 01 Dec 2026 02:24:06 +0000</pubDate>
             <sparkle:version>20261201.021726</sparkle:version>
@@ -566,6 +579,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Nn0Il58NdOJcraqG9Yvrp28+6tWgQen8M6uBuBbyfrh+zyJVGnb0CABLtbabqrQjgBTXn/wa8oNK/1AwUFaxCA==
-length: 53414
+edSignature: oz42q/21wIVyDes6pBnYtc7qjK4yEPtYnMxyKgG3mrijiZjT3wheE7WqtbOxC+uX9zuaWSOinN6IwtouUJe+Cg==
+length: 54859
 -->
