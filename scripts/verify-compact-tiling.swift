@@ -32,9 +32,11 @@ enum VerifyCompactTiling {
             id: DisplayID(vendor: 1, model: 2, serial: 3, uuid: nil), visibleFrame: bounds,
             range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
             profile: DisplayProfile(columns: 2, gap: 20, padding: 10))
-        let before = (0..<count).map { index in
-            CGRect(x: CGFloat(40 + (index % 3) * 285), y: CGFloat(50 + (index / 3) * 205),
-                   width: index == 0 && constraint == .minimumWidth ? 1300 : 1000, height: 560)
+        let before: [CGRect] = (0..<count).map { index in
+            let x = CGFloat(40 + (index % 3) * 285)
+            let y = CGFloat(50 + (index / 3) * 205)
+            let width: CGFloat = index == 0 && constraint == .minimumWidth ? 1300 : 1000
+            return CGRect(x: x, y: y, width: width, height: 560)
         }
         guard let plan = GroupTiling.plan(for: before, display: display), plan.isGrid == (count > 2 && constraint != .largerButFits)
         else { throw Failure.noPlan }
@@ -90,7 +92,7 @@ enum VerifyCompactTiling {
             return
         }
         guard let published = placed.published, let marker = result.undoMarker,
-              result.landed == published.map(Optional.some) else { throw Failure.placement }
+              result.landed == published.map({ Optional<CGRect>.some($0) }) else { throw Failure.placement }
         if constraint == .largerButFits {
             guard placed.constrained, published[0].width == 710,
                   GroupTiling.preservesMinimumTileSize(published, on: display, tolerance: 0),
