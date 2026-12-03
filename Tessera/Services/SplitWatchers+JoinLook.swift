@@ -74,8 +74,7 @@ extension SplitWatchers {
             let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
             let learned = settings.learnedFrames(for: ordered, display: display)
             let compact = learned == nil ? CompactTiling.frames(for: ordered.map(\.frame), display: display) : nil
-            // Only raise the join limit when there is an actual compact plan for this cohort.
-            let capacity = compact == nil ? display.range.maxCols : CompactTiling.capacity(on: display)
+            let capacity = CompactTiling.capacity(on: display)
             let facts = JoinFacts(
                 scope: settings.splitNewWindowScope, startsGroups: request.startsGroups, watched: members.count,
                 present: present.count, found: found.count, joined: joined.count,
@@ -87,7 +86,10 @@ extension SplitWatchers {
             // A first sighting on a display with no group waits a moment: a splash or sign-in window is gone by then.
             case .tile where members.isEmpty && request.settles: held += joined.map(\.window)
             case .tile:
-                let goals = learned ?? compact ?? GridGeometry.tiles(ordered.count, display: display)
+                // Keep a compact group intact when another app takes it beyond the available cells.
+                // A learned split or a window returning to its reserved slot can still make room.
+                let fits = capacity <= display.range.maxCols || ordered.count <= capacity
+                let goals = learned ?? compact ?? (fits ? GridGeometry.tiles(ordered.count, display: display) : nil)
                 if await tileIn(ordered, goals: goals, joined: joined, display: display, usedSplit: learned != nil,
                                 restored: request.restored, settings: settings, compact: compact != nil) {
                     done = true
@@ -109,7 +111,7 @@ extension SplitWatchers {
         return members.map { windows[$0] }
     }
 
-    private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals proposedGoals: [CGRect],
+    private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals proposedGoals: [CGRect]?,
                         joined: [(window: WindowRef, frame: CGRect)], display: DisplayContext, usedSplit: Bool,
                         restored: Bool, settings: TesseraSettings, compact: Bool) async -> Bool {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
@@ -122,8 +124,14 @@ extension SplitWatchers {
         let reopened = record?.reopenedReservations(for: joined, into: ticket.topology) ?? []
         let usedSplit = usedSplit && reopened.isEmpty
         let stackedLayout = compact && reopened.isEmpty
-        let goals = reopened.isEmpty ? proposedGoals : ordered.map { entry in
-            reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
+        let goals: [CGRect]
+        if reopened.isEmpty {
+            guard let proposedGoals else { return false }
+            goals = proposedGoals
+        } else {
+            goals = ordered.map { entry in
+                reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
+            }
         }
         let opening = ordered.map(\.window) + reopened.map(\.previous)
         let reserved = record.map { value in
