@@ -3,7 +3,10 @@ import os
 import TesseraCore
 
 enum VerifyCompactTiling {
-    private enum Failure: Error { case noPlan, placement, undo, rollback }
+    private enum Failure: Error {
+        case noPlan, undo, rollback
+        case placement(count: Int, reason: String)
+    }
     private enum Constraint: Equatable, Sendable { case shifted, minimumWidth, largerButFits }
 
     private struct State: Sendable {
@@ -13,8 +16,10 @@ enum VerifyCompactTiling {
     }
 
     static func run() async throws {
-        for count in [3, 4, 6, 9] { try await verify(count: count) }
-        print("PASS: Groups of three, four, six and nine land in their planned grid with one Undo each")
+        for count in [3, 4, 6, 9] {
+            try await verify(count: count)
+            print("PASS: \(count)-window group lands in its planned grid with one Undo")
+        }
 
         try await verify(count: 4, constraint: .shifted)
         print("PASS: An app that lands outside its quarter rolls back the complete group before publication")
@@ -92,14 +97,21 @@ enum VerifyCompactTiling {
             return
         }
         guard let published = placed.published, let marker = result.undoMarker,
-              result.landed == published.map({ Optional<CGRect>.some($0) }) else { throw Failure.placement }
+              result.landed == published.map({ Optional<CGRect>.some($0) }) else {
+            throw Failure.placement(count: count, reason: "No verified publication or Undo marker: \(result)")
+        }
         if constraint == .largerButFits {
             guard placed.constrained, published[0].width == 710,
                   GroupTiling.preservesMinimumTileSize(published, on: display, tolerance: 0),
                   WindowService.unfittedIndices(goals: goals, landed: result.landed).isEmpty
-            else { throw Failure.placement }
+            else { throw Failure.placement(count: count, reason: "The constrained line did not fit: \(published)") }
         } else {
-            guard published == goals, placed.frames == axGoals else { throw Failure.placement }
+            // The same edge tolerance the production transaction uses, including AX coordinate round-trips.
+            let exact = WindowService.unfittedIndices(goals: goals, landed: result.landed, exact: true).isEmpty
+            let verifiedWrites = zip(placed.frames, axGoals).allSatisfy { WindowService.near($0, $1) }
+            guard exact, verifiedWrites else {
+                throw Failure.placement(count: count, reason: "Actual \(published), planned \(goals)")
+            }
         }
         guard await service.undoLast(expectedMarker: marker).restored, state.withLock({ $0.frames }) == axBefore,
               case .nothing = await service.undoLast() else { throw Failure.undo }
