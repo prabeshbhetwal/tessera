@@ -240,6 +240,11 @@ import Testing
     @Test func tryItBodyFollowsOrientation() {
         var portrait = Self.event(.tiled(usedSplit: true), apps: ["Dia", "Claude"], fractions: [0.5, 0.5])
         portrait.portrait = true
-        #expect(CoachScript.steps(for: portrait)[1].body == "Make Dia shorter. Claude will move with it.")
+        portrait.usable = CGRect(x: 0, y: 0, width: 1000, height: 2000)
+        portrait.frames = [
+            CGRect(x: 0, y: 1000, width: 1000, height: 1000),
+            CGRect(x: 0, y: 0, width: 1000, height: 1000),
+        ]
+        #expect(CoachScript.steps(for: portrait).dropFirst().first?.body == "Make Dia shorter. Claude will move with it.")
     }
 }
