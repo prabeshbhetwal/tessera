@@ -18,11 +18,11 @@ public enum HelpEventKind: Equatable, Sendable {
     case tiledEvenly(hasSplit: Bool)
     case tilePartial(moved: Int, total: Int, stuck: [String])
     case neighboursFollowed(changed: String, followers: [String])
-    /// `closed` left a side-by-side group (closed, or `minimised`); `filled` grew into its space, or the apps left went
+    /// `closed` left a tiled group (closed, or `minimised`); `filled` grew into its space, or the apps left went
     /// back to their learned split (`usedSplit`).
     case gapFilled(closed: [String], filled: [String], usedSplit: Bool, minimised: Bool = false)
-    /// `joined` opened (or was `restored` after a minimise) beside a side-by-side group, and the group was tiled again
-    /// with it: in the learned split for the apps now there (`usedSplit`), otherwise in equal shares.
+    /// `joined` opened (or was `restored` after a minimise) alongside a tiled group, and the group was tiled again
+    /// with it: in the learned split for the apps now there (`usedSplit`), otherwise in the default layout.
     case windowJoined(joined: [String], usedSplit: Bool, restored: Bool = false)
     case splitLearned
     case splitNotLearned(reason: String)
@@ -42,6 +42,19 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         public init(pid: Int32, windowID: UInt32) {
             self.pid = pid
             self.windowID = windowID
+        }
+    }
+
+    /// The grid used for a group placement, including the full-height tile in a three-window split.
+    public struct GroupGrid: Equatable, Sendable {
+        public let columns: Int
+        public let rows: Int
+        public let usesFullHeightSide: Bool
+
+        public init(columns: Int, rows: Int, usesFullHeightSide: Bool) {
+            self.columns = columns
+            self.rows = rows
+            self.usesFullHeightSide = usesFullHeightSide
         }
     }
 
@@ -67,6 +80,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
     public var previousSplit: LearnedSplit?
     /// The window undo history's marker right after the event's moves; the coach's Undo runs only while it still holds.
     public var undoMarker: Int?
+    /// The grid that was applied. Learned splits and single-line placements leave this nil.
+    public var groupGrid: GroupGrid?
     /// Session-only identity for actions that must still refer to these exact windows.
     public var windows: Set<WindowIdentity>?
 
@@ -85,6 +100,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         split: LearnedSplit?,
         previousSplit: LearnedSplit?,
         undoMarker: Int? = nil,
+        groupGrid: GroupGrid? = nil,
         windows: Set<WindowIdentity>? = nil
     ) {
         self.id = id
@@ -101,6 +117,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         self.split = split
         self.previousSplit = previousSplit
         self.undoMarker = undoMarker
+        self.groupGrid = groupGrid
         self.windows = windows
     }
 

@@ -6,11 +6,12 @@ public struct SplitLinePlacement {
     private let goals: [CGRect]
     private let vertical: Bool
     private let order: [Int]
+    private let configuredMinimum: CGFloat?
     private var minimum: [CGFloat]
     private var maximum: [CGFloat]
     private static let tolerance: CGFloat = 2
 
-    public init?(goals: [CGRect]) {
+    public init?(goals: [CGRect], minimumSize: CGSize? = nil) {
         guard goals.count > 1, goals.allSatisfy({ rect in
             !rect.isEmpty && !rect.isInfinite && [rect.minX, rect.maxX, rect.minY, rect.maxY].allSatisfy(\.isFinite)
         }) else { return nil }
@@ -22,10 +23,13 @@ public struct SplitLinePlacement {
                 && abs($0.upperBound - cross[0].upperBound) <= Self.tolerance }),
                   zip(order, order.dropFirst()).allSatisfy({ line[$0].upperBound - line[$1].lowerBound <= 0.0001 }) else { continue }
 
+            let floor = minimumSize.map { vertical ? $0.height : $0.width }
+            if let floor, !floor.isFinite || floor <= 0 { return nil }
             self.goals = goals
             self.vertical = vertical
             self.order = order
-            minimum = goals.map { min(SplitReflow.minimumSide, vertical ? $0.height : $0.width) }
+            configuredMinimum = floor
+            minimum = goals.map { floor ?? min(SplitReflow.minimumSide, vertical ? $0.height : $0.width) }
             maximum = Array(repeating: .infinity, count: goals.count)
             return
         }
@@ -42,9 +46,15 @@ public struct SplitLinePlacement {
             let actual = length(landed[index]), target = length(requested[index])
             if actual > target + Self.tolerance { minimum[index] = max(minimum[index], actual) }
             if actual < target - Self.tolerance {
-                maximum[index] = min(maximum[index], actual)
-                // A fixed-size utility may legitimately be narrower than the ordinary follower limit.
-                minimum[index] = min(minimum[index], actual)
+                if let configuredMinimum {
+                    // An app may round a request for the configured minimum down by a point or two.
+                    let accepted = actual >= configuredMinimum - Self.tolerance ? max(actual, configuredMinimum) : actual
+                    maximum[index] = min(maximum[index], accepted)
+                } else {
+                    maximum[index] = min(maximum[index], actual)
+                    // A saved line can still accommodate a window narrower than the ordinary follower limit.
+                    minimum[index] = min(minimum[index], actual)
+                }
             }
             guard minimum[index] <= maximum[index] else { return nil }
         }

@@ -18,6 +18,7 @@ func verifyVisualExamples(in output: URL) throws {
     gap.model.settings.sizing.minRowHeight = 1200
     let portraitAfter = try gap.capture("display-portrait-rows-after", in: output)
     try changedArtwork(portraitBefore, portraitAfter, topic: "Portrait row-height example on a landscape display")
+    try verifyGroupTilingPreview(in: output)
 
     let feedback = SettingsFixture(.feedback, appearance: .aqua)
     defer { feedback.window.close() }
@@ -58,6 +59,59 @@ func verifyVisualExamples(in output: URL) throws {
     try changedArtwork(fixed, follows, topic: "Split gap policy when the current order is kept")
     try verifyCycleTeaching(in: output)
     try verifyConditionalArtwork(in: output)
+}
+
+@MainActor
+private func verifyGroupTilingPreview(in output: URL) throws {
+    let screen = CGRect(x: 0, y: 0, width: 2_400, height: 1_200)
+    let range = SizingRule.range(for: screen.size, constants: .default)
+    let profile = DisplayProfile.auto(range: range, gap: 40, padding: 20)
+    let display = DisplayContext(id: DisplayID(vendor: 1, model: 2, serial: 1, uuid: nil), visibleFrame: screen,
+                                 range: range, profile: profile)
+    var settings = TesseraSettings.defaults
+    settings.defaultGap = profile.gap
+    settings.defaultPadding = profile.padding
+    let fixture = SettingsFixture(.displays, appearance: .aqua, initialSettings: settings, displays: [display])
+    defer { fixture.window.close() }
+
+    fixture.navigation.inspect("Group tiling layout", in: "displays")
+    let row = try fixture.capture("display-group-tiling-automatic", in: output)
+    let rowSample = DisplayGroupTilingSample(display: display, windowCount: 3)
+    try require(rowSample.plan?.columns == 3 && rowSample.plan?.rows == 1,
+                "Automatic group preview did not use a row on a display that fits three columns")
+
+    var changed = profile
+    changed.groupLayout = GroupLayoutSettings(preference: .preferGrid)
+    let key = display.id.storageKey
+    fixture.model.settings.displayOverrides[key] = changed
+    let grid = try fixture.capture("display-group-tiling-prefer-grid", in: output)
+    try require(fixture.navigation.inspectedEntry?.id == "displays/Group tiling layout"
+                && fixture.navigation.displayKey == key, "A group layout edit did not select its display and preview")
+    try changedArtwork(row, grid, topic: "Group tiling preference")
+
+    let gridDisplay = DisplayContext(id: display.id, visibleFrame: screen, range: range, profile: changed)
+    let fallback = DisplayGroupTilingSample(display: gridDisplay, windowCount: 9)
+    try require(fallback.plan?.frames.count == fallback.capacity && fallback.overflow == 9 - fallback.capacity
+                && fallback.overflow > 0, "Group tiling sample did not show the maximum feasible group")
+
+    fixture.navigation.groupTilingPreviewCount = 9
+    fixture.model.settings.displayOverrides[key]?.groupLayout?.maximumColumns = 2
+    _ = try fixture.capture("display-group-tiling-overflow", in: output)
+    try require(fixture.navigation.inspectedEntry?.id == "displays/Maximum tiling columns"
+                && fixture.navigation.groupTilingPreviewCount == 9,
+                "An advanced control lost the existing group sample size or opened the wrong preview")
+
+    let compact = SettingsFixture(.displays, size: CGSize(width: 550, height: 540),
+                                  initialSettings: fixture.model.settings, displays: [display])
+    defer { compact.window.close() }
+    if let entry = SettingsCatalog.entries.first(where: { $0.id == "displays/Maximum tiling columns" }) {
+        compact.navigation.groupTilingPreviewCount = 9
+        compact.navigation.reveal(entry)
+        _ = try compact.capture("display-group-tiling-overflow-compact-dark", in: output)
+    } else {
+        throw FixtureFailure(detail: "Advanced group tiling limit is missing from Settings search")
+    }
+    print("PASS Group tiling preview used the current display, capacity, preference and advanced limits")
 }
 
 @MainActor

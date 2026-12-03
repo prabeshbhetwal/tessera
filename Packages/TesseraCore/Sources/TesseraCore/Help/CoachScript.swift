@@ -55,12 +55,24 @@ public enum CoachScript {
         let followers = CoachCopy.list(Array(apps.dropFirst()))
         switch event.kind {
         case .tiled(let usedSplit):
+            if let grid = event.groupGrid, !usedSplit {
+                return [CoachStep(
+                    title: "Tiled in a grid",
+                    body: "Tessera used \(arrangement(grid)) to fit \(n) windows on \(event.displayName).",
+                    actions: [.done])]
+            }
+            // The resize tour's spotlight needs the first two windows to face across the tiling axis.
+            let tolerance = SplitLearner.overlapTolerance
+            let singleLine = zip(event.frames, event.frames.dropFirst()).allSatisfy { first, next in
+                event.portrait ? next.maxY <= first.minY + tolerance : next.minX >= first.maxX - tolerance
+            }
             let first: CoachStep
             if usedSplit, let split = event.split {
-                let shares = CoachCopy.shares(apps: apps, frames: event.frames, usable: event.usable, portrait: event.portrait)
+                let sizes = singleLine ? ": " + CoachCopy.shares(apps: apps, frames: event.frames, usable: event.usable,
+                                                              portrait: event.portrait) : ""
                 first = CoachStep(
                     title: "Tiled with your split",
-                    body: "You taught Tessera this split for \(CoachCopy.list(apps)) on \(CoachCopy.day(split.updated)): \(shares). Without it, each would get \(CoachCopy.equalShare(n)).",
+                    body: "You taught Tessera this split for \(CoachCopy.list(apps)) on \(CoachCopy.day(split.updated))\(sizes). Tile Evenly keeps it saved.",
                     actions: [.next, .tileEvenly, .done])
             } else {
                 first = CoachStep(
@@ -73,7 +85,7 @@ public enum CoachScript {
                 only.actions = [.done]
                 return [only]
             }
-            guard dragTour else {
+            guard dragTour, singleLine else {
                 var only = first
                 only.actions.removeAll { $0 == .next }
                 return [only]
@@ -91,16 +103,18 @@ public enum CoachScript {
                     actions: [.done, .undoSplitChange]),
             ]
         case .tiledEvenly(let hasSplit):
-            if hasSplit {
-                return [CoachStep(
-                    title: "Tiled evenly",
-                    body: "Each window got \(CoachCopy.equalShare(n)). Your split for these apps is kept for the next Tile All Windows. Adjustments now aren’t saved.",
-                    actions: [.done])]
+            let layout = if let grid = event.groupGrid, grid.columns == 2, grid.rows == 2 {
+                n == 3 ? "Each window got a quarter, leaving one quarter empty."
+                    : "Each window got a quarter in a 2 × 2 grid."
+            } else if let grid = event.groupGrid {
+                "Each window got an equal tile in \(arrangement(grid))."
+            } else {
+                "Each window got \(CoachCopy.equalShare(n))."
             }
-            return [CoachStep(
-                title: "Tiled evenly",
-                body: "Each window got \(CoachCopy.equalShare(n)). Tile Evenly doesn’t save what you change afterwards.",
-                actions: [.done])]
+            let learning = hasSplit
+                ? "Your split for these apps is kept for the next Tile All Windows. Adjustments now aren’t saved."
+                : "Tile Evenly doesn’t save what you change afterwards."
+            return [CoachStep(title: "Tiled evenly", body: "\(layout) \(learning)", actions: [.done])]
         case .tilePartial(let moved, let total, let stuck):
             let who = stuck.isEmpty ? "Some windows" : CoachCopy.list(stuck)
             return [CoachStep(
@@ -129,9 +143,15 @@ public enum CoachScript {
         case .windowJoined(let joined, let usedSplit, let restored):
             let opened = CoachCopy.list(joined)
             let came = opened + (restored ? " came back" : " opened")
-            let body = usedSplit
-                ? "\(came), so \(CoachCopy.list(apps)) went back to your split for these apps."
-                : "\(came), so each window got \(CoachCopy.equalShare(n)). Adjust them by hand and Tessera remembers it for these apps."
+            let body = if usedSplit {
+                "\(came), so \(CoachCopy.list(apps)) went back to your split for these apps."
+            } else if let grid = event.groupGrid {
+                "\(came), so Tessera made room using \(arrangement(grid)). Tessera can remember your adjustments to this arrangement."
+            } else if restored {
+                "\(came), so Tessera made room in the tiled group."
+            } else {
+                "\(came), so each window got \(CoachCopy.equalShare(n)). Adjust them by hand and Tessera remembers it for these apps."
+            }
             return [CoachStep(
                 title: "Made room for \(opened)", body: body + " You can turn this off in Settings › Splits.",
                 actions: [.done, .undoMove, .openSplitsSettings])]
@@ -143,18 +163,22 @@ public enum CoachScript {
         case .splitNotLearned(let reason):
             return [CoachStep(
                 title: "Not saved as a split",
-                body: "\(reason). Tile All Windows (⌃⌥T by default) lines the windows up.",
+                body: "\(reason). Tile All Windows (⌃⌥T by default) chooses a layout that fits these windows.",
                 actions: [.tileAll, .done])]
         case .splitForgotten:
             return [forgotten(event)]
         }
     }
 
+    private static func arrangement(_ grid: HelpEvent.GroupGrid) -> String {
+        grid.usesFullHeightSide ? "one full-height half and two quarters" : "a \(grid.columns) × \(grid.rows) grid"
+    }
+
     /// After Forget This Split.
     public static func forgotten(_ event: HelpEvent) -> CoachStep {
         CoachStep(
             title: "Split forgotten",
-            body: "Tessera forgot its split for \(CoachCopy.list(event.apps)) on \(event.displayName). The next Tile All Windows (⌃⌥T by default) gives each window an equal share.",
+            body: "Tessera forgot its split for \(CoachCopy.list(event.apps)) on \(event.displayName). The next Tile All Windows (⌃⌥T by default) chooses a layout for them again.",
             actions: [.undoSplitChange, .done])
     }
 }

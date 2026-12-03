@@ -40,6 +40,20 @@ extension DisplayProfile {
         DisplayProfile(columns: range.defaultCols, gap: gap, padding: padding, isUserOverride: false)
     }
 
+    /// A group-only override keeps the Ring grid and spacing automatic. Older saved geometry profiles
+    /// retained their values even when the compatibility flag was false.
+    public static func resolved(stored: DisplayProfile?, range: ColumnRange, gap: Double, padding: Double) -> DisplayProfile {
+        var automatic = auto(range: range, gap: gap, padding: padding)
+        guard let stored else { return automatic }
+        if let group = stored.groupLayout, !stored.isUserOverride {
+            automatic.groupLayout = group
+            return automatic
+        }
+        var geometry = stored.clamped(to: range)
+        geometry.isUserOverride = true
+        return geometry
+    }
+
     /// Returns a copy with `columns` forced into `range` (never below 1, so no zero-width columns).
     public func clamped(to range: ColumnRange) -> DisplayProfile {
         var p = self

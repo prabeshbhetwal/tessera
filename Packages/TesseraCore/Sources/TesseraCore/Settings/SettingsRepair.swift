@@ -102,6 +102,16 @@ extension SettingsValidation {
             clamp(&p.columns, 1...maxColumns, "Display \(key)’s columns")
             clamp(&p.gap, 0...maxSpacing, d.defaultGap, "Display \(key)’s gap")
             clamp(&p.padding, 0...maxSpacing, d.defaultPadding, "Display \(key)’s padding")
+            if var group = p.groupLayout {
+                let defaults = GroupLayoutSettings.defaults
+                clamp(&group.minimumTileWidth, GroupLayoutSettings.tileWidthRange, defaults.minimumTileWidth,
+                      "Display \(key)’s minimum tile width")
+                clamp(&group.minimumTileHeight, GroupLayoutSettings.tileHeightRange, defaults.minimumTileHeight,
+                      "Display \(key)’s minimum tile height")
+                clamp(&group.maximumColumns, GroupLayoutSettings.columnsRange, "Display \(key)’s maximum group columns")
+                clamp(&group.maximumRows, GroupLayoutSettings.rowsRange, "Display \(key)’s maximum group rows")
+                p.groupLayout = group
+            }
             s.displayOverrides[key] = p
         }
 

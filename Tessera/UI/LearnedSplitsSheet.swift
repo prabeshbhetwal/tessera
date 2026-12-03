@@ -67,13 +67,13 @@ struct LearnedSplitsSheet: View {
                             isPresented: $confirmingForgetAll, titleVisibility: .visible) {
             Button("Forget All", role: .destructive) { forget(splits.map(\.key)) }
         } message: {
-            Text("Tessera uses equal shares for these apps until it learns them again.")
+            Text("Tessera chooses a layout for these apps the next time it tiles them.")
         }
         .confirmationDialog("Forget \(Self.count(selection.count))?",
                             isPresented: $confirmingForgetSelected, titleVisibility: .visible) {
             Button("Forget", role: .destructive, action: forgetSelection)
         } message: {
-            Text("Tessera uses equal shares for these apps until it learns them again.")
+            Text("Tessera chooses a layout for these apps the next time it tiles them.")
         }
     }
 

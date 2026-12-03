@@ -56,16 +56,16 @@ struct SettingsSplitsEffect: View {
         case "When a window closes but its app keeps running":
             SettingsEffect(summary: closingSummary(retile: fills && settings.splitOnCloseKeepsRunning == .retile, action: "close"))
         case "Make room when a window opens":
-            SettingsEffect(summary: opens ? "C can join an existing split. Tessera uses a saved layout for these apps when one exists, or equal shares."
+            SettingsEffect(summary: opens ? "C can join the tiled group. Tessera uses a saved split first. The example shows the default on a display that fits three columns."
                 : learning ? "C stays where its app opened it." : "Turn on learning to let new windows join automatically.")
         case "Make room on":
             SettingsEffect(summary: opens ? "Compare three scenarios for an eligible new app."
                 : openingPrerequisite,
                 facts: [.init(opens ? "Scope" : "Saved scope", scope)])
         case "Wait before tiling a new app":
-            SettingsEffect(summary: opens ? "On a tiled display, an app that closes during the wait leaves the group alone. A saved layout skips this delay."
+            SettingsEffect(summary: opens ? "An app that closes during the wait leaves the group alone. A saved split skips the extra wait."
                 : openingPrerequisite,
-                facts: [.init(opens ? "Equal-share wait" : "Saved wait", wait)])
+                facts: [.init(opens ? "Default layout wait" : "Saved wait", wait)])
         case "Restore last order":
             SettingsEffect(summary: settings.splitRestoresOrder ? "A and B return to their saved slots, including the gap."
                 : "Saved rows and portrait columns keep the current order and each app’s saved size. Other layouts return to their saved slots.")
@@ -76,7 +76,7 @@ struct SettingsSplitsEffect: View {
                 : "Tessera remembers arrangements separately for each display.",
                 facts: [.init("Saved layouts", savedCount)])
         case "Forget All…":
-            SettingsEffect(summary: "After confirmation, Tessera forgets every learned layout. Tile All Windows uses equal shares again.",
+            SettingsEffect(summary: "After confirmation, Tessera forgets every learned layout. Tile All Windows chooses a layout the next time it runs.",
                 facts: [.init("Saved layouts", savedCount)])
         case "Restore Defaults":
             SettingsEffect(summary: "Restores Tessera's split behaviour and keeps your learned layouts.",

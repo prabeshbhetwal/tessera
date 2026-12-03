@@ -84,12 +84,16 @@ public struct DisplayProfile: Codable, Equatable, Sendable {
     public var gap: Double
     public var padding: Double
     public var isUserOverride: Bool
+    /// Absent when the display uses the default group layout options.
+    public var groupLayout: GroupLayoutSettings?
 
-    public init(columns: Int, gap: Double = 8, padding: Double = 8, isUserOverride: Bool = false) {
+    public init(columns: Int, gap: Double = 8, padding: Double = 8, isUserOverride: Bool = false,
+                groupLayout: GroupLayoutSettings? = nil) {
         self.columns = columns
         self.gap = gap
         self.padding = padding
         self.isUserOverride = isUserOverride
+        self.groupLayout = groupLayout
     }
 }
 

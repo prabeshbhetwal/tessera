@@ -72,9 +72,8 @@ private struct DisplayRow: View {
     /// The override if one exists, otherwise what the automatic rule gives.
     /// Clamped like snapping does, so the pane never shows a column count the display can't use.
     private var profile: DisplayProfile {
-        (override ?? DisplayProfile(
-            columns: range.defaultCols, gap: model.settings.defaultGap, padding: model.settings.defaultPadding
-        )).clamped(to: range)
+        DisplayProfile.resolved(stored: override, range: range, gap: model.settings.defaultGap,
+                                padding: model.settings.defaultPadding)
     }
 
     static func screenName(of display: DisplayContext) -> String {
@@ -89,7 +88,7 @@ private struct DisplayRow: View {
                     id: display.id, visibleFrame: display.visibleFrame, range: range, profile: profile
                 ))
                 .frame(height: 96)
-                Text("\(Int(display.visibleFrame.width)) × \(Int(display.visibleFrame.height)) usable · \(profile.columns) \(range.isPortrait ? "rows" : "columns")\(override == nil ? " (automatic)" : "")")
+                Text("\(Int(display.visibleFrame.width)) × \(Int(display.visibleFrame.height)) usable · \(profile.columns) \(range.isPortrait ? "rows" : "columns")\(profile.isUserOverride ? "" : " (automatic)")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -104,6 +103,8 @@ private struct DisplayRow: View {
                 .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
                 .disabled(!canSaveProfile)
+            DisplayGroupLayoutControls(layout: groupLayoutBinding, portrait: range.isPortrait, tagged: tagged, inspect: inspect)
+                .disabled(!canSaveProfile)
         } header: {
             HStack {
                 Text(name)
@@ -117,7 +118,7 @@ private struct DisplayRow: View {
                     }
                         .controlSize(.small)
                         .accessibilityLabel("Use automatic settings for \(name)")
-                        .help("Go back to the automatic columns, gap and padding")
+                        .help("Restore automatic layout and spacing for this display")
                 }
             }
         } footer: {
@@ -131,13 +132,29 @@ private struct DisplayRow: View {
         .onHover { over in if over { inspector?.displayKey = key } }
     }
 
+    private var groupLayoutBinding: Binding<GroupLayoutSettings> {
+        Binding(
+            get: { profile.groupLayout ?? .defaults },
+            set: { layout in
+                guard canSaveProfile else { return }
+                var updated = profile
+                updated.groupLayout = layout == .defaults ? nil : layout
+                model.settings.displayOverrides[key] = updated.isUserOverride || updated.groupLayout != nil ? updated : nil
+            }
+        )
+    }
+
+    private func inspect(_ anchor: String) {
+        inspector?.displayKey = key
+        inspector?.inspect(anchor, in: "displays")
+    }
+
     private func binding<T>(_ field: WritableKeyPath<DisplayProfile, T>, anchor: String) -> Binding<T> {
         Binding(
             get: { profile[keyPath: field] },
             set: { newValue in
                 guard canSaveProfile else { return }
-                inspector?.displayKey = key
-                inspector?.inspect(anchor, in: "displays")
+                inspect(anchor)
                 var p = profile
                 p[keyPath: field] = newValue
                 p.isUserOverride = true

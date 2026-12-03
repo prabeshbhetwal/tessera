@@ -1,0 +1,212 @@
+import CoreGraphics
+import Testing
+@testable import TesseraCore
+
+@Suite struct GroupTilingTests {
+    private static let notebook = display(
+        CGRect(x: -1513, y: 90, width: 1513, height: 851),
+        profile: DisplayProfile(columns: 2, gap: 10, padding: 12), ringLimit: 2)
+
+    @Test func notebookKeepsTheStandardTwoHalves() throws {
+        let display = Self.notebook
+        let halves = [action(.rightHalf, on: display), action(.leftHalf, on: display)]
+        let plan = try #require(GroupTiling.plan(for: halves.map(rounded), display: display))
+        #expect(plan.frames == halves)
+        #expect(dimensions(plan) == [2, 1])
+        #expect(!plan.isGrid && !plan.usesFullHeightSide)
+    }
+
+    @Test func notebookKeepsEitherThreeWindowOrientationAfterRounding() throws {
+        let display = Self.notebook
+        let layouts: [[WindowAction]] = [[.bottomLeftQuarter, .rightHalf, .topLeftQuarter],
+                                         [.topRightQuarter, .bottomRightQuarter, .leftHalf]]
+        for actions in layouts {
+            let expected = actions.map { action($0, on: display) }
+            let plan = try #require(GroupTiling.plan(for: expected.map(rounded), display: display))
+            #expect(plan.frames == expected)
+            #expect(dimensions(plan) == [2, 2])
+            #expect(plan.isGrid && plan.usesFullHeightSide)
+        }
+    }
+
+    @Test func fixedFullHeightSideWinsOverTheCurrentLocation() throws {
+        let sides: [(GroupLayoutSide, WindowAction, WindowAction)] =
+            [(.left, .leftHalf, .rightHalf), (.right, .rightHalf, .leftHalf)]
+        for (side, half, incompatibleHalf) in sides {
+            let display = Self.display(
+                Self.notebook.visibleFrame,
+                profile: DisplayProfile(columns: 2, gap: 10, padding: 12, groupLayout: .init(fullHeightSide: side)))
+            let original = Array(repeating: action(incompatibleHalf, on: display), count: 3)
+            let plan = try #require(GroupTiling.plan(for: original, display: display))
+            #expect(plan.frames.contains(action(half, on: display)))
+            #expect(!plan.frames.contains(action(incompatibleHalf, on: display)))
+            #expect(plan.usesFullHeightSide)
+        }
+    }
+
+    @Test func notebookUsesThreeEqualCellsOrFourQuarters() throws {
+        let display = Self.notebook
+        let expected = [
+            CGRect(x: -751.5, y: 102, width: 739.5, height: 408.5),
+            CGRect(x: -1501, y: 520.5, width: 739.5, height: 408.5),
+            CGRect(x: -751.5, y: 520.5, width: 739.5, height: 408.5),
+            CGRect(x: -1501, y: 102, width: 739.5, height: 408.5),
+        ]
+        let three = Array(expected.prefix(3))
+        let even = try #require(GroupTiling.plan(for: three.map(rounded), display: display, evenly: true))
+        #expect(even.frames == three && even.isGrid && !even.usesFullHeightSide)
+        let four = try #require(GroupTiling.plan(for: expected.map(rounded), display: display))
+        #expect(four.frames == expected && four.isGrid && !four.usesFullHeightSide)
+        #expect(GroupTiling.capacity(on: display) == 4)
+        #expect(GroupTiling.plan(for: windows(5), display: display) == nil)
+    }
+
+    @Test func overlappingWindowsGetAStableStartingOrder() throws {
+        let display = Self.notebook
+        let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+        let centre = CGRect(x: usable.midX - 100, y: usable.midY - 100, width: 200, height: 200)
+        let four = try #require(GroupTiling.plan(for: Array(repeating: centre, count: 4), display: display))
+        let order: [WindowAction] = [.topLeftQuarter, .bottomLeftQuarter, .topRightQuarter, .bottomRightQuarter]
+        #expect(four.frames == order.map { action($0, on: display) })
+    }
+
+    @Test func aVacantQuarterCanGrowItsNeighbourIntoTheFullHalf() throws {
+        let display = Self.notebook
+        let four = try #require(GroupTiling.plan(for: windows(4), display: display))
+        let before = four.frames
+        let filled = SplitFill.frames(filling: before[0], frames: Array(before.dropFirst()), gap: display.profile.gap)
+        #expect(filled == [action(.leftHalf, on: display), before[2], before[3]])
+    }
+
+    @Test func sixAndNineCellDisplaysUseTheSmallestFittingGrid() throws {
+        let six = Self.display(CGRect(x: 0, y: 0, width: 2400, height: 1000), ringLimit: 2)
+        let nine = Self.display(CGRect(x: 10, y: 20, width: 2400, height: 1300), ringLimit: 1)
+        #expect(GroupTiling.capacity(on: six) == 6)
+        #expect(GroupTiling.capacity(on: nine) == 9)
+        for (display, count, expected) in [(six, 5, [3, 2]), (six, 6, [3, 2]),
+                                           (nine, 7, [3, 3]), (nine, 8, [3, 3]), (nine, 9, [3, 3])] {
+            let plan = try #require(GroupTiling.plan(for: windows(count), display: display))
+            #expect(dimensions(plan) == expected)
+            #expect(plan.frames.count == count)
+            #expect(plan.frames.indices.allSatisfy { index in
+                !plan.frames.dropFirst(index + 1).contains(plan.frames[index])
+            })
+            #expect(plan.frames.allSatisfy { $0.size == plan.frames[0].size })
+            let reversed = Array(plan.frames.reversed())
+            #expect(GroupTiling.plan(for: reversed.map(rounded), display: display)?.frames == reversed)
+        }
+        #expect(GroupTiling.plan(for: windows(7), display: six) == nil)
+        #expect(GroupTiling.plan(for: windows(10), display: nine) == nil)
+    }
+
+    @Test func wideDisplaysChooseRowsAndGridsIndependently() throws {
+        let frame = CGRect(x: 0, y: 0, width: 3840, height: 1080)
+        let automatic = Self.display(frame, profile: .init(columns: 2))
+        let preferred = Self.display(frame.offsetBy(dx: 3840, dy: 0),
+                                     profile: .init(columns: 7, groupLayout: .init(preference: .preferGrid)))
+        let strict = Self.display(frame, profile: .init(columns: 3, groupLayout: .init(preference: .sideBySide)))
+        let row = try #require(GroupTiling.plan(for: windows(4), display: automatic))
+        let grid = try #require(GroupTiling.plan(for: windows(4), display: preferred))
+        let pair = try #require(GroupTiling.plan(for: windows(2), display: preferred))
+        #expect(dimensions(row) == [4, 1])
+        #expect(dimensions(grid) == [2, 2])
+        #expect(dimensions(pair) == [2, 1])
+        #expect(GroupTiling.capacity(on: strict) == 5)
+        #expect(GroupTiling.plan(for: windows(6), display: strict) == nil)
+    }
+
+    @Test func layoutCountsSubtractPaddingAndGapsBeforeApplyingMinimums() throws {
+        let frame = CGRect(x: 0, y: 0, width: 1304, height: 824)
+        let exact = Self.display(frame)
+        let short = Self.display(CGRect(x: 0, y: 0, width: 1304, height: 823))
+        let narrow = Self.display(CGRect(x: 0, y: 0, width: 1303, height: 824))
+        let strict = Self.display(narrow.visibleFrame,
+                                  profile: .init(columns: 2, groupLayout: .init(preference: .sideBySide)))
+        let four = try #require(GroupTiling.plan(for: windows(4), display: exact))
+        #expect(four.frames.allSatisfy { $0.width == 640 && $0.height == 400 })
+        #expect(GroupTiling.capacity(on: short) == 2)
+        #expect(GroupTiling.plan(for: windows(3), display: short) == nil)
+        let vertical = [action(.bottomHalf, on: narrow), action(.topHalf, on: narrow)]
+        let alternate = try #require(GroupTiling.plan(for: vertical, display: narrow))
+        #expect(alternate.frames == vertical)
+        #expect(dimensions(alternate) == [1, 2] && !alternate.isGrid)
+        #expect(GroupTiling.capacity(on: narrow) == 2)
+        #expect(GroupTiling.capacity(on: strict) == 1)
+        #expect(GroupTiling.plan(for: windows(2), display: strict) == nil)
+    }
+
+    @Test func portraitUsesItsVerticalOrderBeforeTryingTwoDimensions() throws {
+        let display = Self.display(CGRect(x: 0, y: 0, width: 1400, height: 2000), ringLimit: 1)
+        let margins = [action(.bottomHalf, on: display), action(.topHalf, on: display)]
+        let two = try #require(GroupTiling.plan(for: margins, display: display))
+        #expect(two.frames == margins && dimensions(two) == [1, 2])
+        let three = try #require(GroupTiling.plan(for: windows(3), display: display))
+        let four = try #require(GroupTiling.plan(for: windows(4), display: display))
+        #expect(dimensions(three) == [1, 3])
+        #expect(dimensions(four) == [2, 2])
+        let preferred = Self.display(display.visibleFrame,
+                                     profile: .init(columns: 2, groupLayout: .init(preference: .preferGrid)))
+        let grid = try #require(GroupTiling.plan(for: windows(3), display: preferred))
+        #expect(grid.isGrid && !grid.usesFullHeightSide)
+        #expect(grid.frames.allSatisfy { $0.size == grid.frames[0].size })
+    }
+
+    @Test func perDisplayCapsSupportLargerGroupsAndLimitOtherwiseFittingTracks() throws {
+        let frame = CGRect(x: 0, y: 0, width: 6000, height: 2000)
+        let display = Self.display(frame, profile: .init(columns: 2,
+            groupLayout: .init(maximumColumns: 6, maximumRows: 4)))
+        #expect(GroupTiling.capacity(on: display) == 24)
+        let advanced = try #require(GroupTiling.plan(for: windows(20), display: display))
+        #expect(dimensions(advanced) == [5, 4])
+        #expect(GroupTiling.plan(for: windows(25), display: display) == nil)
+        let constrained = Self.display(frame, profile: .init(columns: 7,
+            groupLayout: .init(maximumColumns: 2, maximumRows: 2)))
+        #expect(GroupTiling.capacity(on: constrained) == 4)
+        #expect(GroupTiling.plan(for: windows(5), display: constrained) == nil)
+    }
+
+    @Test func aPositiveSingleWindowFitsOnAnOtherwiseTooSmallDisplay() throws {
+        let small = Self.display(CGRect(x: 0, y: 0, width: 200, height: 100))
+        let empty = Self.display(CGRect(x: 0, y: 0, width: 200, height: 100),
+                                 profile: .init(columns: 2, padding: 50))
+        #expect(GroupTiling.capacity(on: small) == 1)
+        #expect(GroupTiling.plan(for: windows(2), display: small) == nil)
+        let one = try #require(GroupTiling.plan(for: windows(1), display: small))
+        #expect(one.frames == [CGRect(x: 8, y: 8, width: 184, height: 84)])
+        #expect(GroupTiling.capacity(on: empty) == 0)
+        #expect(GroupTiling.plan(for: windows(1), display: empty) == nil)
+        #expect(GroupTiling.plan(for: [], display: small) == nil)
+    }
+
+    @Test func landedGroupSizesAllowRoundingButRejectSqueezedWindows() {
+        let legal = CGRect(x: 0, y: 0, width: 638, height: 398)
+        let squeezed = CGRect(x: 0, y: 0, width: 636, height: 398)
+        #expect(GroupTiling.preservesMinimumTileSize([legal, legal], on: Self.notebook))
+        #expect(!GroupTiling.preservesMinimumTileSize([legal, legal], on: Self.notebook, tolerance: 0))
+        #expect(!GroupTiling.preservesMinimumTileSize([legal, squeezed], on: Self.notebook))
+        #expect(GroupTiling.preservesMinimumTileSize([squeezed], on: Self.notebook))
+        #expect(!GroupTiling.preservesMinimumTileSize([.zero], on: Self.notebook))
+    }
+
+    private static func display(_ frame: CGRect, profile: DisplayProfile = .init(columns: 2),
+                                ringLimit: Int = 2) -> DisplayContext {
+        DisplayContext(
+            id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: nil), visibleFrame: frame,
+            range: ColumnRange(minCols: 1, maxCols: ringLimit, defaultCols: 1, maxRows: 1,
+                               isPortrait: frame.height > frame.width),
+            profile: profile)
+    }
+
+    private func dimensions(_ plan: GroupTilingPlan) -> [Int] { [plan.columns, plan.rows] }
+
+    private func windows(_ count: Int) -> [CGRect] { Array(repeating: .zero, count: count) }
+
+    private func action(_ action: WindowAction, on display: DisplayContext) -> CGRect {
+        GridGeometry.frame(for: action, display: display, current: .zero)
+    }
+
+    private func rounded(_ frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX.rounded(), y: frame.minY.rounded(),
+               width: frame.width.rounded(), height: frame.height.rounded())
+    }
+}

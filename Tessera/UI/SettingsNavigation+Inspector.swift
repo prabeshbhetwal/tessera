@@ -15,7 +15,11 @@ extension SettingsNavigation {
             // remove many profiles and should leave the inspector on the current topic.
             if let modified = new.displayOverrides.keys.sorted().first(where: { old.displayOverrides[$0] != new.displayOverrides[$0] }) {
                 displayKey = modified
-                if let previous = old.displayOverrides[modified], let current = new.displayOverrides[modified] {
+                let previousGroup = old.displayOverrides[modified]?.groupLayout ?? .defaults
+                let currentGroup = new.displayOverrides[modified]?.groupLayout ?? .defaults
+                if previousGroup != currentGroup {
+                    inspect(Self.groupLayoutAnchor(from: previousGroup, to: currentGroup), in: "displays")
+                } else if let previous = old.displayOverrides[modified], let current = new.displayOverrides[modified] {
                     if previous.columns != current.columns { inspect("Columns", in: "displays") }
                     else if previous.gap != current.gap { inspect("Gap", in: "displays") }
                     else if previous.padding != current.padding { inspect("Padding", in: "displays") }
@@ -40,6 +44,18 @@ extension SettingsNavigation {
             inspectedEntry = pane == .overlay && old.customThemes != new.customThemes
                 ? matches.first(where: { $0.section.contains("colours") }) ?? matches[0] : matches[0]
         }
+    }
+
+    private static func groupLayoutAnchor(from old: GroupLayoutSettings, to new: GroupLayoutSettings) -> String {
+        let changes = [
+            old.preference != new.preference ? "Group tiling layout" : nil,
+            old.minimumTileWidth != new.minimumTileWidth ? "Minimum tile width" : nil,
+            old.minimumTileHeight != new.minimumTileHeight ? "Minimum tile height" : nil,
+            old.maximumColumns != new.maximumColumns ? "Maximum tiling columns" : nil,
+            old.maximumRows != new.maximumRows ? "Maximum tiling rows" : nil,
+            old.fullHeightSide != new.fullHeightSide ? "Full-height tile side" : nil,
+        ].compactMap { $0 }
+        return changes.count == 1 ? changes[0] : "Group tiling layout"
     }
 
     private static func changed<T: Equatable>(_ path: KeyPath<TesseraSettings, T>) -> (TesseraSettings, TesseraSettings) -> Bool {

@@ -62,11 +62,17 @@ public enum SettingsCatalog {
     ]
 
     static let displays: [E] = [
-        E("displays", "This display", "Use Automatic", anchor: "Display profile", ["reset monitor override automatic columns spacing"]),
+        E("displays", "This display", "Use Automatic", anchor: "Display profile", ["reset monitor override automatic columns spacing group tiling"]),
         E("displays", "This display", "Columns", ["column count rows how many columns grid portrait"]),
         E("displays", "This display", "Gap",
           ["space between windows tiled apps no gap touching spacing gutter remove gap"]),
         E("displays", "This display", "Padding", ["margin screen edge around border inset"]),
+        E("displays", "Group tiling", "Group tiling layout", ["tile all windows evenly automatic side by side top to bottom prefer a grid stack"]),
+        E("displays", "Group tiling · Advanced", "Minimum tile width", ["smallest window width group tiling"]),
+        E("displays", "Group tiling · Advanced", "Minimum tile height", ["smallest window height group tiling"]),
+        E("displays", "Group tiling · Advanced", "Maximum tiling columns", ["group grid max columns limit"]),
+        E("displays", "Group tiling · Advanced", "Maximum tiling rows", ["group grid max rows limit"]),
+        E("displays", "Group tiling · Advanced", "Full-height tile side", ["half window left right primary tall group grid"]),
         E("displays", "New displays", "Gap for new displays", anchor: "New displays gap",
           ["default space between windows other monitors"]),
         E("displays", "New displays", "Padding for new displays", anchor: "New displays padding",

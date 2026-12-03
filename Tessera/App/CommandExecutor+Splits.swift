@@ -32,14 +32,6 @@ extension CommandExecutor {
         return (display, found, skipped)
     }
 
-    /// The frames Tile gives `ordered`: the remembered split for these apps on this display when there is one that
-    /// fits, otherwise equal tiles.
-    func splitFrames(for ordered: [(window: WindowRef, frame: CGRect)], display: DisplayContext)
-        -> (frames: [CGRect], learned: Bool) {
-        if let frames = model.settings.learnedFrames(for: ordered, display: display) { return (frames, true) }
-        return (GridGeometry.tiles(ordered.count, display: display), false)
-    }
-
     /// Saves how the windows on the display are arranged now, then watches them; Tile reuses the split.
     func rememberSplit(_ selector: DisplaySelector) async throws(Failure) -> CommandResult {
         let (display, found) = try await windowsOnDisplay(selector)
@@ -73,9 +65,8 @@ extension CommandExecutor {
     }
 
     /// Eligible windows on the display, including covered ones if enabled. Uses the display's learned split for those
-    /// apps or gives each window an equal share. Windows keep their left-to-right order
-    /// (top-to-bottom on a portrait display) unless the split restores its own. One ⌃⌥Z undoes the lot.
-    /// `evenly` always uses equal shares and its watch never learns, so the learned split survives for the next Tile.
+    /// apps or arranges them in a line or a compact group. One ⌃⌥Z undoes the lot.
+    /// `evenly` keeps the tiles the same size and its watch never learns, so the saved split survives.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
         tiling = true
@@ -110,53 +101,66 @@ extension CommandExecutor {
         }
         let skippedNote = skipped > 0 ? " (\(skipped) skipped)" : ""
         guard !found.isEmpty else { throw Failure(message: "No windows to tile on this display" + skippedNote) }
-        // Tile supersedes automatic split work on this display: queued fills and joins there are dropped.
+        let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
+        // Check capacity before superseding a pending close or join. A Coach restore first reinstates the split.
+        let prepared = restoreEvent == nil ? try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) : nil
         let original = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
             throw Failure(message: "Display, Space or saved split changed; try again")
         }
-        splitWatcher.relinquish([display.id.storageKey], windows: found.map(\.window))
+        let tile: (slots: [CGRect], plan: GroupTilingPlan?)
+        if let prepared { tile = prepared }
+        else { tile = try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) }
         do {
             return try await WindowMutationScope.$ticket.withValue(ticket) {
-                try await tileOnDisplay(display, found: found, skippedNote: skippedNote, evenly: evenly, source: source)
+                try await tileOnDisplay(display, ordered: ordered, slots: tile.slots, plan: tile.plan,
+                                        skippedNote: skippedNote, evenly: evenly, source: source)
             }
         } catch let error as Failure { throw error }
         catch { throw Failure(message: "Tiling interrupted; try again") }
     }
 
-    private func tileOnDisplay(_ display: DisplayContext, found: [(window: WindowRef, frame: CGRect)],
+    private func prepareTile(_ ordered: ManagedWindowGroup, on display: DisplayContext, evenly: Bool, skippedNote: String)
+        throws(Failure) -> (slots: [CGRect], plan: GroupTilingPlan?) {
+        if !evenly, let saved = model.settings.learnedFrames(for: ordered, display: display) { return (saved, nil) }
+        if let plan = GroupTiling.plan(for: ordered.map(\.frame), display: display, evenly: evenly) {
+            return (plan.frames, plan)
+        }
+        let capacity = GroupTiling.capacity(on: display)
+        throw Failure(message: "Only \(capacity) of \(ordered.count) windows fit with this display’s group layout" + skippedNote)
+    }
+
+    private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, slots: [CGRect], plan: GroupTilingPlan?,
                                skippedNote: String, evenly: Bool, source: CommandSource) async throws(Failure)
         -> CommandResult {
-        let portrait = display.range.isPortrait
-        let ordered = onScreenOrder(found, portrait: portrait)
-        let (slots, learned) = evenly
-            ? (GridGeometry.tiles(ordered.count, display: display), false)
-            : splitFrames(for: ordered, display: display)
-        // The windows already sit in their split: say so, rather than "Tiled" with nothing moving.
+        let groupGrid = plan.flatMap { $0.isGrid
+            ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
+        let learned = plan == nil
         let alreadyThere = learned && zip(ordered, slots).allSatisfy { Self.sameFrame($0.frame, $1) }
-        // All at once, so with a snap speed set the windows glide together instead of one after another.
         splitWatcher.beginOwnMove()
         defer { splitWatcher.endOwnMove() }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        let batch = await windows.newBatch()
-        let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
-            for (index, (entry, slot)) in zip(ordered, slots).enumerated() {
-                group.addTask {
-                    (index, await self.place(entry.window, current: entry.frame, goal: slot, batch: batch, manual: false, source: source))
-                }
+        let landed: [CGRect?]
+        let undoMarker: Int?
+        let constrained: Int
+        if let plan {
+            // Verify the whole arrangement before replacing the old group and its reservations.
+            let result = await movePlannedTiles(ordered, plan: plan, display: display, source: source, ticket: ticket)
+            landed = result.landed
+            undoMarker = result.undoMarker
+            constrained = 0
+            guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
+                throw Failure(message: "Layout changed during tiling")
             }
-            var results = [ApplyResult](repeating: .superseded, count: ordered.count)
-            for await (index, result) in group { results[index] = result }
-            return results
+            guard landed.allSatisfy({ $0 != nil }) else {
+                throw Failure(message: "Couldn’t fit all \(ordered.count) windows in this display’s group layout"
+                              + (undoMarker == nil ? "" : " · Undo to put them back") + skippedNote)
+            }
+        } else {
+            splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
+            (landed, undoMarker, constrained) = try await moveTileWindows(ordered, slots: slots, display: display,
+                                                                        source: source, ticket: ticket)
         }
-        // A window that lands short of its slot (System Settings keeps its width) pulls its neighbours along: no hole.
-        let landed = await windows.follow(zip(ordered, slots).map { (window: $0.window, goal: $1) },
-                                          landed: outcomes.map(\.landed), gap: display.profile.gap,
-                                          primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
-                                          batch: batch)
-        // ⌃⌥Z pressed mid-Tile already put the windows back; report that, not a Tile result.
-        let (undoMarker, undone) = await windows.finishBatch(batch)  // one ⌃⌥Z puts every tiled window back
-        if undone { throw Failure(message: "Tile undone") }
         // A refused correction may have moved the window part way. Only arm close recovery from known frames.
         var observed = landed
         for index in ordered.indices where observed[index] == nil {
@@ -165,13 +169,12 @@ extension CommandExecutor {
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
             throw Failure(message: "Layout changed during tiling")
         }
-        let constrained = outcomes.filter(\.constrained).count
         let n = ordered.count
         let placed: ManagedWindowGroup = zip(ordered, observed).compactMap { entry, frame in
             frame.map { (entry.window, $0) }
         }
         if placed.count == n { splitWatcher.watch(placed, display: display, learns: !evenly) }
-        let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed)
+        let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed, exact: groupGrid != nil)
         let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }
         let moved = n - stuck.count
         let split = SplitMemory.lookup(SplitKey(ordered, on: display), in: model.settings.learnedSplits)
@@ -186,14 +189,64 @@ extension CommandExecutor {
         // A split that restores its own order can land the windows in a different order from `ordered`.
         let after = onScreenOrder(placed, portrait: display.range.isPortrait)
         onEvent?(.make(kind: kind, source: source, display: display, group: after, split: split, previous: nil,
-                       undoMarker: undoMarker))
+                       undoMarker: undoMarker, groupGrid: groupGrid))
         if alreadyThere, moved == n {
             return CommandResult(ok: true, message: "Already in your split · Tile Evenly for equal shares")
         }
         let message = (moved == n ? "Tiled \(n) window\(n == 1 ? "" : "s")" : "Tiled \(moved) of \(n) windows") + skippedNote
             + (learned ? " · your split" : evenly ? " evenly" : "")
+            + (groupGrid.map { " · \($0.columns) × \($0.rows)" } ?? "")
             + (constrained > 0 ? " · \(constrained) kept \(constrained == 1 ? "its" : "their") own size" : "")
         return CommandResult(ok: moved > 0, message: message)
+    }
+
+    private func movePlannedTiles(_ ordered: ManagedWindowGroup, plan: GroupTilingPlan, display: DisplayContext,
+                                  source: CommandSource, ticket: WindowMutationContext.Ticket)
+        async -> (landed: [CGRect?], undoMarker: Int?) {
+        guard ordered.allSatisfy({ interactivePlacementAllowed(source: source, window: $0.window) }) else {
+            return (Array(repeating: nil, count: ordered.count), nil)
+        }
+        return await windows.moveTogether(
+            zip(ordered, plan.frames).map { (window: $0.window, goal: $1) },
+            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
+            gap: plan.isGrid ? nil : display.profile.gap,
+            minimumTileSize: GroupTiling.minimumTileSize(on: display),
+            undoingIfRefused: ordered.map(\.frame), requiringExactLandings: plan.isGrid,
+            publish: { [weak self] verified, commit in
+                commit.publish { claim in
+                    guard let self, self.displays.displays.contains(display),
+                          self.windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+                          ordered.allSatisfy({ self.interactivePlacementAllowed(source: source, window: $0.window) }),
+                          GroupTiling.preservesMinimumTileSize(verified, on: display),
+                          claim() else { return false }
+                    self.splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
+                    return true
+                }
+            })
+    }
+
+    private func moveTileWindows(_ ordered: ManagedWindowGroup, slots: [CGRect], display: DisplayContext,
+                                 source: CommandSource, ticket: WindowMutationContext.Ticket) async throws(Failure)
+        -> (landed: [CGRect?], undoMarker: Int?, constrained: Int) {
+        let batch = await windows.newBatch()
+        // Start together so the windows glide at the same time, and keep all corrections in the same undo step.
+        let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
+            for (index, (entry, slot)) in zip(ordered, slots).enumerated() {
+                group.addTask {
+                    (index, await self.place(entry.window, current: entry.frame, goal: slot, batch: batch, manual: false, source: source))
+                }
+            }
+            var results = [ApplyResult](repeating: .superseded, count: ordered.count)
+            for await (index, result) in group { results[index] = result }
+            return results
+        }
+        let landed = await windows.follow(zip(ordered, slots).map { (window: $0.window, goal: $1) },
+                                          landed: outcomes.map(\.landed), gap: display.profile.gap,
+                                          primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
+                                          batch: batch)
+        let (undoMarker, undone) = await windows.finishBatch(batch)
+        if undone { throw Failure(message: "Tile undone") }
+        return (landed, undoMarker, outcomes.filter(\.constrained).count)
     }
 
     func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) {

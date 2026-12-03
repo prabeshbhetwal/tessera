@@ -97,7 +97,7 @@ enum LenientSettingsDecoder {
 
     /// Defaults for keys inside one user item that have an obvious value; any other bad key drops the item.
     private static func elementTemplates() throws -> [String: [String: Any]] {
-        var display = try jsonObject(DisplayProfile(columns: 1))
+        var display = try jsonObject(DisplayProfile(columns: 1, groupLayout: .defaults))
         display["columns"] = nil
         let binding = try jsonObject(HotkeyBinding(id: "", hotkey: Hotkey(keyCode: 0, modifiers: []), command: .undo))
         let cycle = try jsonObject(Cycle(name: "", steps: []))

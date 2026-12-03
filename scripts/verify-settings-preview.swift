@@ -57,7 +57,7 @@ final class SettingsFixture {
     init(_ pane: SettingsPane, appearance: NSAppearance.Name = .darkAqua,
          size: CGSize = CGSize(width: SettingsView.width, height: SettingsView.height),
          compactSidebar: Bool = false, sidebarWidth: CGFloat = 0,
-         initialSettings: TesseraSettings = .defaults) {
+         initialSettings: TesseraSettings = .defaults, displays: [DisplayContext]? = nil) {
         var settings = initialSettings
         settings.searchUsesAppleIntelligence = false
         model = SettingsModel(settings: settings)
@@ -71,7 +71,7 @@ final class SettingsFixture {
             range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
             profile: DisplayProfile(columns: 2, gap: 8, padding: 8)
         )
-        let root = SettingsView(model: model, navigation: navigation, displays: [display])
+        let root = SettingsView(model: model, navigation: navigation, displays: displays ?? [display])
         window = .holding(root, size: size, appearance: appearance)
         window.level = model.settings.keepsSettingsOnTop ? .floating : .normal
     }

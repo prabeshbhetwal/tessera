@@ -26,6 +26,9 @@ public enum SettingsValidation {
         func bounded(_ value: Double, _ range: ClosedRange<Double>, _ what: String) throws {
             try require(range.contains(value), "\(what) must be between \(range.lowerBound) and \(range.upperBound).")
         }
+        func bounded(_ value: Int, _ range: ClosedRange<Int>, _ what: String) throws {
+            try require(range.contains(value), "\(what) must be between \(range.lowerBound) and \(range.upperBound).")
+        }
         func preview(_ value: PreviewSettings, prefix: String = "") throws {
             try fraction(value.opacity, prefix + "Preview fill opacity")
             try fraction(value.dimStrength, prefix + "Neighbour dim strength")
@@ -104,6 +107,12 @@ public enum SettingsValidation {
                         "Display \(key) needs 1 to \(maxColumns) columns (found \(profile.columns)).")
             try spacing(profile.gap, "Display \(key)’s gap")
             try spacing(profile.padding, "Display \(key)’s padding")
+            if let group = profile.groupLayout {
+                try bounded(group.minimumTileWidth, GroupLayoutSettings.tileWidthRange, "Display \(key)’s minimum tile width")
+                try bounded(group.minimumTileHeight, GroupLayoutSettings.tileHeightRange, "Display \(key)’s minimum tile height")
+                try bounded(group.maximumColumns, GroupLayoutSettings.columnsRange, "Display \(key)’s maximum group columns")
+                try bounded(group.maximumRows, GroupLayoutSettings.rowsRange, "Display \(key)’s maximum group rows")
+            }
         }
 
         for theme in s.customThemes {

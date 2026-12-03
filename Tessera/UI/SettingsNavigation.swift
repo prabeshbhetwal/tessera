@@ -15,6 +15,7 @@ final class SettingsNavigation {
     private(set) var motionPreviewRequests = 0
     var ringIndex = 2
     var displayKey: String?
+    var groupTilingPreviewCount = 3
     var hotkeyID: String?
     var cycleName: String?
 
@@ -96,6 +97,7 @@ final class SettingsNavigation {
     /// Opens the entry's pane and asks the pane to scroll to its row and highlight it.
     func reveal(_ entry: SettingsEntry) {
         if let target = SettingsPane(key: entry.pane) { pane = target }
+        if entry.pane == SettingsPane.displays.key { displayKey = nil }
         if let anchor = entry.anchor { inspect(anchor, in: entry.pane) }
         highlight = entry.anchor.map { "\(entry.pane)/\($0)" }
         reveals += 1

@@ -4,8 +4,8 @@ import Foundation
 /// JSON so no user value is ever re-derived: it only adds the keys the file lacks, taking their values
 /// from `TesseraSettings.defaults`, and brings `schemaVersion` up to date.
 ///
-/// Because every missing key is filled, a new setting needs no schema bump and no Optional: give it a
-/// default in `TesseraSettings` and older files load with that default.
+/// New settings in the shared structure load with their defaults without a schema bump. Values inside
+/// user-keyed maps such as display overrides supply their own decoding defaults.
 public enum SettingsMigration {
     /// Any file whose `schemaVersion` this build can read (1...current) comes back complete. `migratedFrom`
     /// is the old version when it changed, nil when only missing keys were filled or nothing was done.
