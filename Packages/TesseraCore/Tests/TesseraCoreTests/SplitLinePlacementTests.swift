@@ -43,7 +43,8 @@ import Testing
         let goals = [rect(0, 650), rect(660, 650), rect(1320, 650)]
         let landed = [rect(0, 670), goals[1], goals[2]]
         var line = try #require(SplitLinePlacement(goals: goals, minimumSize: CGSize(width: 640, height: 400)))
-        let fitted = try #require(line.fit(requested: goals, landed: landed))
+        let candidate = line.fit(requested: goals, landed: landed)
+        let fitted = try #require(candidate)
         #expect(fitted == [rect(0, 670), rect(680, 640), rect(1330, 640)])
         #expect(line.fit(requested: fitted, landed: fitted) == fitted)
     }
