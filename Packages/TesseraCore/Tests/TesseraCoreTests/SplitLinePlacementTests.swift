@@ -39,6 +39,36 @@ import Testing
             == [rect(40, 80), rect(130, 520)])
     }
 
+    @Test func aGrowingWindowRedistributesSpaceAcrossAllNeighboursAtTheConfiguredFloor() throws {
+        let goals = [rect(0, 650), rect(660, 650), rect(1320, 650)]
+        let landed = [rect(0, 670), goals[1], goals[2]]
+        var line = try #require(SplitLinePlacement(goals: goals, minimumSize: CGSize(width: 640, height: 400)))
+        let fitted = try #require(line.fit(requested: goals, landed: landed))
+        #expect(fitted == [rect(0, 670), rect(680, 640), rect(1330, 640)])
+        #expect(line.fit(requested: fitted, landed: fitted) == fitted)
+    }
+
+    @Test func aConstrainedColumnUsesTheConfiguredHeight() throws {
+        func slot(_ y: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: 0, y: y, width: 800, height: height)
+        }
+        let goals = [slot(0, 410), slot(420, 410), slot(840, 410)]
+        let landed = [slot(0, 430), goals[1], goals[2]]
+        var line = try #require(SplitLinePlacement(goals: goals, minimumSize: CGSize(width: 640, height: 400)))
+        #expect(line.fit(requested: goals, landed: landed) == [slot(0, 430), slot(440, 400), slot(850, 400)])
+    }
+
+    @Test func aFixedSizeAppCannotLowerTheConfiguredFloor() throws {
+        let goals = [rect(0, 650), rect(660, 650)]
+        let minimum = CGSize(width: 640, height: 400)
+        var tooSmall = try #require(SplitLinePlacement(goals: goals, minimumSize: minimum))
+        #expect(tooSmall.fit(requested: goals, landed: [rect(0, 630), goals[1]]) == nil)
+
+        var rounded = try #require(SplitLinePlacement(goals: goals, minimumSize: minimum))
+        #expect(rounded.fit(requested: goals, landed: [rect(0, 639), goals[1]])
+                == [rect(0, 640), rect(650, 660)])
+    }
+
     @Test func readbackChecksOuterMarginsAndPreservesTheRequestedSeamSpacing() throws {
         let goals = [rect(330, 300), rect(10, 300), rect(640, 250)]
         let line = try #require(SplitLinePlacement(goals: goals))

@@ -17,14 +17,14 @@ extension HelpEvent {
     @MainActor
     static func make(kind: HelpEventKind, source: CommandSource, display: DisplayContext,
                      group: [(window: WindowRef, frame: CGRect)], split: LearnedSplit?,
-                     previous: LearnedSplit?, undoMarker: Int? = nil, stackedLayout: Bool = false) -> HelpEvent {
+                     previous: LearnedSplit?, undoMarker: Int? = nil, groupGrid: GroupGrid? = nil) -> HelpEvent {
         let event = HelpEvent(
             kind: kind, source: source, displayKey: display.id.storageKey,
             displayName: NSScreen.screens.first { $0.frame == display.frame }?.localizedName ?? "this display",
             apps: group.map { appName($0.window) }, frames: group.map(\.frame),
             usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
             portrait: display.range.isPortrait, key: SplitKey(group, on: display), split: split, previousSplit: previous,
-            undoMarker: undoMarker, stackedLayout: stackedLayout, windows: windowIdentities(group.map(\.window)))
+            undoMarker: undoMarker, groupGrid: groupGrid, windows: windowIdentities(group.map(\.window)))
         assert(event.apps.count == event.frames.count, "apps and frames must pair up")
         return event
     }

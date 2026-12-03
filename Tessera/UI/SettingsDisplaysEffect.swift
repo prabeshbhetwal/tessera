@@ -7,6 +7,9 @@ struct SettingsDisplaysEffect: View {
     let selectedKey: String?
     let displays: [DisplayContext]
 
+    @Environment(\.settingsInspector) private var navigation
+    @State private var localSampleCount = 3
+
     private var chosen: DisplayContext? { displays.first { $0.id.storageKey == selectedKey } ?? displays.first }
 
     private var showsAutomatic: Bool {
@@ -33,8 +36,28 @@ struct SettingsDisplaysEffect: View {
     }
 
     var body: some View {
-        let example = portraitSample ? automaticPortrait : chosen.map { snapshot($0, automatic: showsAutomatic) }
-        VStack(alignment: .leading, spacing: 12) {
+        if let anchor, DisplayGroupLayoutControls.previews(anchor) {
+            if let chosen {
+                DisplayGroupTilingPreview(display: snapshot(chosen), anchor: anchor, windowCount: sampleCount)
+            } else {
+                Caption("Connect a display to preview group tiling.")
+            }
+        } else {
+            gridEffect
+        }
+    }
+
+    private var sampleCount: Binding<Int> {
+        Binding(get: { navigation?.groupTilingPreviewCount ?? localSampleCount }, set: { count in
+            if let navigation { navigation.groupTilingPreviewCount = count }
+            else { localSampleCount = count }
+        })
+    }
+
+    private var gridEffect: some View {
+        let current = chosen.map { snapshot($0) }
+        let example = portraitSample ? automaticPortrait : showsAutomatic ? chosen.map { snapshot($0, automatic: true) } : current
+        return VStack(alignment: .leading, spacing: 12) {
             if let example {
                 if ["Gap", "New displays gap", "Padding", "New displays padding"].contains(anchor) {
                     let gap = anchor == "Gap" || anchor == "New displays gap"
@@ -47,9 +70,9 @@ struct SettingsDisplaysEffect: View {
                 if anchor == "Column limit" {
                     columnLimit
                 }
-                if anchor == "Display profile", let chosen, let profile = chosen.id.storedProfile(in: settings.displayOverrides) {
+                if anchor == "Display profile", let current, current.profile.isUserOverride {
                     HStack(spacing: 8) {
-                        tileSample(snapshot(chosen), label: "Custom · \(profile.columns)")
+                        tileSample(current, label: "Custom · \(current.profile.columns)")
                         Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
                         tileSample(example, label: "Automatic · \(example.profile.columns)")
                     }
@@ -95,8 +118,8 @@ struct SettingsDisplaysEffect: View {
     private func snapshot(_ display: DisplayContext, automatic: Bool = false) -> DisplayContext {
         let range = SizingRule.range(for: display.visibleFrame.size, constants: settings.sizing)
         let override = automatic ? nil : display.id.storedProfile(in: settings.displayOverrides)
-        var profile = override?.clamped(to: range) ?? .auto(range: range, gap: settings.defaultGap, padding: settings.defaultPadding)
-        profile.isUserOverride = override != nil
+        let profile = DisplayProfile.resolved(stored: override, range: range, gap: settings.defaultGap,
+                                              padding: settings.defaultPadding)
         return DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame, range: range, profile: profile)
     }
 
@@ -106,7 +129,7 @@ struct SettingsDisplaysEffect: View {
         var facts: [SettingsEffect.Fact] = []
         switch anchor {
         case "Display profile":
-            summary = "Use Automatic removes the custom count, gap and edge padding for this display."
+            summary = "Use Automatic resets the tiling preferences, Ring grid, gap and edge padding for this display."
         case "Columns":
             summary = "Changes the number of rows on a portrait display or columns on a landscape display."
         case "Gap":

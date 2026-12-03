@@ -5,13 +5,15 @@ import Testing
 
 @Suite struct CoachScriptTests {
     static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1050)
+    static let quarters = HelpEvent.GroupGrid(columns: 2, rows: 2, usesFullHeightSide: false)
+    static let halfAndQuarters = HelpEvent.GroupGrid(columns: 2, rows: 2, usesFullHeightSide: true)
 
     static func event(
         _ kind: HelpEventKind,
         apps: [String] = ["Dia", "Claude", "Codex"],
         fractions: [Double] = [1.0 / 2, 1.0 / 4, 1.0 / 4],
         withSplit: Bool = true,
-        stackedLayout: Bool = false
+        groupGrid: HelpEvent.GroupGrid? = nil
     ) -> HelpEvent {
         var x = 0.0
         let frames = fractions.map { f -> CGRect in
@@ -26,7 +28,7 @@ import Testing
         return HelpEvent(
             kind: kind, source: .hotkey, displayKey: "d", displayName: "CHG90",
             apps: apps, frames: frames, usable: usable, portrait: false,
-            key: key, split: withSplit ? split : nil, previousSplit: nil, stackedLayout: stackedLayout)
+            key: key, split: withSplit ? split : nil, previousSplit: nil, groupGrid: groupGrid)
     }
 
     @Test func tiledWithSplitCopyAndSteps() {
@@ -57,28 +59,44 @@ import Testing
     }
 
     @Test func compactTileUsesAHalfAndTwoQuartersOrAFourWindowGrid() {
-        let three = CoachScript.steps(for: Self.event(.tiled(usedSplit: false), withSplit: false, stackedLayout: true))
-        #expect(three == [CoachStep(title: "Tiled in two columns",
-                                    body: "Tessera used one half and two quarters to fit 3 windows on CHG90.",
+        let three = CoachScript.steps(for: Self.event(.tiled(usedSplit: false), withSplit: false, groupGrid: Self.halfAndQuarters))
+        #expect(three == [CoachStep(title: "Tiled in a grid",
+                                    body: "Tessera used one full-height half and two quarters to fit 3 windows on CHG90.",
                                     actions: [.done])])
         let four = CoachScript.steps(for: Self.event(.tiled(usedSplit: false), apps: ["Dia", "Claude", "Codex", "Mail"],
-                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, stackedLayout: true))
+                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, groupGrid: Self.quarters))
         #expect(four.first?.body == "Tessera used a 2 × 2 grid to fit 4 windows on CHG90.")
     }
 
     @Test func compactTileEvenlyDescribesTheEmptyQuarterAndKeepsTheSplit() {
-        let three = CoachScript.steps(for: Self.event(.tiledEvenly(hasSplit: true), stackedLayout: true))
+        let three = CoachScript.steps(for: Self.event(.tiledEvenly(hasSplit: true), groupGrid: Self.quarters))
         #expect(three.first?.body == "Each window got a quarter, leaving one quarter empty. Your split for these apps is kept for the next Tile All Windows. Adjustments now aren’t saved.")
         let four = CoachScript.steps(for: Self.event(.tiledEvenly(hasSplit: false), apps: ["Dia", "Claude", "Codex", "Mail"],
-                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, stackedLayout: true))
+                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, groupGrid: Self.quarters))
         #expect(four.first?.body == "Each window got a quarter in a 2 × 2 grid. Tile Evenly doesn’t save what you change afterwards.")
     }
 
     @Test func compactWindowJoinDescribesHowRoomWasMade() {
         let joined = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Codex"], usedSplit: false),
-                                                       withSplit: false, stackedLayout: true))
-        #expect(joined.first?.body.hasPrefix("Codex opened, so Tessera made room using one half and two quarters.") == true)
+                                                       withSplit: false, groupGrid: Self.halfAndQuarters))
+        #expect(joined.first?.body.hasPrefix("Codex opened, so Tessera made room using one full-height half and two quarters.") == true)
         #expect(joined.first?.actions == [.done, .undoMove, .openSplitsSettings])
+    }
+
+    @Test func largerGroupGridReportsItsOwnDimensionsWithoutAResizeTour() {
+        let grid = HelpEvent.GroupGrid(columns: 3, rows: 2, usesFullHeightSide: false)
+        let apps = ["Dia", "Claude", "Codex", "Mail", "Calendar"]
+        var event = Self.event(.tiled(usedSplit: false), apps: apps,
+                               fractions: Array(repeating: 0.2, count: apps.count), withSplit: false, groupGrid: grid)
+        let tiled = CoachScript.steps(for: event)
+        #expect(tiled == [CoachStep(title: "Tiled in a grid",
+                                    body: "Tessera used a 3 × 2 grid to fit 5 windows on CHG90.",
+                                    actions: [.done])])
+
+        event.kind = .tiledEvenly(hasSplit: false)
+        #expect(CoachScript.steps(for: event).first?.body.hasPrefix("Each window got an equal tile in a 3 × 2 grid.") == true)
+        event.kind = .windowJoined(joined: ["Calendar"], usedSplit: false)
+        #expect(CoachScript.steps(for: event).first?.body.hasPrefix("Calendar opened, so Tessera made room using a 3 × 2 grid.") == true)
     }
 
     @Test func rememberedStackKeepsItsSplitWithoutTeachingARowSeam() {
@@ -90,10 +108,13 @@ import Testing
             CGRect(x: 0, y: 0, width: width, height: height / 2),
             CGRect(x: width, y: 0, width: width, height: height),
         ]
-        let steps = CoachScript.steps(for: event)
-        #expect(steps.count == 1)
-        #expect(steps.first?.body == "You taught Tessera this split for Dia, Claude and Codex on 7 Nov. Tile Evenly keeps it saved.")
-        #expect(steps.first?.actions == [.tileEvenly, .done])
+        for portrait in [false, true] {
+            event.portrait = portrait
+            let steps = CoachScript.steps(for: event)
+            #expect(steps.count == 1)
+            #expect(steps.first?.body == "You taught Tessera this split for Dia, Claude and Codex on 7 Nov. Tile Evenly keeps it saved.")
+            #expect(steps.first?.actions == [.tileEvenly, .done])
+        }
     }
 
     @Test func noDragTourWhenLearningOrReflowIsOff() {
@@ -145,6 +166,8 @@ import Testing
         #expect(minimised.body.hasPrefix("Cursor was minimised, so Dia grew into the space."))
         let restored = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Cursor"], usedSplit: true, restored: true)))[0]
         #expect(restored.body.hasPrefix("Cursor came back, so"))
+        let reserved = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Cursor"], usedSplit: false, restored: true)))[0]
+        #expect(reserved.body.hasPrefix("Cursor came back, so Tessera made room in the tiled group."))
         let rejoined = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Codex"], usedSplit: true)))[0]
         #expect(rejoined.body.contains("went back to your split"))
         let gone = CoachScript.steps(for: Self.event(.splitForgotten))

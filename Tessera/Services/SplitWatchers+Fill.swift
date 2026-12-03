@@ -201,6 +201,7 @@ extension SplitWatchers {
         var preferred = learned == nil && protected.isEmpty ? preferredFrames(left, previousFrames: group.map(\.frame)) : nil
         let current = left.map(\.frame)
         var goals = learned ?? preferred ?? current
+        var rebuiltGrid = false
         if learned == nil, preferred == nil {
             if let filled = SplitFill.frames(filling: closed.map(\.frame), frames: current + protected.map(\.frame),
                                              gap: display.profile.gap, requireAll: protected.isEmpty),
@@ -209,15 +210,28 @@ extension SplitWatchers {
                }) {
                 goals = Array(filled.prefix(left.count))
             } else if protected.isEmpty {
-                // An overlap elsewhere in the group can make every local fill impossible. Rebuild in screen order
-                // only after a confirmed departure and a complete read, honouring known sizes from a clean row.
+                // A local fill can be blocked by an overlap. Keep the same sizing policy when rebuilding a grid
+                // or a configured group. An existing row with no group customisation can retain its learned widths.
                 guard read.skipped == 0 else { return .notYet }
-                left = onScreenOrder(left, portrait: display.range.isPortrait)
-                let even = GridGeometry.tiles(left.count, display: display)
-                let seeds = SplitFill.startingFrames(left.map(\.frame), in: even, portrait: display.range.isPortrait)
-                let row = Array(zip(left.map(\.window), seeds))
-                preferred = preferredFrames(row, previousFrames: even)
-                goals = preferred ?? even
+                let portrait = display.range.isPortrait
+                left = onScreenOrder(left, portrait: portrait)
+                let frames = left.map(\.frame)
+                let original = group.map(\.frame)
+                let baseline = original.first ?? .zero
+                let crossesBands = original.contains { frame in
+                    if portrait { return abs(frame.minX - baseline.minX) > 2 || abs(frame.maxX - baseline.maxX) > 2 }
+                    return abs(frame.minY - baseline.minY) > 2 || abs(frame.maxY - baseline.maxY) > 2
+                }
+                if crossesBands || display.profile.groupLayout != nil {
+                    guard let plan = GroupTiling.plan(for: frames, display: display) else { return .notYet }
+                    goals = plan.frames
+                    rebuiltGrid = plan.isGrid
+                } else {
+                    let even = GridGeometry.tiles(left.count, display: display)
+                    let seeds = SplitFill.startingFrames(frames, in: even, portrait: portrait)
+                    preferred = preferredFrames(Array(zip(left.map(\.window), seeds)), previousFrames: even)
+                    goals = preferred ?? even
+                }
                 lifecycleLog.notice("Window recovery rebuilding managed tiles: no neighbour could fill the vacancy")
             }
         }
@@ -244,7 +258,9 @@ extension SplitWatchers {
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
         let (landed, undoMarker) = await windows.moveTogether(
             left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
-            duration: model.glideSeconds, gap: display.profile.gap, expectedFrames: left.map(\.frame))
+            duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,
+            undoingIfRefused: rebuiltGrid ? left.map(\.frame) : nil,
+            expectedFrames: left.map(\.frame), requiringExactLandings: rebuiltGrid)
         endOwnMove()  // re-arms the watchers from where the windows ended up
 
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), !Task.isCancelled,
@@ -254,7 +270,7 @@ extension SplitWatchers {
         let grew = moves.filter { landed[$0] != nil }.map { HelpEvent.appName(left[$0].window) }
         guard !Task.isCancelled else { return .skipped }
         // A refusal keeps the vacancy on record, so a later event can try again; only a full fill consumes it.
-        let unfitted = WindowService.unfittedIndices(goals: goals, landed: landed)
+        let unfitted = WindowService.unfittedIndices(goals: goals, landed: landed, exact: rebuiltGrid)
         let incomplete = !unfitted.isEmpty
         if incomplete {
             workspaceStore.remember(finals, at: origin, topology: ticket.topology, baselineAt: .now)

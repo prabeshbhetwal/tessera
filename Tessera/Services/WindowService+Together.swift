@@ -40,26 +40,28 @@ extension WindowService {
     /// Moves every window to its goal at once, so with a snap speed set they glide together, as one undo step: one
     /// ⌃⌥Z puts them all back. Returns where each landed, in `moves` order (nil when its app refused or a newer move
     /// took over), and the undo marker right after the moves. With `gap`, the windows beside one that landed off its
-    /// goal follow it (see `follow`), so a fixed-size app such as System Settings leaves no hole in the group. Every
-    /// move runs under one mutation ticket, so a display or Space change stops the rest of the group. The moves at
+    /// goal follow it (see `follow`), so a fixed-size app such as System Settings leaves no hole in the group. A
+    /// default line can set `minimumTileSize` to preserve a size floor as its seams move. Every move runs under one
+    /// mutation ticket, so a display or Space change stops the rest of the group. The moves at
     /// `retrying` are asked twice more when refused (a window still loading), inside the same undo step. With
     /// `undoingIfRefused` (each window's frame before), a refusal, unfilled seam or new overlap puts the group back in
     /// the same step and reports nothing landed. Reserved split slots can also require exact landings.
     func moveTogether(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                      gap: Double? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
+                      gap: Double? = nil, minimumTileSize: CGSize? = nil, retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil,
                       expectedFrames: [CGRect]? = nil, requiringExactLandings: Bool = false, publish: GroupPublisher? = nil)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
-            await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap, retrying: retrying,
-                                     undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
+            await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, gap: gap,
+                                     minimumTileSize: minimumTileSize, retrying: retrying, undoingIfRefused: undoingIfRefused,
+                                     expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, publish: publish)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
-                                    gap: Double?, retrying: Set<Int>, undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?,
-                                    requiringExactLandings: Bool, publish: GroupPublisher?)
+                                    gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>, undoingIfRefused: [CGRect]?,
+                                    expectedFrames: [CGRect]?, requiringExactLandings: Bool, publish: GroupPublisher?)
         async -> (landed: [CGRect?], undoMarker: Int?) {
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -94,8 +96,8 @@ extension WindowService {
             for (retry, result) in zip(retries, again) { results[retry.index] = result }
         }
         if let gap, results.allSatisfy({ $0.outcome.landed != nil }) {
-            results = await follow(moves, results: results, gap: gap, primaryHeight: primaryHeight, duration: duration,
-                                   batch: batch)
+            results = await follow(moves, results: results, gap: gap, minimumTileSize: minimumTileSize,
+                                   primaryHeight: primaryHeight, duration: duration, batch: batch)
         }
         let landed = results.map { $0.outcome.landed }
         var accepted = true
@@ -183,12 +185,12 @@ extension WindowService {
     }
 
     private func follow(_ moves: [(window: WindowRef, goal: CGRect)], results: [Attempt], gap: Double,
-                        primaryHeight: CGFloat, duration: Double, batch: Int) async -> [Attempt] {
+                        minimumTileSize: CGSize? = nil, primaryHeight: CGFloat, duration: Double, batch: Int) async -> [Attempt] {
         let goals = moves.map(\.goal)
         guard results.indices.contains(where: { index in
             results[index].outcome.landed.map { !Self.matches($0, goals[index]) } ?? false
         }) else { return results }
-        var line = SplitLinePlacement(goals: goals)
+        var line = SplitLinePlacement(goals: goals, minimumSize: minimumTileSize)
         var result = results
         var requested = goals
         // The first pass can expose a new bound on a neighbour. Allow at most one discovery per member

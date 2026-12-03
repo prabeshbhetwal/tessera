@@ -20,6 +20,13 @@ enum SettingNames {
         "displayOverrides.gap": "the gap",
         "displayOverrides.padding": "the padding",
         "displayOverrides.isUserOverride": "the custom settings flag",
+        "displayOverrides.groupLayout": "the group layout",
+        "displayOverrides.groupLayout.preference": "the group layout preference",
+        "displayOverrides.groupLayout.minimumTileWidth": "the minimum tile width",
+        "displayOverrides.groupLayout.minimumTileHeight": "the minimum tile height",
+        "displayOverrides.groupLayout.maximumColumns": "the maximum group columns",
+        "displayOverrides.groupLayout.maximumRows": "the maximum group rows",
+        "displayOverrides.groupLayout.fullHeightSide": "the full-height side",
     ]
 
     /// Keys inside a custom theme that the root has no twin for. Its `preview.*` keys are the root's own.

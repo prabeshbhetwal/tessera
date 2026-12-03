@@ -4,33 +4,41 @@ import TesseraCore
 
 enum VerifyCompactTiling {
     private enum Failure: Error { case noPlan, placement, undo, rollback }
+    private enum Constraint: Equatable, Sendable { case shifted, minimumWidth, largerButFits }
 
     private struct State: Sendable {
         var frames: [CGRect]
-        var shifted = false
+        var constrained = false
         var published: [CGRect]?
     }
 
     static func run() async throws {
-        try await verify(count: 3)
-        try await verify(count: 4)
-        print("PASS: Compact groups of three and four land in exact slots with one Undo each")
+        for count in [3, 4, 6, 9] { try await verify(count: count) }
+        print("PASS: Groups of three, four, six and nine land in their planned grid with one Undo each")
 
-        try await verify(count: 4, shiftingFirst: true)
+        try await verify(count: 4, constraint: .shifted)
         print("PASS: An app that lands outside its quarter rolls back the complete group before publication")
+        try await verify(count: 2, constraint: .minimumWidth)
+        print("PASS: A line that would shrink a neighbouring tile below its minimum rolls back")
+        try await verify(count: 3, constraint: .largerButFits)
+        print("PASS: A constrained line reallocates space while keeping each tile at its configured minimum")
     }
 
-    private static func verify(count: Int, shiftingFirst: Bool = false) async throws {
-        let bounds = CGRect(x: 0, y: 0, width: 1800, height: 1050)
+    private static func verify(count: Int, constraint: Constraint? = nil) async throws {
+        let large = count > 4 || constraint == .largerButFits
+        let bounds = !large ? CGRect(x: 0, y: 0, width: 1800, height: 1050)
+            : CGRect(x: 0, y: 0, width: 2060, height: 1280)
         let display = DisplayContext(
             id: DisplayID(vendor: 1, model: 2, serial: 3, uuid: nil), visibleFrame: bounds,
             range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
             profile: DisplayProfile(columns: 2, gap: 20, padding: 10))
-        let before = Array([
-            CGRect(x: 40, y: 420, width: 1000, height: 560), CGRect(x: 50, y: 30, width: 1010, height: 550),
-            CGRect(x: 640, y: 410, width: 1050, height: 600), CGRect(x: 680, y: 40, width: 1080, height: 520)
-        ].prefix(count))
-        guard let goals = CompactTiling.frames(for: before, display: display) else { throw Failure.noPlan }
+        let before = (0..<count).map { index in
+            CGRect(x: CGFloat(40 + (index % 3) * 285), y: CGFloat(50 + (index / 3) * 205),
+                   width: index == 0 && constraint == .minimumWidth ? 1300 : 1000, height: 560)
+        }
+        guard let plan = GroupTiling.plan(for: before, display: display), plan.isGrid == (count > 2 && constraint != .largerButFits)
+        else { throw Failure.noPlan }
+        let goals = plan.frames
 
         let height = bounds.height
         let axBefore = before.map { CoordinateSpace.toAX($0, primaryHeight: height) }
@@ -50,31 +58,48 @@ enum VerifyCompactTiling {
             state.withLock {
                 let index = Int(window.windowID!) - 1
                 // Shift by less than the gap so the incorrect landing never overlaps a neighbour.
-                let shift = shiftingFirst && index == 0 && goal == axGoals[index]
-                $0.shifted = $0.shifted || shift
-                $0.frames[index] = shift ? goal.offsetBy(dx: -8, dy: 0) : goal
+                var actual = goal
+                if index == 0, constraint == .shifted, goal == axGoals[index] {
+                    actual = goal.offsetBy(dx: -8, dy: 0)
+                } else if index == 0, constraint == .minimumWidth {
+                    actual.size.width = max(actual.width, 1300)
+                } else if index == 0, constraint == .largerButFits {
+                    actual.size.width = max(actual.width, 710)
+                }
+                $0.constrained = $0.constrained || actual != goal
+                $0.frames[index] = actual
             }
             return true
         }, mutationContext: context, fullscreen: { _ in false })
 
         let result = await service.moveTogether(Array(zip(windows, goals)), primaryHeight: height, duration: 0,
-            undoingIfRefused: before, requiringExactLandings: true, publish: { verified, commit in
+            gap: plan.isGrid ? nil : display.profile.gap,
+            minimumTileSize: GroupTiling.minimumTileSize(on: display), undoingIfRefused: before,
+            requiringExactLandings: plan.isGrid, publish: { verified, commit in
                 commit.publish { claim in
-                    guard claim() else { return false }
+                    guard GroupTiling.preservesMinimumTileSize(verified, on: display), claim() else { return false }
                     state.withLock { $0.published = verified }
                     return true
                 }
             })
         let placed = state.withLock { $0 }
-        if shiftingFirst {
-            guard placed.shifted, placed.published == nil, placed.frames == axBefore,
+        if constraint == .minimumWidth || constraint == .shifted {
+            guard placed.constrained, placed.published == nil, placed.frames == axBefore,
                   result.landed.allSatisfy({ $0 == nil }), result.undoMarker == nil,
                   case .nothing = await service.undoLast() else { throw Failure.rollback }
-        } else {
-            guard placed.published == goals, placed.frames == axGoals, result.landed == goals.map(Optional.some),
-                  let marker = result.undoMarker else { throw Failure.placement }
-            guard await service.undoLast(expectedMarker: marker).restored, state.withLock({ $0.frames }) == axBefore,
-                  case .nothing = await service.undoLast() else { throw Failure.undo }
+            return
         }
+        guard let published = placed.published, let marker = result.undoMarker,
+              result.landed == published.map(Optional.some) else { throw Failure.placement }
+        if constraint == .largerButFits {
+            guard placed.constrained, published[0].width == 710,
+                  GroupTiling.preservesMinimumTileSize(published, on: display, tolerance: 0),
+                  WindowService.unfittedIndices(goals: goals, landed: result.landed).isEmpty
+            else { throw Failure.placement }
+        } else {
+            guard published == goals, placed.frames == axGoals else { throw Failure.placement }
+        }
+        guard await service.undoLast(expectedMarker: marker).restored, state.withLock({ $0.frames }) == axBefore,
+              case .nothing = await service.undoLast() else { throw Failure.undo }
     }
 }

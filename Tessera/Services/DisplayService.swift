@@ -94,8 +94,7 @@ final class DisplayService {
             // Sized before padding, so padding never costs a column.
             let range = SizingRule.range(for: visible.size, constants: current.sizing)
             let stored = id.storedProfile(in: current.overrides)
-            let profile = stored?.clamped(to: range)
-                ?? .auto(range: range, gap: current.gap, padding: current.padding)
+            let profile = DisplayProfile.resolved(stored: stored, range: range, gap: current.gap, padding: current.padding)
             return (screen, DisplayContext(id: id, frame: screen.frame, visibleFrame: visible, range: range, profile: profile))
         }
     }

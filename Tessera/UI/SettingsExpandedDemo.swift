@@ -27,6 +27,7 @@ struct SettingsExpandedDemo: View {
                 ScrollView {
                     SettingsDisplaysEffect(settings: model.settings, anchor: anchor,
                                            selectedKey: navigation.displayKey, displays: displays)
+                        .environment(\.settingsInspector, navigation)
                         .padding()
                 }
                 .frame(idealWidth: 440, idealHeight: 380)

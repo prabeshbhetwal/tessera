@@ -192,20 +192,24 @@ Open **Snap Front Window** in the menu bar to tile the windows on a display or s
 | **Tile Evenly** | Uses equal-sized tiles. Your learned split is kept for the next Tile All Windows, and changes you make afterwards are not learned. |
 | **Remember Split** | Saves the current arrangement of visible windows. |
 
-When a landscape display has room for at least two columns but reaches its column limit before all three or four windows fit side by side, Tessera uses two columns:
+Choose **Group tiling layout** for each display in **Settings › Displays**. It applies to both Tile commands and to [making room for a new window](#opening-a-window-makes-room).
 
-- **Three windows:** Tile All Windows puts one window in a full-height half and stacks two quarters beside it. Tile Evenly uses three equal quarters and leaves the fourth empty.
-- **Four windows:** both commands make a 2 × 2 grid.
+- **Automatic** tries one line first, then a grid when the group needs more room.
+- **Side by side** keeps one horizontal line on a landscape display. On a portrait display this option is **Top to bottom** and keeps one vertical line.
+- **Prefer a grid** tries a grid first for three or more windows, then a line. Two windows use halves in the display’s usual direction when they fit.
 
-The stacked layout places windows near their current positions and requires each window to fit its tile. When the windows fit side by side, the default remains equal columns. Portrait displays continue to use top-to-bottom tiles.
+If neither the usual line nor a grid fits, **Automatic** and **Prefer a grid** can try a line in the other direction.
 
-How a tile works:
-- **Which display:** the front window's display. If no window is in front, the display under the cursor.
-- **Which windows:** both Tile commands include resizable windows on that display in the current Space, even when another window covers them completely. Turn off **Include covered windows when tiling** in **Settings › Splits** to tile only windows with an exposed area. Apps on your [Excluded Apps](#excluded-apps) list stay where they are.
-- **Order:** an equal row or portrait column follows the windows’ current order. A saved split can restore its own positions.
-- **Undo:** one ⌃⌥Z puts every tiled window back.
+When three windows use a landscape grid, **Tile All Windows** puts one in a full-height half and two in the quarters beside it. **Tile Evenly** gives all three equal tiles, leaving one quarter empty in a 2 × 2 grid. Larger groups can use more rows or columns when there is room. Tessera places the windows near their current positions.
 
-**Example:** Dia, Claude and Codex are open on the ultrawide.
+Tessera calculates how many windows fit using the available space after gap and padding and the display’s group limits. If there are too many windows, the command reports the capacity and leaves the current arrangement in place.
+
+- **Display.** The Tile commands use the front window’s display, or the display under the cursor if no window is in front.
+- **Windows.** Both commands include resizable windows in the current Space, even when another window covers them completely. Turn off **Include covered windows when tiling** in **Settings › Splits** to use only windows with an exposed area. Apps on your [Excluded Apps](#excluded-apps) list stay where they are.
+- **Order.** A line follows the windows’ current order along that line. A saved split can restore its own positions.
+- **Undo.** One ⌃⌥Z puts every tiled window back.
+
+**Example.** Dia, Claude and Codex are open on the ultrawide with **Automatic** selected.
 - First **Tile All Windows** → three equal thirds. The message reads "Tiled 3 windows".
 - Drag Dia's edge so it takes half the screen → Claude and Codex shrink to fill the rest. A second later, Tessera remembers this split.
 - Next **Tile All Windows** with those three apps → Dia gets half again. The message reads "Tiled 3 windows · your split".
@@ -236,13 +240,11 @@ Minimising a window uses the same sizing rules. When you restore it, it fits bac
 
 ### Opening a window makes room
 
-Open an app (or switch to one whose window sits over a tiled group), and Tessera can tile its window in a moment later:
-- **Your split first.** If you've taught Tessera a split for the apps now on that display, they go to it.
-- **Otherwise a layout that fits.** Tessera arranges the windows the way Tile All Windows would, including stacked layouts. Adjust the arrangement by hand to teach Tessera a split for these apps.
+When Tessera makes room for a window, it keeps any slot reserved for an app or window returning to its group. If there is a saved split for the apps now on the display, Tessera uses it. Otherwise it uses the display’s group layout, the same as Tile All Windows. If the new group won’t fit, Tessera leaves the existing layout in place.
 
 A card explains what moved. Press **⌃⌥Z** to put the windows back. **Make room on** controls when an app can start a layout on a display that has no tiled group.
 
-- **Any display with two or more apps** starts a layout when you open an app (or reopen it from the Dock) beside one window each of other apps. This is the default. The group must fit the display’s tiling capacity, including up to four windows where the two-column layout fits. An existing split for those apps takes precedence.
+- **Any display with two or more apps** starts a layout when you open an app (or reopen it from the Dock) beside one window each of other apps. This is the default. The group must fit the display’s chosen layout and limits, or have a saved split.
 - **Also wherever the apps have a split** starts a layout on an untiled display when the apps there have a saved split.
 - **Displays already tiled** makes room only on a display with a tiled group.
 
@@ -272,7 +274,7 @@ The next **Tile All Windows** with the same apps on the same display reuses it. 
 | Restore last order | Off | When off, windows in a saved row or portrait column keep their current order and take their app's learned **size**. Other shapes, including a 2 × 2 grid, return to their saved positions. When on, each app goes back to its exact learned **position**. |
 | Empty space when order changes | Stays in place | When Tessera keeps a new window order, the gap either stays between the same two positions in the row or follows the window it sat beside. With **Restore last order** on, the saved windows and gaps return to their original positions. |
 
-Below the settings, **Learned splits** lists each display once, with how many splits it holds. A display that isn't connected is labelled **Not connected**. **Manage…** opens that display's splits: search by app, click a split's **⊖** to forget it, or select several and press Delete. **Forget All on This Display…** clears one display; **Forget All…** in the pane clears every display. A forgotten app set tiles in equal shares again.
+Below the settings, **Learned splits** lists each display once, with how many splits it holds. A display that isn't connected is labelled **Not connected**. **Manage…** opens that display's splits: search by app, click a split's **⊖** to forget it, or select several and press Delete. **Forget All on This Display…** clears one display; **Forget All…** in the pane clears every display. The next Tile All Windows uses the display’s group layout for those apps.
 
 ---
 
@@ -295,7 +297,7 @@ Tessera can explain what it just did. A card appears beside the windows involved
 
 **On request:** press **⌃⌥/** (by default), or choose **What Just Happened?** from the menu bar, to explain the latest event, whatever started it. The card then takes the keyboard: Tab moves between its buttons, Return presses the highlighted one, Esc closes it. **‹ ›** (or ← →) step through the last 10 events.
 
-Example, after your first **⌃⌥T** with Dia, Claude and Codex:
+After your first **⌃⌥T** with Dia, Claude and Codex in a row:
 1. **Tiled in equal shares.** No split for these apps yet, so each got a third. Choose **Show Me More**.
 2. **Try it: drag this edge.** The seam between Dia and Claude pulses. Drag it; Claude and Codex move with it. **Skip** ends the tour.
 3. **Claude and Codex followed.** Tessera saved this as your split. **Undo** puts the split back as it was and tiles the windows again.
@@ -390,7 +392,11 @@ Choose **Next layout** in Live Preview to step through the selected cycle and re
 
 ### Displays
 
-Choose columns or portrait rows, gap and padding for each connected display. **Use Automatic** returns that display to automatic sizing. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit.
+Choose columns or portrait rows, gap and padding for each connected display. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit for the Ring’s pointing grid.
+
+**Group tiling layout** uses the display’s available space and its own limits. In **Advanced group tiling**, the default **Minimum tile width** is 640 pt and **Minimum tile height** is 400 pt. **Maximum tiling columns** starts at 8 and **Maximum tiling rows** at 3. Choose **Full-height tile side** to put the long tile on the left or right in a three-window landscape grid, or leave it on **Automatic** to let Tessera choose by window position. These settings affect group tiling and automatic joins. The Ring keeps its separate pointing grid.
+
+**Restore Group Defaults** resets the group layout, its limits and full-height tile side. **Use Automatic** resets the entire display profile, including columns, gap, padding and group settings. Select a group tiling control to see its effect with sample windows in Live Preview.
 
 Identical displays get separate profiles when macOS gives each a distinct identifier. A profile or learned split saved for a named display follows it when its twin is unplugged. Older singleton settings stay saved under their original identifier. If macOS reports two displays with the same identifier, Tessera can still target either by its current window, pointer or display number. Those displays use automatic sizing and cannot save individual profiles, learned splits or a specific-display binding. When two screens report the same hardware identifiers and UUID, Tessera cannot tell which physical screen was swapped in while the app was closed.
 
@@ -400,7 +406,7 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display.
 
-**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved stacked landscape layout always returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
+**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved grid still returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
 ### Excluded Apps
 
@@ -460,7 +466,7 @@ tessera cycle left
 tessera columns --set 6 --display 2
 tessera columns --delta -1
 tessera move next
-tessera tile                             # learned split, else equal shares
+tessera tile                             # learned split or display’s group layout
 tessera tile evenly
 tessera remember                         # save the current arrangement
 tessera explain                          # open What Just Happened? for the latest event

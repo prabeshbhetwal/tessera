@@ -89,6 +89,26 @@ import Testing
         #expect(p == DisplayProfile(columns: 5, gap: 6, padding: 10, isUserOverride: false))
     }
 
+    @Test func aGroupOnlyOverrideKeepsAutomaticGeometry() {
+        let range = ColumnRange(minCols: 2, maxCols: 6, defaultCols: 5, maxRows: 2, isPortrait: false)
+        var group = GroupLayoutSettings.defaults
+        group.preference = .preferGrid
+        let stored = DisplayProfile(columns: 3, gap: 10, padding: 12, groupLayout: group)
+        let resolved = DisplayProfile.resolved(stored: stored, range: range, gap: 20, padding: 24)
+        #expect(resolved.columns == 5)
+        #expect(resolved.gap == 20)
+        #expect(resolved.padding == 24)
+        #expect(resolved.groupLayout == group)
+        #expect(!resolved.isUserOverride)
+        let custom = DisplayProfile(columns: 3, gap: 10, padding: 12, isUserOverride: true, groupLayout: group)
+        #expect(DisplayProfile.resolved(stored: custom, range: range, gap: 20, padding: 24) == custom)
+        let legacy = DisplayProfile(columns: 3, gap: 10, padding: 12)
+        let legacyResolved = DisplayProfile.resolved(stored: legacy, range: range, gap: 20, padding: 24)
+        #expect(legacyResolved.columns == 3)
+        #expect(legacyResolved.gap == 10)
+        #expect(legacyResolved.isUserOverride)
+    }
+
     @Test func clampNeverYieldsZeroColumnsEvenForBogusRange() {
         let bogus = ColumnRange(minCols: 0, maxCols: 0, defaultCols: 0, maxRows: 0, isPortrait: false)
         #expect(DisplayProfile(columns: 0).clamped(to: bogus).columns >= 1)
