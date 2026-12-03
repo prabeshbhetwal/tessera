@@ -199,12 +199,12 @@ extension CommandExecutor {
             undoingIfRefused: ordered.map(\.frame), requiringExactLandings: true,
             publish: { [weak self] _, commit in
                 commit.publish { claim in
-                    guard let self, displays.displays.contains(display),
-                          windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
-                          ordered.allSatisfy({ interactivePlacementAllowed(source: source, window: $0.window) }),
+                    guard let self, self.displays.displays.contains(display),
+                          self.windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+                          ordered.allSatisfy({ self.interactivePlacementAllowed(source: source, window: $0.window) }),
                           claim() else { return false }
                     // Preserve the old group and its reservations while a stack is still tentative.
-                    splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
+                    self.splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
                     return true
                 }
             })
