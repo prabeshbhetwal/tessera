@@ -95,7 +95,7 @@ While you hold the trigger, Tessera shows where the window will land:
 
 ### Tap to tile (off by default)
 
-In **Settings › Ring › Gestures**, turn on **Press and release without moving to tile all windows**. Pressing and releasing the trigger without moving the mouse then runs [Tile All Windows](#6-tiling-every-window) on that display.
+In **Settings › Ring › Gestures**, turn on **Press and release without moving to tile all windows**. Pressing and releasing the trigger without moving the mouse then runs [Tile All Windows](#6-tiling-every-window) on that display. Pointing still selects a slot for the front window.
 
 ### Driving the ring with the keyboard
 
@@ -188,22 +188,29 @@ Open **Snap Front Window** in the menu bar to tile the windows on a display or s
 
 | Command | What it does |
 |---|---|
-| **Tile All Windows** (⌃⌥T) | Places the windows side by side. Uses your [learned split](#7-learned-splits) for those apps when there is one; otherwise gives each window an equal share. |
-| **Tile Evenly** | Always equal shares. Your learned split is kept for the next Tile All Windows, and changes you make afterwards are not learned. |
+| **Tile All Windows** (⌃⌥T) | Uses your [learned split](#7-learned-splits) for those apps when there is one. Otherwise it chooses a layout that fits the display. |
+| **Tile Evenly** | Uses equal-sized tiles. Your learned split is kept for the next Tile All Windows, and changes you make afterwards are not learned. |
 | **Remember Split** | Saves the current arrangement of visible windows. |
+
+When a landscape display has room for at least two columns but reaches its column limit before all three or four windows fit side by side, Tessera uses two columns:
+
+- **Three windows:** Tile All Windows puts one window in a full-height half and stacks two quarters beside it. Tile Evenly uses three equal quarters and leaves the fourth empty.
+- **Four windows:** both commands make a 2 × 2 grid.
+
+The stacked layout places windows near their current positions and requires each window to fit its tile. When the windows fit side by side, the default remains equal columns. Portrait displays continue to use top-to-bottom tiles.
 
 How a tile works:
 - **Which display:** the front window's display. If no window is in front, the display under the cursor.
 - **Which windows:** both Tile commands include resizable windows on that display in the current Space, even when another window covers them completely. Turn off **Include covered windows when tiling** in **Settings › Splits** to tile only windows with an exposed area. Apps on your [Excluded Apps](#excluded-apps) list stay where they are.
-- **Order:** windows keep their current left-to-right order (top-to-bottom on a portrait display).
+- **Order:** an equal row or portrait column follows the windows’ current order. A saved split can restore its own positions.
 - **Undo:** one ⌃⌥Z puts every tiled window back.
 
 **Example:** Dia, Claude and Codex are open on the ultrawide.
 - First **Tile All Windows** → three equal thirds. The message reads "Tiled 3 windows".
 - Drag Dia's edge so it takes half the screen → Claude and Codex shrink to fill the rest. A second later, Tessera remembers this split.
 - Next **Tile All Windows** with those three apps → Dia gets half again. The message reads "Tiled 3 windows · your split".
-- Open ChatGPT as well → four apps is a different set, so the next tile gives equal quarters until you adjust it.
-- **Tile Evenly** → equal thirds again, and the half-screen split is still saved.
+- Open ChatGPT as well → four apps are a different set, so the next tile gives four equal columns on the ultrawide.
+- With the original three apps, **Tile Evenly** gives equal thirds again and keeps the half-screen split saved.
 
 ---
 
@@ -229,11 +236,17 @@ Minimising a window uses the same sizing rules. When you restore it, it fits bac
 
 ### Opening a window makes room
 
-Open an app (or switch to one whose window sits over them) on a display whose windows sit side by side, and Tessera tiles its window in a moment later:
+Open an app (or switch to one whose window sits over a tiled group), and Tessera can tile its window in a moment later:
 - **Your split first.** If you've taught Tessera a split for the apps now on that display, they go to it.
-- **Otherwise equal shares.** Adjust them by hand and Tessera learns it, so the next time those apps meet they get your split.
+- **Otherwise a layout that fits.** Tessera arranges the windows the way Tile All Windows would, including stacked layouts. Adjust the arrangement by hand to teach Tessera a split for these apps.
 
-A card explains what moved. Press **⌃⌥Z** to put the windows back. Under **Make room on**, choose **Any display with two or more apps** (the default), which also starts a layout on a display that wasn't tiled: the apps' split when they have one, otherwise equal shares when you open an app (or reopen it from the Dock) beside one window each of other apps, no more than the display has columns; **Also wherever the apps have a split**, which arranges an untiled display only when the apps now on it have a split; or **Displays already tiled**. A window alone on a display is never moved. So an app you open again goes back to its place in your split even when only one window was left on that display. A new window opened in an app you're already using (⌘N) joins a layout that is already there but never starts one.
+A card explains what moved. Press **⌃⌥Z** to put the windows back. **Make room on** controls when an app can start a layout on a display that has no tiled group.
+
+- **Any display with two or more apps** starts a layout when you open an app (or reopen it from the Dock) beside one window each of other apps. This is the default. The group must fit the display’s tiling capacity, including up to four windows where the two-column layout fits. An existing split for those apps takes precedence.
+- **Also wherever the apps have a split** starts a layout on an untiled display when the apps there have a saved split.
+- **Displays already tiled** makes room only on a display with a tiled group.
+
+A lone window on a display stays where it is. An app you reopen can return to its saved slot when another member of its split is still there. A new window in an app you’re already using (⌘N) can join an existing layout.
 
 ### How a split is learned
 
@@ -248,15 +261,15 @@ The next **Tile All Windows** with the same apps on the same display reuses it. 
 | Setting | Default | Meaning |
 |---|---|---|
 | Include covered windows when tiling | On | Tile All Windows and Tile Evenly include windows fully covered by other windows on the same display and Space. With this off, they use windows with an exposed area. |
-| Learn from my adjustments | On | Off: Tessera stops watching windows, so it learns nothing new and neighbours no longer follow your edits. Splits you already saved (or save with Remember Split) are still used by Tile. To get equal shares, forget them or use Tile Evenly. |
+| Learn from my adjustments | On | Off: Tessera stops watching windows, so it learns nothing new and neighbours no longer follow your edits. Splits you already saved (or save with Remember Split) are still used by Tile. Use Tile Evenly for equal-sized tiles while keeping your saved splits. |
 | Resize neighbours to fill the display | On | Neighbours follow a resized window's edges. Needs **Learn from my adjustments** on. |
 | Fill the space when a window closes | On | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
-| Make room when a window opens | On | A new window joins the side-by-side group: in your split for those apps, or equal shares. Needs **Learn from my adjustments** on. |
-| Make room on | Any display with two or more apps | Starts a layout on an untiled display when you open an app beside another: their split, otherwise equal shares. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room beside windows already side by side. A saved **Displays already tiled** from 0.2.0-beta.32 or earlier moves to the new default once; choose it again to keep it. |
-| Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before it is tiled in equal shares (up to 60 seconds). Apps you've arranged together before get their split straight away. 0 tiles right away. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
-| Restore last order | Off | Off: windows keep their current order and take their app's learned **size**. On: each app goes back to its exact learned **position**. |
+| Make room when a window opens | On | A new window joins a tiled group, using your split for those apps or the default layout for that display. Needs **Learn from my adjustments** on. |
+| Make room on | Any display with two or more apps | Starts a layout on an untiled display when you open an app beside another: their split or the default layout for that display. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room on displays with a tiled group. A saved **Displays already tiled** from 0.2.0-beta.32 or earlier moves to the new default once; choose it again to keep it. |
+| Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before Tessera uses the default layout (up to 60 seconds). Apps you've arranged together before get their split straight away. 0 tiles right away. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
+| Restore last order | Off | When off, windows in a saved row or portrait column keep their current order and take their app's learned **size**. Other shapes, including a 2 × 2 grid, return to their saved positions. When on, each app goes back to its exact learned **position**. |
 | Empty space when order changes | Stays in place | When Tessera keeps a new window order, the gap either stays between the same two positions in the row or follows the window it sat beside. With **Restore last order** on, the saved windows and gaps return to their original positions. |
 
 Below the settings, **Learned splits** lists each display once, with how many splits it holds. A display that isn't connected is labelled **Not connected**. **Manage…** opens that display's splits: search by app, click a split's **⊖** to forget it, or select several and press Delete. **Forget All on This Display…** clears one display; **Forget All…** in the pane clears every display. A forgotten app set tiles in equal shares again.
@@ -387,7 +400,7 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display.
 
-**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
+**Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved stacked landscape layout always returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
 ### Excluded Apps
 

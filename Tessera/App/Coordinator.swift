@@ -53,6 +53,7 @@ final class Coordinator {
         var target: WindowRef?
         var current: CGRect?
         let lookup: Task<FrontWindowLookup, Never>
+        var frontWindowUnavailable = false
         /// Read once per session; it is an IPC-backed system setting, too slow for every mouse move.
         let reduceMotion: Bool
         var selection: Selection = .none
@@ -370,11 +371,12 @@ final class Coordinator {
                 refreshSelection()  // the centre layout and the "from" outline need the window's frame
                 loadContext(for: id, target: found.window)
             case .unavailable where allowsRingTarget(nil):
-                input?.abortSession()
-                cancelSession(markHint: false)
-                let message = await windows.whyNoWindow(nil) ?? CommandExecutor.noWindowMessage
-                if inputGeneration == generation, sessionCounter == id, allowsRingTarget(nil) {
-                    showHUD(message, always: true)
+                guard let s = session else { return }
+                if canTapToTile(s) {
+                    // Tile uses the display under the pointer and does not need a front window.
+                    session?.frontWindowUnavailable = true
+                } else {
+                    cancelForNoFrontWindow()
                 }
             default:
                 input?.abortSession()
@@ -433,11 +435,18 @@ final class Coordinator {
         guard var s = session, allowsRingTarget(s.target) else { return }
         if s.nav == nil, s.target == nil {
             let result = await s.lookup.value
-            guard var current = session, current.id == s.id,
-                  case let .found(found) = result, allowsRingTarget(found.window) else { return }
-            current.target = found.window
-            current.current = found.frame
-            s = current
+            guard var current = session, current.id == s.id else { return }
+            switch result {
+            case let .found(found) where allowsRingTarget(found.window):
+                current.target = found.window
+                current.current = found.frame
+                s = current
+            case .unavailable:
+                cancelForNoFrontWindow()
+                return
+            default:
+                return
+            }
         }
         if s.nav == nil { s.nav = KeyNavigator.start(windowFrame: s.current, displays: s.displays) }
         s.navCursor = s.cursor
@@ -476,6 +485,10 @@ final class Coordinator {
         // Any real move ends the tap, even when no gesture is on to turn it into a selection.
         if selection != .none || hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) > SelectionEngine.jitterTolerance {
             s.leftDeadZone = true
+        }
+        if s.frontWindowUnavailable, !canTapToTile(s) {
+            cancelForNoFrontWindow()
+            return
         }
         // Announcing is an accessibility round trip; only do it when someone can hear it.
         if settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled,
@@ -545,13 +558,22 @@ final class Coordinator {
         refreshSelection()
     }
 
+    private func canTapToTile(_ s: Session) -> Bool {
+        s.selection == .none && !s.leftDeadZone && model.settings.ring.tapTilesWindows
+    }
+
     private func apply(allowTapToTile: Bool) {
         guard let s = session else { return }
         guard allowsRingTarget(s.target) else { cancelSession(markHint: false); return }
         let generation = inputGeneration
-        end(s)
         // A chord tap can tile, but Return without a keyboard selection never does.
-        if allowTapToTile, s.selection == .none, !s.leftDeadZone, model.settings.ring.tapTilesWindows {
+        let tiles = allowTapToTile && canTapToTile(s)
+        if s.frontWindowUnavailable, !tiles {
+            cancelForNoFrontWindow()
+            return
+        }
+        end(s)
+        if tiles {
             s.lookup.cancel()
             Task {
                 guard inputGeneration == generation, allowsRingTarget(s.target) else { return }
@@ -584,14 +606,28 @@ final class Coordinator {
         }
         guard inputGeneration == generation, allowsRingTarget(resolved.target) else { return }
         guard let target = resolved.target, let frame = resolved.targetFrame else {
-            let message = await windows.whyNoWindow(nil) ?? CommandExecutor.noWindowMessage
-            if inputGeneration == generation, sessionCounter == s.id, allowsRingTarget(nil) { showHUD(message, always: true) }
+            await reportNoFrontWindow(for: s.id, inputGeneration: generation)
             return
         }
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")
             showHUD(WindowService.isSpecific(reason) ? reason : "Can’t move this window", always: true)
+        }
+    }
+
+    private func cancelForNoFrontWindow() {
+        guard let id = session?.id else { return }
+        let generation = inputGeneration
+        input?.abortSession()
+        cancelSession(markHint: false)
+        Task { await reportNoFrontWindow(for: id, inputGeneration: generation) }
+    }
+
+    private func reportNoFrontWindow(for id: Int, inputGeneration generation: Int) async {
+        let message = await windows.whyNoWindow(nil) ?? CommandExecutor.noWindowMessage
+        if inputGeneration == generation, sessionCounter == id, allowsRingTarget(nil) {
+            showHUD(message, always: true)
         }
     }
 

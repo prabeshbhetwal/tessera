@@ -3,7 +3,7 @@ import TesseraCore
 
 /// Learned splits (window arrangements remembered per display): how they are learned, and a list to forget.
 struct SplitsPane: View {
-    private static let waitInfo = "Before tiling a new app in equal shares, Tessera waits to see if its window stays open. "
+    private static let waitInfo = "Tessera waits to see if a new app’s window stays open before using the default layout. "
         + "Choose 0 for no extra wait. A saved split skips this delay."
     @Bindable var model: SettingsModel
     let displays: [DisplayContext]
@@ -122,7 +122,7 @@ struct SplitsPane: View {
                 }
             } header: {
                 InfoHeader("Learned splits", info: "Window layouts Tessera remembers, for each display. "
-                    + "Forget one and Tessera uses equal shares for those apps until it learns them again.")
+                    + "Forget one and Tessera chooses a layout for those apps the next time it tiles them.")
                     .settingAnchor("Learned splits")
             } footer: {
                 if groups.isEmpty {
@@ -156,7 +156,7 @@ struct SplitsPane: View {
             }
         }
         .confirmationDialog(
-            "Forget all learned splits? Tile All Windows will use equal shares again.",
+            "Forget all learned splits? Tile All Windows will choose layouts again.",
             isPresented: $confirmingForgetAll, titleVisibility: .visible
         ) {
             Button("Forget All", role: .destructive) { model.settings.learnedSplits = [] }

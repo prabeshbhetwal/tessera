@@ -73,10 +73,13 @@ extension SplitWatchers {
             let present = members.filter { window in found.contains { $0.window == window } }
             let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
             let learned = settings.learnedFrames(for: ordered, display: display)
+            let compact = learned == nil ? CompactTiling.frames(for: ordered.map(\.frame), display: display) : nil
+            // Only raise the join limit when there is an actual compact plan for this cohort.
+            let capacity = compact == nil ? display.range.maxCols : CompactTiling.capacity(on: display)
             let facts = JoinFacts(
                 scope: settings.splitNewWindowScope, startsGroups: request.startsGroups, watched: members.count,
                 present: present.count, found: found.count, joined: joined.count,
-                apps: Set(found.map { $0.window.bundleID ?? "pid \($0.window.pid)" }).count, maxColumns: display.range.maxCols,
+                apps: Set(found.map { $0.window.bundleID ?? "pid \($0.window.pid)" }).count, maxColumns: capacity,
                 freshApp: request.freshApp, restored: request.restored, hasLearnedSplit: learned != nil, holds: request.holds)
             switch JoinDecision.decide(facts) {
             case .skip(let why): reason = why.rawValue
@@ -84,9 +87,11 @@ extension SplitWatchers {
             // A first sighting on a display with no group waits a moment: a splash or sign-in window is gone by then.
             case .tile where members.isEmpty && request.settles: held += joined.map(\.window)
             case .tile:
-                let goals = learned ?? GridGeometry.tiles(ordered.count, display: display)
+                let goals = learned ?? compact ?? GridGeometry.tiles(ordered.count, display: display)
                 if await tileIn(ordered, goals: goals, joined: joined, display: display, usedSplit: learned != nil,
-                                restored: request.restored, settings: settings) { done = true } else { reason = "moveRefused" }
+                                restored: request.restored, settings: settings, compact: compact != nil) {
+                    done = true
+                } else { reason = "moveRefused" }
             }
         }
         if !held.isEmpty { return (.held(held), settleOnly ? "settle" : "wait") }
@@ -106,7 +111,7 @@ extension SplitWatchers {
 
     private func tileIn(_ ordered: [(window: WindowRef, frame: CGRect)], goals proposedGoals: [CGRect],
                         joined: [(window: WindowRef, frame: CGRect)], display: DisplayContext, usedSplit: Bool,
-                        restored: Bool, settings: TesseraSettings) async -> Bool {
+                        restored: Bool, settings: TesseraSettings, compact: Bool) async -> Bool {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return false }
@@ -116,6 +121,7 @@ extension SplitWatchers {
         let revision = record?.revision
         let reopened = record?.reopenedReservations(for: joined, into: ticket.topology) ?? []
         let usedSplit = usedSplit && reopened.isEmpty
+        let stackedLayout = compact && reopened.isEmpty
         let goals = reopened.isEmpty ? proposedGoals : ordered.map { entry in
             reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
         }
@@ -123,8 +129,8 @@ extension SplitWatchers {
         let reserved = record.map { value in
             value.project(value.reserved.filter { !opening.contains($0.window) }, into: ticket.topology).map(\.frame)
         } ?? []
-        let exact = !reopened.isEmpty || !reserved.isEmpty
-        if exact {
+        let hasReservations = !reopened.isEmpty || !reserved.isEmpty
+        if hasReservations {
             let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile).insetBy(dx: -2, dy: -2)
             guard goals.indices.allSatisfy({ i in
                 usable.contains(goals[i])
@@ -146,11 +152,11 @@ extension SplitWatchers {
 
         beginOwnMove()
         defer { endOwnMove() }
-        // The whole group, so the windows beside one that lands short of its goal (System Settings is a fixed width)
-        // follow its real edge instead of leaving a hole beside it.
+        // Row groups can follow the real edge of a window that lands short. Compact and reserved slots need an exact fit.
         // A window still loading can refuse its first move: it is asked again in the same undo step rather than left
         // floating over the group that just made room for it.
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
+        let exact = hasReservations || stackedLayout
         let (landed, undoMarker) = await windows.moveTogether(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: exact ? nil : display.profile.gap,
@@ -176,7 +182,7 @@ extension SplitWatchers {
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,
-                           previous: nil, undoMarker: undoMarker))
+                           previous: nil, undoMarker: undoMarker, stackedLayout: stackedLayout))
         return true
     }
 }

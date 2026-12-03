@@ -10,7 +10,8 @@ import Testing
         _ kind: HelpEventKind,
         apps: [String] = ["Dia", "Claude", "Codex"],
         fractions: [Double] = [1.0 / 2, 1.0 / 4, 1.0 / 4],
-        withSplit: Bool = true
+        withSplit: Bool = true,
+        stackedLayout: Bool = false
     ) -> HelpEvent {
         var x = 0.0
         let frames = fractions.map { f -> CGRect in
@@ -25,14 +26,14 @@ import Testing
         return HelpEvent(
             kind: kind, source: .hotkey, displayKey: "d", displayName: "CHG90",
             apps: apps, frames: frames, usable: usable, portrait: false,
-            key: key, split: withSplit ? split : nil, previousSplit: nil)
+            key: key, split: withSplit ? split : nil, previousSplit: nil, stackedLayout: stackedLayout)
     }
 
     @Test func tiledWithSplitCopyAndSteps() {
         let steps = CoachScript.steps(for: Self.event(.tiled(usedSplit: true)))
         #expect(steps.count == 3)
         #expect(steps[0].title == "Tiled with your split")
-        #expect(steps[0].body == "You taught Tessera this split for Dia, Claude and Codex on 7 Nov: Dia half, the others a quarter each. Without it, each would get a third.")
+        #expect(steps[0].body == "You taught Tessera this split for Dia, Claude and Codex on 7 Nov: Dia half, the others a quarter each. Tile Evenly keeps it saved.")
         #expect(steps[0].actions == [.next, .tileEvenly, .done])
         #expect(steps[1].waitsForLearn)
         #expect(steps[1].spotlight == .seam)
@@ -53,6 +54,46 @@ import Testing
         #expect(steps[0].body == "Tessera has no split for Dia, Claude and Codex on CHG90 yet, so each got a third.")
         #expect(steps[0].actions == [.next, .done])
         #expect(steps[2].body.hasPrefix("Tessera saved this as your split for these 3 apps."))
+    }
+
+    @Test func compactTileUsesAHalfAndTwoQuartersOrAFourWindowGrid() {
+        let three = CoachScript.steps(for: Self.event(.tiled(usedSplit: false), withSplit: false, stackedLayout: true))
+        #expect(three == [CoachStep(title: "Tiled in two columns",
+                                    body: "Tessera used one half and two quarters to fit 3 windows on CHG90.",
+                                    actions: [.done])])
+        let four = CoachScript.steps(for: Self.event(.tiled(usedSplit: false), apps: ["Dia", "Claude", "Codex", "Mail"],
+                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, stackedLayout: true))
+        #expect(four.first?.body == "Tessera used a 2 × 2 grid to fit 4 windows on CHG90.")
+    }
+
+    @Test func compactTileEvenlyDescribesTheEmptyQuarterAndKeepsTheSplit() {
+        let three = CoachScript.steps(for: Self.event(.tiledEvenly(hasSplit: true), stackedLayout: true))
+        #expect(three.first?.body == "Each window got a quarter, leaving one quarter empty. Your split for these apps is kept for the next Tile All Windows. Adjustments now aren’t saved.")
+        let four = CoachScript.steps(for: Self.event(.tiledEvenly(hasSplit: false), apps: ["Dia", "Claude", "Codex", "Mail"],
+                                                     fractions: [0.25, 0.25, 0.25, 0.25], withSplit: false, stackedLayout: true))
+        #expect(four.first?.body == "Each window got a quarter in a 2 × 2 grid. Tile Evenly doesn’t save what you change afterwards.")
+    }
+
+    @Test func compactWindowJoinDescribesHowRoomWasMade() {
+        let joined = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Codex"], usedSplit: false),
+                                                       withSplit: false, stackedLayout: true))
+        #expect(joined.first?.body.hasPrefix("Codex opened, so Tessera made room using one half and two quarters.") == true)
+        #expect(joined.first?.actions == [.done, .undoMove, .openSplitsSettings])
+    }
+
+    @Test func rememberedStackKeepsItsSplitWithoutTeachingARowSeam() {
+        var event = Self.event(.tiled(usedSplit: true))
+        let width = event.usable.width / 2
+        let height = event.usable.height
+        event.frames = [
+            CGRect(x: 0, y: height / 2, width: width, height: height / 2),
+            CGRect(x: 0, y: 0, width: width, height: height / 2),
+            CGRect(x: width, y: 0, width: width, height: height),
+        ]
+        let steps = CoachScript.steps(for: event)
+        #expect(steps.count == 1)
+        #expect(steps.first?.body == "You taught Tessera this split for Dia, Claude and Codex on 7 Nov. Tile Evenly keeps it saved.")
+        #expect(steps.first?.actions == [.tileEvenly, .done])
     }
 
     @Test func noDragTourWhenLearningOrReflowIsOff() {

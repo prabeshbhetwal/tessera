@@ -124,7 +124,7 @@ struct RingDemo: View {
         let before = StageFrame(windows: loose.enumerated().map { DemoWindow(id: $0, frame: $1) },
                                 caption: "Press the trigger and let go without moving.")
         let after = StageFrame(windows: tiles.enumerated().map { DemoWindow(id: $0, frame: $1) },
-                               caption: "Every window on the display tiles side by side.")
+                               caption: "A stationary tap runs Tile All Windows.")
         return Story(frames: [before, after])
     }
 }

@@ -5,7 +5,7 @@ struct OnboardingTilingStep: View {
     var body: some View {
         StepPage(
             symbol: "rectangle.split.3x1.fill", title: "Tiling that remembers",
-            text: "Tile All Windows (⌃⌥T by default) puts every window on a display side by side. Tessera then learns from how you arrange them."
+            text: "Tile All Windows (⌃⌥T by default) fits the eligible windows into a layout on their display. Tessera learns from how you arrange them."
         ) {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 GestureHint("arrow.left.and.right", "Drag the edge between two windows: the one beside it follows, and Tessera saves the layout as your split for those apps.")

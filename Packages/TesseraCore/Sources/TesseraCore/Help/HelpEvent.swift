@@ -22,7 +22,7 @@ public enum HelpEventKind: Equatable, Sendable {
     /// back to their learned split (`usedSplit`).
     case gapFilled(closed: [String], filled: [String], usedSplit: Bool, minimised: Bool = false)
     /// `joined` opened (or was `restored` after a minimise) beside a side-by-side group, and the group was tiled again
-    /// with it: in the learned split for the apps now there (`usedSplit`), otherwise in equal shares.
+    /// with it: in the learned split for the apps now there (`usedSplit`), otherwise in the default layout.
     case windowJoined(joined: [String], usedSplit: Bool, restored: Bool = false)
     case splitLearned
     case splitNotLearned(reason: String)
@@ -67,6 +67,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
     public var previousSplit: LearnedSplit?
     /// The window undo history's marker right after the event's moves; the coach's Undo runs only while it still holds.
     public var undoMarker: Int?
+    /// Whether the move used the default two-column landscape arrangement with stacked quarters.
+    public var stackedLayout: Bool
     /// Session-only identity for actions that must still refer to these exact windows.
     public var windows: Set<WindowIdentity>?
 
@@ -85,6 +87,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         split: LearnedSplit?,
         previousSplit: LearnedSplit?,
         undoMarker: Int? = nil,
+        stackedLayout: Bool = false,
         windows: Set<WindowIdentity>? = nil
     ) {
         self.id = id
@@ -101,6 +104,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         self.split = split
         self.previousSplit = previousSplit
         self.undoMarker = undoMarker
+        self.stackedLayout = stackedLayout
         self.windows = windows
     }
 
