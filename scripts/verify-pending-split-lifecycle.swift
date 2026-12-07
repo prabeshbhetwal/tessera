@@ -176,7 +176,7 @@ import TesseraCore
             groups: group, startsGroups: true, restored: true, existing: [], restoringMinimised: false, freshApp: false)
 
         let refused = await fixture.watchers.join(request)
-        guard refused.0 == .notFound, frames.read(reopening) == openingFrame,
+        guard refused.0 == .stopped, refused.1 == "wontFit", frames.read(reopening) == openingFrame,
               fixture.watchers.workspaceStore[origin]?.closedReservations == [former],
               fixture.watchers.workspaceStore[origin]?.reserved.count == 2 else { throw Failure.rejectedJoinLostReservation }
         frames.state.withLock { $0.minimumWidths = [:] }

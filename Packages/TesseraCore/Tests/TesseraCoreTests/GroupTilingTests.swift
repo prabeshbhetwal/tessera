@@ -115,6 +115,28 @@ import Testing
         #expect(GroupTiling.plan(for: windows(6), display: strict) == nil)
     }
 
+    @Test func gridPlanOffersMultiRowFallbackWhenSingleRowIsConstrained() throws {
+        let ultrawide = Self.display(CGRect(x: 0, y: 0, width: 3840, height: 1080),
+                                     profile: .init(columns: 6, gap: 0, padding: 0))
+        let row = try #require(GroupTiling.plan(for: windows(6), display: ultrawide))
+        #expect(dimensions(row) == [6, 1] && !row.isGrid)
+        let grid = try #require(GroupTiling.gridPlan(for: windows(6), display: ultrawide))
+        #expect(dimensions(grid) == [3, 2] && grid.isGrid && !grid.usesFullHeightSide)
+        #expect(grid.frames.allSatisfy { $0.width == 1280 && $0.height == 540 })
+
+        let three = try #require(GroupTiling.gridPlan(for: windows(3), display: ultrawide))
+        #expect(dimensions(three) == [2, 2] && three.isGrid && three.usesFullHeightSide)
+        #expect(GroupTiling.gridPlan(for: windows(2), display: ultrawide) == nil)
+
+        let sideBySide = Self.display(ultrawide.visibleFrame,
+                                      profile: .init(columns: 6, gap: 0, padding: 0, groupLayout: .init(preference: .sideBySide)))
+        #expect(GroupTiling.gridPlan(for: windows(6), display: sideBySide) == nil)
+
+        let short = Self.display(CGRect(x: 0, y: 0, width: 3840, height: 700),
+                                 profile: .init(columns: 6, gap: 0, padding: 0))
+        #expect(GroupTiling.gridPlan(for: windows(6), display: short) == nil)
+    }
+
     @Test func layoutCountsSubtractPaddingAndGapsBeforeApplyingMinimums() throws {
         let frame = CGRect(x: 0, y: 0, width: 1304, height: 824)
         let exact = Self.display(frame)

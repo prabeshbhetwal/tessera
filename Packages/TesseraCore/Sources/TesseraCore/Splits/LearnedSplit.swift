@@ -142,3 +142,11 @@ public enum SplitMinimiseAction: String, Codable, CaseIterable, Equatable, Senda
 public enum SplitGapWhenGrowing: String, Codable, CaseIterable, Equatable, Sendable {
     case fixed, shrinks
 }
+
+/// What happens when an automatic single-row join hits app minimum widths and won't fit on the display.
+public enum SplitJoinOverflowAction: String, Codable, CaseIterable, Equatable, Sendable {
+    /// Roll back cleanly once and keep the existing group intact.
+    case keepIntact
+    /// Try arranging the group in a multi-row grid when the display allows one; roll back cleanly if that won't fit either.
+    case arrangeInGrid
+}

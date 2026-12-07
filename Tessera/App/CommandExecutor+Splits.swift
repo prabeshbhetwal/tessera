@@ -209,6 +209,7 @@ extension CommandExecutor {
         return await windows.moveTogether(
             zip(ordered, plan.frames).map { (window: $0.window, goal: $1) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
+            rollbackDuration: model.rollbackSeconds,
             gap: plan.isGrid ? nil : display.profile.gap,
             minimumTileSize: GroupTiling.minimumTileSize(on: display),
             undoingIfRefused: ordered.map(\.frame), requiringExactLandings: plan.isGrid,
