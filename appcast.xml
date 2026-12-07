@@ -4,6 +4,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.40</title>
+            <pubDate>Mon, 07 Dec 2026 13:13:52 +0000</pubDate>
+            <sparkle:version>20261207.131204</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.40</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- Closing a corner window or full-height side of a two-dimensional split now expands its remaining neighbours to fill the vacated space instead of leaving the gap empty.
+- Closing the bottom half of a vertical stack on a landscape display restores along the vertical axis so the remaining window expands to fill the screen height.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.40/Tessera-0.2.0-beta.40.zip" length="4718908" type="application/octet-stream" sparkle:edSignature="0g7cmGtLqtjHY/4MoPvycm4MVl9QF8kqgN4iHT6K891MMDTO44ssplf/j3MYQL+iWlhc+wJs1JmESKw8cI2cCw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.39</title>
             <pubDate>Thu, 03 Dec 2026 14:37:25 +0000</pubDate>
             <sparkle:version>20261203.143103</sparkle:version>
@@ -579,6 +590,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: oz42q/21wIVyDes6pBnYtc7qjK4yEPtYnMxyKgG3mrijiZjT3wheE7WqtbOxC+uX9zuaWSOinN6IwtouUJe+Cg==
-length: 54859
+edSignature: /la2wKaH6ZlpP0mCj28NTi0lEXBcgv1DHXc2oPe49neS7cdxpjllO19mzJ/+XIJ917+GjzMiKvUJ5Kn/8Mb8Ag==
+length: 55977
 -->
