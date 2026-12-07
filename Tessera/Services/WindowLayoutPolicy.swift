@@ -6,7 +6,8 @@ enum WindowLayoutPolicy {
             && a.splitFillsClosedGap == b.splitFillsClosedGap
             && a.splitOnMinimise == b.splitOnMinimise && a.splitOnCloseKeepsRunning == b.splitOnCloseKeepsRunning
             && a.splitTilesNewWindow == b.splitTilesNewWindow && a.splitNewWindowScope == b.splitNewWindowScope
-            && a.splitNewWindowWait == b.splitNewWindowWait && a.splitRestoresOrder == b.splitRestoresOrder
+            && a.splitNewWindowWait == b.splitNewWindowWait && a.splitJoinOverflowAction == b.splitJoinOverflowAction
+            && a.splitInstantRollback == b.splitInstantRollback && a.splitRestoresOrder == b.splitRestoresOrder
             && a.splitGapPlacement == b.splitGapPlacement && a.splitGapWhenGrowing == b.splitGapWhenGrowing
             && Set(a.excludedBundleIDs) == Set(b.excludedBundleIDs)
             && a.defaultGap == b.defaultGap && a.defaultPadding == b.defaultPadding && a.sizing == b.sizing

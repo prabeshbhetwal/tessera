@@ -72,6 +72,7 @@ extension SettingsNavigation {
         "splits/When a window is minimised": changed(\.splitOnMinimise),
         "splits/When a window closes but its app keeps running": changed(\.splitOnCloseKeepsRunning),
         "splits/Make room on": changed(\.splitNewWindowScope), "splits/Wait before tiling a new app": changed(\.splitNewWindowWait),
+        "splits/When a new window won’t fit in a row": changed(\.splitJoinOverflowAction),
         "splits/Restore last order": changed(\.splitRestoresOrder),
         "splits/Empty space when order changes": changed(\.splitGapPlacement), "splits/Learned splits": changed(\.learnedSplits),
         "ring/Chord": changed(\.trigger), "ring/Directions": changed(\.ring.wedges),

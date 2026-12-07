@@ -25,6 +25,19 @@ public enum GroupTiling {
     public static func plan(for current: [CGRect], display: DisplayContext, evenly: Bool = false) -> GroupTilingPlan? {
         guard !current.isEmpty, let space = Space(on: display), current.count <= space.capacity,
               let shape = shape(for: current.count, in: space) else { return nil }
+        return makePlan(for: current, shape: shape, in: space, evenly: evenly)
+    }
+
+    /// Multi-row grid plan for `current` when a single line cannot satisfy every app's minimum size.
+    /// Returns nil when `preference == .sideBySide`, fewer than 3 windows are present, or no grid fits.
+    public static func gridPlan(for current: [CGRect], display: DisplayContext, evenly: Bool = false) -> GroupTilingPlan? {
+        guard current.count > 2, let space = Space(on: display),
+              space.settings.preference != .sideBySide, current.count <= space.capacity,
+              let shape = bestGrid(for: current.count, in: space) else { return nil }
+        return makePlan(for: current, shape: shape, in: space, evenly: evenly)
+    }
+
+    private static func makePlan(for current: [CGRect], shape: Shape, in space: Space, evenly: Bool) -> GroupTilingPlan {
         let slots = space.slots(in: shape)
         let isGrid = shape.columns > 1 && shape.rows > 1
         let usesFullHeightSide = isGrid && current.count == 3 && !evenly && !space.portrait

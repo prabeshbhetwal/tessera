@@ -31,6 +31,8 @@ struct SettingsSplitsEffect: View {
             case "Resize neighbours to fill the display": reflowComparison
             case "Make room on": openingScope
             case "Make room when a window opens", "Wait before tiling a new app": openingComparison
+            case "When a new window won’t fit in a row": overflowComparison
+            case "Snap back immediately when a layout won’t fit": rollbackComparison
             case "Learned splits", "Forget All…":
                 if let latest = settings.learnedSplits.max(by: { $0.updated < $1.updated }) { learnedSample(latest) }
             case "Restore Defaults": EmptyView()
@@ -66,6 +68,19 @@ struct SettingsSplitsEffect: View {
             SettingsEffect(summary: opens ? "An app that closes during the wait leaves the group alone. A saved split skips the extra wait."
                 : openingPrerequisite,
                 facts: [.init(opens ? "Default layout wait" : "Saved wait", wait)])
+        case "When a new window won’t fit in a row":
+            SettingsEffect(
+                summary: !opens ? openingPrerequisite
+                    : settings.splitJoinOverflowAction == .arrangeInGrid
+                        ? "When an app’s minimum width prevents another column from fitting, Tessera arranges the group in a multi-row grid if the display allows one."
+                        : "When an app’s minimum width prevents another column from fitting, Tessera rolls back cleanly once and keeps the existing group intact.",
+                facts: [.init(opens ? "Overflow" : "Saved choice", overflowChoice)])
+        case "Snap back immediately when a layout won’t fit":
+            SettingsEffect(
+                summary: settings.splitInstantRollback
+                    ? "When a group layout cannot fit, windows snap back immediately instead of gliding back."
+                    : "When a group layout cannot fit, windows glide back using your snap speed.",
+                facts: [.init("Rollback", rollbackSpeed)])
         case "Restore last order":
             SettingsEffect(summary: settings.splitRestoresOrder ? "A and B return to their saved slots, including the gap."
                 : "Saved rows and portrait columns keep the current order and each app’s saved size. Other layouts return to their saved slots.")
@@ -111,6 +126,15 @@ struct SettingsSplitsEffect: View {
         case .rememberedSplits: "Tiled displays and saved app groups"
         case .everyDisplay: "Every display"
         }
+    }
+
+    private var overflowChoice: String {
+        settings.splitJoinOverflowAction == .arrangeInGrid ? "Arrange in a grid" : "Keep the group intact"
+    }
+
+    private var rollbackSpeed: String {
+        if settings.splitInstantRollback { return "Immediate" }
+        return settings.snapSeconds == 0 ? "Instant (snap speed)" : String(format: "%.2f s glide", settings.snapSeconds)
     }
 
     private var reflowComparison: some View {
@@ -161,6 +185,26 @@ struct SettingsSplitsEffect: View {
             ? "After \(settings.splitNewWindowWaitSeconds) s" : "C joins the split"
         return comparison("C opens", arrives, ["A", "B", "C"], opens ? title : "C stays separate",
                           opens ? GridGeometry.tiles(3, display: Self.display) : arrives, ["A", "B", "C"])
+    }
+
+    private var overflowComparison: some View {
+        let row = GridGeometry.tiles(3, display: Self.display)
+        let wide = CGRect(x: 640, y: 80, width: 330, height: 410)
+        let grid = [
+            CGRect(x: 30, y: 295, width: 460, height: 245), CGRect(x: 510, y: 295, width: 460, height: 245),
+            CGRect(x: 30, y: 30, width: 460, height: 245), CGRect(x: 510, y: 30, width: 460, height: 245),
+        ]
+        let arrange = opens && settings.splitJoinOverflowAction == .arrangeInGrid
+        return comparison("Row won’t fit", row + [wide], ["A", "B", "C", "D"],
+                          arrange ? "Arranged in a grid" : "Group stays intact",
+                          arrange ? grid : row + [wide], ["A", "B", "C", "D"])
+    }
+
+    private var rollbackComparison: some View {
+        let arrives = pair + [CGRect(x: 515, y: 110, width: 410, height: 340)]
+        return comparison("Layout won’t fit", arrives, ["A", "B", "C"],
+                          settings.splitInstantRollback ? "Snaps back at once" : "Glides back",
+                          arrives, ["A", "B", "C"])
     }
 
     private enum OpeningScene: String, CaseIterable {

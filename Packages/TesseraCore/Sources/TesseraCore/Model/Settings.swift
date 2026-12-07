@@ -284,6 +284,10 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     /// beside it have no learned split, so a window opened for a moment (Wispr Flow, Finder) is left alone. A learned
     /// split applies at once. 0 tiles right away. Read it through `splitNewWindowWaitSeconds`, which clamps.
     public var splitNewWindowWait = 0
+    /// What happens when an automatic single-row join hits app minimum widths and cannot fit on the display.
+    public var splitJoinOverflowAction: SplitJoinOverflowAction = .keepIntact
+    /// When a group tile cannot fit and rolls back, snap windows back immediately instead of gliding at `snapDuration`.
+    public var splitInstantRollback = false
     /// Oldest first, at most `SplitMemory.capacity`.
     public var learnedSplits: [LearnedSplit] = []
     public var updates = UpdateSettings()

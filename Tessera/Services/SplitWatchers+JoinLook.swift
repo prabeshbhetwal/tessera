@@ -17,6 +17,7 @@ extension SplitWatchers {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let startsHere = request.startsGroups && settings.splitNewWindowScope != .tiledDisplays
         var done = false, held: [WindowRef] = [], reason = "noWindowYet", settleOnly = true
+        var stoppedReason: String?
         for display in displays.displays {
             let key = display.id.storageKey
             if let only = request.displaysOnly, !only.contains(key) { continue }
@@ -86,14 +87,18 @@ extension SplitWatchers {
             case .tile where members.isEmpty && request.settles: held += joined.map(\.window)
             case .tile:
                 let plan = learned == nil ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
-                if await tileIn(ordered, learned: learned, plan: plan, joined: joined, display: display,
-                                restored: request.restored, settings: settings) {
-                    done = true
-                } else { reason = learned == nil && plan == nil ? JoinSkip.tooMany.rawValue : "moveRefused" }
+                switch await tileIn(ordered, learned: learned, plan: plan, joined: joined, display: display,
+                                    restored: request.restored, settings: settings) {
+                case .tiled: done = true
+                case .unfitted: stoppedReason = "wontFit"
+                case .retryable(let why): reason = why
+                }
             }
         }
         if !held.isEmpty { return (.held(held), settleOnly ? "settle" : "wait") }
-        return (done ? .tiled : .notFound, done ? "tiled" : reason)
+        if done { return (.tiled, "tiled") }
+        if let stoppedReason { return (.stopped, stoppedReason) }
+        return (.notFound, reason)
     }
 
     /// A managed join is for its existing members and the new windows that triggered it. An outsider may be
@@ -107,12 +112,14 @@ extension SplitWatchers {
         return members.map { windows[$0] }
     }
 
+    private enum TileInOutcome { case tiled, unfitted, retryable(String) }
+
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
-                        restored: Bool, settings: TesseraSettings) async -> Bool {
+                        restored: Bool, settings: TesseraSettings) async -> TileInOutcome {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
-              ticket.topology.contains(display), displays.displays.contains(display) else { return false }
+              ticket.topology.contains(display), displays.displays.contains(display) else { return .retryable("spaceChanged") }
         let key = display.id.storageKey
         let origin = workspaceKey(key, ticket: ticket)
         let record = workspaceStore[origin]
@@ -124,7 +131,7 @@ extension SplitWatchers {
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
         let goals: [CGRect]
         if reopened.isEmpty {
-            guard let proposed = learned ?? planned?.frames else { return false }
+            guard let proposed = learned ?? planned?.frames else { return .retryable(JoinSkip.tooMany.rawValue) }
             goals = proposed
         } else {
             goals = ordered.map { entry in
@@ -142,7 +149,7 @@ extension SplitWatchers {
                 usable.contains(goals[i])
                     && !reserved.contains { overlapsWindow($0, goals[i]) }
                     && !goals.dropFirst(i + 1).contains { overlapsWindow($0, goals[i]) }
-            }) else { return false }
+            }) else { return .retryable("moveRefused") }
         }
         let moves = ordered.indices.filter { !CommandExecutor.sameFrame(ordered[$0].frame, goals[$0]) }
         let newMembers = joined.map(\.window)
@@ -151,9 +158,9 @@ extension SplitWatchers {
         guard !moves.isEmpty else {
             guard publishJoinedGroup(ordered, joined: newMembers, replacing: reopened,
                                      display: display, ticket: ticket, revision: revision)
-            else { return false }
+            else { return .retryable("moveRefused") }
             armSoon(after: .zero)
-            return true
+            return .tiled
         }
 
         beginOwnMove()
@@ -163,11 +170,16 @@ extension SplitWatchers {
         // floating over the group that just made room for it.
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
         let exact = hasReservations || groupGrid != nil
-        let (landed, undoMarker) = await windows.moveTogether(
+        let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
+            && settings.splitJoinOverflowAction == .arrangeInGrid
+            ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
+        let result = await windows.moveTogetherDetailed(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
-            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds, gap: exact ? nil : display.profile.gap,
+            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
+            rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
             minimumTileSize: planned.map { _ in GroupTiling.minimumTileSize(on: display) },
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
+            fallbackGoals: fallbackPlan?.frames,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
@@ -178,19 +190,25 @@ extension SplitWatchers {
                 }
             })
         guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
-              displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey) else { return false }
+              displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey)
+        else { return .retryable("spaceChanged") }
 
         // A failed join rolls back as a group. Arm close recovery only from frames the windows actually accepted.
-        let finals: ManagedWindowGroup = zip(ordered, landed).compactMap { entry, frame in
+        let finals: ManagedWindowGroup = zip(ordered, result.landed).compactMap { entry, frame in
             frame.map { (entry.window, $0) }
         }
-        guard finals.count == ordered.count else { return false }
+        guard finals.count == ordered.count else {
+            return result.outcome == .unfitted ? .unfitted : .retryable("moveRefused")
+        }
+        let landedGrid = result.usedFallback
+            ? fallbackPlan.map { HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) }
+            : groupGrid
         let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
                                               usedSplit: usedSplit, restored: restored)
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,
-                           previous: nil, undoMarker: undoMarker, groupGrid: groupGrid))
-        return true
+                           previous: nil, undoMarker: result.undoMarker, groupGrid: landedGrid))
+        return .tiled
     }
 }

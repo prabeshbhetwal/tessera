@@ -85,6 +85,17 @@ struct SplitsPane: View {
                 }
                 .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
                 .settingAnchor("Wait before tiling a new app")
+                Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
+                    Text("Keep the group intact").tag(SplitJoinOverflowAction.keepIntact)
+                    Text("Arrange in a grid").tag(SplitJoinOverflowAction.arrangeInGrid)
+                }
+                .pickerStyle(.radioGroup)
+                .help("Applies when a newly opened window’s minimum size prevents another column from fitting in a single row.")
+                .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
+                .settingAnchor("When a new window won’t fit in a row")
+                Toggle("Snap back immediately when a layout won’t fit", isOn: $model.settings.splitInstantRollback)
+                    .help("Skip the glide animation when Tessera rolls back a group layout that apps cannot fit.")
+                    .settingAnchor("Snap back immediately when a layout won’t fit")
             } header: {
                 Text("Opening windows")
             }
@@ -142,6 +153,8 @@ struct SplitsPane: View {
                 settings.splitTilesNewWindow = defaults.splitTilesNewWindow
                 settings.splitNewWindowScope = defaults.splitNewWindowScope
                 settings.splitNewWindowWait = defaults.splitNewWindowWait
+                settings.splitJoinOverflowAction = defaults.splitJoinOverflowAction
+                settings.splitInstantRollback = defaults.splitInstantRollback
                 settings.splitRestoresOrder = defaults.splitRestoresOrder
                 settings.splitGapPlacement = defaults.splitGapPlacement
                 settings.splitGapWhenGrowing = defaults.splitGapWhenGrowing

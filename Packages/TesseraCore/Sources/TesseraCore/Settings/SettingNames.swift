@@ -133,6 +133,8 @@ enum SettingNames {
         "splitTilesNewWindow": "making room when a window opens",
         "splitNewWindowScope": "where Tessera makes room for a new window",
         "splitNewWindowWait": "the wait before tiling a new app",
+        "splitJoinOverflowAction": "what happens when a new window won’t fit in a row",
+        "splitInstantRollback": "snapping back immediately when a layout won’t fit",
         "learnedSplits": "the learned split list",
         "updates": "the update section",
         "updates.checkAutomatically": "the automatic update check setting",

@@ -50,6 +50,8 @@ import Testing
 
     @Test func findsCoveredWindowTilingPreference() {
         #expect(top("include covered windows when tiling") == "splits/Include covered windows when tiling")
+        #expect(top("new window won't fit in a row") == "splits/When a new window won’t fit in a row")
+        #expect(top("snap back immediately rollback") == "splits/Snap back immediately when a layout won’t fit")
     }
 
     @Test func emptyAndNonsenseFindNothing() {

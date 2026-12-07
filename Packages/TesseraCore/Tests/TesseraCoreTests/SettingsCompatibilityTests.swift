@@ -18,6 +18,8 @@ import Testing
         #expect(loaded.settings.keepsSettingsOnTop && loaded.settings.ring.selectionMotionEnabled)
         #expect(loaded.recoveredFrom == nil && loaded.saveRefusal == nil && loaded.repairBackup == nil)
         #expect(loaded.settings.splitNewWindowScope == .everyDisplay)
+        #expect(loaded.settings.splitJoinOverflowAction == .keepIntact)
+        #expect(!loaded.settings.splitInstantRollback)
         #expect(loaded.settings.tileIncludesCoveredWindows)
         #expect(loaded.settings.defaultGap == 17)
         #expect(try Data(contentsOf: file) == Data(contentsOf: fixture))
@@ -35,14 +37,19 @@ import Testing
         var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(TesseraSettings.defaults)) as? [String: Any])
         var ring = try #require(object["ring"] as? [String: Any])
         object["settingsWindowOnTop"] = "future-value"
+        object["splitJoinOverflowAction"] = "future-overflow"
+        object["splitInstantRollback"] = "not-a-bool"
         object["defaultGap"] = 17
         ring["selectionMotion"] = [1, 2]
         object["ring"] = ring
 
         let decoded = try SettingsStore.decode(JSONSerialization.data(withJSONObject: object))
         #expect(decoded.settings.keepsSettingsOnTop && decoded.settings.ring.selectionMotionEnabled)
+        #expect(decoded.settings.splitJoinOverflowAction == .keepIntact && !decoded.settings.splitInstantRollback)
         #expect(decoded.settings.defaultGap == 17)
-        #expect(decoded.repairs.count == 2)
+        #expect(decoded.repairs.count == 4)
+        #expect(decoded.repairs.contains { $0.contains("what happens when a new window won’t fit in a row") })
+        #expect(decoded.repairs.contains { $0.contains("snapping back immediately when a layout won’t fit") })
     }
 
     @Test func oversizedLegacyGeometryIsRepairedAndBackedUp() async throws {

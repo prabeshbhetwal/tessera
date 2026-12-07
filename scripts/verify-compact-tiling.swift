@@ -4,7 +4,7 @@ import TesseraCore
 
 enum VerifyCompactTiling {
     private enum Failure: Error {
-        case noPlan, undo, rollback
+        case noPlan, undo, rollback, retryLoopNotStopped, gridFallbackFailed, rollbackTiming
         case placement(count: Int, reason: String)
     }
     private enum Constraint: Equatable, Sendable { case shifted, minimumWidth, largerButFits }
@@ -27,6 +27,15 @@ enum VerifyCompactTiling {
         print("PASS: A line that would shrink a neighbouring tile below its minimum rolls back")
         try await verify(count: 3, constraint: .largerButFits)
         print("PASS: A constrained line reallocates space while keeping each tile at its configured minimum")
+
+        try await verifyJoinOverflow(action: .keepIntact, minimums: [0, 1138, 0, 0, 738, 0], expectsTiled: false)
+        print("PASS: An unfittable 6-window join rolls back once and stops retrying instead of looping")
+        try await verifyJoinOverflow(action: .arrangeInGrid, minimums: [0, 1138, 0, 0, 738, 0], expectsTiled: true)
+        print("PASS: Arrange in a grid falls back to 3x2 when a 6-column row hits app minimum widths, with one Undo")
+        try await verifyJoinOverflow(action: .arrangeInGrid, minimums: [0, 1500, 0, 0, 738, 0], expectsTiled: false)
+        print("PASS: Arrange in a grid rolls back once and stops retrying when even the grid cannot fit")
+        try await verifyRollbackSpeed()
+        print("PASS: Instant rollback snaps windows back in one write while glide rollback eases back")
     }
 
     private static func verify(count: Int, constraint: Constraint? = nil) async throws {
@@ -115,5 +124,133 @@ enum VerifyCompactTiling {
         }
         guard await service.undoLast(expectedMarker: marker).restored, state.withLock({ $0.frames }) == axBefore,
               case .nothing = await service.undoLast() else { throw Failure.undo }
+    }
+
+    @MainActor
+    private static func verifyJoinOverflow(action: SplitJoinOverflowAction, minimums: [CGFloat],
+                                           expectsTiled: Bool) async throws {
+        let bounds = CGRect(x: 0, y: 0, width: 3840, height: 1080)
+        let display = DisplayContext(
+            id: DisplayID(vendor: 77, model: 88, serial: 99, uuid: nil), visibleFrame: bounds,
+            range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 5, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 6, gap: 0, padding: 0))
+        // Five tiled incumbents plus a sixth newcomer (System Settings at x=3102, w=738) matching the ultrawide scenario.
+        let wide = max(CGFloat(1138), minimums[1])
+        let rest = (3840 - wide) / 4
+        let before: [CGRect] = [
+            CGRect(x: 0, y: 0, width: rest, height: 1080),
+            CGRect(x: rest, y: 0, width: wide, height: 1080),
+            CGRect(x: rest + wide, y: 0, width: rest, height: 1080),
+            CGRect(x: rest * 2 + wide, y: 0, width: rest, height: 1080),
+            CGRect(x: 3102, y: 0, width: 738, height: 1080),
+            CGRect(x: rest * 3 + wide, y: 0, width: rest, height: 1080),
+        ]
+        let newcomerIndex = 4
+        let axBefore = before.map { CoordinateSpace.toAX($0, primaryHeight: bounds.height) }
+        let state = OSAllocatedUnfairLock(initialState: State(frames: axBefore))
+        let windows = before.indices.map { index in
+            let pid = pid_t(961_000 + index)
+            return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+                             windowID: CGWindowID(200 + index), bundleID: "fixture.overflow.\(index)")
+        }
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: display.id.storageKey, bounds: bounds)])
+        }, workspaces: { [display.id.storageKey: 1] })
+        let service = WindowService(readFrame: { window in
+            state.withLock { $0.frames[Int(window.windowID!) - 200] }
+        }, writeFrame: { goal, window, _ in
+            state.withLock { s in
+                let index = Int(window.windowID!) - 200
+                var actual = goal
+                actual.size.width = max(actual.width, minimums[index])
+                s.frames[index] = actual
+            }
+            return true
+        }, visibleWindows: { _, primaryHeight, _, _ in
+            let current = state.withLock { $0.frames }
+            // Newcomer frontmost, followed by the five tiled incumbents.
+            let order = [newcomerIndex] + before.indices.filter { $0 != newcomerIndex }
+            return order.map { (windows[$0], CoordinateSpace.fromAX(current[$0], primaryHeight: primaryHeight)) }
+        }, mutationContext: context, fullscreen: { _ in false })
+
+        let model = SettingsModel()
+        model.settings.snapSeconds = 0
+        model.settings.splitJoinOverflowAction = action
+        let displays = DisplayService(settings: { model.settings }, displays: [display])
+        let watchers = SplitWatchers(windows: service, displays: displays, model: model)
+        defer { watchers.stop() }
+        let incumbents = before.indices.filter { $0 != newcomerIndex }.map { windows[$0] }
+        var emittedGrid: HelpEvent.GroupGrid?
+        watchers.onHelpEvent = { event in emittedGrid = event.groupGrid }
+        let ticket = context.capture()
+        let request = SplitWatchers.JoinRequest(
+            pid: windows[newcomerIndex].pid, trigger: "reopen", origin: ticket,
+            known: [display.id.storageKey: incumbents], groups: [display.id.storageKey: incumbents],
+            startsGroups: true, restored: false, existing: [], restoringMinimised: false, freshApp: true)
+        let (look, reason) = await WindowMutationScope.$ticket.withValue(ticket) {
+            await watchers.join(request)
+        }
+        if expectsTiled {
+            guard look == .tiled, reason == "tiled",
+                  emittedGrid == HelpEvent.GroupGrid(columns: 3, rows: 2, usesFullHeightSide: false) else {
+                throw Failure.gridFallbackFailed
+            }
+            let landed = state.withLock { $0.frames }.map { CoordinateSpace.fromAX($0, primaryHeight: bounds.height) }
+            guard landed.allSatisfy({ WindowService.near($0, CGRect(origin: $0.origin, size: CGSize(width: 1280, height: 540))) }),
+                  GroupTiling.preservesMinimumTileSize(landed, on: display) else { throw Failure.gridFallbackFailed }
+            guard await service.undoLast().restored, state.withLock({ $0.frames }) == axBefore,
+                  case .nothing = await service.undoLast() else { throw Failure.undo }
+        } else {
+            guard look == .stopped, reason == "wontFit", state.withLock({ $0.frames }) == axBefore,
+                  case .nothing = await service.undoLast() else { throw Failure.retryLoopNotStopped }
+        }
+    }
+
+    @MainActor
+    private static func verifyRollbackSpeed() async throws {
+        let model = SettingsModel()
+        model.settings.snapSeconds = 0.25
+        model.settings.splitInstantRollback = false
+        guard model.rollbackSeconds == model.glideSeconds else { throw Failure.rollbackTiming }
+        model.settings.splitInstantRollback = true
+        guard model.rollbackSeconds == 0 else { throw Failure.rollbackTiming }
+
+        func writesDuringRollback(rollbackDuration: Double?) async throws -> Int {
+            let bounds = CGRect(x: 0, y: 0, width: 1800, height: 1050)
+            let goals = [CGRect(x: 0, y: 0, width: 900, height: 1050), CGRect(x: 900, y: 0, width: 900, height: 1050)]
+            let movedBefore = [CGRect(x: 200, y: 0, width: 700, height: 1050), CGRect(x: 500, y: 0, width: 1300, height: 1050)]
+            let axBefore = movedBefore.map { CoordinateSpace.toAX($0, primaryHeight: bounds.height) }
+            let tracker = OSAllocatedUnfairLock(initialState: (frames: axBefore, writes: 0))
+            let windows = movedBefore.indices.map { index in
+                let pid = pid_t(962_000 + index)
+                return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+                                 windowID: CGWindowID(300 + index), bundleID: "fixture.rollback.\(index)")
+            }
+            let context = WindowMutationContext(topology: {
+                WindowTopology(primary: 1, displays: [.init(number: 1, key: "rb", bounds: bounds)])
+            }, workspaces: { ["rb": 1] })
+            let service = WindowService(readFrame: { w in
+                tracker.withLock { $0.frames[Int(w.windowID!) - 300] }
+            }, writeFrame: { goal, w, _ in
+                tracker.withLock { s in
+                    let i = Int(w.windowID!) - 300
+                    var actual = goal
+                    if i == 1 { actual.size.width = max(actual.width, 1300) }
+                    s.frames[i] = actual
+                    if i == 0 { s.writes += 1 }
+                }
+                return true
+            }, mutationContext: context, fullscreen: { _ in false })
+            let result = await service.moveTogetherDetailed(
+                Array(zip(windows, goals)), primaryHeight: bounds.height, duration: 0.12,
+                rollbackDuration: rollbackDuration, gap: 0, minimumTileSize: CGSize(width: 640, height: 400),
+                undoingIfRefused: movedBefore)
+            guard result.outcome == .unfitted, tracker.withLock({ $0.frames }) == axBefore else { throw Failure.rollbackTiming }
+            return tracker.withLock { $0.writes }
+        }
+        let instantWrites = try await writesDuringRollback(rollbackDuration: 0)
+        let glideWrites = try await writesDuringRollback(rollbackDuration: 0.12)
+        // Window 0 moves during forward glide, then snaps back in 1 write when rollbackDuration == 0 vs multiple glide frames otherwise.
+        guard instantWrites < glideWrites else { throw Failure.rollbackTiming }
     }
 }
