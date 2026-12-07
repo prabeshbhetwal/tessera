@@ -4,6 +4,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.41</title>
+            <pubDate>Mon, 07 Dec 2026 14:17:13 +0000</pubDate>
+            <sparkle:version>20261207.141530</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.41</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- Fixed an automatic-join retry loop where opening a window that could not fit in a single row (such as System Settings or another minimum-width-constrained app) caused tiled windows to glide and roll back repeatedly; Tessera now rolls back cleanly once and stops retrying.
+- Added **When a new window won’t fit in a row** under **Splits → Opening windows**, letting you choose between keeping the current group intact (default) or automatically arranging the group in a multi-row grid when the display supports one.
+- Added **Snap back immediately when a layout won’t fit** under **Splits → Opening windows** to skip the rollback glide animation whenever a group layout cannot fit.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.41/Tessera-0.2.0-beta.41.zip" length="4739549" type="application/octet-stream" sparkle:edSignature="gIDwedvEJmrTLF/f/Mu+lBI5alfV3+oz44sBdNQHEJ9XnSwdKhivp4O9VgQ8C+7O4dZgo35R1WKBkPzxqUeRDQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.40</title>
             <pubDate>Mon, 07 Dec 2026 13:13:52 +0000</pubDate>
             <sparkle:version>20261207.131204</sparkle:version>
@@ -590,6 +602,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: /la2wKaH6ZlpP0mCj28NTi0lEXBcgv1DHXc2oPe49neS7cdxpjllO19mzJ/+XIJ917+GjzMiKvUJ5Kn/8Mb8Ag==
-length: 55977
+edSignature: 6W1tdh2801KufZx9Qh7ZuPXPX9OfHZsBQo47+QCqNT6VhnejMxudYfx7j21XiThsZF9/K4pPS1dENeAkyzKTDA==
+length: 57455
 -->
