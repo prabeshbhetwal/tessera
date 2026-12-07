@@ -75,6 +75,73 @@ import Testing
         #expect(try recover(from: inset) == [row[2], rect(0, 1100), row[3]])
     }
 
+    @Test func skipsRestorationWhenClosingOutOfATwoDimensionalSplit() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+        var t3Solo = LearnedSplit(
+            key: SplitKey(display: display, bundleIDs: ["t3code"]),
+            slots: [Slot(bundleID: "t3code", rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+            updated: Date(timeIntervalSinceReferenceDate: 1))
+        t3Solo.recordResize(t3Solo.slots[0], usable: screen)
+        var agySolo = LearnedSplit(
+            key: SplitKey(display: display, bundleIDs: ["antigravity"]),
+            slots: [Slot(bundleID: "antigravity", rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+            updated: Date(timeIntervalSinceReferenceDate: 2))
+        agySolo.recordResize(agySolo.slots[0], usable: screen)
+        let history = [t3Solo, agySolo]
+
+        let topLeft = CGRect(x: 0, y: 565, width: 900, height: 565)
+        let bottomLeft = CGRect(x: 0, y: 0, width: 900, height: 565)
+        let rightHalf = CGRect(x: 900, y: 0, width: 900, height: 1130)
+        let previous = [topLeft, bottomLeft, rightHalf]
+
+        // Closing bottom-left leaves an L-shaped pair: restoration must defer to SplitFill so top-left grows down.
+        #expect(SplitRestoration.frames(
+            windows: [("t3code", topLeft), ("antigravity", rightHalf)],
+            usable: screen, gap: 0, portrait: false, display: display, splits: history, previousFrames: previous) == nil)
+        #expect(SplitFill.frames(filling: [bottomLeft], frames: [topLeft, rightHalf], gap: 0, requireAll: true)
+            == [CGRect(x: 0, y: 0, width: 900, height: 1130), rightHalf])
+
+        // Closing top-left must likewise defer so bottom-left grows up into the full left half.
+        #expect(SplitRestoration.frames(
+            windows: [("unisync", bottomLeft), ("antigravity", rightHalf)],
+            usable: screen, gap: 0, portrait: false, display: display, splits: history, previousFrames: previous) == nil)
+        #expect(SplitFill.frames(filling: [topLeft], frames: [bottomLeft, rightHalf], gap: 0, requireAll: true)
+            == [CGRect(x: 0, y: 0, width: 900, height: 1130), rightHalf])
+
+        // Closing the full-height right window must defer so both left-column tiles expand to full width.
+        #expect(SplitRestoration.frames(
+            windows: [("t3code", topLeft), ("unisync", bottomLeft)],
+            usable: screen, gap: 0, portrait: false, display: display, splits: history, previousFrames: previous) == nil)
+        #expect(SplitFill.frames(filling: [rightHalf], frames: [topLeft, bottomLeft], gap: 0, requireAll: true)
+            == [CGRect(x: 0, y: 565, width: 1800, height: 565), CGRect(x: 0, y: 0, width: 1800, height: 565)])
+
+        // Portrait mirror: two tiles across the top and one full-width tile on the bottom.
+        let portraitScreen = CGRect(x: 0, y: 0, width: 1130, height: 1800)
+        let pTopLeft = CGRect(x: 0, y: 900, width: 565, height: 900)
+        let pTopRight = CGRect(x: 565, y: 900, width: 565, height: 900)
+        let pBottom = CGRect(x: 0, y: 0, width: 1130, height: 900)
+        #expect(SplitRestoration.frames(
+            windows: [("t3code", pTopLeft), ("antigravity", pBottom)],
+            usable: portraitScreen, gap: 0, portrait: true, display: display, splits: history,
+            previousFrames: [pTopLeft, pTopRight, pBottom]) == nil)
+    }
+
+    @Test func usesVerticalAxisWhenBottomHalfClosesOnLandscapeDisplay() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+        var solo = LearnedSplit(
+            key: SplitKey(display: display, bundleIDs: ["t3code"]),
+            slots: [Slot(bundleID: "t3code", rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+            updated: Date(timeIntervalSinceReferenceDate: 1))
+        solo.recordResize(solo.slots[0], usable: screen)
+
+        let topHalf = CGRect(x: 0, y: 565, width: 1800, height: 565)
+        let bottomHalf = CGRect(x: 0, y: 0, width: 1800, height: 565)
+        let recovered = try #require(SplitRestoration.frames(
+            windows: [("t3code", topHalf)], usable: screen, gap: 0, portrait: false,
+            display: display, splits: [solo], previousFrames: [topHalf, bottomHalf]))
+        #expect(recovered == [screen])
+    }
+
     private func restore(_ windows: [(String?, CGRect)], history: [LearnedSplit]) -> [CGRect]? {
         SplitRestoration.frames(windows: windows, usable: usable, gap: 0, portrait: false, display: display, splits: history)
     }

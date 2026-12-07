@@ -12,10 +12,12 @@ final class ClosePriorityFixture: Sendable {
     }
 
     let windows: [WindowRef]
+    let usable: CGRect
     let state: OSAllocatedUnfairLock<State>
     static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1000)
 
-    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:]) {
+    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:], usable: CGRect = ClosePriorityFixture.usable) {
+        self.usable = usable
         let windows = slots.enumerated().map { index, slot in
             let pid = pid_t(981_000 + index)
             return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
@@ -23,7 +25,7 @@ final class ClosePriorityFixture: Sendable {
         }
         self.windows = windows
         state = OSAllocatedUnfairLock(initialState: State(frames: Dictionary(uniqueKeysWithValues: zip(windows, slots).map {
-            ($0.windowID!, CoordinateSpace.toAX($1.1, primaryHeight: Self.usable.height))
+            ($0.windowID!, CoordinateSpace.toAX($1.1, primaryHeight: usable.height))
         }), frontToBack: frontToBack.map { windows[$0] }, minimumWidths: Dictionary(uniqueKeysWithValues: minimumWidths.map {
             (windows[$0.key].windowID!, $0.value)
         })))
@@ -56,7 +58,7 @@ final class ClosePriorityFixture: Sendable {
 
     func visible(retaining: [WindowRef] = []) -> ManagedWindowGroup {
         let ordered = state.withLock { state in state.frontToBack.compactMap { window in
-            state.frames[window.windowID!].map { (window, CoordinateSpace.fromAX($0, primaryHeight: Self.usable.height)) }
+            state.frames[window.windowID!].map { (window, CoordinateSpace.fromAX($0, primaryHeight: usable.height)) }
         } }
         let indices = WindowVisibility.selectedIndices(ordered.map(\.1), resizable: ordered.map { _ in true },
                                                         forced: ordered.map { retaining.contains($0.0) })

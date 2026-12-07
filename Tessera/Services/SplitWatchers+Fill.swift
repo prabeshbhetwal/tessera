@@ -198,7 +198,8 @@ extension SplitWatchers {
                 display: displayKey, splits: settings.learnedSplits, previousFrames: previousFrames)
         }
         let learned = protected.isEmpty ? settings.learnedFrames(for: left, display: display) : nil
-        var preferred = learned == nil && protected.isEmpty ? preferredFrames(left, previousFrames: group.map(\.frame)) : nil
+        let previousFrames = left.map(\.frame) + closed.map(\.frame)
+        var preferred = learned == nil && protected.isEmpty ? preferredFrames(left, previousFrames: previousFrames) : nil
         let current = left.map(\.frame)
         var goals = learned ?? preferred ?? current
         var rebuiltGrid = false

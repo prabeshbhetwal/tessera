@@ -16,6 +16,7 @@ extension VerifyClosePriority {
         try await verifyRapidDepartures()
         try await verifyReservedTile()
         try await verifyInfeasibleRecovery()
+        try await verifyCompactThreePaneClose()
     }
 
     @MainActor private static func verifyRapidDepartures() async throws {
@@ -101,5 +102,66 @@ extension VerifyClosePriority {
             return record.recoveryPending && record.recovery?.group.count == 5 && record.retryAfter != nil
         }
         print("PASS: An infeasible row keeps the departed tile on record for retry")
+    }
+
+    @MainActor private static func verifyCompactThreePaneClose() async throws {
+        let usable = CGRect(x: 0, y: 0, width: 1800, height: 1130)
+        let topLeft = CGRect(x: 0, y: 565, width: 900, height: 565)
+        let bottomLeft = CGRect(x: 0, y: 0, width: 900, height: 565)
+        let rightHalf = CGRect(x: 900, y: 0, width: 900, height: 1130)
+        let leftHalf = CGRect(x: 0, y: 0, width: 900, height: 1130)
+
+        func runClose(closing: Int, expected: [(Int, CGRect)]) async throws {
+            let slots = [("fixture.t3code", topLeft), ("fixture.unisync", bottomLeft), ("fixture.antigravity", rightHalf)]
+            let fixture = ClosePriorityFixture(slots, frontToBack: [1, 2, 0], usable: usable)
+            let model = SettingsModel()
+            model.settings.snapSeconds = 0
+            let display = DisplayContext(
+                id: DisplayID(vendor: 1552, model: 41039, serial: 999, uuid: nil), visibleFrame: usable,
+                range: ColumnRange(minCols: 2, maxCols: 2, defaultCols: 2, maxRows: 2, isPortrait: false),
+                profile: DisplayProfile(columns: 2, gap: 0, padding: 0))
+            let key = display.id.storageKey
+            var t3Solo = LearnedSplit(
+                key: SplitKey(display: key, bundleIDs: ["fixture.t3code"]),
+                slots: [Slot(bundleID: "fixture.t3code", rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+                updated: Date(timeIntervalSinceReferenceDate: 1))
+            t3Solo.recordResize(t3Solo.slots[0], usable: usable)
+            var agySolo = LearnedSplit(
+                key: SplitKey(display: key, bundleIDs: ["fixture.antigravity"]),
+                slots: [Slot(bundleID: "fixture.antigravity", rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+                updated: Date(timeIntervalSinceReferenceDate: 2))
+            agySolo.recordResize(agySolo.slots[0], usable: usable)
+            model.settings.learnedSplits = [t3Solo, agySolo]
+
+            let context = WindowMutationContext(topology: {
+                WindowTopology(primary: 1, displays: [.init(number: 1, key: key, bounds: display.frame)])
+            }, workspaces: { [key: 1] })
+            let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
+                                        visibleWindows: { _, _, _, retaining in fixture.visible(retaining: retaining) },
+                                        removalKind: fixture.removal, mutationContext: context)
+            let displays = DisplayService(settings: { model.settings }, displays: [display])
+            let watchers = SplitWatchers(windows: service, displays: displays, model: model)
+            defer { watchers.stop() }
+            watchers.watch(fixture.visible(), display: display)
+
+            fixture.remove(closing)
+            watchers.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[closing].element)
+            try await wait(for: .overlappingRecovery) {
+                let live = fixture.visible()
+                guard watchers.pendingFills[key] == nil, watchers.watchers[key]?.watches(live) == true,
+                      live.count == expected.count else { return false }
+                return expected.allSatisfy { index, target in
+                    live.first(where: { $0.window == fixture.windows[index] })
+                        .map { WindowService.matches($0.frame, target) } ?? false
+                }
+            }
+        }
+
+        try await runClose(closing: 1, expected: [(0, leftHalf), (2, rightHalf)])
+        try await runClose(closing: 2, expected: [
+            (0, CGRect(x: 0, y: 565, width: 1800, height: 565)),
+            (1, CGRect(x: 0, y: 0, width: 1800, height: 565)),
+        ])
+        print("PASS: Closing a corner or full-height side of a 3-pane split expands the remaining neighbours into the vacancy")
     }
 }

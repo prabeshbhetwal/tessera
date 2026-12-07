@@ -12,7 +12,10 @@ public enum SplitRestoration {
         let current = windows.map(\.frame)
         guard current.allSatisfy({ $0.isFiniteAndPositive && $0.intersection(usable).isFiniteAndPositive }),
               !SplitReflow.stacked(current),
-              let axis = [Axis(vertical: portrait), Axis(vertical: !portrait)].first(where: { $0.isSingleLine(current) }) else { return nil }
+              previousFrames.allSatisfy(\.isFiniteAndPositive),
+              let axis = [Axis(vertical: portrait), Axis(vertical: !portrait)].first(where: {
+                  $0.isSingleLine(current) && (previousFrames.isEmpty || $0.isSingleLine(previousFrames))
+              }) else { return nil }
         let bounds = axis.along(usable)
         let minimum = SplitReflow.minimumSide
         let budget = bounds.length - gap * Double(current.count - 1)
