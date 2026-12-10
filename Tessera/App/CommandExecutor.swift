@@ -23,6 +23,8 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
+    var snapLearnRecord: SnapLearnRecord?
+    var lastAutoTileAction: LastAutoTileAction?
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
     var tiling = false
@@ -35,6 +37,10 @@ final class CommandExecutor: CommandExecuting {
         self.presenter = presenter
         self.store = store
         self.splitWatcher = SplitWatchers(windows: windows, displays: displays, model: model)
+        self.splitWatcher.onAutoTiled = { [weak self] bundleID, appName, undoMarker in
+            self?.recordAutoTile(bundleID: bundleID, appName: appName, undoMarker: undoMarker,
+                                 learnedKey: nil, previousSplit: nil)
+        }
     }
 
     /// Runs `command` under one mutation ticket, so a display or Space change stops every move it makes.
@@ -115,6 +121,11 @@ final class CommandExecutor: CommandExecuting {
             }
             try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
             return .success
+        case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
+            guard Permissions.isAccessibilityTrusted else {
+                throw Failure(message: "Tessera needs Accessibility permission to move windows")
+            }
+            return try await undoAndSkipAutoTile(bundleID: bundleID, appName: appName, expectedMarker: expectedMarker)
         case .openSettings:
             presenter.showSettings()
             return .success

@@ -14,6 +14,8 @@ final class SplitWatchers {
     var onHelpEvent: ((HelpEvent) -> Void)? {
         didSet { for watcher in watchers.values { watcher.onHelpEvent = onHelpEvent } }
     }
+    /// Fired when an automatic join tiles a single newly opened/restored app into a display.
+    var onAutoTiled: ((_ bundleID: String, _ appName: String, _ undoMarker: Int) -> Void)?
 
     let windows: WindowService
     let displays: DisplayService
@@ -197,10 +199,16 @@ final class SplitWatchers {
     private func checkMissingWindows() {
         guard model.settings.learnSplits, ownMoves == 0, arming == 0, reconciliation == nil else { return }
         retryPendingRecoveries()
-        let groups = watchers.values.filter {
-            !$0.watched.isEmpty
-                && !$0.watched.contains { model.settings.excludedBundleIDs.contains($0.bundleID ?? "") }
-                && ($0.key.flatMap { nextReconciliation[$0.display] } ?? .now) <= .now
+        let groups = watchers.values.filter { watcher in
+            guard !watcher.watched.isEmpty,
+                  !watcher.watched.contains(where: { model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }),
+                  (watcher.key.flatMap { nextReconciliation[$0.display] } ?? .now) <= .now else { return false }
+            if let display = watcher.key?.display,
+               let origin = activeWorkspaceKeys[display],
+               workspaceStore[origin]?.focusPaused == true {
+                return false
+            }
+            return true
         }.map { ($0, $0.watched, $0.revision) }
         guard !groups.isEmpty else { return }
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -238,12 +246,12 @@ final class SplitWatchers {
                     }
                     // Still this group, this Space, nothing of Tessera's moving: otherwise the confirmation is void.
                     let stands = !Task.isCancelled && self.ownMoves == 0 && watcher.revision == revision && watcher.watched == observed
-                        && !observed.contains(where: { self.model.settings.excludedBundleIDs.contains($0.bundleID ?? "") })
+                        && !observed.contains(where: { self.model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") })
                         && (watcher.key?.display).map { self.windows.mutationContext.isCurrent(ticket, on: [$0], refreshSpaces: true) } == true
                     // Marked closed only now, so nothing reads "closed" for a confirmation that did not stand.
                     if stands, !orderedOut.isEmpty { await self.windows.markOrderedOut(orderedOut) }
                     guard !Task.isCancelled, self.ownMoves == 0 else { return }
-                    guard !observed.contains(where: { self.model.settings.excludedBundleIDs.contains($0.bundleID ?? "") }) else { continue }
+                    guard !observed.contains(where: { self.model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }) else { continue }
                     guard let displayKey = watcher.key?.display,
                           self.windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { continue }
                     if watcher.revision == revision, watcher.watched == observed, !removed.isEmpty {

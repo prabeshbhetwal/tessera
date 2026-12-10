@@ -113,11 +113,11 @@ extension SplitWatchers {
             return .skipped
         }
         guard ticket.topology.contains(display) else { return .notYet }
-        guard !group.contains(where: { settings.excludedBundleIDs.contains($0.window.bundleID ?? "") }) else { return .skipped }
+        guard !group.contains(where: { settings.tilingExcludedBundleIDs.contains($0.window.bundleID ?? "") }) else { return .skipped }
         guard ownMoves == 0 else { return .busy }
         // Front-most first, so the most recently used window comes first.
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                      excluding: Set(settings.excludedBundleIDs), retaining: group.map(\.window))
+                                                      excluding: settings.tilingExcludedBundleIDs, retaining: group.map(\.window))
         let visible = read.found
         let members = group.map(\.window)
         var left = visible.filter { members.contains($0.window) }
@@ -190,20 +190,60 @@ extension SplitWatchers {
             return .skipped
         }
 
+        let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         func preferredFrames(_ windows: ManagedWindowGroup, previousFrames: [CGRect]) -> [CGRect]? {
             SplitRestoration.frames(
                 windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
-                usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
-                gap: display.profile.gap, portrait: display.range.isPortrait,
+                usable: usable, gap: display.profile.gap, portrait: display.range.isPortrait,
                 display: displayKey, splits: settings.learnedSplits, previousFrames: previousFrames)
         }
-        let learned = protected.isEmpty ? settings.learnedFrames(for: left, display: display) : nil
-        let previousFrames = left.map(\.frame) + closed.map(\.frame)
-        var preferred = learned == nil && protected.isEmpty ? preferredFrames(left, previousFrames: previousFrames) : nil
         let current = left.map(\.frame)
-        var goals = learned ?? preferred ?? current
+        let previousFrames = current + closed.map(\.frame)
+        let preCloseCovered = LearnedSplit.coverage(of: previousFrames, in: usable, gap: display.profile.gap) >= SplitBalancer.fullCoverageThreshold
+        let preCloseStacked = previousFrames.indices.contains { i in
+            previousFrames.indices.dropFirst(i + 1).contains { j in
+                let a = previousFrames[i], b = previousFrames[j]
+                return min(a.maxX, b.maxX) - max(a.minX, b.minX) > SplitLearner.overlapTolerance
+                    && min(a.maxY, b.maxY) - max(a.minY, b.minY) > SplitLearner.overlapTolerance
+            }
+        }
+        let slack = display.profile.gap + 8
+        let allFullCross = previousFrames.allSatisfy { frame in
+            display.range.isPortrait
+                ? abs(frame.width - usable.width) <= slack
+                : abs(frame.height - usable.height) <= slack
+        }
+        // Skip stale gapped learned splits when closing out of a full or corner layout so empty corners never return.
+        let rawLearned = protected.isEmpty ? SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits) : nil
+        let learned: [CGRect]? = if let split = rawLearned,
+                                    !preCloseCovered || SplitBalancer.hasFullCoverage(split, usable: usable, gap: display.profile.gap) {
+            settings.learnedFrames(for: left, display: display)
+        } else { nil }
+        let balancerPlan = protected.isEmpty && (!preCloseStacked || !allFullCross)
+            ? SplitBalancer.rebalanceAfterClose(survivors: current, closed: closed.map(\.frame),
+                                                usable: usable, gap: display.profile.gap, portrait: display.range.isPortrait)
+            : nil
+        var preferred: [CGRect]?
+        var usedLearned = false
+        var goals = current
         var rebuiltGrid = false
-        if learned == nil, preferred == nil {
+        if let plan = balancerPlan, plan.inTrackCornerClose {
+            if settings.splitCornerCloseAction == .restoreSplit, let learned {
+                goals = learned
+                usedLearned = true
+            } else {
+                goals = plan.frames
+            }
+        } else if let learned {
+            goals = learned
+            usedLearned = true
+        } else if protected.isEmpty, allFullCross, let restored = preferredFrames(left, previousFrames: previousFrames) {
+            preferred = restored
+            goals = restored
+        } else if protected.isEmpty, let plan = balancerPlan, !allFullCross {
+            // 2D / mixed / stranded half-height close: unify through SplitBalancer so zero empty corners survive.
+            goals = plan.frames
+        } else {
             if let filled = SplitFill.frames(filling: closed.map(\.frame), frames: current + protected.map(\.frame),
                                              gap: display.profile.gap, requireAll: protected.isEmpty),
                !protected.isEmpty || !filled.indices.contains(where: { first in
@@ -295,11 +335,11 @@ extension SplitWatchers {
         }
         let kind: HelpEventKind = if stuck.isEmpty {
             .gapFilled(closed: closed.map { HelpEvent.appName($0.window) }, filled: grew,
-                       usedSplit: learned != nil || preferred != nil, minimised: minimised)
+                       usedSplit: usedLearned || preferred != nil, minimised: minimised)
         } else {
             .tilePartial(moved: affected.count - stuck.count, total: affected.count, stuck: stuck.map { HelpEvent.appName(left[$0].window) })
         }
-        let split = learned == nil ? nil : SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits)
+        let split = !usedLearned ? nil : SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits)
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,
                            previous: nil, undoMarker: undoMarker))

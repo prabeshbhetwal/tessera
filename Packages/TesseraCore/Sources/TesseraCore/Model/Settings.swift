@@ -224,6 +224,8 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var themeName = "Default"
     public var customThemes: [Theme] = []
     public var excludedBundleIDs: [String] = []
+    /// Apps skipped by automatic tiling, group splits and rebalancing; manual Ring/shortcut snaps still work.
+    public var autoTileExcludedBundleIDs: [String] = []
     public var launchAtLogin = false
     /// Older settings files omit the preference and open Settings as a floating window.
     public var settingsWindowOnTop: Bool?
@@ -266,9 +268,17 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     /// After a Tile, resizing or moving one window makes the windows beside it follow its edges, so nothing is left
     /// uncovered or stacked. Needs `learnSplits`, whose watch notices the change.
     public var splitReflowsNeighbours = true
+    /// Rebalance neighbouring windows when snapping with the Ring or shortcuts. Needs `learnSplits`.
+    public var splitRebalancesOnSnap = true
+    /// Whether snap rebalancing acts only on displays already tiled, or on every display.
+    public var splitSnapRebalanceScope: SplitSnapRebalanceScope = .tiledDisplays
+    /// Automatically update remembered splits after a balanced Ring or shortcut snap. Needs `splitRebalancesOnSnap`.
+    public var splitLearnsFromSnaps = true
     /// When a tiled window closes, the remaining apps use their saved split or sizes before a neighbour fills the gap.
     /// Needs `learnSplits`.
     public var splitFillsClosedGap = true
+    /// When one window of a stacked corner column closes, expand its stacked partner in place or restore a saved split.
+    public var splitCornerCloseAction: SplitCornerCloseAction = .expandPartner
     /// What the rest of a side-by-side group does when one of its windows is minimised (see `minimiseFillsGap`).
     public var splitOnMinimise: SplitMinimiseAction = .retile
     /// What the rest of a side-by-side group does when a window closes but its app keeps running in the Dock (Wispr
@@ -300,4 +310,7 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     /// (`splitFillsClosedGap`), and restoring it tiles it back in as a newly opened window (`splitTilesNewWindow`).
     /// Otherwise nothing moves and the space waits for it.
     public var minimiseFillsGap: Bool { learnSplits && splitFillsClosedGap && splitOnMinimise == .retile }
+
+    /// Every bundle identifier skipped by automatic tiling, rebalancing and group splits.
+    public var tilingExcludedBundleIDs: Set<String> { Set(excludedBundleIDs).union(autoTileExcludedBundleIDs) }
 }

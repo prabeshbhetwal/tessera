@@ -48,7 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let coordinator = self?.coordinator else { return }
                 Task { await coordinator.run(command, source: .menu) }
             },
-            currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() }
+            currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
+            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() }
         )
         guard let fileURL = Self.settingsURL() else {
             // Without it every command would answer "still starting up" for good: say so and quit instead.
@@ -177,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .apply, .cycle, .columns, .moveToDisplay, .tileWindows, .tileEvenly, .rememberSplit,
              .explain, .undo, .openSettings:
             await coordinator.run(command, source: .automation)
-        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit:
+        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile:
             log.notice("Refused restricted automation URL command")
         }
     }

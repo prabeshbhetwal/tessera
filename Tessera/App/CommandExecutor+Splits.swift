@@ -23,7 +23,7 @@ extension CommandExecutor {
         let display = try resolve(selector == .current && frontFrame == nil ? .cursor : selector, windowFrame: frontFrame)
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let read = await windows.visibleWindowsCounted(
-            on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: Set(model.settings.excludedBundleIDs),
+            on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: model.settings.tilingExcludedBundleIDs,
             includeCovered: includeCovered)
         let (found, skipped) = (read.found, read.skipped)
         // The windows were read on the Space and display layout the command started on, or not at all.
@@ -78,7 +78,7 @@ extension CommandExecutor {
             guard interactivePlacementAllowed(source: source) else {
                 throw Failure(message: "This app is excluded in Tessera settings")
             }
-            let excluded = Set(model.settings.excludedBundleIDs)
+            let excluded = model.settings.tilingExcludedBundleIDs
             // The window scan suspended this command, so its exclusion snapshot may be stale.
             found = candidates.filter { !($0.window.bundleID.map(excluded.contains) ?? false) }
         } else {
@@ -255,6 +255,7 @@ extension CommandExecutor {
             splitWatcher.undoSupersedesRecovery()
             splitWatcher.cancelPendingWork(includingLooks: false)
         }
+        let targetMarker: Int? = if let expectedMarker { expectedMarker } else { await windows.latestUndoMarker }
         // Bracketed so the restore is never read as a hand adjustment; its end re-arms the watchers.
         splitWatcher.beginOwnMove()
         // Apps excluded since the move are left alone: no command moves an excluded app's windows.
@@ -264,13 +265,19 @@ extension CommandExecutor {
         let touched = Set(result.frames.compactMap { frame in displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey })
         if !touched.isEmpty {
             windows.mutationContext.supersedeLayouts(on: touched)
+            for key in touched {
+                let origin = splitWatcher.workspaceKey(key)
+                splitWatcher.workspaceStore.setFocusPaused(false, at: origin)
+            }
             if expectedMarker != nil {
                 splitWatcher.explicitLayout(on: touched, ticket: windows.mutationContext.capture())
             }
         }
         splitWatcher.endOwnMove()
         switch result.outcome {
-        case .restored: return
+        case .restored:
+            rollbackSplitLearning(for: targetMarker)
+            return
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")

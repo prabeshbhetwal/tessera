@@ -42,7 +42,7 @@ extension SplitWatcher {
               windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true),
               let display = displays.displays.first(where: { $0.id.storageKey == key.display }), ticket.topology.contains(display) else { return nil }
         let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                   excluding: Set(model.settings.excludedBundleIDs))
+                                                   excluding: model.settings.tilingExcludedBundleIDs)
         guard windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return nil }
         guard let group = SplitWatchers.managedJoinWindows(in: visible, cohort: watched),
               SplitKey(group, on: display) == key, watches(group) else { return nil }

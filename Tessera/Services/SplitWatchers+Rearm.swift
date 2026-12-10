@@ -12,7 +12,7 @@ extension SplitWatchers {
         // A pending recovery's own windows count even when covered: only their absence gives the display away.
         let recovering = pendingFills[origin.display] == nil && workspaceStore[origin]?.recoveryPending == true
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                      excluding: Set(model.settings.excludedBundleIDs),
+                                                      excluding: model.settings.tilingExcludedBundleIDs,
                                                       retaining: recovering ? (workspaceStore[origin]?.members.map(\.window) ?? []) : [])
         let found = read.found
         guard !Task.isCancelled, watchers[display.id.storageKey] === current,
@@ -45,13 +45,25 @@ extension SplitWatchers {
         let current = watchers[display.id.storageKey]
         let revision = current?.revision
         let key = SplitKey(found, on: display)
+        let origin = workspaceKey(display.id.storageKey, ticket: ticket)
+        // A focus move (`Maximize` / `Center`) covers its peers without closing them; keep the cohort intact until
+        // the user snaps back, undoes or arranges a non-overlapping layout.
+        if workspaceStore[origin]?.focusPaused == true {
+            let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+            if found.count > 1,
+               case .success = SplitLearner.learn(found.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: display.profile.gap) {
+                workspaceStore.setFocusPaused(false, at: origin)
+            } else {
+                return
+            }
+        }
         if let current {
             let missing = current.watched.filter { window in !found.contains { $0.window == window } }
             if missing.isEmpty { missingAttempts[display.id.storageKey] = nil }
             var removed: [Bool] = []
             var protectedMinimised: [WindowRef] = []
             for window in missing {
-                if model.settings.excludedBundleIDs.contains(window.bundleID ?? "") { continue }
+                if model.settings.tilingExcludedBundleIDs.contains(window.bundleID ?? "") { continue }
                 if let kind = await windows.removalKind(of: window) {
                     if kind, !model.settings.minimiseFillsGap { protectedMinimised.append(window) }
                     else { removed.append(kind) }
@@ -72,7 +84,7 @@ extension SplitWatchers {
             if !missing.isEmpty, !hidden {
                 var unresolved = false
                 for window in missing where NSRunningApplication(processIdentifier: window.pid)?.isHidden != true {
-                    if model.settings.excludedBundleIDs.contains(window.bundleID ?? "") { continue }
+                    if model.settings.tilingExcludedBundleIDs.contains(window.bundleID ?? "") { continue }
                     if protectedMinimised.contains(window) { continue }
                     // A verified move onto another display detaches a member. An unavailable AX response does not.
                     if let frame = await windows.frame(of: window),

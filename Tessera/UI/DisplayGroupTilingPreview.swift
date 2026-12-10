@@ -65,7 +65,7 @@ struct DisplayGroupTilingPreview: View {
             if sample.overflow > 0 {
                 Caption("Shows the largest group that fits.")
             } else if anchor == "Full-height tile side" {
-                Caption("Applies when three windows form a grid on a landscape display.")
+                Caption("Applies when a two-row grid has a full-height column beside stacked windows.")
             } else if anchor == "Group tiling layout" {
                 Caption("Shows Tile All Windows for a group without a saved split.")
             }

@@ -5,6 +5,8 @@ import Testing
 @Suite struct SplitSettingsTests {
     private static let splitKeys = [
         "learnSplits", "splitRestoresOrder", "splitGapPlacement", "splitGapWhenGrowing", "splitReflowsNeighbours",
+        "splitRebalancesOnSnap", "splitSnapRebalanceScope", "splitLearnsFromSnaps", "splitCornerCloseAction",
+        "autoTileExcludedBundleIDs",
         "splitFillsClosedGap", "splitOnMinimise", "splitOnCloseKeepsRunning", "splitTilesNewWindow", "splitNewWindowScope", "splitNewWindowWait", "learnedSplits",
     ]
 
@@ -47,6 +49,11 @@ import Testing
         #expect(s.splitGapPlacement == .staysInPlace)
         #expect(s.splitGapWhenGrowing == .fixed)
         #expect(s.splitReflowsNeighbours)
+        #expect(s.splitRebalancesOnSnap)
+        #expect(s.splitSnapRebalanceScope == .tiledDisplays)
+        #expect(s.splitLearnsFromSnaps)
+        #expect(s.splitCornerCloseAction == .expandPartner)
+        #expect(s.autoTileExcludedBundleIDs.isEmpty)
         #expect(s.splitFillsClosedGap)
         #expect(s.splitOnMinimise == .retile)
         #expect(s.splitOnCloseKeepsRunning == .retile)
@@ -102,6 +109,12 @@ import Testing
         s.splitGapWhenGrowing = .shrinks
         s.splitOnMinimise = .leaveSpace
         s.splitOnCloseKeepsRunning = .leaveSpace
+        s.splitRebalancesOnSnap = false
+        s.splitSnapRebalanceScope = .everyDisplay
+        s.splitLearnsFromSnaps = false
+        s.splitCornerCloseAction = .restoreSplit
+        s.autoTileExcludedBundleIDs = ["com.wispr.flow"]
+        #expect(s.tilingExcludedBundleIDs.contains("com.wispr.flow"))
         let decoded = try JSONDecoder().decode(TesseraSettings.self, from: JSONEncoder().encode(s))
         #expect(decoded == s)
     }

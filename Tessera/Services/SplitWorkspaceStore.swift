@@ -48,6 +48,7 @@ final class SplitWorkspaceStore {
         var pendingMinimised = false
         var retryAfter: ContinuousClock.Instant?
         var recoveryRetries = 0
+        var focusPaused = false
         var revision: UInt64 = 0
         var updated: Date
         var backgroundWindows: [CGWindowID: BackgroundWindow] = [:]
@@ -121,8 +122,15 @@ final class SplitWorkspaceStore {
         record.group = group
         record.topology = topology
         record.baselineAt = baselineAt
+        record.focusPaused = false
         record.updated = now
         self[key] = record
+    }
+
+    func setFocusPaused(_ paused: Bool, at key: Key) {
+        guard var record = records[key], record.focusPaused != paused else { return }
+        record.focusPaused = paused
+        records[key] = record
     }
 
     func closedContexts(active: Set<Key>) -> [String: [String: [WindowRef]]] {

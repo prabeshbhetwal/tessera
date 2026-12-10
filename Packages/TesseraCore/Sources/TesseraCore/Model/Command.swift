@@ -57,6 +57,8 @@ public enum Command: Codable, Equatable, Sendable {
     /// Opens the help coach on request.
     case explain
     case undo
+    /// Undoes the last automatic tile, rolls back any learned split from it, and excludes `bundleID` from auto-tiling.
+    case undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?)
     case openSettings
     case listDisplays
     case describeWindow

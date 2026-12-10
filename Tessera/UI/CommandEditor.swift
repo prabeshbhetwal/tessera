@@ -29,7 +29,7 @@ struct CommandEditor: View {
         case .rememberSplit: .remember
         case .forgetSplit: .forgetSplit
         case .explain: .explain
-        case .undo: .undo
+        case .undo, .undoAndSkipAutoTile: .undo
         case .openSettings: .openSettings
         case .listDisplays: .listDisplays
         case .describeWindow: .describeWindow
@@ -92,7 +92,7 @@ struct CommandEditor: View {
             TextField("File path", text: Binding(get: { path }, set: { command = .exportSettings(path: $0) }))
         case .importSettings(let path):
             TextField("File path", text: Binding(get: { path }, set: { command = .importSettings(path: $0) }))
-        case .undo, .openSettings, .listDisplays, .describeWindow, .explain:
+        case .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
             EmptyView()
         }
     }
@@ -157,6 +157,7 @@ extension Command {
         case .forgetSplit(let display): return "Forget This Split" + on(display)
         case .explain: return "What Just Happened?"
         case .undo: return "Undo Last Move"
+        case let .undoAndSkipAutoTile(_, appName, _): return "Undo and Don’t Auto-Tile \(appName ?? "App")"
         case .openSettings: return "Open Settings"
         case .listDisplays: return "List Displays"
         case .describeWindow: return "Describe Window"
@@ -174,7 +175,7 @@ enum HotkeyGroup: String, CaseIterable {
 extension Command {
     var hotkeyGroup: HotkeyGroup {
         switch self {
-        case .apply, .tileWindows, .tileEvenly, .undo: .windows
+        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile: .windows
         case .columns: .columns
         case .moveToDisplay, .listDisplays: .displays
         case .cycle: .cycles

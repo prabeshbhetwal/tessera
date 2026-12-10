@@ -34,7 +34,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let run: (Command) -> Void
     /// The display the Columns items act on: the front window's, looked up each time the menu opens.
     private let currentDisplay: () async -> DisplayContext?
+    private let autoTileAction: () async -> LastAutoTileAction?
     private var columnsLookup: Task<Void, Never>?
+    private var autoTileLookup: Task<Void, Never>?
     private let updates: UpdateService
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var icon: MenuBarIcon = .tiles
@@ -50,21 +52,25 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
     private let shortcutsItem = NSMenuItem(title: "Shortcuts…", action: #selector(openShortcuts), keyEquivalent: "")
     private let undoItem = NSMenuItem(title: "Undo Last Move", action: #selector(undoLastMove), keyEquivalent: "")
+    private let undoSkipAutoTileItem = NSMenuItem(title: "", action: #selector(runCommand(_:)), keyEquivalent: "")
     private let checkItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
 
     init(model: SettingsModel, updates: UpdateService, presenter: @escaping () -> WindowPresenter?,
-         run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?) {
+         run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?,
+         autoTileAction: @escaping () async -> LastAutoTileAction? = { nil }) {
         self.model = model
         self.updates = updates
         self.presenter = presenter
         self.run = run
         self.currentDisplay = currentDisplay
+        self.autoTileAction = autoTileAction
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
         status.isEnabled = false
-        for entry in [aboutItem, hotkeysOffItem, explainItem, setupItem, settingsItem, shortcutsItem, undoItem, checkItem] { entry.target = self }
+        undoSkipAutoTileItem.isHidden = true
+        for entry in [aboutItem, hotkeysOffItem, explainItem, setupItem, settingsItem, shortcutsItem, undoItem, undoSkipAutoTileItem, checkItem] { entry.target = self }
         snapItem.submenu = Self.submenu(
             [("Tile All Windows", .tileWindows(display: .current)), ("Remember Split", .rememberSplit(display: .current)),
              ("Tile Evenly", .tileEvenly(display: .current))]
@@ -73,7 +79,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         showColumns(for: nil)
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for entry in [aboutItem, .separator(), status, hotkeysOffItem, explainItem, statusSeparator, snapItem, columnsItem,
-                      actionsSeparator, setupItem, settingsItem, shortcutsItem, undoItem, checkItem, .separator(), quit] {
+                      actionsSeparator, setupItem, settingsItem, shortcutsItem, undoItem, undoSkipAutoTileItem, checkItem, .separator(), quit] {
             menu.addItem(entry)
         }
         item.menu = menu
@@ -111,6 +117,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         setupItem.isHidden = granted && !tapFailed
         shortcutsItem.isHidden = !items.shortcuts
         undoItem.isHidden = !items.undo
+        undoSkipAutoTileItem.isHidden = true
+        undoSkipAutoTileItem.representedObject = nil
+        autoTileLookup?.cancel()
+        if granted, items.undo {
+            autoTileLookup = Task { [weak self] in
+                guard let action = await self?.autoTileAction(), !Task.isCancelled else { return }
+                self?.undoSkipAutoTileItem.title = "Undo and Don’t Auto-Tile \(action.appName)"
+                self?.undoSkipAutoTileItem.representedObject = CommandBox(
+                    .undoAndSkipAutoTile(bundleID: action.bundleID, appName: action.appName, expectedMarker: action.undoMarker))
+                self?.undoSkipAutoTileItem.isEnabled = true
+                self?.undoSkipAutoTileItem.isHidden = false
+            }
+        }
         for entry in [explainItem, snapItem, columnsItem, undoItem] { entry.isEnabled = granted }
         // A waiting update shows its item even when hidden in settings, so the cue can reach the person;
         // clicking it brings Sparkle's alert forward.

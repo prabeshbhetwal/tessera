@@ -54,6 +54,14 @@ import Testing
         #expect(top("snap back immediately rollback") == "splits/Snap back immediately when a layout won’t fit")
     }
 
+    @Test func findsSnapBalancingAndNeverAutoTileSettings() {
+        #expect(top("rebalance neighbours after snapping") == "splits/Rebalance neighbours after snapping")
+        #expect(top("rebalance on tiled displays") == "splits/Rebalance on")
+        #expect(top("learn splits from ring snaps") == "splits/Learn splits from Ring and shortcut snaps")
+        #expect(top("when a corner window closes") == "splits/When a corner window closes")
+        #expect(top("never auto-tile wispr") == "excludedApps/Never auto-tile")
+    }
+
     @Test func emptyAndNonsenseFindNothing() {
         #expect(SettingsSearch.results(for: "").isEmpty)
         #expect(SettingsSearch.results(for: "   ").isEmpty)

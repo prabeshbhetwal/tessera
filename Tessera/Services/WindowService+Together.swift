@@ -62,20 +62,24 @@ extension WindowService {
                               rollbackDuration: Double? = nil, gap: Double? = nil, minimumTileSize: CGSize? = nil,
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
+                              pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
                               publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
                                      gap: gap, minimumTileSize: minimumTileSize, retrying: retrying,
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
-                                     requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals, publish: publish)
+                                     requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
+                                     pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
+                                     publish: publish)
         }
     }
 
     private func moveTogetherScoped(_ moves: [(window: WindowRef, goal: CGRect)], primaryHeight: CGFloat, duration: Double,
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
-                                    fallbackGoals: [CGRect]?, publish: GroupPublisher?) async -> GroupMoveResult {
+                                    fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
+                                    publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -108,7 +112,8 @@ extension WindowService {
         }
         if let gap, results.allSatisfy({ $0.outcome.landed != nil }) {
             results = await follow(moves, results: results, gap: gap, minimumTileSize: minimumTileSize,
-                                   primaryHeight: primaryHeight, duration: duration, batch: batch)
+                                   primaryHeight: primaryHeight, duration: duration, batch: batch,
+                                   pinnedIndices: pinnedIndices)
         }
         func fits(_ frames: [CGRect?], goals: [CGRect], exact: Bool) -> Bool {
             guard Self.unfittedIndices(goals: goals, landed: frames, exact: exact).isEmpty else { return false }
@@ -162,8 +167,11 @@ extension WindowService {
             // and partial writes in this batch; never take a superseded window back.
             let wasCancelled = Task.isCancelled || cancelledBatches.contains(batch)
                 || results.contains { $0.outcome == .superseded }
+            let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
+                && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
             if !Task.isCancelled, !cancelledBatches.contains(batch) {
                 let back = moves.indices.filter { index in
+                    if keepPinned, pinnedIndices.contains(index) { return false }
                     guard inFlight[Self.key(for: moves[index].window)] == nil,
                           let now = frame(of: moves[index].window), !Self.near(now, before[index]) else { return false }
                     guard let observed = results[index].observed else { return false }
@@ -172,6 +180,10 @@ extension WindowService {
                 _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
                                        primaryHeight: primaryHeight, duration: rollbackDuration ?? duration, batch: batch,
                                        expected: back.map { results[$0].observed }, requiringBatchOwnership: true)
+            }
+            if keepPinned {
+                let partial = moves.indices.map { pinnedIndices.contains($0) ? results[$0].outcome.landed : nil }
+                return GroupMoveResult(landed: partial, undoMarker: mergeMoves(batch), outcome: .unfitted, usedFallback: usedFallback)
             }
             let allBack = moves.indices.allSatisfy { index in
                 results[index].outcome == .superseded ||
@@ -218,12 +230,13 @@ extension WindowService {
     }
 
     private func follow(_ moves: [(window: WindowRef, goal: CGRect)], results: [Attempt], gap: Double,
-                        minimumTileSize: CGSize? = nil, primaryHeight: CGFloat, duration: Double, batch: Int) async -> [Attempt] {
+                        minimumTileSize: CGSize? = nil, primaryHeight: CGFloat, duration: Double, batch: Int,
+                        pinnedIndices: Set<Int> = []) async -> [Attempt] {
         let goals = moves.map(\.goal)
         guard results.indices.contains(where: { index in
             results[index].outcome.landed.map { !Self.matches($0, goals[index]) } ?? false
         }) else { return results }
-        var line = SplitLinePlacement(goals: goals, minimumSize: minimumTileSize)
+        var line = pinnedIndices.isEmpty ? SplitLinePlacement(goals: goals, minimumSize: minimumTileSize) : nil
         var result = results
         var requested = goals
         // The first pass can expose a new bound on a neighbour. Allow at most one discovery per member
@@ -237,7 +250,7 @@ extension WindowService {
                 followed = fitted
             } else { followed = SplitReflow.following(goals: goals, landed: landed, gap: gap) }
             let again = moves.indices.filter { index in
-                guard let actual = landed[index] else { return false }
+                guard !pinnedIndices.contains(index), let actual = landed[index] else { return false }
                 // The non-linear follower leaves a constrained window's own original goal in its result.
                 return (line != nil || followed[index] != goals[index]) && !Self.matches(actual, followed[index])
             }

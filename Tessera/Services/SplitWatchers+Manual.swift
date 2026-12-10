@@ -37,6 +37,60 @@ extension SplitWatchers {
         noLearn = noLearn.filter { !displays.contains($0.display) }
     }
 
+    /// Returns the active watched (or focus-paused) cohort on `displayKey`, filtered for tiling exclusions.
+    func activeManagedCohort(on displayKey: String, ticket: WindowMutationContext.Ticket) -> ManagedWindowGroup? {
+        let excluded = model.settings.tilingExcludedBundleIDs
+        if let watcher = watchers[displayKey], !watcher.watched.isEmpty {
+            let group = watcher.settledGroup.group.filter { !($0.window.bundleID.map(excluded.contains) ?? false) }
+            if !group.isEmpty { return group }
+        }
+        let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
+        if let record = workspaceStore[key], !record.group.isEmpty {
+            let group = record.project(record.group, into: ticket.topology)
+                .filter { !($0.window.bundleID.map(excluded.contains) ?? false) }
+            if !group.isEmpty { return group }
+        }
+        return nil
+    }
+
+    /// Marks the active tiled group on `displayKey` as paused behind a focus move (`Maximize` / `Center`) so
+    /// re-arming does not treat covered peers as closed while retaining the cohort for snap-back or Undo.
+    func pauseForFocus(on displayKey: String, ticket: WindowMutationContext.Ticket) {
+        let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
+        guard workspaceStore[key] != nil else { return }
+        workspaceStore.setFocusPaused(true, at: key)
+        watchers[displayKey]?.cancelAdjustment()
+    }
+
+    /// Clears pending joins, reopen contexts and active watchers referencing `bundleID` after excluding it from auto-tiling.
+    func excludeFromAutoTiling(_ bundleID: String) {
+        for (pid, task) in pendingJoins {
+            if NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == bundleID {
+                task.cancel()
+                pendingJoins[pid] = nil
+                firstWindowLooks.remove(pid)
+                launchLooks.remove(pid)
+                lookOrigins[pid] = nil
+                pendingNewWindows[pid] = nil
+            }
+        }
+        for (key, record) in workspaceStore.records {
+            if record.closedOutOf[bundleID] != nil {
+                var updated = record
+                updated.closedOutOf[bundleID] = nil
+                workspaceStore[key] = updated
+            }
+            if record.members.contains(where: { $0.window.bundleID == bundleID }) {
+                watchers[key.display]?.stop()
+            }
+        }
+        for (display, watcher) in watchers where watcher.watched.contains(where: { $0.bundleID == bundleID }) {
+            watcher.stop()
+            if let key = activeWorkspaceKeys[display] { workspaceStore.remove(key) }
+        }
+        armSoon()
+    }
+
     private func sameIdentity(_ a: WindowRef, _ b: WindowRef) -> Bool {
         a == b || (a.pid == b.pid && a.windowID != nil && a.windowID == b.windowID)
     }
