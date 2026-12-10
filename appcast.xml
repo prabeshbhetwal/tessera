@@ -4,6 +4,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.42</title>
+            <pubDate>Thu, 10 Dec 2026 05:03:47 +0000</pubDate>
+            <sparkle:version>20261210.045918</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.42</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">- Rebalance remaining windows automatically when snapping a window with the Ring or a shortcut — auto-pairing a neighbour into the opposite corner on 3+ windows, leaving a clean open corner on 2 windows for the next app to slot into, keeping stacked columns intact, and chaining every subsequent move without empty gaps.
+- Fixed empty corners left behind when closing a corner window or closing beside a half-height corner, and ignored stale gapped saved splits so blank corners no longer return.
+- Added **Rebalance neighbours after snapping**, **Rebalance on** (*Tiled displays only* or *Every display*), **Learn splits from Ring and shortcut snaps**, and **When a corner window closes** (*Expand the stacked window* or *Restore the saved split*) under **Settings → Splits**, with Live Previews and Undo split-learning rollback.
+- Clamped per-display **Maximum tiling columns** and **Maximum tiling rows** under **Settings → Displays** to each screen’s realistic capacity with plain-English readouts, and generalised mixed full-height + stacked grid layouts to any partially filled two-row grid (such as 3 in 2×2, 5 in 3×2, or 7 in 4×2).
+- Added **Never auto-tile** under **Settings → Excluded Apps** (so utility apps such as Wispr Flow stay out of automatic tiling while still working with manual Ring snaps) and a dynamic **Undo and Don’t Auto-Tile &lt;App&gt;** menu bar item right under **Undo Last Move**.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.42/Tessera-0.2.0-beta.42.zip" length="4906147" type="application/octet-stream" sparkle:edSignature="Mx4g+RKevDFBG2LYIfv3J4rkg6Q7ZNftVipo6/iYBEsBT6BdQ5f2luSq3rVCHi4sIJgGeX1EFQLhwgxuI20kCQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.41</title>
             <pubDate>Mon, 07 Dec 2026 14:17:13 +0000</pubDate>
             <sparkle:version>20261207.141530</sparkle:version>
@@ -602,6 +616,6 @@ This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-clic
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 6W1tdh2801KufZx9Qh7ZuPXPX9OfHZsBQo47+QCqNT6VhnejMxudYfx7j21XiThsZF9/K4pPS1dENeAkyzKTDA==
-length: 57455
+edSignature: o0CdQ4G/y0FgfnmosX7kOQfXGIRKFkSWSHV9yDkmjxxl8GDQuhqyUO/5DVeppKnvT1U8lKg3t0RABnEf1S/TDA==
+length: 59670
 -->
