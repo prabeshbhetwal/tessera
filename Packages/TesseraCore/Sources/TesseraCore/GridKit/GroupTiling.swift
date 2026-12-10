@@ -40,12 +40,12 @@ public enum GroupTiling {
     private static func makePlan(for current: [CGRect], shape: Shape, in space: Space, evenly: Bool) -> GroupTilingPlan {
         let slots = space.slots(in: shape)
         let isGrid = shape.columns > 1 && shape.rows > 1
-        let usesFullHeightSide = isGrid && current.count == 3 && !evenly && !space.portrait
+        let usesFullHeightSide = isGrid && !evenly && !space.portrait && shape.rows == 2 && shape.cells - current.count == 1
         let frames: [CGRect]
         if !isGrid {
             frames = assignLine(slots, to: current, vertical: shape.rows > 1)
         } else if usesFullHeightSide {
-            frames = assignThree(slots, to: current, space: space)
+            frames = assignMixedGrid(slots, shape: shape, to: current, space: space)
         } else {
             frames = assignGrid(slots, to: current)
         }
@@ -109,19 +109,30 @@ public enum GroupTiling {
         return frames
     }
 
-    private static func assignThree(_ slots: [CGRect], to current: [CGRect], space: Space) -> [CGRect] {
-        let left = space.wholeColumn(containing: slots[0])
-        let right = space.wholeColumn(containing: slots[2])
+    /// Places one full-height column on the chosen side and stacks the remaining windows up-and-down across the other
+    /// columns so a partially filled 2-row grid (3 in 2×2, 5 in 3×2, 7 in 4×2, …) never leaves an empty corner.
+    private static func assignMixedGrid(_ slots: [CGRect], shape: Shape, to current: [CGRect], space: Space) -> [CGRect] {
+        let rows = shape.rows
+        let leftFull = [space.wholeColumn(containing: slots[0])] + Array(slots.dropFirst(rows))
+        let rightStart = (shape.columns - 1) * rows
+        let rightFull = Array(slots.prefix(rightStart)) + [space.wholeColumn(containing: slots[rightStart])]
         switch space.settings.fullHeightSide {
         case .left:
-            return closestAssignment(to: current, slots: [left, slots[2], slots[3]]).frames
+            return assignSlots(leftFull, to: current).frames
         case .right:
-            return closestAssignment(to: current, slots: [slots[0], slots[1], right]).frames
+            return assignSlots(rightFull, to: current).frames
         case .automatic:
-            let first = closestAssignment(to: current, slots: [left, slots[2], slots[3]])
-            let second = closestAssignment(to: current, slots: [slots[0], slots[1], right])
+            let first = assignSlots(leftFull, to: current)
+            let second = assignSlots(rightFull, to: current)
             return second.cost < first.cost - 0.000_001 ? second.frames : first.frames
         }
+    }
+
+    private static func assignSlots(_ slots: [CGRect], to current: [CGRect]) -> (frames: [CGRect], cost: CGFloat) {
+        if current.count <= 4 { return closestAssignment(to: current, slots: slots) }
+        let frames = assignGrid(slots, to: current)
+        let cost = zip(current, frames).reduce(CGFloat.zero) { $0 + distance(from: $1.0, to: $1.1) }
+        return (frames, cost)
     }
 
     private static func assignGrid(_ slots: [CGRect], to current: [CGRect]) -> [CGRect] {

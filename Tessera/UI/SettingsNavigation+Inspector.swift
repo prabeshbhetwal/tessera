@@ -71,6 +71,8 @@ extension SettingsNavigation {
         "displays/Column limit": changed(\.sizing.maxColumns),
         "splits/When a window is minimised": changed(\.splitOnMinimise),
         "splits/When a window closes but its app keeps running": changed(\.splitOnCloseKeepsRunning),
+        "splits/When a corner window closes": changed(\.splitCornerCloseAction),
+        "splits/Rebalance on": changed(\.splitSnapRebalanceScope),
         "splits/Make room on": changed(\.splitNewWindowScope), "splits/Wait before tiling a new app": changed(\.splitNewWindowWait),
         "splits/When a new window won’t fit in a row": changed(\.splitJoinOverflowAction),
         "splits/Restore last order": changed(\.splitRestoresOrder),

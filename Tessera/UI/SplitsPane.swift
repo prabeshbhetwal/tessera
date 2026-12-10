@@ -23,6 +23,19 @@ struct SplitsPane: View {
                 Toggle("Learn from my adjustments", isOn: $model.settings.learnSplits).settingAnchor("Learn from my adjustments")
                 Toggle("Resize neighbours to fill the display", isOn: $model.settings.splitReflowsNeighbours).settingAnchor("Resize neighbours to fill the display")
                     .disabled(!model.settings.learnSplits)
+                Toggle("Rebalance neighbours after snapping", isOn: $model.settings.splitRebalancesOnSnap)
+                    .disabled(!model.settings.learnSplits)
+                    .settingAnchor("Rebalance neighbours after snapping")
+                Picker("Rebalance on", selection: $model.settings.splitSnapRebalanceScope) {
+                    Text("Tiled displays only").tag(SplitSnapRebalanceScope.tiledDisplays)
+                    Text("Every display").tag(SplitSnapRebalanceScope.everyDisplay)
+                }
+                .pickerStyle(.radioGroup)
+                .disabled(!model.settings.learnSplits || !model.settings.splitRebalancesOnSnap)
+                .settingAnchor("Rebalance on")
+                Toggle("Learn splits from Ring and shortcut snaps", isOn: $model.settings.splitLearnsFromSnaps)
+                    .disabled(!model.settings.learnSplits || !model.settings.splitRebalancesOnSnap)
+                    .settingAnchor("Learn splits from Ring and shortcut snaps")
             } header: {
                 Text("Learning and adjustment")
             }
@@ -44,6 +57,13 @@ struct SplitsPane: View {
                 .pickerStyle(.radioGroup)
                 .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                 .settingAnchor("When a window closes but its app keeps running")
+                Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
+                    Text("Expand the stacked window").tag(SplitCornerCloseAction.expandPartner)
+                    Text("Restore the saved split").tag(SplitCornerCloseAction.restoreSplit)
+                }
+                .pickerStyle(.radioGroup)
+                .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
+                .settingAnchor("When a corner window closes")
             } header: {
                 Text("Closing windows")
             } footer: {
@@ -147,7 +167,11 @@ struct SplitsPane: View {
                 settings.tileIncludesCoveredWindows = defaults.tileIncludesCoveredWindows
                 settings.learnSplits = defaults.learnSplits
                 settings.splitReflowsNeighbours = defaults.splitReflowsNeighbours
+                settings.splitRebalancesOnSnap = defaults.splitRebalancesOnSnap
+                settings.splitSnapRebalanceScope = defaults.splitSnapRebalanceScope
+                settings.splitLearnsFromSnaps = defaults.splitLearnsFromSnaps
                 settings.splitFillsClosedGap = defaults.splitFillsClosedGap
+                settings.splitCornerCloseAction = defaults.splitCornerCloseAction
                 settings.splitOnMinimise = defaults.splitOnMinimise
                 settings.splitOnCloseKeepsRunning = defaults.splitOnCloseKeepsRunning
                 settings.splitTilesNewWindow = defaults.splitTilesNewWindow

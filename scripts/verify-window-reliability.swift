@@ -202,6 +202,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifyCompactTiling.run()
         try await VerifySplitLifecycle.run()
         try await VerifyClosePriority.run()
+        try await VerifySnapBalancing.run()
         try await VerifyWindowContext.run()
         try await VerifyWorkspaceRecovery.run()
         try await VerifyWindowPolicies.run()

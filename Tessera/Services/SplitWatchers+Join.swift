@@ -50,6 +50,7 @@ extension SplitWatchers {
         else { return }
         // An app relaunched after quitting out of a group (the rest covered its space) comes back to the windows it left.
         let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
         // Peers whose app has quit since are no group to come back to.
         let contexts = (bundleID.flatMap { closedOutOf[$0] } ?? [:])
             .mapValues { $0.filter { NSRunningApplication(processIdentifier: $0.pid)?.isTerminated == false } }
@@ -207,7 +208,7 @@ extension SplitWatchers {
                 for display in displays.displays where waitingOn.contains(display.id.storageKey) {
                     let peers = await windows.visibleWindowsCounted(
                         on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                        excluding: Set(model.settings.excludedBundleIDs), includingNewWindowsOf: request.pid,
+                        excluding: model.settings.tilingExcludedBundleIDs, includingNewWindowsOf: request.pid,
                         keepingCoveredByNewcomer: true).found
                     baseline += peers.filter { !waiting.allowed.contains($0.window) }.map { ($0.window, $0.frame) }
                 }

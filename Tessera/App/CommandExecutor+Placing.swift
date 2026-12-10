@@ -16,6 +16,11 @@ extension CommandExecutor {
         if let destinationKey, !original.topology.keys.contains(destinationKey) {
             return .failed(WindowService.changedMessage)
         }
+        if manual, batch == nil,
+           let balanced = await placeWithRebalance(window, current: current, goal: goal,
+                                                   destinationKey: destinationKey, ticket: original) {
+            return balanced
+        }
         var ticket = original
         if manual {
             let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: original)

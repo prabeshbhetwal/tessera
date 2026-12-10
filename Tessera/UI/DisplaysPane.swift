@@ -103,7 +103,10 @@ private struct DisplayRow: View {
                 .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
                 .disabled(!canSaveProfile)
-            DisplayGroupLayoutControls(layout: groupLayoutBinding, portrait: range.isPortrait, tagged: tagged, inspect: inspect)
+            DisplayGroupLayoutControls(
+                display: DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame,
+                                        range: range, profile: profile),
+                layout: groupLayoutBinding, portrait: range.isPortrait, tagged: tagged, inspect: inspect)
                 .disabled(!canSaveProfile)
         } header: {
             HStack {

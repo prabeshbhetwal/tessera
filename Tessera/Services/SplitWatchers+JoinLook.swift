@@ -34,7 +34,7 @@ extension SplitWatchers {
             guard !group.isEmpty || startsHere else { continue }
             // With no group here the newcomer often opens over the only other window: keep covered windows in the read.
             let read = await windows.visibleWindowsCounted(
-                on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: Set(settings.excludedBundleIDs),
+                on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: settings.tilingExcludedBundleIDs,
                 retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing,
                 keepingCoveredByNewcomer: group.isEmpty, patient: true)
             guard !Task.isCancelled, ownMoves == 0 else { return (.notFound, "tesseraMoving") }
@@ -86,9 +86,24 @@ extension SplitWatchers {
             // A first sighting on a display with no group waits a moment: a splash or sign-in window is gone by then.
             case .tile where members.isEmpty && request.settles: held += joined.map(\.window)
             case .tile:
-                let plan = learned == nil ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
-                switch await tileIn(ordered, learned: learned, plan: plan, joined: joined, display: display,
-                                    restored: request.restored, settings: settings) {
+                // If 2 existing windows hold an open corner (e.g., after a 2-window corner snap), drop a 3rd newcomer
+                // directly into that open corner instead of reshuffling the whole screen.
+                var cornerGoals: [CGRect]?
+                if learned == nil, members.count == 2, joined.count == 1 {
+                    let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+                    let existingFrames = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map(\.frame)
+                    if let slot = SplitBalancer.openCornerSlot(in: existingFrames, usable: usable,
+                                                               gap: display.profile.gap, portrait: display.range.isPortrait) {
+                        cornerGoals = ordered.map { entry in
+                            joined.contains { $0.window == entry.window } ? slot : entry.frame
+                        }
+                    }
+                }
+                let plan = (learned == nil && cornerGoals == nil)
+                    ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
+                switch await tileIn(ordered, learned: learned ?? cornerGoals, plan: plan, joined: joined,
+                                    display: display, restored: request.restored, settings: settings,
+                                    usedLearnedSplit: learned != nil) {
                 case .tiled: done = true
                 case .unfitted: stoppedReason = "wontFit"
                 case .retryable(let why): reason = why
@@ -116,7 +131,7 @@ extension SplitWatchers {
 
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
-                        restored: Bool, settings: TesseraSettings) async -> TileInOutcome {
+                        restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false) async -> TileInOutcome {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return .retryable("spaceChanged") }
@@ -125,7 +140,7 @@ extension SplitWatchers {
         let record = workspaceStore[origin]
         let revision = record?.revision
         let reopened = record?.reopenedReservations(for: joined, into: ticket.topology) ?? []
-        let usedSplit = learned != nil && reopened.isEmpty
+        let usedSplit = usedLearnedSplit && reopened.isEmpty
         let planned = reopened.isEmpty ? plan : nil
         let groupGrid = planned.flatMap { $0.isGrid
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
@@ -206,6 +221,12 @@ extension SplitWatchers {
         let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
                                               usedSplit: usedSplit, restored: restored)
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
+        if let undoMarker = result.undoMarker {
+            let joinedBundles = Set(joined.compactMap(\.window.bundleID))
+            if joinedBundles.count == 1, let bundleID = joinedBundles.first, let first = joined.first?.window {
+                onAutoTiled?(bundleID, HelpEvent.appName(first), undoMarker)
+            }
+        }
         onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                            group: onScreenOrder(finals, portrait: display.range.isPortrait), split: split,
                            previous: nil, undoMarker: result.undoMarker, groupGrid: landedGrid))

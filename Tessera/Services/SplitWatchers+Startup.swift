@@ -25,7 +25,7 @@ extension SplitWatchers {
                   Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
             let found = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                     excluding: Set(model.settings.excludedBundleIDs))
+                                                     excluding: model.settings.tilingExcludedBundleIDs)
             guard !Task.isCancelled, ownMoves == 0, model.settings == settings else { return }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }

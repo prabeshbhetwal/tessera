@@ -43,6 +43,10 @@ enum SearchQuickToggles {
             "splits/Include covered windows when tiling": Switch(path: \.tileIncludesCoveredWindows),
             "splits/Learn from my adjustments": Switch(path: \.learnSplits),
             "splits/Resize neighbours to fill the display": Switch(path: \.splitReflowsNeighbours, enabled: learning),
+            "splits/Rebalance neighbours after snapping": Switch(path: \.splitRebalancesOnSnap, enabled: learning),
+            "splits/Learn splits from Ring and shortcut snaps": Switch(path: \.splitLearnsFromSnaps, enabled: {
+                $0.learnSplits && $0.splitRebalancesOnSnap
+            }),
             "splits/Fill the space when a window closes": Switch(path: \.splitFillsClosedGap, enabled: learning),
             "splits/Make room when a window opens": Switch(path: \.splitTilesNewWindow, enabled: learning),
             "splits/Snap back immediately when a layout won’t fit": Switch(path: \.splitInstantRollback),

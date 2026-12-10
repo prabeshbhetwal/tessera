@@ -98,6 +98,45 @@ public struct LearnedSplit: Codable, Equatable, Sendable {
                 && [p.minX - q.minX, p.maxX - q.maxX, p.minY - q.minY, p.maxY - q.maxY].allSatisfy { abs($0) <= tolerance }
         }
     }
+
+    /// Fraction of `usable` covered by `slots` once each slot is credited half of `gap` on every side.
+    /// A full split with any display gap scores ~1.0; stale splits with empty strips or corners score lower.
+    public func coverage(in usable: CGRect, gap: Double) -> Double {
+        Self.coverage(of: slots.map { $0.rect.absolute(in: usable) }, in: usable, gap: gap)
+    }
+
+    /// Exact covered area fraction of `frames` inside `usable`, crediting half of `gap` along each edge so
+    /// tight tiled layouts score 1.0 regardless of the display's gap size.
+    public static func coverage(of frames: [CGRect], in usable: CGRect, gap: Double) -> Double {
+        let total = Double(usable.width * usable.height)
+        guard total.isFinite, total > 0, !frames.isEmpty else { return 0 }
+        let pad = CGFloat(gap.isFinite ? max(0, gap) : 0) / 2
+        let rects = frames.compactMap { frame -> CGRect? in
+            let clipped = frame.insetBy(dx: -pad, dy: -pad).intersection(usable)
+            guard !clipped.isNull, clipped.width > 0, clipped.height > 0 else { return nil }
+            return clipped
+        }
+        guard !rects.isEmpty else { return 0 }
+        let xs = Array(Set(rects.flatMap { [$0.minX, $0.maxX] })).sorted()
+        var covered = 0.0
+        for index in 0..<(xs.count - 1) {
+            let lo = xs[index], hi = xs[index + 1]
+            guard hi > lo else { continue }
+            let mid = (lo + hi) / 2
+            let ys = rects.filter { $0.minX < mid && $0.maxX > mid }
+                .map { ($0.minY, $0.maxY) }
+                .sorted { $0.0 < $1.0 }
+            guard var currentLo = ys.first?.0, var currentHi = ys.first?.1 else { continue }
+            var height = 0.0
+            for (yLo, yHi) in ys.dropFirst() {
+                if yLo <= currentHi { currentHi = max(currentHi, yHi) }
+                else { height += Double(currentHi - currentLo); currentLo = yLo; currentHi = yHi }
+            }
+            height += Double(currentHi - currentLo)
+            covered += Double(hi - lo) * height
+        }
+        return min(1, max(0, covered / total))
+    }
 }
 
 /// Whether a learned gap keeps its sequence index or travels with the slot it followed
@@ -149,4 +188,20 @@ public enum SplitJoinOverflowAction: String, Codable, CaseIterable, Equatable, S
     case keepIntact
     /// Try arranging the group in a multi-row grid when the display allows one; roll back cleanly if that won't fit either.
     case arrangeInGrid
+}
+
+/// Which displays rebalance neighbouring windows after a Ring or shortcut snap.
+public enum SplitSnapRebalanceScope: String, Codable, CaseIterable, Equatable, Sendable {
+    /// Only displays that already hold a tiled group; loose windows on an untiled display stay untouched.
+    case tiledDisplays
+    /// Any display, pulling loose visible windows into a balanced layout from the first snap.
+    case everyDisplay
+}
+
+/// What happens when one window of a vertically stacked corner column closes.
+public enum SplitCornerCloseAction: String, Codable, CaseIterable, Equatable, Sendable {
+    /// Expand the remaining window(s) in that stacked column to full height while keeping other columns steady.
+    case expandPartner
+    /// Check for a full-coverage saved split for the surviving apps first, falling back to expanding the stacked window.
+    case restoreSplit
 }

@@ -41,7 +41,7 @@ extension SplitWatchers {
         guard ticket.topology.contains(display) else { return }
         let group = record.recovery?.frames(in: ticket.topology) ?? record.frames(in: ticket.topology)
         let found = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                excluding: Set(model.settings.excludedBundleIDs), retaining: group.map(\.window))
+                                                excluding: model.settings.tilingExcludedBundleIDs, retaining: group.map(\.window))
         guard !Task.isCancelled, currentWorkspaceKeys().contains(origin),
               windows.mutationContext.isCurrent(ticket, on: [origin.display], refreshSpaces: true),
               workspaceStore[origin]?.revision == record.revision else { return }

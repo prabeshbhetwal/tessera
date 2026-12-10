@@ -91,7 +91,13 @@ import Testing
             #expect(plan.frames.indices.allSatisfy { index in
                 !plan.frames.dropFirst(index + 1).contains(plan.frames[index])
             })
-            #expect(plan.frames.allSatisfy { $0.size == plan.frames[0].size })
+            if count == 5 {
+                #expect(plan.usesFullHeightSide)
+                let even = try #require(GroupTiling.plan(for: windows(count), display: display, evenly: true))
+                #expect(!even.usesFullHeightSide && even.frames.allSatisfy { $0.size == even.frames[0].size })
+            } else {
+                #expect(plan.frames.allSatisfy { $0.size == plan.frames[0].size })
+            }
             let reversed = Array(plan.frames.reversed())
             #expect(GroupTiling.plan(for: reversed.map(rounded), display: display)?.frames == reversed)
         }
@@ -208,6 +214,49 @@ import Testing
         #expect(!GroupTiling.preservesMinimumTileSize([legal, squeezed], on: Self.notebook))
         #expect(GroupTiling.preservesMinimumTileSize([squeezed], on: Self.notebook))
         #expect(!GroupTiling.preservesMinimumTileSize([.zero], on: Self.notebook))
+    }
+
+    @Test func displayTilingLimitsScaleAcrossLaptopsUltrawidesAndTVs() {
+        let macbook14 = Self.display(CGRect(x: 0, y: 0, width: 1512, height: 945),
+                                     profile: .init(columns: 2, gap: 0, padding: 0))
+        let macbook16MoreSpace = Self.display(CGRect(x: 0, y: 0, width: 2056, height: 1280),
+                                              profile: .init(columns: 3, gap: 0, padding: 0,
+                                                             groupLayout: .init(minimumTileWidth: 500)))
+        let ultrawide49 = Self.display(CGRect(x: 0, y: 0, width: 3840, height: 1047),
+                                       profile: .init(columns: 6, gap: 0, padding: 0))
+        let tv55 = Self.display(CGRect(x: 0, y: 0, width: 3840, height: 2125),
+                                profile: .init(columns: 6, gap: 0, padding: 0))
+
+        let lim14 = GroupTiling.limits(on: macbook14)
+        #expect(lim14.maxColumns == 2 && lim14.maxRows == 2 && lim14.sideBySideCapacity == 2 && lim14.gridCapacity == 4)
+
+        let lim16 = GroupTiling.limits(on: macbook16MoreSpace)
+        #expect(lim16.maxColumns == 4 && lim16.maxRows == 3 && lim16.sideBySideCapacity == 4)
+
+        let lim49 = GroupTiling.limits(on: ultrawide49)
+        #expect(lim49.maxColumns == 6 && lim49.maxRows == 2 && lim49.sideBySideCapacity == 6 && lim49.gridCapacity == 12)
+        #expect(lim49.summary(preference: .automatic).contains("6 side by side"))
+        #expect(lim49.summary(preference: .automatic).contains("12"))
+
+        let limTV = GroupTiling.limits(on: tv55)
+        #expect(limTV.maxColumns == 6 && limTV.maxRows == 4)
+        // Clamped user preference never exceeds physical display capacity.
+        let clamped = GroupTiling.limits(on: macbook14, layout: .init(maximumColumns: 16, maximumRows: 4))
+        #expect(clamped.effectiveColumns == 2 && clamped.effectiveRows == 2)
+    }
+
+    @Test func partiallyFilledTwoRowGridsEliminateEmptyCornersOnUltrawides() throws {
+        let ultrawide = Self.display(CGRect(x: 0, y: 0, width: 3840, height: 1047),
+                                     profile: .init(columns: 6, gap: 0, padding: 0,
+                                                    groupLayout: .init(preference: .preferGrid, fullHeightSide: .right)))
+        let five = try #require(GroupTiling.plan(for: windows(5), display: ultrawide))
+        #expect(dimensions(five) == [3, 2] && five.usesFullHeightSide)
+        #expect(LearnedSplit.coverage(of: five.frames, in: ultrawide.visibleFrame, gap: 0) >= 0.999)
+        #expect(five.frames.contains { abs($0.maxX - 3840) <= 1 && abs($0.height - 1047) <= 1 })
+
+        let seven = try #require(GroupTiling.plan(for: windows(7), display: ultrawide))
+        #expect(dimensions(seven) == [4, 2] && seven.usesFullHeightSide)
+        #expect(LearnedSplit.coverage(of: seven.frames, in: ultrawide.visibleFrame, gap: 0) >= 0.999)
     }
 
     private static func display(_ frame: CGRect, profile: DisplayProfile = .init(columns: 2),

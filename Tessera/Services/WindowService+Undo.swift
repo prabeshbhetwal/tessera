@@ -3,6 +3,15 @@ import TesseraCore
 
 /// ⌃⌥Z. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
+    /// Current latest undo marker when an undoable step exists and no newer move is in flight.
+    var latestUndoMarker: Int? {
+        let latestOrder = undo.lastOrder
+        guard latestOrder >= 0,
+              !inFlight.values.contains(where: { $0.order >= latestOrder }),
+              !batchOrders.values.contains(where: { $0 >= latestOrder }) else { return nil }
+        return undo.marker
+    }
+
     /// Undoes the most recent step: one move, or every window of a tile. A move still under way (gliding, or a Tile
     /// whose windows are still landing) counts as the most recent: it stops and goes back. Windows of apps in
     /// `excluding` (excluded after the move) are left alone. A step whose windows are all gone is dropped and the one

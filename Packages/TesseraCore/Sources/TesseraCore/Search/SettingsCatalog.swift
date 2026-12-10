@@ -25,7 +25,9 @@ public enum SettingsCatalog {
     ]
 
     static let excludedApps: [E] = [
-        E("excludedApps", "Apps", "Excluded apps", anchor: "Apps",
+        E("excludedApps", "Never auto-tile", "Never auto-tile", anchor: "Never auto-tile",
+          ["wispr never auto tile untiled skip automatic tiling keep floating manual ring snap"]),
+        E("excludedApps", "Ignore completely", "Excluded apps", anchor: "Apps",
           ["exclude ignore app turn off for app disable in app conflict own shortcuts add running app choose"]),
         E("excludedApps", "", "Restore Defaults", ["reset excluded apps"]),
     ]
@@ -46,10 +48,18 @@ public enum SettingsCatalog {
           ["tile all windows tile evenly behind other windows overlapping fully obscured visible exposed"]),
         E("splits", "Learning and adjustment", "Learn from my adjustments", ["remember resize learned layout"]),
         E("splits", "Learning and adjustment", "Resize neighbours to fill the display", ["reflow resize other windows apps adjacent"]),
+        E("splits", "Learning and adjustment", "Rebalance neighbours after snapping",
+          ["ring hotkey shortcut snap corner rebalance balance empty space align neighbours"]),
+        E("splits", "Learning and adjustment", "Rebalance on",
+          ["snap rebalance scope tiled displays only every display untiled loose windows"]),
+        E("splits", "Learning and adjustment", "Learn splits from Ring and shortcut snaps",
+          ["save remember split after snap ring hotkey shortcut undo rollback"]),
         E("splits", "Closing windows", "Fill the space when a window closes", ["app closes quit empty gap fill"]),
         E("splits", "Closing windows", "When a window is minimised", ["minimise minimize dock restore retile gap empty space"]),
         E("splits", "Closing windows", "When a window closes but its app keeps running",
           ["close button red dock still running background app retile gap empty space wispr slack"]),
+        E("splits", "Closing windows", "When a corner window closes",
+          ["corner stacked window expand partner restore saved split empty corner"]),
         E("splits", "Opening windows", "Make room when a window opens", ["new window opens tile automatically fit in"]),
         E("splits", "Opening windows", "Make room on", ["new window which displays tiled remembered split every any display two apps equal shares empty start"]),
         E("splits", "Opening windows", "Wait before tiling a new app",

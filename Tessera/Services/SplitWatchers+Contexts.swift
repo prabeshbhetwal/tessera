@@ -92,7 +92,7 @@ extension SplitWatchers {
         watchedDisplays[displayKey] = display
         workspaceStore.remember(group, at: next, topology: ticket.topology, baselineAt: .now)
         if let record = workspaceStore[next] {
-            let excluded = record.reserved.map(\.window).filter { model.settings.excludedBundleIDs.contains($0.bundleID ?? "") }
+            let excluded = record.reserved.map(\.window).filter { model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }
             if !excluded.isEmpty { workspaceStore.consumeReserved(excluded, at: next) }
         }
         workspaceStore.prune(active: currentWorkspaceKeys())

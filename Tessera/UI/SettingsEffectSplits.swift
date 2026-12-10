@@ -7,18 +7,20 @@ struct SettingsSplitsEffect: View {
     let displays: [DisplayContext]
     var expanded = false
 
-    private static let screen = CGRect(x: 0, y: 0, width: 1_000, height: 570)
-    private static let display = DisplayContext(
+    static let screen = CGRect(x: 0, y: 0, width: 1_000, height: 570)
+    static let display = DisplayContext(
         id: DisplayID(vendor: 0, model: 0, serial: 0, uuid: nil), visibleFrame: screen,
         range: ColumnRange(minCols: 1, maxCols: 4, defaultCols: 3, maxRows: 1, isPortrait: false),
         profile: DisplayProfile(columns: 3, gap: 20, padding: 30))
 
-    private var learning: Bool { settings.learnSplits }
-    private var fills: Bool { learning && settings.splitFillsClosedGap }
-    private var opens: Bool { learning && settings.splitTilesNewWindow }
-    private var reflows: Bool { learning && settings.splitReflowsNeighbours }
-    private var pair: [CGRect] { GridGeometry.tiles(2, display: Self.display) }
-    private var diagramHeight: CGFloat { expanded ? 105 : 56 }
+    var learning: Bool { settings.learnSplits }
+    var fills: Bool { learning && settings.splitFillsClosedGap }
+    var opens: Bool { learning && settings.splitTilesNewWindow }
+    var reflows: Bool { learning && settings.splitReflowsNeighbours }
+    var rebalancesOnSnap: Bool { learning && settings.splitRebalancesOnSnap }
+    var learnsFromSnaps: Bool { rebalancesOnSnap && settings.splitLearnsFromSnaps }
+    var pair: [CGRect] { GridGeometry.tiles(2, display: Self.display) }
+    var diagramHeight: CGFloat { expanded ? 105 : 56 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -29,6 +31,10 @@ struct SettingsSplitsEffect: View {
             case "Include covered windows when tiling": coveredComparison
             case "Learn from my adjustments": learningComparison
             case "Resize neighbours to fill the display": reflowComparison
+            case "Rebalance neighbours after snapping": snapRebalanceComparison
+            case "Rebalance on": snapRebalanceScopeComparison
+            case "Learn splits from Ring and shortcut snaps": snapLearnComparison
+            case "When a corner window closes": cornerCloseComparison
             case "Make room on": openingScope
             case "Make room when a window opens", "Wait before tiling a new app": openingComparison
             case "When a new window won’t fit in a row": overflowComparison
@@ -51,6 +57,14 @@ struct SettingsSplitsEffect: View {
         case "Resize neighbours to fill the display":
             SettingsEffect(summary: reflows ? "After you drag a tiled edge, the window beside it follows."
                 : learning ? "The window beside the dragged edge stays put." : "Turn on learning to let neighbours follow the dragged edge.")
+        case "Rebalance neighbours after snapping":
+            snapRebalanceEffect
+        case "Rebalance on":
+            snapRebalanceScopeEffect
+        case "Learn splits from Ring and shortcut snaps":
+            snapLearnEffect
+        case "When a corner window closes":
+            cornerCloseEffect
         case "Fill the space when a window closes":
             SettingsEffect(summary: "This example closes B's app. Tessera can use a saved layout for the remaining apps or grow a neighbour into the gap.")
         case "When a window is minimised":
@@ -264,9 +278,9 @@ struct SettingsSplitsEffect: View {
         }
     }
 
-    private func comparison(_ beforeTitle: String, _ before: [CGRect], _ beforeLabels: [String],
-                            _ afterTitle: String, _ after: [CGRect], _ afterLabels: [String],
-                            emptySpace: CGRect? = nil, covered: CGRect? = nil) -> some View {
+    func comparison(_ beforeTitle: String, _ before: [CGRect], _ beforeLabels: [String],
+                    _ afterTitle: String, _ after: [CGRect], _ afterLabels: [String],
+                    emptySpace: CGRect? = nil, covered: CGRect? = nil) -> some View {
         SettingsEffectCard {
             HStack(alignment: .top, spacing: 6) {
                 sample(beforeTitle, windows: before, labels: beforeLabels, covered: covered)
