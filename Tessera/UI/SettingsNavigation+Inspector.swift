@@ -95,7 +95,7 @@ extension SettingsNavigation {
         "preview/Size in points": changed(\.preview.labelShowsSize), "preview/Slot name": changed(\.preview.labelShowsSlot),
         "preview/Position": changed(\.preview.labelPosition), "preview/Dim the windows the preview covers": changed(\.preview.showNeighbours),
         "preview/Dim strength": changed(\.preview.dimStrength), "preview/Outline where the window is now (dashed)": changed(\.preview.showCurrentOutline),
-        "motion/Speed": changed(\.snapDuration), "motion/Duration": changed(\.snapDuration), "motion/Spring response": changed(\.preview.springResponse),
-        "feedback/Position": changed(\.hudPosition), "feedback/Stays for": changed(\.hudSeconds),
+        "motion/Speed": changed(\.snapDuration), "motion/Duration": changed(\.snapDuration), "motion/Transition speed": changed(\.preview.springResponse),
+        "motion/Position": changed(\.hudPosition), "motion/Stays for": changed(\.hudSeconds),
     ]
 }

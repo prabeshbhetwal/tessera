@@ -4,7 +4,7 @@ import TesseraCore
 
 @MainActor
 func verifyPreviewRouting() throws {
-    let previewPanes: Set<SettingsPane> = [.ring, .cycles, .displays, .splits, .overlay, .preview, .motion, .feedback]
+    let previewPanes: Set<SettingsPane> = [.ring, .cycles, .displays, .splits, .overlay, .preview, .motion]
     let wideSize = CGSize(width: SettingsView.width, height: SettingsView.height)
     let narrowSize = CGSize(width: 460, height: 430)
     let sidebarWidth: CGFloat = 220
@@ -45,10 +45,10 @@ func verifyPreviewRouting() throws {
     try require(navigation.inspectedEntry?.id == "preview/Fill opacity", "Preview control did not select its example")
     navigation.inspect("Restore Defaults", in: "preview")
     try require(navigation.inspectedEntry?.id == "preview/Fill opacity", "Restore Defaults displaced the current visual sample")
-    navigation.pane = .feedback
-    navigation.inspect("Position", in: "feedback")
-    navigation.inspect("Announce the selection with VoiceOver", in: "feedback")
-    try require(navigation.inspectedEntry?.id == "feedback/Position", "VoiceOver preference displaced the message sample")
+    navigation.pane = .motion
+    navigation.inspect("Position", in: "motion")
+    navigation.inspect("Announce the selection with VoiceOver", in: "motion")
+    try require(navigation.inspectedEntry?.id == "motion/Position", "VoiceOver preference displaced the message sample")
     navigation.pane = .motion
     let original = TesseraSettings.defaults
     var longer = original
@@ -59,7 +59,7 @@ func verifyPreviewRouting() throws {
         navigation.inspectChange(from: original, to: longer)
         try require(navigation.inspectedEntry?.id == "motion/\(anchor)", "Editing snap duration displaced \(anchor)")
     }
-    print("PASS eight preview panes retain their right column or drawer; six form-only panes use the full form")
+    print("PASS seven preview panes retain their right column or drawer; six form-only panes use the full form")
     print("PASS form-only panes leave Option–Command–P free and shared snap edits retain either inspected row")
 }
 
@@ -87,7 +87,7 @@ func verifySidebarGeometry(in output: URL) throws {
         let sidebar = SettingsFixture(.general, compactSidebar: compact, sidebarWidth: width)
         defer { sidebar.window.close() }
         let top = try sidebar.capture("settings-sidebar-\(mode)-first", in: output)
-        sidebar.navigation.pane = .automation
+        sidebar.navigation.pane = .shortcuts
         let next = try sidebar.capture("settings-sidebar-\(mode)-second", in: output)
 
         // Both panes share the same form-only layout. The only changing bands at these x positions
@@ -116,7 +116,7 @@ private func differingSidebarColumns(_ first: NSBitmapImageRep, _ second: NSBitm
     return sidebar.filter { point in
         let x = Int((CGFloat(point) * scale).rounded())
         var changed = 0
-        for y in stride(from: Int(Double(height) * 0.05), to: Int(Double(height) * 0.28), by: 3) {
+        for y in stride(from: Int(Double(height) * 0.05), to: Int(Double(height) * 0.36), by: 3) {
             if colourDistance(first.colorAt(x: x, y: y), second.colorAt(x: x, y: y)) > 0.055 { changed += 1 }
             if changed >= 6 { return true }
         }

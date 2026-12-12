@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Settings destinations. The sidebar groups determine their visible order.
-/// `overlay` is shown as "Appearance"; its key stays `overlay` so search anchors and saved links keep working.
+/// `overlay` is shown as "Appearance" and `automation` as "Advanced"; their keys stay stable so search anchors
+/// and saved links keep working. `about` is opened from the sidebar's brand footer, ⌘0 and the menu bar.
 enum SettingsPane: CaseIterable, Hashable {
-    case general, automation, ring, shortcuts, cycles, displays, splits, excludedApps, overlay, preview, motion, feedback, updates, about
+    case general, ring, shortcuts, cycles, displays, splits, excludedApps, overlay, preview, motion, updates, automation, about
 
     /// Case name, the pane key `SettingsCatalog` uses.
     var key: String { "\(self)" }
@@ -11,10 +12,15 @@ enum SettingsPane: CaseIterable, Hashable {
     /// Reserve space for an example only when the pane edits something a person can see.
     var hasLivePreview: Bool {
         switch self {
-        case .ring, .cycles, .displays, .splits, .overlay, .preview, .motion, .feedback: true
-        case .general, .automation, .shortcuts, .excludedApps, .updates, .about: false
+        case .ring, .cycles, .displays, .splits, .overlay, .preview, .motion: true
+        case .general, .shortcuts, .excludedApps, .updates, .automation, .about: false
         }
     }
+
+    /// Feedback anchors inside `Motion & Feedback` drive `SettingsFeedbackEffect` instead of `MotionDemo`.
+    static let feedbackAnchors: Set<String> = [
+        "Show messages", "Position", "Stays for", "Show tips on their own", "Dim the screen behind tips",
+    ]
 
     /// Administrative controls in a visual pane leave the current example in place.
     func previews(_ anchor: String) -> Bool {
@@ -23,8 +29,8 @@ enum SettingsPane: CaseIterable, Hashable {
         case (.ring, "Chord"), (.ring, "Scroll while holding to change the column count"),
              (.overlay, "Save theme"), (.overlay, "Show on Screen"), (.overlay, "Show the hint again"),
              (.splits, "Forget All…"),
-             (.feedback, "Announce the selection with VoiceOver"), (.feedback, "Show Tips Again"),
-             (.feedback, "Preview Shortcut"):
+             (.motion, "Announce the selection with VoiceOver"), (.motion, "Show Tips Again"),
+             (.motion, "Preview Shortcut"):
             return false
         default:
             return true
@@ -48,7 +54,7 @@ enum SettingsPane: CaseIterable, Hashable {
         case .splits: "7"
         case .overlay: "8"
         case .motion: "9"
-        case .updates, .automation, .preview, .feedback: nil
+        case .updates, .automation, .preview: nil
         case .about: "0"
         }
     }
@@ -56,9 +62,8 @@ enum SettingsPane: CaseIterable, Hashable {
     var title: String {
         switch self {
         case .general: "General"
-        case .automation: "Automation & Data"
+        case .automation: "Advanced"
         case .preview: "Window Preview"
-        case .feedback: "Feedback"
         case .updates: "Updates"
         case .excludedApps: "Excluded Apps"
         case .shortcuts: "Shortcuts"
@@ -67,7 +72,7 @@ enum SettingsPane: CaseIterable, Hashable {
         case .displays: "Displays"
         case .ring: "Ring"
         case .overlay: "Appearance"
-        case .motion: "Motion"
+        case .motion: "Motion & Feedback"
         case .about: "About"
         }
     }
@@ -77,7 +82,6 @@ enum SettingsPane: CaseIterable, Hashable {
         case .general: "gearshape.fill"
         case .automation: "terminal"
         case .preview: "rectangle.dashed"
-        case .feedback: "text.bubble"
         case .updates: "arrow.down.circle.fill"
         case .excludedApps: "hand.raised.fill"
         case .shortcuts: "command"
@@ -96,7 +100,6 @@ enum SettingsPane: CaseIterable, Hashable {
         case .general: .gray
         case .automation: .brown
         case .preview: .indigo
-        case .feedback: .orange
         case .updates: .cyan
         case .excludedApps: .red
         case .shortcuts: .orange
@@ -116,7 +119,6 @@ enum SettingsPane: CaseIterable, Hashable {
         case .general: "Startup, settings search and the menu bar."
         case .automation: "Command-line tools, URL links and settings backups."
         case .preview: "Window previews, labels and surrounding windows."
-        case .feedback: "Messages, tips and spoken feedback."
         case .updates: "Get new versions of Tessera."
         case .excludedApps: "Apps where Tessera stays out of the way."
         case .shortcuts: "Keyboard shortcuts for every action."
@@ -125,33 +127,33 @@ enum SettingsPane: CaseIterable, Hashable {
         case .displays: "Columns and spacing for each screen."
         case .ring: "How you open the ring and pick layouts."
         case .overlay: "Window appearance, Ring styling and theme colours."
-        case .motion: "Ring selection, preview transitions and window movement."
+        case .motion: "Animations, confirmations, tips and spoken feedback."
         case .about: ""
         }
     }
 }
 
-/// Sidebar groups, ordered by task.
+/// Sidebar groups, ordered by task. About sits in the sidebar brand footer rather than repeating as a row.
 enum SettingsGroup: CaseIterable {
-    case app, controls, windows, look, info
+    case app, controls, windows, look, system
 
     var title: String? {
         switch self {
-        case .app: "App"
-        case .info: "Tessera"
+        case .app: nil
         case .controls: "Controls"
         case .windows: "Windows"
         case .look: "Presentation"
+        case .system: "System"
         }
     }
 
     var panes: [SettingsPane] {
         switch self {
-        case .app: [.general, .automation]
+        case .app: [.general]
         case .controls: [.ring, .shortcuts, .cycles]
         case .windows: [.displays, .splits, .excludedApps]
-        case .look: [.overlay, .preview, .motion, .feedback]
-        case .info: [.updates, .about]
+        case .look: [.overlay, .preview, .motion]
+        case .system: [.updates, .automation]
         }
     }
 }

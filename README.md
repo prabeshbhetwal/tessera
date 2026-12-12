@@ -17,7 +17,7 @@ Tessera is free, open source (GPL-3.0) and in public beta. It needs macOS 15 Seq
 - **Automation.** Move and tile windows through the command-line tool, URL links, AppleScript or Shortcuts. The CLI also supports settings files and queries.
 - **Yours to change.** Trigger, hotkeys, cycles, column counts, colours, themes and motion are all settings. Export and import them as one JSON file.
 
-Settings keeps the full form width for General, Automation & Data, Shortcuts, Excluded Apps, Updates and About. Layout and appearance controls have a live example beside the form, or in the **⌥⌘P** drawer on narrow screens. In Motion, selecting a setting plays its effect automatically. The window floats above other apps by default. Change that in **General › Settings window › Keep Settings on top**. See the [User Guide](docs/USER-GUIDE.md) and [Settings map](docs/SETTINGS-MAP.md).
+Settings keeps the full form width for General, Shortcuts, Excluded Apps, Updates, Advanced and About. Layout and appearance controls have a live example beside the form, or in the **⌥⌘P** drawer on narrow screens. In Motion & Feedback, selecting a setting plays its effect automatically. The window floats above other apps by default. Change that in **General › Settings window › Keep Settings on top**. See the [User Guide](docs/USER-GUIDE.md) and [Settings map](docs/SETTINGS-MAP.md).
 
 ## Install
 
@@ -69,11 +69,11 @@ Tessera has no analytics, no accounts and no telemetry. Settings stay on your Ma
 | ⌃⌥/ | What Just Happened? |
 | ⌃⌥⌘, | Open Settings |
 
-In Settings, ⌘1–9 open the established panes and ⌘0 opens About. Use ⌘F or the sidebar for Automation & Data, Window Preview, Feedback and Updates. The sidebar is one Tab stop with ↑ and ↓ navigation. See the [Settings map](docs/SETTINGS-MAP.md).
+In Settings, ⌘1–9 open the established panes (⌘9 opens Motion & Feedback) and ⌘0 opens About. Use ⌘F or the sidebar for Window Preview, Updates and Advanced. The sidebar is one Tab stop with ↑ and ↓ navigation. See the [Settings map](docs/SETTINGS-MAP.md).
 
 ## Automation
 
-Install the command-line tool in **Settings › Automation & Data › Command-line tool**. It links `tessera` into `~/.local/bin`.
+Install the command-line tool in **Settings › Advanced › Command-line tool**. It links `tessera` into `~/.local/bin`.
 
 ```bash
 tessera apply --cols 2-4 --band top     # columns 2 to 4, top half
@@ -86,7 +86,7 @@ tessera displays --json
 tessera settings export ~/tessera.json
 ```
 
-- For the **URL scheme**, enable **Allow URL automation** in **Settings › Automation & Data › URL automation**. The switch is off by default. Once enabled, links from websites and other apps can move windows or change layouts. The command `open "tessera://apply?cols=2-4&band=top"` places a window in the top half across columns 2–4.
+- For the **URL scheme**, enable **Allow URL automation** in **Settings › Advanced › URL automation**. The switch is off by default. Once enabled, links from websites and other apps can move windows or change layouts. The command `open "tessera://apply?cols=2-4&band=top"` places a window in the top half across columns 2–4.
 - **AppleScript:** `tell application "Tessera" to apply columns "2-4" band top`
 - **Shortcuts and Spotlight:** search for "Tessera" in the Shortcuts app.
 
@@ -124,13 +124,13 @@ bash scripts/verify-app-packaging.sh "$app"
 
 ### Releasing
 
-Pushing to `main` doesn't publish an update. From a clean checkout of `main` that matches `origin/main`:
+Pushing to `main` doesn't publish an update. Add a `## [<version>] — YYYY-MM-DD` section to [CHANGELOG.md](CHANGELOG.md), commit it, and from a clean checkout of `main` that matches `origin/main`:
 
 ```bash
-scripts/release.sh 0.2.0 --notes /absolute/path/to/release-notes.md
+scripts/release.sh 0.2.0
 ```
 
-Use a version newer than every entry in `appcast.xml`. Add `--beta` for a beta or `--dry-run` to rehearse publishing. The script builds a snapshot of the selected commit, extracts the finished ZIP and verifies the packaged app. It signs and verifies both the ZIP and the updated appcast with the Sparkle key from the login keychain. Publishing uploads the verified ZIP to a GitHub release tagged at the build commit and pushes the signed feed. Keep private keys in the keychain.
+Release notes are extracted and validated from `CHANGELOG.md` automatically (pass `--notes /path/to/notes.md` to override with a standalone file). Use a version newer than every entry in `appcast.xml`. Add `--beta` for a beta or `--dry-run` to rehearse publishing. The script builds a snapshot of the selected commit, extracts the finished ZIP and verifies the packaged app. It signs and verifies both the ZIP and the updated appcast with the Sparkle key from the login keychain. Publishing uploads the verified ZIP to a GitHub release tagged at the build commit and pushes the signed feed. Keep private keys in the keychain.
 
 What has to be true before Tessera is called 1.0: [docs/RELEASE-1.0.md](docs/RELEASE-1.0.md).
 

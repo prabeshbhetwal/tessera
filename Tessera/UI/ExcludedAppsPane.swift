@@ -41,7 +41,7 @@ struct ExcludedAppsPane: View {
             Section {
                 appList(autoTileShown, all: model.settings.autoTileExcludedBundleIDs, kind: .autoTile,
                         emptyTitle: "No apps kept untiled",
-                        emptyDetail: "Add utility apps (such as Wispr Flow) to keep them out of automatic tiling and splits.")
+                        emptyDetail: "Add floating utility or dictation apps to keep them out of automatic tiling and splits.")
                 pickerRow(for: .autoTile, existing: model.settings.autoTileExcludedBundleIDs)
                     .settingAnchor("Never auto-tile")
             } header: {
@@ -52,12 +52,12 @@ struct ExcludedAppsPane: View {
             Section {
                 appList(fullShown, all: model.settings.excludedBundleIDs, kind: .full,
                         emptyTitle: "No completely ignored apps",
-                        emptyDetail: "Tessera works in every app. Add one below to turn off the Ring and hotkeys there.")
+                        emptyDetail: "Tessera works in every app. Add one below to turn off the Ring and shortcuts there.")
                 pickerRow(for: .full, existing: model.settings.excludedBundleIDs)
                     .settingAnchor("Apps")
             } header: {
                 InfoHeader("Ignore completely",
-                           info: "While one of these apps is in front, the ring trigger and your hotkeys do nothing, so the app’s own shortcuts keep working.")
+                           info: "While one of these apps is in front, the ring trigger and your shortcuts do nothing, so the app’s own shortcuts keep working.")
             }
 
             ResetSection {
@@ -112,7 +112,6 @@ struct ExcludedAppsPane: View {
                 .accessibilityLabel("Remove \(Self.name(for: bundleID))")
                 .help(kind == .autoTile ? "Allow automatic tiling again" : "Remove from excluded apps")
             }
-            .help(bundleID)
         }
     }
 

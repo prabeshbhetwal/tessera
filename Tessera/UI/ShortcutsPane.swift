@@ -27,15 +27,15 @@ struct ShortcutsPane: View {
         let conflicts = self.conflicts
         Form {
             Section {
-                Toggle("Use global hotkeys", isOn: $model.settings.hotkeysEnabled).settingAnchor("Use global hotkeys")
-                Button("Add Hotkey", action: addHotkey)
+                Toggle("Enable global shortcuts", isOn: $model.settings.hotkeysEnabled).settingAnchor("Enable global shortcuts")
+                Button("Add Shortcut", action: addHotkey)
                     .disabled(!model.settings.hotkeysEnabled)
-                    .settingAnchor("Add Hotkey")
+                    .settingAnchor("Add Shortcut")
             } header: {
-                InfoHeader("Hotkeys", info: "Click a shortcut, or select it and press Space, then type the new one. Esc cancels, Delete clears. Warnings identify shortcuts that may be intercepted. With duplicates, only the first enabled action runs.")
+                InfoHeader("Shortcuts", info: "Click a shortcut, or select it and press Space, then type the new one. Esc cancels, Delete clears. Warnings identify shortcuts that may be intercepted. With duplicates, only the first enabled action runs.")
             } footer: {
                 if !model.settings.hotkeysEnabled {
-                    Footer("All hotkeys are off. The ring still works; set its trigger in Ring › Trigger.")
+                    Footer("All shortcuts are paused. The ring still works; set its trigger in Ring › Trigger.")
                 }
             }
 
@@ -59,7 +59,7 @@ struct ShortcutsPane: View {
                 }
             }
 
-            ResetSection(keeps: "Keeps hotkeys you added.") {
+            ResetSection(keeps: "Keeps shortcuts you added.") {
                 let defaultIDs = Set(HotkeyBinding.defaults.map(\.id))
                 model.settings.hotkeys = HotkeyBinding.defaults + model.settings.hotkeys.filter { !defaultIDs.contains($0.id) }
                 model.settings.hotkeysEnabled = true

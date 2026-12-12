@@ -35,10 +35,12 @@ struct SliderRow: View {
     }
 
     nonisolated static func points(_ value: Double) -> String {
-        Int(exactly: value.rounded()).map { "\($0) pt" } ?? "Out of range"
+        guard value.isFinite else { return "Out of range" }
+        let snapped = (value * 10).rounded() / 10
+        return "\(snapped.formatted(.number.precision(.fractionLength(0...1)))) pt"
     }
     nonisolated static func percent(_ value: Double) -> String {
-        Int(exactly: (value * 100).rounded()).map { "\($0) %" } ?? "Out of range"
+        Int(exactly: (value * 100).rounded()).map { "\($0)%" } ?? "Out of range"
     }
     static func seconds(_ v: Double) -> String { v == 0 ? "Off" : String(format: "%.2f s", v) }
 }

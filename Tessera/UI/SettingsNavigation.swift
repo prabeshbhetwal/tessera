@@ -23,7 +23,7 @@ final class SettingsNavigation {
         guard pane.key == paneKey, pane.previews(anchor) else { return }
         let id = "\(paneKey)/\(anchor)"
         guard let entry = Self.inspectorEntries[id] else { return }
-        if pane == .motion { motionPreviewRequests += 1 }
+        if pane == .motion, !SettingsPane.feedbackAnchors.contains(anchor) { motionPreviewRequests += 1 }
         if inspectedEntry?.id != id { inspectedEntry = entry }
     }
 
@@ -78,7 +78,7 @@ final class SettingsNavigation {
     func revealCycleShortcut(_ name: String, model: SettingsModel) {
         guard model.settings.cycles.contains(where: { $0.name == name }) else { return }
         guard model.settings.hotkeysEnabled else {
-            if let entry = Self.inspectorEntries["shortcuts/Use global hotkeys"] { reveal(entry) }
+            if let entry = Self.inspectorEntries["shortcuts/Enable global shortcuts"] { reveal(entry) }
             return
         }
         let binding: HotkeyBinding

@@ -42,7 +42,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var icon: MenuBarIcon = .tiles
     private let aboutItem = NSMenuItem(title: "About Tessera", action: #selector(openAbout), keyEquivalent: "")
     private let status = NSMenuItem()
-    private let hotkeysOffItem = NSMenuItem(title: "Hotkeys Off", action: #selector(openShortcuts), keyEquivalent: "")
+    private let hotkeysOffItem = NSMenuItem(title: "Shortcuts Paused", action: #selector(openShortcuts), keyEquivalent: "")
     private let explainItem = NSMenuItem(title: "What Just Happened?", action: #selector(explain), keyEquivalent: "")
     private let statusSeparator = NSMenuItem.separator()
     private let snapItem = NSMenuItem(title: "Snap Front Window", action: nil, keyEquivalent: "")

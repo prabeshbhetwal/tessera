@@ -234,8 +234,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         alert.messageText = "Tessera can’t read the trigger"
         alert.informativeText = "Accessibility is allowed, but macOS won’t let Tessera watch the keyboard and mouse. "
-            + "An older Tessera build may hold a stale entry. Open System Settings, remove Tessera from "
-            + "Accessibility, then grant it again."
+            + "macOS may need this permission refreshed after an update. Open System Settings, remove Tessera from "
+            + "Accessibility, then allow it again."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Not Now")
         if alert.runModal() == .alertFirstButtonReturn { Permissions.openPrivacyPane("Privacy_Accessibility") }

@@ -301,7 +301,7 @@ import Testing
         s.ring.wedges.removeLast()
         s.trigger = TriggerChord(keyCodes: [])
         let first = firstProblem(s)
-        #expect(first?.contains("wedge") == true)
+        #expect(first?.contains("direction") == true)
         #expect(firstProblem(s) == first)
     }
 }

@@ -22,7 +22,7 @@ struct SettingsSidebar: View {
     @Environment(\.sidebarRowSize) private var rowSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let panes = SettingsGroup.allCases.flatMap(\.panes)
+    private static let panes = SettingsGroup.allCases.flatMap(\.panes) + [.about]
 
     private var titleSize: CGFloat {
         switch rowSize { case .small: 11; case .large: 15; default: 13 }
@@ -136,10 +136,14 @@ struct SettingsSidebar: View {
 struct SidebarBrand: View {
     @Bindable var navigation: SettingsNavigation
     let compact: Bool
+    @State private var hovered = false
 
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
 
     var body: some View {
+        let selected = navigation.pane == .about
+        let rowInset = SettingsSidebarMetrics.rowInset(compact: compact)
+        let shape = SettingsSidebarMetrics.rowSurface(compact: compact)
         Button { navigation.pane = .about } label: {
             HStack(spacing: 8) {
                 Image(nsImage: NSApp.applicationIconImage)
@@ -154,14 +158,25 @@ struct SidebarBrand: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .padding(.horizontal, compact ? 0 : 14)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
+            .padding(.horizontal, compact ? 0 : 8)
+            .padding(.vertical, 6)
+            .contentShape(shape)
         }
         .buttonStyle(PressableStyle())
-        // Not a keyboard stop: About is in the pane list, and as the window's first stop it wore a focus ring.
+        .background {
+            if selected {
+                shape.fill(Color.accentColor.opacity(0.15))
+            } else if hovered {
+                shape.fill(.quinary)
+            }
+        }
+        .padding(.horizontal, rowInset)
+        .padding(.vertical, rowInset)
+        .onHover { hovered = $0 }
+        // Not a separate Tab stop: sidebar arrow keys and ⌘0 reach About.
         .focusable(false)
         .help("About Tessera")
         .accessibilityLabel("About Tessera, version \(Self.version)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

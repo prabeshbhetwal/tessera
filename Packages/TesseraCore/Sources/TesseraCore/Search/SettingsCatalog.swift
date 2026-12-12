@@ -3,8 +3,8 @@
 public enum SettingsCatalog {
     public typealias E = SettingsEntry
 
-    public static let entries: [SettingsEntry] = general + automation + ring + shortcuts + cycles + displays + splits + excludedApps
-        + overlay + preview + motion + feedback + updates + about
+    public static let entries: [SettingsEntry] = general + ring + shortcuts + cycles + displays + splits + excludedApps
+        + overlay + preview + motion + updates + automation + about
 
     static let general: [E] = [
         E("general", "Startup", "Launch at login", ["start automatically open when mac starts"]),
@@ -13,28 +13,28 @@ public enum SettingsCatalog {
           ["settings search on device model smart ai"]),
         E("general", "Menu bar", "Show the menu bar icon", ["status item top bar"]),
         E("general", "Menu bar", "Icon", ["menu bar symbol glyph picture"]),
-        E("general", "Menu bar", "Show each item's shortcut", ["menu hotkey key equivalents"]),
-        E("general", "Menu items", "Status line (how to snap)", ["menu hint"]),
-        E("general", "Menu items", "What Just Happened?", ["menu explain last action"]),
-        E("general", "Menu items", "Snap Front Window submenu", ["menu"]),
-        E("general", "Menu items", "Columns submenu", ["menu"]),
-        E("general", "Menu items", "Shortcuts…", ["menu item"]),
-        E("general", "Menu items", "Undo Last Move", ["menu revert"]),
-        E("general", "Menu items", "Check for Updates…", ["menu item"]),
+        E("general", "Menu bar", "Show each item’s shortcut", anchor: "Show each item's shortcut", ["menu hotkey key equivalents"]),
+        E("general", "Menu bar", "Status line (how to snap)", ["menu hint"]),
+        E("general", "Menu bar", "What Just Happened?", ["menu explain last action"]),
+        E("general", "Menu bar", "Snap Front Window submenu", ["menu"]),
+        E("general", "Menu bar", "Columns submenu", ["menu"]),
+        E("general", "Menu bar", "Shortcuts…", ["menu item"]),
+        E("general", "Menu bar", "Undo Last Move", ["menu revert"]),
+        E("general", "Menu bar", "Check for Updates…", ["menu item"]),
         E("general", "", "Restore Defaults", ["reset general"]),
     ]
 
     static let excludedApps: [E] = [
         E("excludedApps", "Never auto-tile", "Never auto-tile", anchor: "Never auto-tile",
-          ["wispr never auto tile untiled skip automatic tiling keep floating manual ring snap"]),
+          ["dictation utility floating pop-up never auto tile untiled skip automatic tiling keep floating manual ring snap"]),
         E("excludedApps", "Ignore completely", "Excluded apps", anchor: "Apps",
           ["exclude ignore app turn off for app disable in app conflict own shortcuts add running app choose"]),
         E("excludedApps", "", "Restore Defaults", ["reset excluded apps"]),
     ]
 
     static let shortcuts: [E] = [
-        E("shortcuts", "Hotkeys", "Use global hotkeys", ["keyboard shortcuts on"]),
-        E("shortcuts", "Hotkeys", "Add Hotkey", ["hotkeys list new keyboard shortcut record bind keys"]),
+        E("shortcuts", "Shortcuts", "Enable global shortcuts", ["use global hotkeys keyboard shortcuts on pause"]),
+        E("shortcuts", "Shortcuts", "Add Shortcut", ["add hotkey hotkeys list new keyboard shortcut record bind keys"]),
         E("shortcuts", "", "Restore Defaults", ["reset shortcuts hotkeys"]),
     ]
 
@@ -44,29 +44,29 @@ public enum SettingsCatalog {
     ]
 
     static let splits: [E] = [
-        E("splits", "Manual tiling", "Include covered windows when tiling",
-          ["tile all windows tile evenly behind other windows overlapping fully obscured visible exposed"]),
-        E("splits", "Learning and adjustment", "Learn from my adjustments", ["remember resize learned layout"]),
-        E("splits", "Learning and adjustment", "Resize neighbours to fill the display", ["reflow resize other windows apps adjacent"]),
-        E("splits", "Learning and adjustment", "Rebalance neighbours after snapping",
+        E("splits", "Automatic tiling", "Learn from my adjustments", ["remember resize learned layout"]),
+        E("splits", "Automatic tiling", "Resize neighbours to fill the display", ["reflow resize other windows apps adjacent"]),
+        E("splits", "Automatic tiling", "Rebalance neighbours after snapping",
           ["ring hotkey shortcut snap corner rebalance balance empty space align neighbours"]),
-        E("splits", "Learning and adjustment", "Rebalance on",
+        E("splits", "Automatic tiling", "Rebalance on",
           ["snap rebalance scope tiled displays only every display untiled loose windows"]),
-        E("splits", "Learning and adjustment", "Learn splits from Ring and shortcut snaps",
+        E("splits", "Automatic tiling", "Learn splits from Ring and shortcut snaps",
           ["save remember split after snap ring hotkey shortcut undo rollback"]),
-        E("splits", "Closing windows", "Fill the space when a window closes", ["app closes quit empty gap fill"]),
-        E("splits", "Closing windows", "When a window is minimised", ["minimise minimize dock restore retile gap empty space"]),
-        E("splits", "Closing windows", "When a window closes but its app keeps running",
-          ["close button red dock still running background app retile gap empty space wispr slack"]),
-        E("splits", "Closing windows", "When a corner window closes",
+        E("splits", "Automatic tiling", "Include covered windows when tiling",
+          ["tile all windows tile evenly behind other windows overlapping fully obscured visible exposed"]),
+        E("splits", "Closing and opening windows", "Fill the space when a window closes", ["app closes quit empty gap fill"]),
+        E("splits", "Closing and opening windows", "When a window is minimised", ["minimise minimize dock restore retile gap empty space"]),
+        E("splits", "Closing and opening windows", "When a window closes but its app keeps running",
+          ["close button red dock still running background app retile gap empty space slack mail"]),
+        E("splits", "Closing and opening windows", "When a corner window closes",
           ["corner stacked window expand partner restore saved split empty corner"]),
-        E("splits", "Opening windows", "Make room when a window opens", ["new window opens tile automatically fit in"]),
-        E("splits", "Opening windows", "Make room on", ["new window which displays tiled remembered split every any display two apps equal shares empty start"]),
-        E("splits", "Opening windows", "Wait before tiling a new app",
-          ["delay seconds timer brief quick open wispr finder new window tile later"]),
-        E("splits", "Opening windows", "When a new window won’t fit in a row",
+        E("splits", "Closing and opening windows", "Make room when a window opens", ["new window opens tile automatically fit in"]),
+        E("splits", "Closing and opening windows", "Make room on", ["new window which displays tiled remembered split every any display two apps equal shares empty start"]),
+        E("splits", "Closing and opening windows", "Wait before tiling a new app",
+          ["delay seconds timer brief quick open finder utility new window tile later"]),
+        E("splits", "Closing and opening windows", "When a new window won’t fit in a row",
           ["overflow keep group intact arrange in a grid minimum width system settings bounce rollback"]),
-        E("splits", "Opening windows", "Snap back immediately when a layout won’t fit",
+        E("splits", "Closing and opening windows", "Snap back immediately when a layout won’t fit",
           ["instant rollback quieter snap back faster animation glide refuse undo"]),
         E("splits", "Restoring a split", "Restore last order", ["window order arrangement"]),
         E("splits", "Restoring a split", "Empty space when order changes", ["gap placement follows neighbour"]),
@@ -118,9 +118,9 @@ public enum SettingsCatalog {
 
     static let overlay: [E] = [
         E("overlay", "Tessera windows", "Light or dark", anchor: "Appearance", ["light dark mode match system look theme windows"]),
-        E("overlay", "", "Show on Screen", ["preview ring test try"]),
+        E("overlay", "Ring", "Show on Screen", ["preview ring test try"]),
         E("overlay", "Theme", "Theme", ["colour scheme preset look save custom appearance"]),
-        E("overlay", "Theme", "Save the current look as", anchor: "Save theme", ["create replace custom preset name"]),
+        E("overlay", "Theme", "Save as Theme…", anchor: "Save theme", ["create replace custom preset name save the current look"]),
         E("overlay", "Grid and hints", "Show the hint again", ["reset pointing hint"]),
         E("overlay", "Ring", "Show the ring", ["ring visible circle hidden invisible"]),
         E("overlay", "Ring", "Action name and input hints", ["ring label caption"]),
@@ -128,8 +128,8 @@ public enum SettingsCatalog {
         E("overlay", "Ring", "Dashed circle where pointing begins", ["boundary dashed line"]),
         E("overlay", "Ring", "Frosted background", ["blur glass vibrancy"]),
         E("overlay", "Grid and hints", "Grid lines while picking a column", ["grid lines"]),
-        E("overlay", "Grid and hints", "Number the grid's columns", ["column numbers"]),
-        E("overlay", "Grid and hints", "Show \u{201C}click to add columns\u{201D} the first few times", anchor: "Pointing hint",
+        E("overlay", "Grid and hints", "Number the grid’s columns", anchor: "Number the grid's columns", ["column numbers"]),
+        E("overlay", "Grid and hints", "Show “click to add columns” the first few times", anchor: "Pointing hint",
           ["hint click add columns"]),
         E("overlay", "Ring colours", "Ring", ["ring colour fill"]),
         E("overlay", "Ring colours", "Ring tint", ["ring colour strength"]),
@@ -146,37 +146,33 @@ public enum SettingsCatalog {
 
     static let motion: [E] = [
         E("motion", "Ring selection", "Animate Ring selection", ["ripple orbit hover lift feedback motion reduce"]),
-        E("motion", "Snap speed", "Speed", ["snap animation how fast windows move instant"]),
-        E("motion", "Snap speed", "Duration", ["snap animation time seconds"]),
-        E("motion", "Preview morph", "Animate the preview between selections", ["morph preview animation"]),
-        E("motion", "Preview morph", "Spring response", ["preview animation bounce"]),
-        E("motion", "", "Restore Defaults", ["reset motion"]),
-    ]
-
-    static let feedback: [E] = [
-        E("feedback", "Messages", "Show messages", ["hud confirmation after snapping"]),
-        E("feedback", "Messages", "Position", ["message hud where"]),
-        E("feedback", "Messages", "Stays for", ["message hud how long seconds time"]),
-        E("feedback", "Tips", "Show tips on their own", ["tips coach onboarding"]),
-        E("feedback", "Tips", "Dim the screen behind tips", ["tips darken"]),
-        E("feedback", "Tips", "Show Tips Again", ["tips reset seen"]),
-        E("feedback", "Spoken feedback", "Announce the selection with VoiceOver", ["accessibility speak"]),
-        E("feedback", "Messages", "Preview Shortcut", ["preview confirmation test message"]),
-        E("feedback", "", "Restore Defaults", ["reset feedback messages tips announcements"]),
+        E("motion", "Snap speed", "Speed", ["snap animation speed how fast windows move instant"]),
+        E("motion", "Snap speed", "Duration", ["snap animation time seconds custom duration"]),
+        E("motion", "Preview transition", "Animate the preview between selections", ["morph preview animation transition"]),
+        E("motion", "Preview transition", "Transition speed", ["spring response preview animation bounce glide"]),
+        E("motion", "Messages", "Show messages", ["hud confirmation after snapping feedback"]),
+        E("motion", "Messages", "Position", ["message hud where"]),
+        E("motion", "Messages", "Stays for", ["message hud how long seconds time"]),
+        E("motion", "Messages", "Preview Shortcut", ["preview confirmation test message"]),
+        E("motion", "Tips", "Show tips on their own", ["tips coach onboarding"]),
+        E("motion", "Tips", "Dim the screen behind tips", ["tips darken"]),
+        E("motion", "Tips", "Show Tips Again", ["tips reset seen"]),
+        E("motion", "Spoken feedback", "Announce the selection with VoiceOver", ["accessibility speak voiceover"]),
+        E("motion", "", "Restore Defaults", ["reset motion feedback messages tips announcements"]),
     ]
 
     static let automation: [E] = [
-        E("automation", "URL automation", "Allow URL automation", ["url scheme links websites permission tessera"]),
-        E("automation", "Command-line tool", "Install Command-Line Tool", ["cli terminal shell scripts reinstall path"]),
-        E("automation", "Settings files", "Export settings…", ["export settings save backup json preferences"]),
-        E("automation", "Settings files", "Import settings…", ["import settings restore backup json preferences"]),
+        E("automation", "URL automation", "Allow URL automation", ["advanced url scheme links websites permission tessera"]),
+        E("automation", "Command-line tool", "Install Command-Line Tool", ["advanced cli terminal shell scripts reinstall path"]),
+        E("automation", "Settings files", "Export settings…", ["advanced export settings save backup json preferences"]),
+        E("automation", "Settings files", "Import settings…", ["advanced import settings restore backup json preferences"]),
     ]
 
     static let preview: [E] = [
         E("preview", "Preview", "Fill the preview with", ["preview style fill"]),
         E("preview", "Preview", "Fill opacity", ["preview transparency"]),
         E("preview", "Preview", "Border width", ["preview outline stroke thickness"]),
-        E("preview", "Preview", "Match the window's corner radius", ["rounded corners"]),
+        E("preview", "Preview", "Match the window’s corner radius", anchor: "Match the window's corner radius", ["rounded corners"]),
         E("preview", "Preview", "Corner radius", ["rounded corners round"]),
         E("preview", "Label", "Show a label on the preview", ["preview label"]),
         E("preview", "Label", "Size in points", ["label dimensions"]),
@@ -194,7 +190,7 @@ public enum SettingsCatalog {
         E("updates", "Automatic updates", "Check for updates automatically", ["auto update"]),
         E("updates", "Automatic updates", "Frequency", ["update how often daily weekly"]),
         E("updates", "Automatic updates", "Download and install automatically", ["auto update install"]),
-        E("updates", "Automatic updates", "Include beta versions", ["beta prerelease early"]),
+        E("updates", "Automatic updates", "Include beta versions", ["beta prerelease early update channel"]),
         E("updates", "", "Restore Defaults", ["reset updates"]),
     ]
 

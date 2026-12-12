@@ -15,7 +15,7 @@ enum VisualSettingEffect {
             case .ring: return "Restores the trigger chord, eight directions, gestures and keyboard navigation. Your Ring styling and motion preferences are kept."
             case .preview: return "Restores the window fill, border, labels and surrounding-window settings. Your theme colours and motion preferences are kept."
             case .overlay: return "Returns the window appearance, Ring styling and colour palette to their defaults. Your saved themes and Window Preview settings are kept."
-            default: return "Restores Ring animation, snap speed and the selected theme’s preview transition settings."
+            default: return "Restores Ring animation, snap speed, preview transitions, messages, tips and spoken feedback. Your tip history is kept."
             }
         }
         switch pane {
@@ -83,18 +83,18 @@ enum VisualSettingEffect {
             case "Number the grid's columns": return r.showGrid && r.showColumnNumbers ? "Each grid slot shows its number while selecting a column." : "The grid’s slot numbers are hidden."
             case "Pointing hint", "Show the hint again":
                 return r.pointing && r.clickToSpan && r.pointingHintDue ? "The next qualifying pointing session shows the hint for extending a span." : "The pointing hint is currently inactive. It appears during the first qualifying click-to-span sessions."
-            case "Ring": return "Ring surfaces use \(theme.ring.fillHex)."
+            case "Ring": return "Sets the fill colour behind the Ring’s layout glyphs."
             case "Ring tint": return "Ring surfaces use the theme tint at \(percent(theme.ring.opacity)) strength."
-            case "Lines and icons": return "Unselected layout strokes use \(theme.ring.strokeHex)."
-            case "Selected layout": return "The selected layout and its orbit marker use \(theme.accentHex)."
-            case "Grid": return "Grid lines use \(theme.ring.gridHex) while grid guides are enabled."
-            case "Snap preview": return "The destination fill and border use \(theme.previewHex)."
-            case "Label": return "The preview label’s background uses \(theme.labelHex) when labels are enabled."
-            case "Label text": return "The preview label’s lettering uses \(theme.labelTextHex)."
-            case "Outline of the current frame": return "The starting frame uses \(theme.outlineHex) when its outline is enabled in Window Preview."
-            case "Dimming": return "Covered windows use \(theme.dimHex) at the strength set in Window Preview."
-            case "Save theme": return "Save stores the current colours and preview styling together under the name you enter."
-            case "Show on Screen": return "Show on Screen displays the configured overlay on your desktop for three seconds."
+            case "Lines and icons": return "Sets the stroke colour of unselected Ring icons and outlines."
+            case "Selected layout": return "Sets the highlight colour for the active layout and its selection indicator."
+            case "Grid": return "Sets the colour of grid lines while grid guides are enabled."
+            case "Snap preview": return "Sets the fill and border colour of the destination frame."
+            case "Label": return "Sets the preview label’s background colour when labels are enabled."
+            case "Label text": return "Sets the lettering colour on the preview label."
+            case "Outline of the current frame": return "Sets the dashed outline colour for the window’s starting frame when enabled in Window Preview."
+            case "Dimming": return "Sets the shade colour over covered windows at the strength set in Window Preview."
+            case "Save theme": return "Saves the current colours and preview styling together under a theme name."
+            case "Show on Screen": return "Displays the configured Ring and preview on your desktop for three seconds."
             default: return "\(theme.name) supplies the Ring and window-preview colours. Selecting another theme also loads its preview styling."
             }
         }

@@ -10,9 +10,8 @@ struct CyclesEditor: View {
     @Environment(\.settingsInspector) private var inspector
     @FocusState private var focusedStep: StepID?
     @State private var removingCycle: Int?
-    @State private var nameError: String?
 
-    private static let info = "Each press of a cycle's hotkey moves the window to its next step. Reorder steps with the arrows, or select a step's number and press ⌘↑ or ⌘↓. Renaming a cycle updates its shortcuts. Removing a cycle disables its shortcuts."
+    private static let info = "Each press of a cycle’s shortcut moves the window to its next step. Reorder steps with the arrows, or select a step’s number and press ⌘↑ or ⌘↓. Renaming a cycle updates its shortcuts. Removing a cycle disables its shortcuts."
 
     private struct StepID: Hashable {
         let cycle: Int
@@ -23,16 +22,10 @@ struct CyclesEditor: View {
         ForEach(cycles.indices, id: \.self) { c in
             let cycle = cycleBinding(c)
             Section {
-                TextField("Name", text: Binding(get: { cycle.wrappedValue.name }, set: { name in
-                    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          !cycles.enumerated().contains(where: { $0.offset != c && $0.element.name == name }) else {
-                        nameError = "Use a non-empty name that no other cycle uses."
-                        return
-                    }
-                    nameError = nil
-                    cycle.wrappedValue.name = name
-                }))
-                if let nameError { Caption(nameError) }
+                CycleNameField(
+                    name: cycle.name,
+                    otherNames: Set(cycles.enumerated().compactMap { $0.offset == c ? nil : $0.element.name })
+                )
                 DisplaySelectorEditor(title: "Display", selector: cycle.display)
                 if let openShortcut {
                     let name = cycles[c].name
@@ -157,6 +150,41 @@ struct CyclesEditor: View {
         var n = cycles.count + 1
         while cycles.contains(where: { $0.name == "cycle \(n)" }) { n += 1 }
         cycles.append(Cycle(name: "cycle \(n)", steps: [.action(.maximize)]))
+    }
+}
+
+/// Per-cycle name editor: lets you backspace freely and commits on submit or focus loss.
+private struct CycleNameField: View {
+    @Binding var name: String
+    let otherNames: Set<String>
+    @State private var draft = ""
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Name", text: $draft)
+            .focused($focused)
+            .onAppear { draft = name }
+            .onChange(of: name) { _, updated in
+                if !focused { draft = updated; error = nil }
+            }
+            .onSubmit { commit() }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { commit() }
+            }
+        if let error { Caption(error) }
+    }
+
+    private func commit() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !otherNames.contains(trimmed) else {
+            error = "Use a unique, non-empty name."
+            draft = name
+            return
+        }
+        error = nil
+        draft = trimmed
+        if trimmed != name { name = trimmed }
     }
 }
 
@@ -311,12 +339,20 @@ extension Target {
 }
 
 extension DisplaySelector {
+    @MainActor
     var summary: String {
         switch self {
-        case .current: "window’s display"
-        case .cursor: "display under the cursor"
-        case .index(let n): "display \(n)"
-        case .id(let key): "display \(key)"
+        case .current: return "window’s display"
+        case .cursor: return "display under the cursor"
+        case .index(let n): return "display \(n)"
+        case .id(let key):
+            let candidates = DisplayService.connectedScreens(settings: .defaults)
+            if let match = DisplayResolver.resolve(.id(key), displays: candidates.map(\.context),
+                                                   windowFrame: nil, cursor: .zero),
+               let screen = candidates.first(where: { $0.context.id == match.id })?.screen {
+                return screen.localizedName
+            }
+            return "disconnected display"
         }
     }
 }

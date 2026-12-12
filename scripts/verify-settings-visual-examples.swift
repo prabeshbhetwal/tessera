@@ -20,9 +20,9 @@ func verifyVisualExamples(in output: URL) throws {
     try changedArtwork(portraitBefore, portraitAfter, topic: "Portrait row-height example on a landscape display")
     try verifyGroupTilingPreview(in: output)
 
-    let feedback = SettingsFixture(.feedback, appearance: .aqua)
+    let feedback = SettingsFixture(.motion, appearance: .aqua)
     defer { feedback.window.close() }
-    feedback.navigation.inspect("Stays for", in: "feedback")
+    feedback.navigation.inspect("Stays for", in: "motion")
     feedback.model.settings.hudSeconds = 0.5
     let quick = try feedback.capture("feedback-short-duration", in: output)
     feedback.model.settings.hudSeconds = 5
@@ -200,7 +200,7 @@ private func verifyCycleRecorder() throws {
 
     fixture.model.settings.hotkeysEnabled = false
     fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
-    try require(fixture.navigation.highlight == "shortcuts/Use global hotkeys" &&
+    try require(fixture.navigation.highlight == "shortcuts/Enable global shortcuts" &&
                 fixture.model.settings.hotkeys.count == count && !fixture.model.settings.hotkeysEnabled,
                 "Opening the Cycle shortcut while paused changed its global state or bindings")
 

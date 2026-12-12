@@ -25,8 +25,8 @@ import Testing
         ("how fast windows move", "motion/Speed"),
         ("animation speed", "motion/Speed"),
         ("turn off tessera in one app", "excludedApps/Apps"),
-        ("keyboard shortcuts", "shortcuts/Add Hotkey"),
-        ("turn global hotkeys off", "shortcuts/Use global hotkeys"),
+        ("keyboard shortcuts", "shortcuts/Add Shortcut"),
+        ("turn global hotkeys off", "shortcuts/Enable global shortcuts"),
         ("ring size", "ring/Radius"),
         ("colour of the ring", "overlay/Ring"),
         ("color of the ring", "overlay/Ring"),
@@ -39,7 +39,7 @@ import Testing
         ("smart search", "general/Apple Intelligence search"),
         ("allow url automation", "automation/Allow URL automation"),
         ("animate ring selection", "motion/Animate Ring selection"),
-        ("announce the selection with VoiceOver", "feedback/Announce the selection with VoiceOver"),
+        ("announce the selection with VoiceOver", "motion/Announce the selection with VoiceOver"),
         ("navigate the open ring with the keyboard", "ring/Navigate the open ring with the keyboard"),
         ("export settings", "automation/Export settings…"),
         ("forget learned splits", "splits/Forget All…"),
@@ -59,7 +59,7 @@ import Testing
         #expect(top("rebalance on tiled displays") == "splits/Rebalance on")
         #expect(top("learn splits from ring snaps") == "splits/Learn splits from Ring and shortcut snaps")
         #expect(top("when a corner window closes") == "splits/When a corner window closes")
-        #expect(top("never auto-tile wispr") == "excludedApps/Never auto-tile")
+        #expect(top("never auto-tile dictation") == "excludedApps/Never auto-tile")
     }
 
     @Test func emptyAndNonsenseFindNothing() {
@@ -96,15 +96,15 @@ import Testing
 @Suite struct SettingsCatalogTests {
     fileprivate static let resetPanes: Set<String> = [
         "general", "ring", "shortcuts", "cycles", "displays", "splits", "excludedApps",
-        "overlay", "preview", "motion", "feedback", "updates",
+        "overlay", "preview", "motion", "updates",
     ]
 
-    private static let groups: [(key: String, title: String, panes: [String])] = [
-        ("app", "App", ["general", "automation"]),
+    private static let groups: [(key: String, title: String?, panes: [String])] = [
+        ("app", nil, ["general"]),
         ("controls", "Controls", ["ring", "shortcuts", "cycles"]),
         ("windows", "Windows", ["displays", "splits", "excludedApps"]),
-        ("look", "Presentation", ["overlay", "preview", "motion", "feedback"]),
-        ("info", "Tessera", ["updates", "about"]),
+        ("look", "Presentation", ["overlay", "preview", "motion"]),
+        ("system", "System", ["updates", "automation"]),
     ]
 
     private static let uiSources: [String: String] = {
@@ -127,26 +127,27 @@ import Testing
         #expect(groupsDeclaration.count == 2)
         let paneSource = try #require(groupsDeclaration.first)
         let panes = Self.enumCases(in: paneSource)
-        #expect(panes == Self.groups.flatMap(\.panes))
+        #expect(panes == Self.groups.flatMap(\.panes) + ["about"])
         #expect(Set(SettingsCatalog.entries.map(\.pane)) == Set(panes))
         #expect(Set(try Self.paneRoutes().keys) == Set(panes))
 
         let groupSource = try #require(groupsDeclaration.last)
         #expect(Self.enumCases(in: groupSource) == Self.groups.map(\.key))
         let memberships = Self.captures(#"case \.(\w+):\s*\[([.\w,\s]+)\]"#, in: groupSource)
-        let headings = Self.captures(#"case \.(\w+): "([^"]+)""#, in: groupSource)
+        let headings = Self.captures(#"case \.(\w+): (nil|"[^"]+")"#, in: groupSource)
         #expect(memberships.count == Self.groups.count && headings.count == Self.groups.count)
         for group in Self.groups {
             let members = memberships.first { $0[0] == group.key }?[1] ?? ""
-            #expect(Self.captures(#"\.(\w+)"#, in: members).map { $0[0] } == group.panes, "Sidebar order in \(group.title)")
-            #expect(headings.first { $0[0] == group.key }?[1] == group.title)
+            #expect(Self.captures(#"\.(\w+)"#, in: members).map { $0[0] } == group.panes, "Sidebar order in \(group.key)")
+            let expectedHeading = group.title.map { "\"\($0)\"" } ?? "nil"
+            #expect(headings.first { $0[0] == group.key }?[1] == expectedHeading)
         }
     }
 
     @Test func splitSearchUsesTheNativeSectionHeadings() throws {
         let source = try #require(Self.uiSources["SplitsPane.swift"])
         let headings = Self.captures(#"\}\s*header:\s*\{\s*(?:Text|InfoHeader)\("([^"]+)""#, in: source).map { $0[0] }
-        #expect(headings == ["Manual tiling", "Learning and adjustment", "Closing windows", "Opening windows", "Restoring a split", "Learned splits"])
+        #expect(headings == ["Automatic tiling", "Closing and opening windows", "Restoring a split", "Learned splits"])
         let searchSections = SettingsCatalog.entries.filter { $0.pane == "splits" && !$0.section.isEmpty }.map(\.section)
         #expect(Set(searchSections) == Set(headings))
     }

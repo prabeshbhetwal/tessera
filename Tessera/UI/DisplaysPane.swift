@@ -4,6 +4,13 @@ import TesseraCore
 struct DisplaysPane: View {
     @Bindable var model: SettingsModel
     let displays: [DisplayContext]
+    @Environment(\.settingsHighlight) private var highlight
+    @State private var sizingExpanded = false
+
+    private static let sizingAnchors: Set<String> = [
+        "Minimum column width", "Ideal column width", "Maximum column width",
+        "Minimum portrait row height", "Column limit",
+    ]
 
     var body: some View {
         Form {
@@ -24,9 +31,20 @@ struct DisplaysPane: View {
             }
 
             Section {
-                sizingControls
+                DisclosureGroup(isExpanded: $sizingExpanded) {
+                    sizingControls
+                } label: {
+                    HStack {
+                        Text("Automatic column sizing")
+                        Spacer()
+                        Text("\(Int(model.settings.sizing.minColumnWidth))–\(Int(model.settings.sizing.maxColumnWidth)) pt · ≤\(model.settings.sizing.maxColumns)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
             } header: {
-                InfoHeader("Column sizing", info: "Minimum ≤ ideal ≤ maximum.")
+                InfoHeader("Column sizing", info: "Sets how Tessera chooses automatic columns for displays without custom settings. Minimum ≤ ideal ≤ maximum.")
             }
 
             ResetSection {
@@ -39,6 +57,9 @@ struct DisplaysPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: highlight, initial: true) { _, id in
+            if let id, Self.sizingAnchors.contains(where: { id == "displays/\($0)" }) { sizingExpanded = true }
+        }
     }
 
     @ViewBuilder private var sizingControls: some View {
@@ -88,7 +109,7 @@ private struct DisplayRow: View {
                     id: display.id, visibleFrame: display.visibleFrame, range: range, profile: profile
                 ))
                 .frame(height: 96)
-                Text("\(Int(display.visibleFrame.width)) × \(Int(display.visibleFrame.height)) usable · \(profile.columns) \(range.isPortrait ? "rows" : "columns")\(profile.isUserOverride ? "" : " (automatic)")")
+                Text("\(Int(display.visibleFrame.width)) × \(Int(display.visibleFrame.height)) pt usable · \(profile.columns) \(range.isPortrait ? "rows" : "columns")\(profile.isUserOverride ? "" : " (automatic)")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -125,7 +146,7 @@ private struct DisplayRow: View {
                 }
             }
         } footer: {
-            Footer(!canSaveProfile ? "This display uses automatic settings because macOS reports a duplicate identifier."
+            Footer(!canSaveProfile ? "This display uses automatic settings because macOS can’t tell identical displays apart."
                 : range.minCols == range.maxCols
                 ? "Fits exactly \(range.minCols) \(range.isPortrait ? "rows" : "columns")."
                 : override == nil

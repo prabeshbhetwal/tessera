@@ -26,15 +26,16 @@ This guide covers every feature, with examples. Jump to the part you need:
 
 ### First launch
 
-A short setup window walks you through five steps:
+A short setup window walks you through four steps:
 
 | Step | What it does |
 |---|---|
 | Snap windows with the ring | An animation of the gesture. |
-| Allow Accessibility | **Required.** Tessera moves and resizes other apps' windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
-| Window snapshots | **Optional.** Screen Recording, used only for the *Window snapshot* preview style. Tessera takes one still picture per gesture and never records or saves anything. |
+| Allow Accessibility | **Required.** Tessera moves and resizes other apps’ windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
 | Tiling that remembers | How Tile All Windows learns your layout, and how closing a window fills its space (see [Splits](#7-learned-splits)). |
 | Try it | Practise the gesture on a real window. |
+
+> **Want window thumbnails in the preview?** Choose **Window snapshot** in **Settings › Window Preview** at any time; Tessera will ask for optional Screen Recording permission only when you turn that style on.
 
 > **Accessibility still shows "Not granted"?** An older Tessera build may have left a stale entry. Choose **Fix permission** on that step to reset it, then grant again.
 
@@ -157,13 +158,13 @@ These work without the ring. You can rebind every one of them in **Settings › 
 | ⌃⌥/ | What Just Happened? (see [8a](#8a-what-just-happened)) |
 | ⌃⌥⌘, | Open Settings |
 
-**Adding a hotkey:** in **Settings › Shortcuts**, choose **Add Hotkey**, pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
+**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**, pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
 
 **Recording keys:** click the shortcut (or select it and press Space), then type the new one. Esc cancels; Delete clears.
 
-**Conflict warnings:** if a hotkey matches a macOS shortcut, Tessera shows a warning. The hotkey still works.
+**Conflict warnings:** if a shortcut matches a macOS shortcut, Tessera shows a warning. The shortcut still works.
 
-**Turning them all off:** **Use global hotkeys** switches every hotkey off at once. Each one keeps its own setting for when you turn them back on. The ring still works.
+**Turning them all off:** **Enable global shortcuts** switches every shortcut off at once. Each one keeps its own setting for when you turn them back on. The ring still works.
 
 ---
 
@@ -244,7 +245,7 @@ When Tessera makes room for a window, it keeps any slot reserved for an app or w
 
 A card explains what moved. Press **⌃⌥Z** to put the windows back. **Make room on** controls when an app can start a layout on a display that has no tiled group.
 
-- **Any display with two or more apps** starts a layout when you open an app (or reopen it from the Dock) beside one window each of other apps. This is the default. The group must fit the display’s chosen layout and limits, or have a saved split.
+- **Every display** starts a layout when you open an app (or reopen it from the Dock) beside one window each of other apps. This is the default. The group must fit the display’s chosen layout and limits, or have a saved split.
 - **Also wherever the apps have a split** starts a layout on an untiled display when the apps there have a saved split.
 - **Displays already tiled** makes room only on a display with a tiled group.
 
@@ -269,7 +270,7 @@ The next **Tile All Windows** with the same apps on the same display reuses it. 
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | Make room when a window opens | On | A new window joins a tiled group, using your split for those apps or the default layout for that display. Needs **Learn from my adjustments** on. |
-| Make room on | Any display with two or more apps | Starts a layout on an untiled display when you open an app beside another: their split or the default layout for that display. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room on displays with a tiled group. A saved **Displays already tiled** from 0.2.0-beta.32 or earlier moves to the new default once; choose it again to keep it. |
+| Make room on | Every display | Starts a layout on an untiled display when you open an app beside another: their split or the default layout for that display. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room on displays with a tiled group. |
 | Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before Tessera uses the default layout (up to 60 seconds). Apps you've arranged together before get their split straight away. 0 tiles right away. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
 | Restore last order | Off | When off, windows in a saved row or portrait column keep their current order and take their app's learned **size**. Other shapes, including a 2 × 2 grid, return to their saved positions. When on, each app goes back to its exact learned **position**. |
 | Empty space when order changes | Stays in place | When Tessera keeps a new window order, the gap either stays between the same two positions in the row or follows the window it sat beside. With **Restore last order** on, the saved windows and gaps return to their original positions. |
@@ -304,14 +305,14 @@ After your first **⌃⌥T** with Dia, Claude and Codex in a row:
 
 The buttons only act on the windows the card is about. If a window was closed and replaced, even by another window from the same app, the card reads "These windows have changed since then." and nothing moves. **Forget This Split** forgets the split the card describes, not whatever is on screen now, and its card offers **Undo**. `tessera explain` opens the card from the command line.
 
-**Settings › Feedback › Tips:**
+**Settings › Motion & Feedback › Tips:**
 
 | Setting | Default | Meaning |
 |---|---|---|
 | Show tips on their own | On | Off: cards only appear when you ask. The card's **Don't show tips** turns this off too. |
 | Dim the screen behind tips | On | Off: every card, including one you ask for, shows without the dim and outline. A "Try it" step still shows its pulsing edge. |
 
-**Show Tips Again** lets every first-time tip show once more. What Just Happened? (⌃⌥/ by default) and the menu item work whichever way these are set. Rebind its hotkey in **Settings › Shortcuts**; hide the menu item in **Settings › General › Menu bar**.
+**Show Tips Again** (shown once tips have been seen) lets every first-time tip show once more. What Just Happened? (⌃⌥/ by default) and the menu item work whichever way these are set. Rebind its shortcut in **Settings › Shortcuts**; hide the menu item in **Settings › General › Menu bar › Customise menu items**.
 
 ---
 
@@ -321,7 +322,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 |---|---|
 | About Tessera | Opens About: the version, links and **Report an Issue**. |
 | Hold ⌃⌥⌘ to snap | A reminder of your trigger. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). The separate **Finish Setup…** item opens the Accessibility step. |
-| Hotkeys Off | Shown only while hotkeys are paused. Opens **Settings › Shortcuts**, where **Use global hotkeys** turns them back on. |
+| Shortcuts Paused | Shown only while shortcuts are paused. Opens **Settings › Shortcuts**, where **Enable global shortcuts** turns them back on. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Snap Front Window › | Tile All Windows, Remember Split, Tile Evenly, then every layout (Maximise, Centre, halves, quarters). |
 | Columns › | One More Column, One Fewer Column, then one item for each column count the front window's display allows (see [Columns and displays](#3-columns-and-displays)). The current count is ticked, and One More or One Fewer is greyed at the ends of the range. |
@@ -352,39 +353,35 @@ Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera agai
 
 | Sidebar group | Panes and shortcuts |
 |---|---|
-| App | General **⌘1**, Automation & Data |
+| *(top)* | General **⌘1** |
 | Controls | Ring **⌘2**, Shortcuts **⌘3**, Cycles **⌘4** |
 | Windows | Displays **⌘6**, Splits **⌘7**, Excluded Apps **⌘5** |
-| Presentation | Appearance **⌘8**, Window Preview, Motion **⌘9**, Feedback |
-| Tessera | Updates, About **⌘0** |
+| Presentation | Appearance **⌘8**, Window Preview, Motion & Feedback **⌘9** |
+| System | Updates, Advanced |
 
-Press **⌘F** to search Settings. Use ↑ or ↓ and Return to open a result. The [Settings map](SETTINGS-MAP.md) lists each control and its home.
+Click Tessera’s name and version at the foot of the sidebar (or press **⌘0**) to open **About**. Press **⌘F** to search Settings. Use ↑ or ↓ and Return to open a result. The [Settings map](SETTINGS-MAP.md) lists each control and its home.
 
 ### Live Preview
 
-Ring, Cycles, Displays, Splits, Appearance, Window Preview, Motion and Feedback include visual examples. Point to a visual control, edit its value or open it from search to see the effect. VoiceOver offers **Show in live preview** on those controls. On narrow screens the example appears below the form, where **⌥⌘P** collapses or reopens it.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview and Motion & Feedback include visual examples. Point to a visual control, edit its value or open it from search to see the effect. VoiceOver offers **Show in live preview** on those controls. On narrow screens the example appears below the form, where **⌥⌘P** collapses or reopens it.
 
-In **Motion**, select a snap speed to see the sample window move. Select a preview morph to see its translucent destination move while the window stays put. Ring selection demonstrates the change between directions. These examples play automatically when selected or edited. In **Feedback › Messages**, **Stays for** demonstrates the lifetime of a sample message. With macOS Reduce Motion enabled, automatic demonstrations stay still.
+In **Motion & Feedback**, select a snap speed to see the sample window move. Select a preview transition to see its translucent destination move while the window stays put. Ring selection demonstrates the change between directions, and **Stays for** demonstrates the lifetime of a sample message. These examples play automatically when selected or edited. With macOS Reduce Motion enabled, automatic demonstrations stay still.
 
-General, Automation & Data, Shortcuts, Excluded Apps, Updates and About give the full width to their controls and inline help. To try an assigned layout shortcut, open its editor and choose **Preview layout**. The demos run inside Settings. **Appearance › Show on Screen** still displays an explicit sample on your desktop.
+General, Shortcuts, Excluded Apps, Updates, Advanced and About give the full width to their controls and inline help. To try an assigned layout shortcut, open its editor and choose **Preview layout**. The demos run inside Settings. **Appearance › Ring › Show on Screen** still displays an explicit sample on your desktop.
 
 ### General
 
-**Grant Accessibility…** appears here when permission is missing. **Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style and shortcut labels. **Menu items** controls which commands appear.
+**Grant Accessibility…** appears here when permission is missing. **Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style, shortcut labels and (under **Customise menu items**) which commands appear.
 
-**Settings window** controls window stacking and Apple Intelligence search. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking. **Understand searches with Apple Intelligence** uses the on-device model when it is available.
-
-### Automation & Data
-
-Use **Command-line tool** to install or reinstall the `tessera` link in `~/.local/bin`. **URL automation** contains the local opt-in for links. **Settings files** exports JSON and imports it after validation and backup. macOS login registration and the URL automation opt-in stay local to this Mac. See [Automation](#11-automation).
+**Settings window** controls window stacking and (on macOS 26 or later) Apple Intelligence search. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking.
 
 ### Ring
 
-**Trigger** records the modifier chord. Select the recorder and press Delete for the default. Use **Directions** to select a layout for any of the eight wedges. **Gestures** contains flick, point, click to span, scroll to change columns and tap to tile. **Ring keyboard** controls keyboard selection and lists the keys. **Size and zones** sets radius, thickness, point threshold and the landscape bands. Use [Appearance](#appearance) for the Ring's look and [Motion](#motion) for Ripple + Orbit.
+**Trigger** records the modifier chord. Select the recorder and press Delete for the default. Use **Directions** to select a layout for any of the eight directions. **Gestures** contains flick, point, click to span, scroll to change columns and tap to tile. **Ring keyboard** controls keyboard selection and lists the keys. **Size and gesture zones** (collapsed by default) sets radius, thickness, point threshold and the landscape bands. Use [Appearance](#appearance) for the Ring’s look and [Motion & Feedback](#motion--feedback) for selection animation.
 
 ### Shortcuts
 
-Enable, record and edit global hotkeys. See [Hotkeys](#4-hotkeys).
+Enable, record and edit global shortcuts. See [Hotkeys](#4-hotkeys).
 
 ### Cycles
 
@@ -392,7 +389,7 @@ Choose **Next layout** in Live Preview to step through the selected cycle and re
 
 ### Displays
 
-Choose columns or portrait rows, gap and padding for each connected display. **New displays** supplies the default gap and padding. **Column sizing** sets the width range, minimum portrait row height and column limit for the Ring’s pointing grid.
+Choose columns or portrait rows, gap and padding for each connected display. **New displays** supplies the default gap and padding. **Automatic column sizing** (collapsed by default) sets the width range, minimum portrait row height and column limit for the Ring’s pointing grid.
 
 **Group tiling layout** uses the display’s available space and its own limits. In **Advanced group tiling**, the default **Minimum tile width** is 640 pt and **Minimum tile height** is 400 pt. **Maximum tiling columns** starts at 8 and **Maximum tiling rows** at 3. Choose **Full-height tile side** to put the long tile on the left or right in a three-window landscape grid, or leave it on **Automatic** to let Tessera choose by window position. These settings affect group tiling and automatic joins. The Ring keeps its separate pointing grid.
 
@@ -402,23 +399,20 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 ### Splits
 
-**Include covered windows when tiling** lets Tile All Windows and Tile Evenly include resizable windows hidden behind other windows on that display and Space.
-
-Control when Tessera learns layouts, follows manual resizes, handles closed or minimised windows and makes room for new ones. Manage learned layouts by display.
+Control when Tessera learns layouts, follows manual resizes, rebalances neighbours after snapping, handles closed or minimised windows and makes room for new ones. Edge-case behaviours sit inside collapsible **Snap rebalancing options**, **Closing and minimise rules** and **New window and overflow rules** sections, and search (**⌘F**) expands them automatically. Manage learned layouts by display.
 
 **Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved grid still returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
 ### Excluded Apps
 
-Add an app to leave its windows out of Tessera's tiling. The trigger and global hotkeys pass through while an excluded app is in front. Use **Choose App…** to add one.
+**Never auto-tile** keeps floating utility or dictation apps out of automatic tiling while still allowing manual snaps. **Ignore completely** turns off Tessera completely while an app is in front, letting your trigger and shortcuts pass through untouched.
 
 ### Appearance
 
-- **Tessera windows** offers Match System, Light and Dark for Tessera's own windows.
-- **Theme** offers Default, Minimal, Glass and your saved themes. Editing a built-in colour saves a custom copy. **Show on Screen** previews the Ring and a target frame for three seconds.
-- **Ring** controls visibility, action captions, layout pictures or arrows, the pointing boundary and frosted material. Gestures remain available when you hide the Ring.
-- **Grid and hints** controls grid lines, column numbers and the click-to-span hint. **Show the hint again** restarts that hint.
-- **Ring colours** and **Preview and label colours** contain the shared palette, including the selected layout, label colours, outline and dimming.
+- **Tessera windows** offers Match System, Light and Dark for Tessera’s own windows.
+- **Theme** offers Default, Minimal, Glass and your saved themes. Use **Save as Theme…** to save the current look under a name, or expand **Customise colours** to edit individual colours for the Ring, preview, label, outline and dimming.
+- **Ring** controls visibility, action captions, layout pictures or arrows, the pointing boundary, frosted material and **Show on Screen** (which previews the Ring and a target frame for three seconds). Gestures remain available when you hide the Ring.
+- **Grid and hints** controls grid lines, column numbers and the click-to-span hint. **Show the hint again** appears once the hint has been seen.
 
 **Restore Defaults** returns the window appearance, palette and Ring look to their defaults. Your saved themes and Window Preview settings are kept.
 
@@ -428,25 +422,26 @@ Add an app to leave its windows out of Tessera's tiling. The trigger and global 
 - **Label** controls whether the preview displays its size, slot name or both, and whether the label appears at the centre or bottom.
 - **Around the preview** controls dimming of covered windows and the outline of the current window frame.
 
-### Motion
+### Motion & Feedback
 
-- **Animate Ring selection** is on by default. Turn it off for a stationary selection marker. This control is separate from window glides and preview morphing.
-- **Snap speed** offers Instant, Snappy (0.12 s), Smooth (0.2 s), Fluid (0.3 s) and Relaxed (0.45 s). The Duration slider covers instant to one second.
-- **Preview morph** animates the destination frame between selections. Adjust Spring response to change its speed.
+- **Animate Ring selection** is on by default. Turn it off for a stationary selection marker. This control is separate from window glides and preview transitions.
+- **Snap speed** offers Instant, Snappy (0.12 s), Smooth (0.2 s), Fluid (0.3 s) and Relaxed (0.45 s). Expand **Custom duration** to choose any duration from instant to one second.
+- **Preview transition** animates the destination frame between selections. Adjust **Transition speed** to change its speed.
+- **Messages** controls the position and duration of on-screen confirmations, plus **Preview Shortcut**. **Tips** controls coach cards and their dimming. **Spoken feedback** controls VoiceOver announcements while selecting a layout. See [What Just Happened?](#8a-what-just-happened).
 
-With **Reduce Motion** on in System Settings › Accessibility › Display, the Ring's marker stays still and the windows and preview move instantly.
-
-### Feedback
-
-**Messages** controls the position and duration of onscreen confirmations. **Preview Shortcut** shows a sample confirmation. **Tips** controls coach cards and their dimming. **Spoken feedback** controls VoiceOver announcements while selecting a layout. See [What Just Happened?](#8a-what-just-happened).
+With **Reduce Motion** on in System Settings › Accessibility › Display, the Ring’s marker stays still and the windows and preview move instantly.
 
 ### Updates
 
 Check when Tessera last looked for an update and choose **Check Now** to check immediately. Configure automatic checks, their frequency, automatic downloading and installation, and whether to include beta versions.
 
+### Advanced
+
+Use **Command-line tool** to install or reinstall the `tessera` link in `~/.local/bin`. **URL automation** contains the local opt-in for links. **Settings files** exports JSON and imports it after validation and backup. macOS login registration and the URL automation opt-in stay local to this Mac. See [Automation](#11-automation).
+
 ### About
 
-Find the version, build and project links. Use **Copy version** beside the version number to include it in a support or security report.
+Open About by clicking Tessera’s icon and version at the foot of the sidebar (**⌘0**). Find the version, build and project links, and use **Copy version** beside the version number to include it in a support or security report.
 
 ---
 
@@ -456,7 +451,7 @@ Every surface runs the same commands as the ring and hotkeys.
 
 ### Command line
 
-Install it from **Settings › Automation & Data › Install Command-Line Tool**. If your shell can't find `tessera`, add `~/.local/bin` to your PATH.
+Install it from **Settings › Advanced › Install Command-Line Tool**. If your shell can't find `tessera`, add `~/.local/bin` to your PATH.
 
 ```bash
 tessera apply --cols 2-4 --band top      # columns 2 to 4, top half
@@ -523,8 +518,8 @@ Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Actio
 | Holding the trigger does nothing | Allow Accessibility (the menu bar icon shows a warning triangle until you do). Also check that the front app isn't in Excluded Apps, and that Ring › Gestures or the Ring keyboard is on. |
 | "This app is excluded in Tessera settings" | Remove the app in Settings › Excluded Apps. |
 | Accessibility is on but still not granted | In setup, choose **Fix permission**, then grant again. |
-| The preview is a plain box, not a picture | Choose Window snapshot in Settings › Appearance and allow Screen Recording. macOS asks you to quit and reopen Tessera. |
-| You keep slipping into pointing | Raise the point threshold in Settings › Ring › Size and zones. |
+| The preview is a plain box, not a picture | Choose Window snapshot in Settings › Window Preview and allow Screen Recording. macOS asks you to quit and reopen Tessera. |
+| You keep slipping into pointing | Raise the point threshold in Settings › Ring › Size and gesture zones. |
 | Tile uses an old layout you no longer want | Forget it in Settings › Splits, or use Tile Evenly. |
 | A hotkey shows a warning | It clashes with a macOS shortcut. It still works, but pick another key if the system one matters to you. |
 | Windows jump instead of gliding | Reduce Motion is on, or Snap speed is set to Instant. |

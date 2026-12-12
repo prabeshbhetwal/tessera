@@ -32,10 +32,16 @@ struct SettingsExpandedDemo: View {
                 }
                 .frame(idealWidth: 440, idealHeight: 380)
             } else if navigation.pane == .motion {
-                MotionDemo(settings: model.settings, entry: navigation.inspectedEntry,
-                           direction: navigation.ringIndex, artworkHeight: 240)
-                    .padding()
-                    .frame(minWidth: 300, idealWidth: 440)
+                if let anchor = navigation.inspectedEntry?.anchor, SettingsPane.feedbackAnchors.contains(anchor) {
+                    SettingsFeedbackEffect(settings: model.settings, anchor: anchor)
+                        .padding()
+                        .frame(minWidth: 300, idealWidth: 440)
+                } else {
+                    MotionDemo(settings: model.settings, entry: navigation.inspectedEntry,
+                               direction: navigation.ringIndex, artworkHeight: 240)
+                        .padding()
+                        .frame(minWidth: 300, idealWidth: 440)
+                }
             } else if navigation.pane == .splits, let anchor = navigation.inspectedEntry?.anchor,
                       anchor != "Resize neighbours to fill the display", anchor != "Fill the space when a window closes" {
                 ScrollView {

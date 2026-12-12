@@ -28,7 +28,7 @@ enum CycleShortcutStatus: Equatable {
     var description: String {
         switch self {
         case .assigned(let key): return "Shortcut · \(key.displayString)"
-        case .paused(let key): return "\(key.displayString) · Global hotkeys paused"
+        case .paused(let key): return "\(key.displayString) · Global shortcuts paused"
         case .disabled(let key): return "\(key.displayString) · Disabled"
         case .intercepted(let key): return "Another action uses \(key.displayString)"
         case .unassigned: return "No shortcut assigned"

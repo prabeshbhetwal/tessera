@@ -93,7 +93,7 @@ enum SettingNames {
         "preview.useWindowCornerRadius": "the matching of the window’s corner radius",
         "preview.labelPosition": "the label position",
         "preview.dimStrength": "the neighbour dim strength",
-        "preview.springResponse": "the preview spring response",
+        "preview.springResponse": "the preview transition speed",
         "themeName": "the theme",
         "customThemes": "the custom theme list",
         "excludedBundleIDs": "the excluded app list",

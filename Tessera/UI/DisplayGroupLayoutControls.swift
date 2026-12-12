@@ -79,6 +79,7 @@ struct DisplayGroupLayoutControls: View {
                 .disabled(limits.maxRows <= 1)
                 .onHover { over in if over { inspect("Maximum tiling rows") } }
             Caption("This display fits up to \(limits.maxColumns) column\(limits.maxColumns == 1 ? "" : "s") × \(limits.maxRows) row\(limits.maxRows == 1 ? "" : "s") at this minimum tile size.")
+                .frame(maxWidth: .infinity, alignment: .leading)
             Picker("Full-height tile side", selection: binding(\.fullHeightSide, anchor: "Full-height tile side")) {
                 Text("Automatic").tag(GroupLayoutSide.automatic)
                 Text("Left").tag(GroupLayoutSide.left)

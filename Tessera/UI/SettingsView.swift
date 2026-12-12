@@ -24,7 +24,7 @@ struct SettingsView: View {
     private var fittedWidth: CGFloat {
         let size: CGFloat = switch rowSize { case .small: 11; case .large: 15; default: 13 }
         let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let longest = SettingsPane.allCases.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
+        let longest = SettingsGroup.allCases.flatMap(\.panes).map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
         return ceil(longest.max() ?? 0) + 60
     }
 
@@ -294,7 +294,6 @@ struct SettingsView: View {
         case .overlay: OverlayPane(model: model)
         case .preview: PreviewPane(model: model)
         case .motion: MotionPane(model: model)
-        case .feedback: FeedbackPane(model: model)
         case .automation: AutomationPane(model: model)
         case .about: AboutPane()
         }

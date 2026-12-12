@@ -10,7 +10,7 @@ struct SettingsDemo: View {
     static func exists(for pane: SettingsPane) -> Bool {
         switch pane {
         case .ring, .shortcuts, .cycles, .displays, .splits, .overlay, .motion: true
-        case .general, .automation, .excludedApps, .preview, .feedback, .updates, .about: false
+        case .general, .automation, .excludedApps, .preview, .updates, .about: false
         }
     }
 
@@ -38,7 +38,7 @@ struct SettingsDemo: View {
         case .splits: SplitsDemo(settings: settings)
         case .motion: MotionDemo(settings: settings)
         case .overlay: AppearanceDemo(settings: settings)
-        case .general, .automation, .excludedApps, .preview, .feedback, .updates, .about: EmptyView()
+        case .general, .automation, .excludedApps, .preview, .updates, .about: EmptyView()
         }
     }
 }
@@ -60,8 +60,8 @@ private struct AppearanceDemo: View {
             return frame
         }
         let look = settings.activeTheme.preview
-        let detail = "\(settings.themeName) theme · fill \(Int(look.opacity * 100)) % · border \(look.borderWidth.formatted()) pt"
-            + (look.showNeighbours ? " · dimming \(Int(look.dimStrength * 100)) %" : "")
+        let detail = "\(settings.themeName) theme · fill \(Int(look.opacity * 100))% · border \(look.borderWidth.formatted()) pt"
+            + (look.showNeighbours ? " · dimming \(Int(look.dimStrength * 100))%" : "")
         StagePlayer(display: display, settings: settings, frames: Array(frames), detail: detail)
     }
 }
