@@ -201,7 +201,7 @@ private final class TapSession: @unchecked Sendable {
     /// Tap-thread body: runs until `stop()`, then tears the tap down on this same thread.
     func run() {
         let (tap, source) = control.withLockUnchecked { ($0.tap, $0.source) }
-        guard let tap, let source else { return }
+        guard tap != nil, let source else { return }
         let runLoop = CFRunLoopGetCurrent()
         CFRunLoopAddSource(runLoop, source, .commonModes)
         control.withLockUnchecked { state in

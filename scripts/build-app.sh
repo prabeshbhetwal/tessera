@@ -56,8 +56,13 @@ done
 BUILD_NUMBER="$(date -u +%Y%m%d.%H%M%S)"
 BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
 if [[ -n "${TESSERA_VERSION:-}" ]]; then BUILD_SETTINGS+=(MARKETING_VERSION="$TESSERA_VERSION"); fi
+if [[ "$CONFIG" == "Release" ]]; then
+  DEST_ARGS=(-destination 'generic/platform=macOS')
+else
+  DEST_ARGS=(-destination "platform=macOS,arch=$(uname -m)")
+fi
 xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
-  "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
+  "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
 
 APP="$DERIVED/Build/Products/$CONFIG/Tessera.app"
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.

@@ -235,7 +235,7 @@ final class OverlayController {
 
     /// Shows `text` on the screen under the mouse at `position`, holds it `seconds`, then fades.
     func showHUD(_ text: String, position: HUDPosition = .bottom, seconds: Double = 1.2,
-                 appearance: AppAppearance = .system) {
+                 appearance: AppearanceMode = .system) {
         hudTask?.cancel()
         hudText.stringValue = text
         hudText.sizeToFit()

@@ -432,12 +432,12 @@ final class Coordinator {
             refreshSelection()
         case .snapshot:
             guard Permissions.isScreenCaptureAllowed, let windowID = target.windowID else { break }
-            let task = Task {
-                guard allowsPreview(for: id, target: target) else { return }
+            let task = Task { [weak self] in
+                guard let thumbnails = self?.thumbnails, self?.allowsPreview(for: id, target: target) == true else { return }
                 let image = await thumbnails.snapshot(windowID: windowID) { [weak self] in
                     self?.allowsPreview(for: id, target: target) == true
                 }
-                guard !Task.isCancelled, allowsPreview(for: id, target: target) else { return }
+                guard !Task.isCancelled, let self, allowsPreview(for: id, target: target) else { return }
                 session?.image = image
                 refreshSelection()
             }

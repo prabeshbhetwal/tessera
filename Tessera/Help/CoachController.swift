@@ -52,7 +52,7 @@ final class CoachController {
 
     func present(step: CoachStep, index: Int, count: Int, event: HelpEvent, display: DisplayContext,
                  presentation: CoachPresentation, keyable: Bool, theme: Theme,
-                 appearance: AppAppearance = .system,
+                 appearance: AppearanceMode = .system,
                  canBrowseEarlier: Bool = false, canBrowseLater: Bool = false,
                  showsJournalControls: Bool = false, showsDontShow: Bool = true) {
         stopWatching()
@@ -127,7 +127,7 @@ final class CoachController {
     }
 
     private func showCard(step: CoachStep, index: Int, count: Int, target: CGRect, display: DisplayContext,
-                          appearance: AppAppearance, canBrowseEarlier: Bool, canBrowseLater: Bool,
+                          appearance: AppearanceMode, canBrowseEarlier: Bool, canBrowseLater: Bool,
                           showsJournalControls: Bool, showsDontShow: Bool) {
         let card = CoachCardView(
             step: step, index: index, count: count, keyable: keyable,

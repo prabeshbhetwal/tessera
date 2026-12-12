@@ -13,15 +13,18 @@ if [[ "${3:-}" == "--hardened" || "$SIGN_ID" == "Developer ID Application"* ]]; 
   HARDENED=1
 fi
 
-EXTRA_FLAGS=()
-if (( HARDENED )); then
-  EXTRA_FLAGS+=(--options runtime --timestamp)
-fi
-
 sign_item() {
   local target="$1"
   shift || true
-  /usr/bin/codesign --force --sign "$SIGN_ID" "${EXTRA_FLAGS[@]}" "$@" "$target"
+  local cmd=(/usr/bin/codesign --force --sign "$SIGN_ID")
+  if (( HARDENED )); then
+    cmd+=(--options runtime --timestamp)
+  fi
+  if (( $# > 0 )); then
+    cmd+=("$@")
+  fi
+  cmd+=("$target")
+  "${cmd[@]}"
 }
 
 # 1. Sign nested frameworks inside-out (Sparkle 2 XPC services, Updater.app, Autoupdate, framework).

@@ -57,12 +57,16 @@ targets:
           CONF=$(echo "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')
           [ "$CONF" = "release" ] || CONF=debug
           SCRATCH="$OBJROOT/tessera-cli"
-          ARCH_ARGS=()
-          if [ "$CONF" = "release" ]; then ARCH_ARGS=(--arch arm64 --arch x86_64); fi
           run_swift() {
-            env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
-              xcrun swift build -c "$CONF" "${ARCH_ARGS[@]}" --package-path "$SRCROOT/Packages/TesseraCore" \
-              --product tessera --scratch-path "$SCRATCH" "$@"
+            if [ "$CONF" = "release" ]; then
+              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
+                xcrun swift build -c "$CONF" --arch arm64 --arch x86_64 --package-path "$SRCROOT/Packages/TesseraCore" \
+                --product tessera --scratch-path "$SCRATCH" "$@"
+            else
+              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
+                xcrun swift build -c "$CONF" --package-path "$SRCROOT/Packages/TesseraCore" \
+                --product tessera --scratch-path "$SCRATCH" "$@"
+            fi
           }
           run_swift
           DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"

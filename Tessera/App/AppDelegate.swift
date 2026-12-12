@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.executor = coordinator.executor
-            CommandBridge.cycleNames = { [weak model] in model?.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
+            CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
                 model.saveError = loaded.notice?.message ?? refusal.localizedDescription
                 model.retrySave = nil

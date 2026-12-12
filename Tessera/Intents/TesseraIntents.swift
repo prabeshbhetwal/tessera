@@ -57,7 +57,7 @@ struct RunCycleIntent: AppIntent {
     static let description = IntentDescription("Runs the next step of a named cycle, such as left or right.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Cycle", default: "left", optionsProvider: CycleNameOptionsProvider()) var name: String
+    @Parameter(title: "Cycle", optionsProvider: CycleNameOptionsProvider()) var name: String
 
     static var parameterSummary: some ParameterSummary { Summary("Run the \(\.$name) cycle") }
 

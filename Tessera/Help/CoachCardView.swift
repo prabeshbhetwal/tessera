@@ -128,7 +128,7 @@ final class CoachCardPanel: NSPanel {
         contentView = material
     }
 
-    func applyStyle(appearance: AppAppearance) {
+    func applyStyle(appearance: AppearanceMode) {
         let resolved: NSAppearance? = switch appearance {
         case .system: nil
         case .light: NSAppearance(named: .aqua)

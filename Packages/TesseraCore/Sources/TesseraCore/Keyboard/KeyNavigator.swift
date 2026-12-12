@@ -84,7 +84,7 @@ public enum KeyNavigator {
         }
         switch key {
         case .left, .right, .column: s.anchor = s.columns.lowerBound  // a plain move starts a new stretch
-        case .bandUp, .bandDown where portrait: s.anchor = s.columns.lowerBound
+        case .bandUp where portrait, .bandDown where portrait: s.anchor = s.columns.lowerBound
         default: break
         }
         return s
