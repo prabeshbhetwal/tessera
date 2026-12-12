@@ -108,8 +108,8 @@ extension HelpCenter {
             group: onScreenOrder(current.found, portrait: current.display.range.isPortrait), split: nil,
             previous: previous)
         journal.record(forgotten)
-        show(Tour(event: forgotten, steps: [CoachScript.forgotten(forgotten)], presentation: tour.presentation,
-                  keyable: tour.keyable))
+        show(Tour(event: forgotten, steps: [CoachScript.forgotten(forgotten, tileShortcut: tileAllShortcutLabel)],
+                  presentation: tour.presentation, keyable: tour.keyable))
     }
 
     /// Discards the pending learn for the display whose remembered split is changing.

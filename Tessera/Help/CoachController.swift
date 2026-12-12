@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 /// Puts a coach step on screen: a mouse-transparent dim with spotlight cut-outs (full presentation only) and a
@@ -26,9 +27,12 @@ final class CoachController {
     private var keyable = false
     /// The app that was front before an on-request card took key; given the keyboard back on dismiss.
     private var previousPID: pid_t?
-    private var keyMonitor: Any?
-    private var activationObserver: NSObjectProtocol?
-    private var autoClose: Task<Void, Never>?
+    private struct WatchTokens {
+        var keyMonitor: Any?
+        var activationObserver: NSObjectProtocol?
+        var autoClose: Task<Void, Never>?
+    }
+    private let watchTokens = OSAllocatedUnfairLock<WatchTokens>(uncheckedState: WatchTokens())
     /// Bumped by every present and dismiss, so a late fade-out or watcher never acts on a newer presentation.
     private var generation = 0
 
@@ -38,13 +42,19 @@ final class CoachController {
         dimPanel.contentView = dimView
         cardPanel.onCancel = { [weak self] in self?.onClose?() }
         cardPanel.onHover = { [weak self] in
-            self?.autoClose?.cancel()
-            self?.autoClose = nil
+            self?.cancelAutoClose()
         }
     }
 
+    deinit {
+        Self.releaseTokens(watchTokens)
+    }
+
     func present(step: CoachStep, index: Int, count: Int, event: HelpEvent, display: DisplayContext,
-                 presentation: CoachPresentation, keyable: Bool, theme: Theme) {
+                 presentation: CoachPresentation, keyable: Bool, theme: Theme,
+                 appearance: AppearanceMode = .system,
+                 canBrowseEarlier: Bool = false, canBrowseLater: Bool = false,
+                 showsJournalControls: Bool = false, showsDontShow: Bool = true) {
         stopWatching()
         generation += 1
         if isShowing, self.keyable, !keyable {
@@ -71,13 +81,12 @@ final class CoachController {
             target = Self.union(event.frames) ?? display.visibleFrame
             dimPanel.orderOut(nil)
         }
-        showCard(step: step, index: index, count: count, target: target, display: display)
+        showCard(step: step, index: index, count: count, target: target, display: display, appearance: appearance,
+                 canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
+                 showsJournalControls: showsJournalControls, showsDontShow: showsDontShow)
         if !keyable {
             // The card never takes key, so VoiceOver would not notice it: announce it instead.
-            NSAccessibility.post(element: cardPanel, notification: .announcementRequested, userInfo: [
-                .announcement: "\(step.title). \(step.body)",
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
+            VoiceOverAnnouncement.post("\(step.title). \(step.body)")
         }
         watch(step: step, index: index)
     }
@@ -117,13 +126,18 @@ final class CoachController {
         fadeIn(dimPanel)
     }
 
-    private func showCard(step: CoachStep, index: Int, count: Int, target: CGRect, display: DisplayContext) {
+    private func showCard(step: CoachStep, index: Int, count: Int, target: CGRect, display: DisplayContext,
+                          appearance: AppearanceMode, canBrowseEarlier: Bool, canBrowseLater: Bool,
+                          showsJournalControls: Bool, showsDontShow: Bool) {
         let card = CoachCardView(
             step: step, index: index, count: count, keyable: keyable,
+            canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
+            showsJournalControls: showsJournalControls, showsDontShow: showsDontShow,
             onAction: { [weak self] in self?.onAction?($0) },
             onBrowse: { [weak self] in self?.onBrowse?($0) },
             onDontShow: { [weak self] in self?.onDontShow?() },
             onClose: { [weak self] in self?.onClose?() })
+        cardPanel.applyStyle(appearance: appearance)
         let hosting: CoachHostingView
         if let existing = self.hosting {
             existing.rootView = card
@@ -187,7 +201,7 @@ final class CoachController {
             let stays: Set<pid_t?> = keyable
                 ? [ProcessInfo.processInfo.processIdentifier, previousPID]
                 : [NSWorkspace.shared.frontmostApplication?.processIdentifier]
-            activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            let observer = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
             ) { note in
                 let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
@@ -195,31 +209,47 @@ final class CoachController {
                     if settled(), !stays.contains(pid) { close() }
                 }
             }
+            watchTokens.withLockUnchecked { $0.activationObserver = observer }
         }
         guard !keyable || waits else { return }
-        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+        let monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
             let escape = event.keyCode == KeyCodes.escape, repeated = event.isARepeat
             MainActor.assumeIsolated {
                 if settled(), !repeated, escape || !waits { close() }
             }
         }
+        watchTokens.withLockUnchecked { $0.keyMonitor = monitor }
         // The first step times out after 12 s; an auto-shown "try it" step after 60 s, so its dim can't linger.
         guard index == 0 || (waits && !keyable) else { return }
         let timeout = waits ? 60 : 12
-        autoClose = Task {
+        let task = Task {
             try? await Task.sleep(for: .seconds(timeout))
             guard !Task.isCancelled else { return }
             close()
         }
+        watchTokens.withLockUnchecked { $0.autoClose = task }
+    }
+
+    private func cancelAutoClose() {
+        let task = watchTokens.withLockUnchecked { tokens -> Task<Void, Never>? in
+            defer { tokens.autoClose = nil }
+            return tokens.autoClose
+        }
+        task?.cancel()
     }
 
     private func stopWatching() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
-        activationObserver = nil
-        autoClose?.cancel()
-        autoClose = nil
+        Self.releaseTokens(watchTokens)
+    }
+
+    private nonisolated static func releaseTokens(_ lock: OSAllocatedUnfairLock<WatchTokens>) {
+        let tokens = lock.withLockUnchecked { state -> WatchTokens in
+            defer { state = WatchTokens() }
+            return state
+        }
+        if let monitor = tokens.keyMonitor { NSEvent.removeMonitor(monitor) }
+        if let observer = tokens.activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        tokens.autoClose?.cancel()
     }
 
     private static func union(_ rects: [CGRect]) -> CGRect? {

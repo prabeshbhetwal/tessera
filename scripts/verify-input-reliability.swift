@@ -80,7 +80,18 @@ private struct InputFixture {
         fixture.verify([.command(.undo)], "The same native shortcut works in an allowed app")
         precondition(fixture.key(6, down: false), "Shortcut key-up was not paired")
 
+        // Synthetic keyboards (Universal Control / VNC / Karabiner) emit generic flags without device side bits.
+        let genericHotkeyFlags: CGEventFlags = [.maskControl, .maskAlternate]
+        precondition(fixture.key(6, flags: genericHotkeyFlags), "Generic-flag shortcut failed for virtual keyboard")
+        fixture.verify([.command(.undo)], "Generic-flag shortcut fires command")
+        precondition(fixture.key(6, down: false), "Generic-flag key-up paired")
+        let genericChordFlags: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
         let origin = CoordinateSpace.pointFromCG(middle, primaryHeight: bounds.height)
+        fixture.modifiers(genericChordFlags, at: middle)
+        fixture.verify([.open(origin: origin)], "Generic-flag chord opens Ring for virtual keyboard")
+        fixture.modifiers([], at: middle)
+        fixture.verify([.apply], "Generic-flag chord release applies")
+
         fixture.modifiers(InputFixture.chordFlags, at: middle)
         fixture.verify([.open(origin: origin)], "Default chord opens in the allowed app")
         precondition(fixture.mouse(.leftMouseDown, at: middle), "Ring click was not captured")

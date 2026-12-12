@@ -49,7 +49,9 @@ public enum CoachScript {
 
     /// `dragTour` false (learning or neighbour resizing is off) leaves out the "drag this edge" steps for a Tile:
     /// a drag would neither move the neighbours nor teach a split, so the step could never finish.
-    public static func steps(for event: HelpEvent, dragTour: Bool = true) -> [CoachStep] {
+    public static func steps(for event: HelpEvent, dragTour: Bool = true,
+                             tileShortcut: String? = "⌃⌥T by default") -> [CoachStep] {
+        let tileAction = tileShortcut.map { "Tile All Windows (\($0))" } ?? "Tile All Windows"
         let apps = event.apps
         let n = apps.count
         let followers = CoachCopy.list(Array(apps.dropFirst()))
@@ -99,7 +101,7 @@ public enum CoachScript {
                     actions: [.skip], spotlight: .seam, waitsForLearn: true),
                 CoachStep(
                     title: "\(followers) followed",
-                    body: "Tessera saved this as \(saved) for these \(n) apps. Tile All Windows (⌃⌥T by default) brings it back any time.",
+                    body: "Tessera saved this as \(saved) for these \(n) apps. \(tileAction) brings it back any time.",
                     actions: [.done, .undoSplitChange]),
             ]
         case .tiledEvenly(let hasSplit):
@@ -158,15 +160,15 @@ public enum CoachScript {
         case .splitLearned:
             return [CoachStep(
                 title: "Saved as your split",
-                body: "Next time \(CoachCopy.list(apps)) are on \(event.displayName), Tile All Windows (⌃⌥T by default) puts them back like this.",
+                body: "Next time \(CoachCopy.list(apps)) are on \(event.displayName), \(tileAction) puts them back like this.",
                 actions: [.done, .forgetSplit])]
         case .splitNotLearned(let reason):
             return [CoachStep(
                 title: "Not saved as a split",
-                body: "\(reason). Tile All Windows (⌃⌥T by default) chooses a layout that fits these windows.",
+                body: "\(reason). \(tileAction) chooses a layout that fits these windows.",
                 actions: [.tileAll, .done])]
         case .splitForgotten:
-            return [forgotten(event)]
+            return [forgotten(event, tileShortcut: tileShortcut)]
         }
     }
 
@@ -175,10 +177,11 @@ public enum CoachScript {
     }
 
     /// After Forget This Split.
-    public static func forgotten(_ event: HelpEvent) -> CoachStep {
-        CoachStep(
+    public static func forgotten(_ event: HelpEvent, tileShortcut: String? = "⌃⌥T by default") -> CoachStep {
+        let tileAction = tileShortcut.map { "Tile All Windows (\($0))" } ?? "Tile All Windows"
+        return CoachStep(
             title: "Split forgotten",
-            body: "Tessera forgot its split for \(CoachCopy.list(event.apps)) on \(event.displayName). The next Tile All Windows (⌃⌥T by default) chooses a layout for them again.",
+            body: "Tessera forgot its split for \(CoachCopy.list(event.apps)) on \(event.displayName). The next \(tileAction) chooses a layout for them again.",
             actions: [.undoSplitChange, .done])
     }
 }

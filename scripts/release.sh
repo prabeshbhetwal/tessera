@@ -100,8 +100,8 @@ if [[ -n "$RUN_ID" ]]; then
   APP="$WORK/bundle/Tessera.app"
   [[ -d "$APP" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == "$VERSION" ]] || die "unexpected CI bundle version"
   codesign --verify --deep --strict "$APP"
-  step "Signing the downloaded bundle with the existing Tessera identity"
-  codesign --force --deep --sign "${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}" "$APP"
+  step "Signing the downloaded bundle inside-out with the existing Tessera identity"
+  bash "$SOURCE/scripts/sign-app.sh" "$APP" "${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}"
   SIGN_UPDATE="$TESSERA_SPARKLE_TOOLS/sign_update"
 else
 step "Building Tessera $VERSION (Release)"
@@ -149,7 +149,7 @@ ditto -x -k "$ZIP" "$WORK/unzipped"
 APP="$WORK/unzipped/Tessera.app"
 [[ -d "$APP" ]] || die "archive does not contain Tessera.app"
 bash "$SOURCE/scripts/verify-release-signature.sh" "$APP" || die "archived app did not pass signature verification"
-bash "$SOURCE/scripts/verify-app-packaging.sh" "$APP" || die "archived app did not pass packaging verification"
+bash "$SOURCE/scripts/verify-app-packaging.sh" --universal "$APP" || die "archived app did not pass packaging verification"
 [[ "$(plist CFBundleShortVersionString)" == "$VERSION" &&
    "$(plist CFBundleVersion)" == "$BUILD" &&
    "$(plist LSMinimumSystemVersion)" == "$MIN_SYSTEM" ]] || die "archived app metadata differs from build"
@@ -173,7 +173,7 @@ step "Adding appcast item"
 cp "$SOURCE/appcast.xml" "$WORK/appcast.xml"
 ITEM_ARGS=(--appcast "$WORK/appcast.xml" --version "$VERSION" --build "$BUILD" --min-system "$MIN_SYSTEM"
   --url "https://github.com/$REPO/releases/download/v$VERSION/Tessera-$VERSION.zip"
-  --length "$LENGTH" --signature "$SIGNATURE" --notes-file "$NOTES")
+  --length "$LENGTH" --signature "$SIGNATURE" --notes-file "$NOTES" --max-betas 30)
 if (( BETA )); then ITEM_ARGS+=(--channel beta); fi
 python3 "$SOURCE/scripts/appcast_add_item.py" "${ITEM_ARGS[@]}"
 xmllint --nonet --noout "$WORK/appcast.xml"
@@ -234,5 +234,6 @@ git show "$FEED_COMMIT:appcast.xml" | cmp -s "$WORK/appcast.xml" - \
   || die "Git changed the signed appcast while committing it. $RECOVER"
 git push --no-follow-tags --force-with-lease="refs/heads/main:$RELEASE_COMMIT" \
   origin "$FEED_COMMIT:refs/heads/main" || die "$RECOVER"
+rm -rf "$RECOVERY_DIR"
 
 step "Released Tessera $VERSION: https://github.com/$REPO/releases/tag/v$VERSION"

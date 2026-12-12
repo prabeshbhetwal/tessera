@@ -11,6 +11,8 @@ struct SearchField: NSViewRepresentable {
     let onKey: (SearchKey.Action) -> Void
     /// The field took the keyboard: a click into it or ⌘F.
     let onFocus: () -> Void
+    /// Tab / Shift-Tab leaves the field; fold away the floating results panel so it doesn't stay orphaned.
+    var onDismiss: () -> Void = {}
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = FocusReportingSearchField()
@@ -65,6 +67,9 @@ struct SearchField: NSViewRepresentable {
             case #selector(NSResponder.insertNewline(_:)): parent.onKey(.open)
             // ⌥Return: Space can't flip a switch here, it types in the field.
             case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): parent.onKey(.flip)
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                parent.onDismiss()
+                return false
             default: return false
             }
             return true

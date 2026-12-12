@@ -13,6 +13,17 @@ public enum SplitMemory {
         return Array((forget(split.key, in: splits) + [split]).suffix(capacity))
     }
 
+    /// Promotes an existing entry to newest (most recently used) without altering its slots or timestamp.
+    public static func touch(_ key: SplitKey, in splits: [LearnedSplit]) -> [LearnedSplit] {
+        guard !DisplayID.isTransientStorageKey(key.display),
+              let index = splits.firstIndex(where: { $0.key == key }),
+              index != splits.count - 1 else { return splits }
+        var updated = splits
+        let entry = updated.remove(at: index)
+        updated.append(entry)
+        return updated
+    }
+
     public static func forget(_ key: SplitKey, in splits: [LearnedSplit]) -> [LearnedSplit] {
         splits.filter { $0.key != key }
     }

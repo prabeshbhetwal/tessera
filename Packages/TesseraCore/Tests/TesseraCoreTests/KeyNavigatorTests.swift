@@ -209,4 +209,19 @@ private func reduce(_ s: NavState, _ k: NavKey, _ ds: [DisplayContext] = display
         let sel = KeyNavigator.selection(state(9, 3...8), displays: displays)
         #expect(sel == .span(display: far.id, span: ColumnSpan(columns: 2...2, band: .full)))
     }
+
+    @Test func portraitUpDownNavigateAndExtendVerticalRows() {
+        let tall = display(9, x: 0, width: 1080, height: 1920, columns: 4, portrait: true)
+        var s = state(0, 1...1)
+        s = reduce(s, .bandDown, [tall])
+        #expect(s == state(0, 2...2))
+        s = reduce(s, .bandUp, [tall])
+        #expect(s == state(0, 1...1))
+        s = reduce(s, .extendDown, [tall])
+        #expect(s.columns == 1...2 && s.anchor == 1)
+        s = reduce(s, .extendUp, [tall])
+        #expect(s.columns == 1...1 && s.anchor == 1)
+        s = reduce(s, .extendUp, [tall])
+        #expect(s.columns == 0...1 && s.anchor == 1)
+    }
 }

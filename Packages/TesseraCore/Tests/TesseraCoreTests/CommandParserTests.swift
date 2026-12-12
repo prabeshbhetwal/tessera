@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import TesseraCore
@@ -101,6 +102,26 @@ import Testing
 
     @Test func urlVerbAndSchemeAreCaseInsensitive() throws {
         #expect(try Self.url("TESSERA://UNDO") == .undo)
+    }
+
+    @Test func cliDoubleDashTreatsFollowingValuesAsPositionals() throws {
+        #expect(try CommandParser.parse(arguments: ["cycle", "--", "--json"]) == .cycle(name: "--json"))
+        #expect(try CommandParser.parse(arguments: ["--json", "displays"]) == .listDisplays)
+    }
+
+    @Test func displayInfoColumnCountDescriptionRespectsSingularAndPortrait() {
+        let single = DisplayInfo(index: 1, id: "a", name: nil, frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                 columns: 1, minColumns: 1, maxColumns: 4)
+        let multi = DisplayInfo(index: 1, id: "a", name: nil, frame: CGRect(x: 0, y: 0, width: 3840, height: 1080),
+                                columns: 6, minColumns: 1, maxColumns: 8)
+        let portrait = DisplayInfo(index: 2, id: "b", name: nil, frame: CGRect(x: 0, y: 0, width: 1080, height: 1920),
+                                   columns: 3, minColumns: 1, maxColumns: 4)
+        let portraitSingle = DisplayInfo(index: 2, id: "b", name: nil, frame: CGRect(x: 0, y: 0, width: 1080, height: 1920),
+                                         columns: 1, minColumns: 1, maxColumns: 4)
+        #expect(single.columnCountDescription == "1 column")
+        #expect(multi.columnCountDescription == "6 columns")
+        #expect(portrait.columnCountDescription == "3 rows")
+        #expect(portraitSingle.columnCountDescription == "1 row")
     }
 
     // MARK: URL errors (Review Focus 2)

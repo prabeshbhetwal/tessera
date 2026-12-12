@@ -4,16 +4,29 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.43] — 2026-12-12
+
+### Added
+- Universal macOS 15+ builds (Apple Silicon and Intel) for both Tessera and the bundled `tessera` command-line tool.
+- Added **Remember Split**, **Forget Split** and **What Just Happened?** actions to Shortcuts, added **tile all windows**, **forget split**, **explain** and display targeting to AppleScript, added `--version` and **Uninstall** for the command-line tool, and added a dynamic cycle picker to **Run Cycle** in Shortcuts.
+- Added vertical **↑ / ↓** and **⇧↑ / ⇧↓** row navigation in the open Ring on portrait displays, plus live **Rows** wording in menus and confirmations.
+
 ### Changed
-- Streamlined the Settings sidebar into 12 panes across four task groups, moving **Advanced** (command-line tool, URL automation and settings backups) under **System**, merging **Feedback** into **Motion & Feedback**, and placing **About** solely on the clickable brand footer (**⌘0**).
+- Streamlined the Settings sidebar into 12 panes across four task groups, moving **Advanced** (command-line tool, URL automation and settings backups) under **System**, merging **Feedback** into **Motion & Feedback**, aligning **⌘5–⌘7** with sidebar order, allowing the Settings window to resize, and placing **About** solely on the clickable brand footer (**⌘0**).
 - Tucked power-user controls behind collapsible sections in **General** (menu items), **Appearance** (theme colour customisation and a **Save as Theme…** sheet), **Ring** (size and gesture zones), **Displays** (automatic column sizing), **Splits** (edge-case window rules with compact menus), and **Motion & Feedback** (custom snap duration). Searching with **⌘F** still finds every setting and expands its section automatically.
 - Removed the optional Screen Recording step from first-run setup (now four steps) and replaced permanently disabled controls and technical jargon with plain Australian English across Settings, alerts, menus and validation messages.
-- Unified **Shortcuts** terminology across menus and Settings (including **Shortcuts Paused** and **Enable global shortcuts**), renamed **Preview transition** and **Transition speed**, and moved **Show on Screen** into **Appearance › Ring**.
+- Unified **Shortcuts** terminology across menus and Settings (including one-click **Resume Shortcuts** in the menu bar and **Enable global shortcuts**), renamed **Preview transition** and **Transition speed**, and moved **Show on Screen** into **Appearance › Ring**.
+- Improved Accessibility across floating overlays and Settings: consistent **Reduce Transparency**, **Increase Contrast**, **Reduce Motion**, light/dark **Appearance**, VoiceOver Ring open announcements, and visible keyboard focus indicators on the About footer.
+- Promoted frequently used learned splits when tiled so daily layouts stay remembered, minimised travel distance when tiling 5+ windows in grids, and pruned old automatic settings backups to the newest 10.
 
 ### Fixed
+- Global shortcuts and the Ring trigger now work reliably with Universal Control, Screen Sharing, virtual keyboards and macro pads.
+- Fixed rapid HUD confirmations vanishing mid-fade, prevented HUD messages and shortcut receipts from overlapping, clamped captions and preview labels clear of the Dock, camera notch and narrow screen edges, and hid frosted boxes behind bare arrow glyphs.
+- Fixed smooth tiling of multiple windows belonging to the same browser or app, cleaned up background observers and timers when paused, and surfaced permission issues immediately in the menu bar icon and first-run setup.
+- Fixed Apple Intelligence settings search bouncing local results while typing or hanging without a timeout, hid the macOS 26 search option on macOS 15, prevented crafted links from showing arbitrary text on screen, and automatically repaired restrictive settings-folder permissions for the command-line tool.
 - **Border width** now displays half-point values accurately (such as `1.5 pt`), percentages omit stray spaces (`50%`), and display usable resolutions include `pt`.
 - Renaming a cycle in **Cycles** now edits freely without discarding in-progress input or sharing validation messages across cycles, and displays its target monitor by name instead of an internal storage key.
-- Disabled **Empty space when order changes** while **Restore last order** is active, hid inactive reset actions when there is nothing to clear, and stopped showing an update spinner when Tessera needs to be reopened.
+- Disabled **Empty space when order changes** while **Restore last order** is active, hid inactive reset actions when there is nothing to clear, disabled **Undo Last Move** when there is nothing to undo, and stopped showing an update spinner when Tessera needs to be reopened.
 
 ## [0.2.0-beta.42] — 2026-12-10
 

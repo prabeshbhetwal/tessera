@@ -98,6 +98,18 @@ import Testing
         #expect(SplitMemory.lookup(SplitKey(display: "d", bundleIDs: ["app1"]), in: memory) != nil)
     }
 
+    @Test func touchPromotesUsedSplitAgainstEviction() {
+        var memory: [LearnedSplit] = []
+        for i in 0..<SplitMemory.capacity {
+            memory = SplitMemory.upsert(Self.split(["app\(i)"], at: Double(i)), into: memory)
+        }
+        let dailyKey = SplitKey(display: "d", bundleIDs: ["app0"])
+        memory = SplitMemory.touch(dailyKey, in: memory)
+        memory = SplitMemory.upsert(Self.split(["appNew"], at: 999), into: memory)
+        #expect(SplitMemory.lookup(dailyKey, in: memory) != nil)
+        #expect(SplitMemory.lookup(SplitKey(display: "d", bundleIDs: ["app1"]), in: memory) == nil)
+    }
+
     @Test func forgetRemovesOnlyThatKey() {
         let a = Self.split(["a"]), b = Self.split(["b"])
         #expect(SplitMemory.forget(a.key, in: [a, b]) == [b])

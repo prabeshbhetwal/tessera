@@ -13,9 +13,10 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     CURRENT_PROJECT_VERSION: "1"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ARCHS: "$(ARCHS_STANDARD)"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -42,9 +43,10 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
-        # Drop unreferenced code from the shipped binary: smaller download, less to map at launch.
+        # Drop unreferenced code from the shipped binary and build universal (arm64 + x86_64) for all macOS 15 Macs.
         Release:
           DEAD_CODE_STRIPPING: YES
+          ONLY_ACTIVE_ARCH: NO
     postBuildScripts:
       # The tessera CLI (TesseraCLI package target), embedded at Contents/Helpers/tessera.
       # Not Contents/MacOS/tessera: on case-insensitive APFS that is the app's own MacOS/Tessera.
@@ -56,9 +58,15 @@ targets:
           [ "$CONF" = "release" ] || CONF=debug
           SCRATCH="$OBJROOT/tessera-cli"
           run_swift() {
-            env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
-              xcrun swift build -c "$CONF" --package-path "$SRCROOT/Packages/TesseraCore" \
-              --product tessera --scratch-path "$SCRATCH" "$@"
+            if [ "$CONF" = "release" ]; then
+              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
+                xcrun swift build -c "$CONF" --arch arm64 --arch x86_64 --package-path "$SRCROOT/Packages/TesseraCore" \
+                --product tessera --scratch-path "$SCRATCH" "$@"
+            else
+              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
+                xcrun swift build -c "$CONF" --package-path "$SRCROOT/Packages/TesseraCore" \
+                --product tessera --scratch-path "$SCRATCH" "$@"
+            fi
           }
           run_swift
           DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
@@ -79,6 +87,7 @@ targets:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
         LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "15.0"
         NSHumanReadableCopyright: "© 2026 Prabesh Bhetwal. Free software under the GNU GPL v3, with no warranty."
         NSAppleScriptEnabled: true

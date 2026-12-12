@@ -130,36 +130,73 @@ public enum GroupTiling {
 
     private static func assignSlots(_ slots: [CGRect], to current: [CGRect]) -> (frames: [CGRect], cost: CGFloat) {
         if current.count <= 4 { return closestAssignment(to: current, slots: slots) }
-        let frames = assignGrid(slots, to: current)
-        let cost = zip(current, frames).reduce(CGFloat.zero) { $0 + distance(from: $1.0, to: $1.1) }
-        return (frames, cost)
+        return optimalAssignment(to: current, slots: slots)
     }
 
     private static func assignGrid(_ slots: [CGRect], to current: [CGRect]) -> [CGRect] {
-        if current.count <= 4 { return closestAssignment(to: current, slots: slots).frames }
+        assignSlots(slots, to: current).frames
+    }
 
-        // Prefer the closest pair anywhere on the display. In particular, a window already in a cell keeps it.
-        // A deterministic tie order also fills the cells consistently when every window starts in a pile.
-        let pairs = current.indices.flatMap { window in
-            slots.indices.map { slot in
-                (window: window, slot: slot, cost: distance(from: current[window], to: slots[slot]))
+    /// Exact minimum-travel linear assignment (Hungarian / Kuhn-Munkres) for 5+ windows so windows never cross.
+    private static func optimalAssignment(to current: [CGRect], slots: [CGRect]) -> (frames: [CGRect], cost: CGFloat) {
+        let n = current.count
+        let m = slots.count
+        guard n > 0, m >= n else { return ([], .infinity) }
+        let fallback = 1e15
+        var cost = [[Double]](repeating: [Double](repeating: 0, count: m + 1), count: n + 1)
+        for i in 1...n {
+            for j in 1...m {
+                let d = Double(distance(from: current[i - 1], to: slots[j - 1]))
+                cost[i][j] = d.isFinite ? d : fallback
             }
         }
-        .sorted {
-            if $0.cost != $1.cost { return $0.cost < $1.cost }
-            if $0.window != $1.window { return $0.window < $1.window }
-            return $0.slot < $1.slot
+        var u = [Double](repeating: 0, count: n + 1)
+        var v = [Double](repeating: 0, count: m + 1)
+        var p = [Int](repeating: 0, count: m + 1)
+        var way = [Int](repeating: 0, count: m + 1)
+        for i in 1...n {
+            p[0] = i
+            var j0 = 0
+            var minv = [Double](repeating: .infinity, count: m + 1)
+            var used = [Bool](repeating: false, count: m + 1)
+            repeat {
+                used[j0] = true
+                let i0 = p[j0]
+                var delta = Double.infinity
+                var j1 = 0
+                for j in 1...m where !used[j] {
+                    let cur = cost[i0][j] - u[i0] - v[j]
+                    if cur < minv[j] {
+                        minv[j] = cur
+                        way[j] = j0
+                    }
+                    if minv[j] < delta || j1 == 0 {
+                        delta = minv[j]
+                        j1 = j
+                    }
+                }
+                guard j1 != 0 else { break }
+                for j in 0...m {
+                    if used[j] {
+                        u[p[j]] += delta
+                        v[j] -= delta
+                    } else {
+                        minv[j] -= delta
+                    }
+                }
+                j0 = j1
+            } while p[j0] != 0
+            repeat {
+                let j1 = way[j0]
+                p[j0] = p[j1]
+                j0 = j1
+            } while j0 != 0
         }
-        var frames = Array(repeating: CGRect.zero, count: current.count)
-        var availableWindows = Set(current.indices)
-        var availableSlots = Set(slots.indices)
-        for pair in pairs where availableWindows.contains(pair.window) && availableSlots.contains(pair.slot) {
-            frames[pair.window] = slots[pair.slot]
-            availableWindows.remove(pair.window)
-            availableSlots.remove(pair.slot)
-            if availableWindows.isEmpty { break }
-        }
-        return frames
+        var assignment = [Int](repeating: 0, count: n)
+        for j in 1...m where p[j] > 0 { assignment[p[j] - 1] = j - 1 }
+        let frames = assignment.map { slots[$0] }
+        let total = zip(current, frames).reduce(CGFloat.zero) { $0 + distance(from: $1.0, to: $1.1) }
+        return (frames, total)
     }
 
     private static func closestAssignment(to current: [CGRect], slots: [CGRect]) -> (frames: [CGRect], cost: CGFloat) {

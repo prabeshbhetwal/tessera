@@ -49,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { await coordinator.run(command, source: .menu) }
             },
             currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
-            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() }
+            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
+            canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
         )
         guard let fileURL = Self.settingsURL() else {
             // Without it every command would answer "still starting up" for good: say so and quit instead.
@@ -76,14 +77,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyAppSettings(model.settings)
             let coordinator = Coordinator(model: model, store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
+            coordinator.onPermissionLost = { [weak self] in self?.permissionChanged(false) }
             self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.executor = coordinator.executor
+            CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
                 model.saveError = loaded.notice?.message ?? refusal.localizedDescription
                 model.retrySave = nil
             }
-            if let notice = loaded.notice { showSettingsNotice(notice) }
             permissionObserver = Permissions.observeAccessibility { [weak self] granted in
                 self?.permissionChanged(granted)
             }
@@ -102,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             readyForURLs = true
             drainURLs()
+            // Show any non-fatal settings-repair notice after startup completes so a modal never blocks
+            // login-time event-tap registration, permission observation, or queued URL automation.
+            if let notice = loaded.notice {
+                Task { @MainActor [weak self] in self?.showSettingsNotice(notice) }
+            }
         }
     }
 
@@ -170,7 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             let message = if case let CommandParseError.invalid(m) = error { m } else { error.localizedDescription }
             log.notice("Rejected automation URL: \(message, privacy: .private)")
-            coordinator.showHUD(message)
+            // Never reflect arbitrary webpage-supplied URL text into the screen-wide HUD.
+            coordinator.showHUD("Couldn’t run that Tessera link.", always: true)
             return
         }
         // URLs have a narrower command list than trusted local automation.

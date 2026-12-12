@@ -73,6 +73,9 @@ actor WindowService {
     var batchOrders: [Int: Int] = [:]
     var cancelledBatches: Set<Int> = []
     var pendingGroupCommits: [Int: (keys: Set<UndoKey>, commit: WindowGroupCommit)] = [:]
+    /// Reference-counted `AXEnhancedUserInterface` suppressions per PID so concurrent glides on the same app
+    /// (e.g., two Chrome/Electron windows) never re-enable Enhanced UI while a sibling window is still moving.
+    var enhancedUISuppressions: [pid_t: (count: Int, wasEnabled: Bool)] = [:]
 
     func frontmostWindow() -> WindowRef? {
         // Never our own windows: AX calls on our own pid run in-process on this (non-main) thread and
@@ -269,6 +272,17 @@ actor WindowService {
         }
     }
 
+    /// Checks off the main actor whether `pid` has a minimised window (bounded by the usual AX timeout).
+    func hasMinimisedWindow(pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, Self.timeout)
+        let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        return windows.contains { window in
+            AXUIElementSetMessagingTimeout(window, Self.timeout)
+            return AX.bool(window, kAXMinimizedAttribute) == true
+        }
+    }
+
     // MARK: - Private
 
     static func key(for window: WindowRef) -> UndoKey {
@@ -276,12 +290,13 @@ actor WindowService {
     }
 
     static func frontmostPID() -> pid_t? {
-        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid > 0 { return pid }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, timeout)
-        guard let app = AX.element(system, kAXFocusedApplicationAttribute) else { return nil }
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(app, &pid) == .success, pid > 0 else { return nil }
-        return pid
+        if let app = AX.element(system, kAXFocusedApplicationAttribute) {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(app, &pid) == .success, pid > 0 { return pid }
+        }
+        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid > 0 { return pid }
+        return nil
     }
 }

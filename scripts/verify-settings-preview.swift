@@ -7,6 +7,11 @@ enum AppDelegate {
     static let urlAutomationEnabledKey = "urlAutomationEnabled"
 }
 
+@MainActor
+enum SocketServer {
+    static var lastFailureMessage: String?
+}
+
 struct FixtureFailure: LocalizedError {
     let detail: String
     var errorDescription: String? { detail }
@@ -188,11 +193,11 @@ struct VerifySettingsPreview {
         let closed = try compact.capture("settings-compact-preview-closed-dark", in: output)
         try verifyPixelChange(from: open, to: closed, horizontalRegion: 0.25..<0.92,
                               description: "Option–Command–P collapses the compact preview")
-        try require(compact.shortcut("7", code: 26, modifiers: .command), "Command–7 was unhandled")
+        try require(compact.shortcut("6", code: 22, modifiers: .command), "Command–6 was unhandled")
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        try require(compact.navigation.pane == .splits, "Command–7 did not open Splits in the compact layout")
+        try require(compact.navigation.pane == .splits, "Command–6 did not open Splits in the compact layout")
         compact.window.close()
-        print("PASS Command–7 opens Splits in compact Settings")
+        print("PASS Command–6 opens Splits in compact Settings")
         try verifyPreviewRouting()
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)

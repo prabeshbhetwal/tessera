@@ -9,6 +9,10 @@ struct CoachCardView: View {
     let index: Int
     let count: Int
     let keyable: Bool
+    let canBrowseEarlier: Bool
+    let canBrowseLater: Bool
+    let showsJournalControls: Bool
+    let showsDontShow: Bool
     let onAction: (CoachAction) -> Void
     let onBrowse: (Int) -> Void
     let onDontShow: () -> Void
@@ -54,18 +58,22 @@ struct CoachCardView: View {
 
     private var footer: some View {
         HStack(spacing: 4) {
-            if keyable {
+            if keyable && showsJournalControls {
                 Button { onBrowse(-1) } label: { Label("Earlier", systemImage: "chevron.left") }
                     .keyboardShortcut(.leftArrow, modifiers: [])
+                    .disabled(!canBrowseEarlier)
                     .help("Earlier tip")
                 Button { onBrowse(1) } label: { Label("Later", systemImage: "chevron.right") }
                     .keyboardShortcut(.rightArrow, modifiers: [])
+                    .disabled(!canBrowseLater)
                     .help("Later tip")
                 Spacer(minLength: 8)
             }
-            Button("Don’t show tips", action: onDontShow)
-                .controlSize(.small)
-                .foregroundStyle(.secondary)
+            if showsDontShow {
+                Button("Don’t show tips", action: onDontShow)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -93,6 +101,8 @@ final class CoachCardPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onHover: (() -> Void)?
 
+    let material = NSVisualEffectView()
+
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         title = "Tessera tip"
@@ -106,7 +116,6 @@ final class CoachCardPanel: NSPanel {
         isReleasedWhenClosed = false
         hidesOnDeactivate = false  // Tessera is an accessory app and is never active.
         animationBehavior = .none
-        let material = NSVisualEffectView()
         material.material = .popover
         material.blendingMode = .behindWindow
         material.state = .active
@@ -117,6 +126,21 @@ final class CoachCardPanel: NSPanel {
             rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self, userInfo: nil))
         contentView = material
+    }
+
+    func applyStyle(appearance: AppearanceMode) {
+        let resolved: NSAppearance? = switch appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        self.appearance = resolved
+        material.appearance = resolved
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        material.layer?.backgroundColor = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+        material.layer?.borderWidth = increaseContrast ? 1 : 0.5
+        material.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.65 : 0.25).cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("CoachCardPanel is built in code") }

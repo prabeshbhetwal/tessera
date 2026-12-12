@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var dragStart: CGFloat?
     @State private var previewExpanded = true
     @State private var showsExpandedDemo = false
+    @FocusState private var sidebarFocused: Bool
     private var inspectorID: String { navigation.inspectedEntry?.id ?? navigation.pane.key }
 
     /// Fit the longest name at the user's system sidebar text size, including icons and row insets.
@@ -162,7 +163,8 @@ struct SettingsView: View {
 
     private func searchField(width: CGFloat) -> some View {
         SearchField(text: query, focusRequests: navigation.searchFocusRequests,
-                    onKey: navigation.pressSearchKey, onFocus: navigation.reopenResults)
+                    onKey: navigation.pressSearchKey, onFocus: navigation.reopenResults,
+                    onDismiss: { navigation.resultsOpen = false })
             .frame(width: width)
             .overlay(alignment: .trailing) {
                 if navigation.query.isEmpty, width >= 160 {
@@ -187,10 +189,10 @@ struct SettingsView: View {
     private func sidebar(compact: Bool, width: CGFloat, resizable: Bool) -> some View {
         let shape = SettingsSidebarMetrics.surface
         return VStack(spacing: 0) {
-            SettingsSidebar(navigation: navigation, compact: compact)
+            SettingsSidebar(navigation: navigation, compact: compact, focused: $sidebarFocused)
                 .frame(maxHeight: .infinity, alignment: .top)
             Divider().padding(.horizontal, compact ? 10 : 12)
-            SidebarBrand(navigation: navigation, compact: compact)
+            SidebarBrand(navigation: navigation, compact: compact, sidebarFocused: sidebarFocused)
         }
         .frame(width: width, alignment: .leading)
         .background(.regularMaterial, in: shape)

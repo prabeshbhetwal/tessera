@@ -75,6 +75,14 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
     public let minColumns: Int
     public let maxColumns: Int
 
+    public var isPortrait: Bool { frame.height > frame.width }
+
+    /// Orientation- and singular-aware count label ("1 column", "4 columns", "3 rows").
+    public var columnCountDescription: String {
+        let unit = isPortrait ? (columns == 1 ? "row" : "rows") : (columns == 1 ? "column" : "columns")
+        return "\(columns) \(unit)"
+    }
+
     public init(index: Int, id: String, name: String?, frame: CGRect, columns: Int, minColumns: Int, maxColumns: Int) {
         self.index = index
         self.id = id
@@ -248,6 +256,7 @@ public enum NavKey: Equatable, Sendable {
     case left, right
     case extendLeft, extendRight
     case bandUp, bandDown
+    case extendUp, extendDown
     case column(Int)
     case columnsPlus, columnsMinus
     case nextDisplay, previousDisplay

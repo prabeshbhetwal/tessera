@@ -82,16 +82,13 @@ final class ApplyScriptCommand: TesseraScriptCommand {
     }
 }
 
-/// `perform action "leftHalf"`
+/// `perform action "leftHalf" display "cursor"`
 @objc(TesseraPerformActionCommand)
 final class PerformActionScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        let name = try requiredText(directParameter, "action name")
-        guard let action = WindowAction(rawValue: name) else {
-            let known = WindowAction.allCases.map(\.rawValue).joined(separator: ", ")
-            throw InvalidInput(message: "Unknown action \"\(name)\". Known actions: \(known).")
-        }
-        return .apply(.action(action), display: .current)
+        var args = ["action", try requiredText(directParameter, "action name")]
+        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
+        return try parse(args)
     }
 }
 
@@ -123,6 +120,26 @@ final class RememberSplitScriptCommand: TesseraScriptCommand {
     }
 }
 
+/// `forget split display "2"`
+@objc(TesseraForgetSplitCommand)
+final class ForgetSplitScriptCommand: TesseraScriptCommand {
+    override func makeCommand() throws(InvalidInput) -> Command {
+        var args = ["forget"]
+        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
+        return try parse(args)
+    }
+}
+
+/// `tile all windows display "2"`
+@objc(TesseraTileWindowsCommand)
+final class TileWindowsScriptCommand: TesseraScriptCommand {
+    override func makeCommand() throws(InvalidInput) -> Command {
+        var args = ["tile"]
+        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
+        return try parse(args)
+    }
+}
+
 /// `tile evenly display "2"`
 @objc(TesseraTileEvenlyCommand)
 final class TileEvenlyScriptCommand: TesseraScriptCommand {
@@ -133,14 +150,22 @@ final class TileEvenlyScriptCommand: TesseraScriptCommand {
     }
 }
 
-/// `change columns by -1`
+/// `explain`
+@objc(TesseraExplainCommand)
+final class ExplainScriptCommand: TesseraScriptCommand {
+    override func makeCommand() throws(InvalidInput) -> Command { .explain }
+}
+
+/// `change columns by -1 display "2"`
 @objc(TesseraChangeColumnsCommand)
 final class ChangeColumnsScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
         guard let delta = (evaluatedArguments?["delta"] as? NSNumber)?.intValue else {
             throw InvalidInput(message: "Missing \"by\" amount, e.g. change columns by -1.")
         }
-        return .columns(.delta(delta), display: .current)
+        var args = ["columns", "--delta", String(delta)]
+        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
+        return try parse(args)
     }
 }
 

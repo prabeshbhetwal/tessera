@@ -131,10 +131,13 @@ public struct TriggerMachine: Sendable {
         case .scroll(let deltaY):
             guard isOpen else { return .ignored }
             // Swallow every scroll while open (incl. zero/momentum) so the window below never scrolls.
+            if deltaY != 0, (scrollAccumulator > 0 && deltaY < 0) || (scrollAccumulator < 0 && deltaY > 0) {
+                scrollAccumulator = 0
+            }
             scrollAccumulator += deltaY
             guard abs(scrollAccumulator) >= Self.scrollStepPoints else { return TriggerResult(outputs: [], suppress: true) }
             let step = scrollAccumulator > 0 ? 1 : -1
-            scrollAccumulator = 0
+            scrollAccumulator = scrollAccumulator.truncatingRemainder(dividingBy: Self.scrollStepPoints)
             return TriggerResult(outputs: [.step(step)], suppress: true)
         }
     }
@@ -189,8 +192,8 @@ public struct TriggerMachine: Sendable {
         switch keyCode {
         case 123: shift ? .extendLeft : .left
         case 124: shift ? .extendRight : .right
-        case 126: .bandUp
-        case 125: .bandDown
+        case 126: shift ? .extendUp : .bandUp
+        case 125: shift ? .extendDown : .bandDown
         case 24: .columnsPlus
         case 27: .columnsMinus
         case 48: shift ? .previousDisplay : .nextDisplay

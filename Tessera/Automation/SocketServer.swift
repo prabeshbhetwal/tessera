@@ -16,11 +16,14 @@ final class SocketServer {
     private let url: URL?
     private var source: (any DispatchSourceRead)?
     private var boundFile: stat?
+    private(set) var isListening = false
+    static private(set) var lastFailureMessage: String?
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "socket")
     private nonisolated static let acceptQueue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.socket")
     private nonisolated static let connectionQueue = DispatchQueue(
         label: "com.prabeshbhetwal.Tessera.socket.connection", qos: .userInitiated, attributes: .concurrent)
     private nonisolated static let maxConnections = 8
+    private nonisolated static let executionTimeoutSeconds = 45
     private let inFlight = OSAllocatedUnfairLock(initialState: 0)
 
     init(url: URL? = SocketServer.defaultURL) {
@@ -31,13 +34,18 @@ final class SocketServer {
         guard source == nil else { return }
         guard let url else {
             Self.log.fault("no Application Support directory; CLI socket disabled")
+            Self.lastFailureMessage = "Tessera couldn’t open its Application Support folder, so the command-line tool is unavailable."
             return
         }
         do {
             let (fd, file) = try Self.listen(at: url)
             boundFile = file
             source = Self.makeAcceptSource(fd, inFlight: inFlight)
+            isListening = true
+            Self.lastFailureMessage = nil
         } catch {
+            isListening = false
+            Self.lastFailureMessage = "The command-line tool couldn’t connect to Tessera’s settings folder. Check folder permissions and reopen Tessera."
             Self.log.error("CLI socket failed: \(error.localizedDescription, privacy: .private)")
         }
     }
@@ -47,6 +55,7 @@ final class SocketServer {
         guard let source else { return }
         source.cancel()
         self.source = nil
+        isListening = false
         if let url, let boundFile {
             try? Self.withSocketDirectory(url) { _ = Self.unlinkOwnedSocket(at: url.path, matching: boundFile) }
         }
@@ -71,8 +80,16 @@ final class SocketServer {
         defer { close(fd) }
         var file = stat()
         guard fstat(fd, &file) == 0 else { throw posixError("inspect socket directory") }
-        guard file.st_uid == geteuid(), file.st_mode & 0o022 == 0 else {
-            throw posixError("socket directory owner or permissions", EACCES)
+        guard file.st_uid == geteuid() else {
+            throw posixError("socket directory owner", EACCES)
+        }
+        // A pre-existing directory restored from backup or created under umask 002 may have group/other write bits.
+        // Tighten the already-opened O_NOFOLLOW descriptor instead of silently disabling the CLI forever.
+        if file.st_mode & 0o022 != 0 {
+            let tightened = (file.st_mode & 0o7777) & ~mode_t(0o022)
+            guard fchmod(fd, tightened) == 0, fstat(fd, &file) == 0, file.st_mode & 0o022 == 0 else {
+                throw posixError("socket directory permissions", EACCES)
+            }
         }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw posixError("lock socket directory") }
         return try action()
@@ -158,8 +175,10 @@ final class SocketServer {
                 return true
             }
             guard admitted else {
-                writeResult(.failure("Tessera is busy. Try again."), to: client, until: .now + .milliseconds(1))
-                close(client)
+                connectionQueue.async {
+                    writeResult(.failure("Tessera is busy. Try again."), to: client, until: .now + .milliseconds(100))
+                    close(client)
+                }
                 continue
             }
             let deadline = ContinuousClock.now + .seconds(5)
@@ -181,20 +200,32 @@ final class SocketServer {
         }
         let startDeadline = ContinuousClock.now + .seconds(5)
         let notStarted = OSAllocatedUnfairLock(initialState: true)
+        let replyPending = OSAllocatedUnfairLock(initialState: true)
         let expired = CommandResult.failure("Tessera was busy and didn't start the command. Try again.")
+        let timedOut = CommandResult.failure("Tessera took too long to finish the command. Try again.")
+        let finish: @Sendable (CommandResult) -> Void = { result in
+            guard claim(replyPending) else { return }
+            connectionQueue.async { reply(result, to: fd, inFlight: inFlight) }
+        }
         let expiry = Task.detached {
             do { try await Task.sleep(until: startDeadline, clock: .continuous) }
             catch { return }
             guard claim(notStarted) else { return }
-            connectionQueue.async { reply(expired, to: fd, inFlight: inFlight) }
+            finish(expired)
         }
         Task { @MainActor in
             guard claim(notStarted) else { return }
             expiry.cancel()
-            let result = ContinuousClock.now < startDeadline
-                ? await CommandBridge.execute(command)
-                : expired
-            connectionQueue.async { reply(result, to: fd, inFlight: inFlight) }
+            guard ContinuousClock.now < startDeadline else { finish(expired); return }
+            let executionDeadline = ContinuousClock.now + .seconds(executionTimeoutSeconds)
+            let executionWatchdog = Task.detached {
+                do { try await Task.sleep(until: executionDeadline, clock: .continuous) }
+                catch { return }
+                finish(timedOut)
+            }
+            let result = await CommandBridge.execute(command)
+            executionWatchdog.cancel()
+            finish(result)
         }
     }
 
@@ -223,7 +254,7 @@ final class SocketServer {
     private nonisolated static func writeResult(_ result: CommandResult, to fd: Int32, until deadline: ContinuousClock.Instant) {
         guard var data = try? JSONEncoder().encode(result) else { return }
         if data.count > SocketLine.responseLimit {
-            guard let failure = try? JSONEncoder().encode(CommandResult.failure("Tessera’s response was too large.")) else { return }
+            guard let failure = try? JSONEncoder().encode(CommandResult.failure("Tessera's response was too large.")) else { return }
             data = failure
         }
         data.append(UInt8(ascii: "\n"))

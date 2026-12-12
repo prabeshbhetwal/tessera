@@ -153,6 +153,18 @@ private func opened() -> TriggerMachine {
         #expect(steps == [.step(1), .step(1)])
     }
 
+    @Test func testScrollReversalResetsAndRemainderCarries() {
+        var m = opened()
+        #expect(m.handle(.scroll(deltaY: 40)).outputs.isEmpty)
+        // Reversing direction clears the previous positive buildup instead of fighting it.
+        #expect(m.handle(.scroll(deltaY: -40)).outputs.isEmpty)
+        #expect(m.handle(.scroll(deltaY: -20)).outputs == [.step(-1)])
+        // Remainder carries across threshold crossings.
+        #expect(m.handle(.scroll(deltaY: 45)).outputs.isEmpty)
+        #expect(m.handle(.scroll(deltaY: 45)).outputs == [.step(1)])  // 90 → remainder 30
+        #expect(m.handle(.scroll(deltaY: 30)).outputs == [.step(1)])  // 30 + 30 → 60
+    }
+
     @Test func testMouseUpAfterAnchorSwallowed() {
         var m = opened()
         _ = m.handle(.leftMouseDown(here))

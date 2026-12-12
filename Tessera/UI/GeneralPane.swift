@@ -9,8 +9,9 @@ struct GeneralPane: View {
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.settingsHighlight) private var highlight
     @State private var needsAccessibility = false
-    /// Read once per appearance; `SMAppService.status` is IPC and must never run in `body`.
+    /// Read once per appearance; `SMAppService.status` and `SystemLanguageModel.isAvailable` are IPC and must never run in `body`.
     @State private var loginNeedsApproval = false
+    @State private var assistantAvailable = false
     @State private var menuItemsExpanded = false
 
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
@@ -57,7 +58,7 @@ struct GeneralPane: View {
                     .settingAnchor("Keep Settings on top")
                 if Self.supportsAppleIntelligenceOS {
                     Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
-                        .disabled(!SettingsAssistant.isAvailable)
+                        .disabled(!assistantAvailable)
                         .settingAnchor("Apple Intelligence search")
                 }
             } header: {
@@ -66,7 +67,7 @@ struct GeneralPane: View {
                                ? "Keep Settings above ordinary windows while you work. Apple Intelligence lets you search Settings in a sentence using the on-device model."
                                : "Keep Settings above ordinary windows while you work.")
             } footer: {
-                if Self.supportsAppleIntelligenceOS, !SettingsAssistant.isAvailable {
+                if Self.supportsAppleIntelligenceOS, !assistantAvailable {
                     Footer("Needs Apple Intelligence, which is off or not ready on this Mac.")
                 }
             }
@@ -135,10 +136,14 @@ struct GeneralPane: View {
             if let id, Self.menuItemAnchors.contains(where: { id == "general/\($0)" }) { menuItemsExpanded = true }
         }
         .onChange(of: appearsActive) { _, active in
-            if active { needsAccessibility = !Permissions.isAccessibilityTrusted }
+            if active {
+                needsAccessibility = !Permissions.isAccessibilityTrusted
+                assistantAvailable = SettingsAssistant.isAvailable
+            }
         }
         .onAppear {
             needsAccessibility = !Permissions.isAccessibilityTrusted
+            assistantAvailable = SettingsAssistant.isAvailable
             // The system owns the truth: the user may have removed Tessera from Login Items.
             let status = SMAppService.mainApp.status
             loginNeedsApproval = status == .requiresApproval

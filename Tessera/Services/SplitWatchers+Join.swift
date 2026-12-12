@@ -64,10 +64,34 @@ extension SplitWatchers {
         // from the Dock is not a new one.
         // Only a real activation (a Dock click), not a focus change after an app closed its last window, and never Finder,
         // which comes to the front with no window whenever the desktop is clicked.
-        let reopened = activated && !launched && !windowCreated && restoring == nil
+        let reopenedCandidate = activated && !launched && !windowCreated && restoring == nil
             && NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != "com.apple.finder"
             && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && Self.onScreenWindows(of: pid).isEmpty
-            && NSRunningApplication(processIdentifier: pid)?.isHidden == false && !wasUnhidden(pid) && !Self.hasMinimisedWindow(pid)
+            && NSRunningApplication(processIdentifier: pid)?.isHidden == false && !wasUnhidden(pid)
+        if reopenedCandidate {
+            pendingJoins[pid]?.cancel()
+            pendingJoins[pid] = Task { [weak self] in
+                guard let self else { return }
+                let hasMinimised = await self.windows.hasMinimisedWindow(pid: pid)
+                guard !Task.isCancelled else { return }
+                self.pendingJoins[pid] = nil
+                self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: !hasMinimised,
+                               windowCreated: windowCreated, createdWindowID: createdWindowID,
+                               restoring: restoring, contexts: contexts, restored: restored)
+            }
+            return
+        }
+        startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: false,
+                  windowCreated: windowCreated, createdWindowID: createdWindowID,
+                  restoring: restoring, contexts: contexts, restored: restored)
+    }
+
+    private func startJoin(pid: pid_t, bundleID: String?, launched: Bool, reopened: Bool, windowCreated: Bool,
+                           createdWindowID: CGWindowID?, restoring: (others: [WindowRef], displayKey: String)?,
+                           contexts: [String: [WindowRef]], restored: Bool) {
+        let settings = model.settings
+        guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil else { return }
+        if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
         // A window announced during a launch look restarts it as a launch look: the app's first window stays new.
         let asLaunch = launched || reopened || (windowCreated && restoring == nil && launchLooks.contains(pid))
         let now = windows.mutationContext.capture()
@@ -238,17 +262,6 @@ extension SplitWatchers {
             if result.0 == .stopped { return (tiledAny, true, result.1) }
             guard case .held(let newcomers) = result.0 else { return (tiledAny, false, result.1) }
             waiting = (now: newcomers, allowed: waiting.allowed + newcomers)
-        }
-    }
-
-    /// Whether `pid` has a minimised window (one Accessibility read, bounded by the usual timeout).
-    private static func hasMinimisedWindow(_ pid: pid_t) -> Bool {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.3)
-        let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
-        return windows.contains { window in
-            AXUIElementSetMessagingTimeout(window, 0.3)
-            return AX.bool(window, kAXMinimizedAttribute) == true
         }
     }
 

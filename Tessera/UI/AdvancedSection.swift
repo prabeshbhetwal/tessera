@@ -27,7 +27,9 @@ struct AutomationPane: View {
     @State private var confirmingImport = false
     @State private var ioMessage: Outcome?
     @State private var cliInstalled = CLIInstaller.isInstalled
+    @State private var cliPathConfigured = CLIInstaller.isLinkFolderConfiguredInShell
     @State private var cliMessage: CLIOutcome?
+    @State private var socketFailure = SocketServer.lastFailureMessage
     @AppStorage(AppDelegate.urlAutomationEnabledKey) private var urlAutomationEnabled = false
 
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
@@ -41,29 +43,31 @@ struct AutomationPane: View {
                 InfoHeader("URL automation", info: "Allows links from websites and apps to move windows or change layouts on this Mac.")
             }
             Section {
-                HStack {
+                if let socketFailure {
+                    Callout(.warning, socketFailure)
+                }
+                HStack(spacing: 10) {
                     Button(cliInstalled ? "Reinstall Command-Line Tool" : "Install Command-Line Tool", action: installCLI)
                         .settingAnchor("Install Command-Line Tool")
+                    if cliInstalled {
+                        Button("Uninstall", role: .destructive, action: uninstallCLI)
+                    }
                     Spacer()
                 }
                 switch cliMessage {
                 case .installed(let folder):
-                    let exportLine = "export PATH=\"\(folder):$PATH\""
-                    Callout(.success, "Installed. If your shell can’t find tessera, add \(folder) to your PATH:")
-                    // The copy action sits on the line it copies.
-                    HStack(spacing: 6) {
-                        Text(exportLine)
-                            .font(.callout.monospaced())
-                            .textSelection(.enabled)
-                        CopyButton(text: exportLine, label: "Copy command")
-                        Spacer(minLength: 0)
-                    }
+                    pathCallout(folder: folder, headline: "Installed. If your shell can’t find tessera, add \(folder) to your PATH:")
+                case .uninstalled:
+                    Callout(.success, "Removed the tessera command-line link.")
                 case .failed(let reason):
                     Callout(.warning, reason) {
                         Button("Try Again", action: installCLI).controlSize(.small)
                     }
                 case nil:
-                    EmptyView()
+                    if cliInstalled && !cliPathConfigured {
+                        let folder = CLIInstaller.linkURL.deletingLastPathComponent().path(percentEncoded: false)
+                        pathCallout(folder: folder, headline: "Installed. Add \(folder) to your PATH so your shell can find tessera:")
+                    }
                 }
             } header: {
                 Text("Command-line tool")
@@ -168,8 +172,23 @@ struct AutomationPane: View {
         }
     }
 
+    @ViewBuilder private func pathCallout(folder: String, headline: String) -> some View {
+        let exportLine = "export PATH=\"\(folder):$PATH\""
+        Callout(.success, headline)
+        // The copy action sits on the line it copies.
+        HStack(spacing: 6) {
+            Text(exportLine)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+            CopyButton(text: exportLine, label: "Copy command")
+            Spacer(minLength: 0)
+        }
+    }
+
     private func refreshCLIStatus() {
         cliInstalled = CLIInstaller.isInstalled
+        cliPathConfigured = CLIInstaller.isLinkFolderConfiguredInShell
+        socketFailure = SocketServer.lastFailureMessage
     }
 
     private func installCLI() {
@@ -180,6 +199,17 @@ struct AutomationPane: View {
         case .failure(let error):
             Self.log.error("Command-line tool install failed: \(error.localizedDescription, privacy: .private)")
             cliMessage = .failed(cliFailure(error))
+        }
+    }
+
+    private func uninstallCLI() {
+        defer { refreshCLIStatus() }
+        switch CLIInstaller.uninstall() {
+        case .success:
+            cliMessage = .uninstalled
+        case .failure(let error):
+            Self.log.error("Command-line tool uninstall failed: \(error.localizedDescription, privacy: .private)")
+            cliMessage = .failed("Couldn’t remove the command-line tool link. Check folder permissions and try again.")
         }
     }
 
@@ -204,5 +234,6 @@ enum Outcome: Equatable {
 
 enum CLIOutcome: Equatable {
     case installed(folder: String)
+    case uninstalled
     case failed(String)
 }

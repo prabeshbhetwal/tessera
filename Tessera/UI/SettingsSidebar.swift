@@ -16,11 +16,12 @@ enum SettingsSidebarMetrics {
 struct SettingsSidebar: View {
     @Bindable var navigation: SettingsNavigation
     var compact = false
-    @FocusState private var focused: Bool
+    @FocusState.Binding var focused: Bool
     @State private var hovered: SettingsPane?
     @Namespace private var selectionPlate
     @Environment(\.sidebarRowSize) private var rowSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private static let panes = SettingsGroup.allCases.flatMap(\.panes) + [.about]
 
@@ -111,7 +112,8 @@ struct SettingsSidebar: View {
         }
         .overlay {
             if selected && focused {
-                shape.strokeBorder(Color.accentColor.opacity(0.65))
+                shape.strokeBorder(Color.accentColor.opacity(contrast == .increased ? 1 : 0.65),
+                                   lineWidth: contrast == .increased ? 2 : 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -136,7 +138,9 @@ struct SettingsSidebar: View {
 struct SidebarBrand: View {
     @Bindable var navigation: SettingsNavigation
     let compact: Bool
+    var sidebarFocused = false
     @State private var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
 
@@ -168,6 +172,14 @@ struct SidebarBrand: View {
                 shape.fill(Color.accentColor.opacity(0.15))
             } else if hovered {
                 shape.fill(.quinary)
+            }
+        }
+        .overlay {
+            if selected && sidebarFocused {
+                shape.strokeBorder(Color.accentColor.opacity(contrast == .increased ? 1 : 0.65),
+                                   lineWidth: contrast == .increased ? 2 : 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, rowInset)

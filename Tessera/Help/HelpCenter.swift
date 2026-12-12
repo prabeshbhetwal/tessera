@@ -113,11 +113,23 @@ final class HelpCenter {
         open(event)
     }
 
-    /// `.light` when Settings › General › Tips › Dim the screen behind tips is off.
+    /// `.light` when Settings › Motion & Feedback › Tips › Dim the screen behind tips is off.
     /// The drag tour needs both learning and neighbour resizing; without either the drag could never finish it.
     func steps(for event: HelpEvent) -> [CoachStep] {
         let s = model.settings
-        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours)
+        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours,
+                                 tileShortcut: tileAllShortcutLabel)
+    }
+
+    /// The live configured shortcut for Tile All Windows when enabled and bound; nil when paused or unbound.
+    var tileAllShortcutLabel: String? {
+        let s = model.settings
+        guard s.hotkeysEnabled else { return nil }
+        return s.hotkeys.first {
+            guard $0.enabled, !$0.hotkey.isNone else { return false }
+            if case .tileWindows = $0.command { return true }
+            return false
+        }?.hotkey.displayString
     }
 
     func dimmed(_ presentation: CoachPresentation) -> CoachPresentation {
@@ -139,8 +151,14 @@ final class HelpCenter {
             presentation = .full
             theme.preview.dimStrength = 0
         }
+        let canBrowseEarlier = journal.event(before: tour.event.id) != nil
+        let canBrowseLater = journal.event(after: tour.event.id) != nil
+        let showsJournalControls = journal.events.count > 1
         coach.present(step: tour.step, index: tour.index, count: tour.steps.count, event: tour.event,
-                      display: display, presentation: presentation, keyable: tour.keyable, theme: theme)
+                      display: display, presentation: presentation, keyable: tour.keyable, theme: theme,
+                      appearance: model.settings.appearance,
+                      canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
+                      showsJournalControls: showsJournalControls, showsDontShow: model.settings.help.autoShow)
     }
 
     func close() {

@@ -41,7 +41,7 @@ struct PerformActionIntent: AppIntent {
     @Parameter(title: "Display") var display: DisplayEntity?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$action) the front window") { \.$display }
+        Summary("Snap the front window: \(\.$action)") { \.$display }
     }
 
     @MainActor
@@ -57,7 +57,7 @@ struct RunCycleIntent: AppIntent {
     static let description = IntentDescription("Runs the next step of a named cycle, such as left or right.")
     static let openAppWhenRun = false
 
-    @Parameter(title: "Cycle", default: "left") var name: String
+    @Parameter(title: "Cycle", optionsProvider: CycleNameOptionsProvider()) var name: String
 
     static var parameterSummary: some ParameterSummary { Summary("Run the \(\.$name) cycle") }
 
@@ -166,6 +166,52 @@ struct TileEvenlyIntent: AppIntent {
     }
 }
 
+struct RememberSplitIntent: AppIntent {
+    static let title: LocalizedStringResource = "Remember Split"
+    static let description = IntentDescription("Saves how the windows on a display are arranged so Tile All Windows reuses it.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Display") var display: DisplayEntity?
+
+    static var parameterSummary: some ParameterSummary { Summary("Remember split") { \.$display } }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let command = Command.rememberSplit(display: display.selector)
+        let result = try await IntentRunner.run(command)
+        return .result(dialog: "\(result.message ?? command.summary)")
+    }
+}
+
+struct ForgetSplitIntent: AppIntent {
+    static let title: LocalizedStringResource = "Forget Split"
+    static let description = IntentDescription("Forgets the learned split for the apps currently on a display.")
+    static let openAppWhenRun = false
+
+    @Parameter(title: "Display") var display: DisplayEntity?
+
+    static var parameterSummary: some ParameterSummary { Summary("Forget split") { \.$display } }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let command = Command.forgetSplit(display: display.selector)
+        let result = try await IntentRunner.run(command)
+        return .result(dialog: "\(result.message ?? command.summary)")
+    }
+}
+
+struct ExplainIntent: AppIntent {
+    static let title: LocalizedStringResource = "What Just Happened?"
+    static let description = IntentDescription("Explains the latest tiling event on screen.")
+    static let openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = try await IntentRunner.run(.explain)
+        return .result()
+    }
+}
+
 struct UndoIntent: AppIntent {
     static let title: LocalizedStringResource = "Undo Move"
     static let description = IntentDescription("Puts the last window Tessera moved back where it was.")
@@ -186,7 +232,7 @@ struct ListDisplaysIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[DisplayEntity]> & ProvidesDialog {
         let displays = try await IntentRunner.run(.listDisplays).displays?.map(DisplayEntity.init) ?? []
-        let text = displays.map { "\($0.index). \($0.name), \($0.columns) columns" }.joined(separator: "\n")
+        let text = displays.map { "\($0.index). \($0.name), \($0.columnDescription)" }.joined(separator: "\n")
         return .result(value: displays, dialog: "\(displays.isEmpty ? "No displays found." : text)")
     }
 }

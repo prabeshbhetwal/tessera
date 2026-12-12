@@ -26,12 +26,14 @@ jobs:
           python3 scripts/appcast_add_item.py --self-test
           python3 scripts/changelog.py --self-test
           python3 scripts/changelog.py --lint CHANGELOG.md
-      - name: Select newest Xcode
+      - name: Select newest stable Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          XCODE="$({ ls -d /Applications/Xcode_*.app | grep -vi beta || true; } | sort -V | tail -1)"
+          [[ -n "$XCODE" ]] || XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
           xcodebuild -version
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Core unit tests
         run: swift test --package-path Packages/TesseraCore --scratch-path "$RUNNER_TEMP/tessera-core" --jobs 2
       - name: CLI socket regression checks
@@ -62,7 +64,7 @@ jobs:
             python3 scripts/changelog.py --check "$version" CHANGELOG.md
           fi
           APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
-          bash scripts/verify-app-packaging.sh "$APP"
+          bash scripts/verify-app-packaging.sh --universal "$APP"
           bash scripts/verify-settings-preview.sh "$APP" "$RUNNER_TEMP/settings-previews"
           if [[ -n "$version" ]]; then
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"

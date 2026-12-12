@@ -18,4 +18,10 @@ import Testing
         #expect(atMin[1].enabled == false)
         #expect(atMin[2].title == "1 Column")
     }
+
+    @Test func portraitUsesRowLabels() {
+        let entries = ColumnsMenu.entries(range: 1...3, current: 2, portrait: true)
+        #expect(entries.map(\.title) == ["One More Row", "One Fewer Row", "1 Row", "2 Rows", "3 Rows"])
+        #expect(entries.filter(\.checked).map(\.change) == [.set(2)])
+    }
 }

@@ -259,6 +259,24 @@ import Testing
         #expect(LearnedSplit.coverage(of: seven.frames, in: ultrawide.visibleFrame, gap: 0) >= 0.999)
     }
 
+    @Test func fiveAndSixWindowGridsMinimiseTotalTravelDistance() throws {
+        let six = Self.display(CGRect(x: 0, y: 0, width: 2400, height: 1000),
+                               profile: .init(columns: 3, gap: 0, padding: 0), ringLimit: 2)
+        // Greedy matching would lock w0 (midX 410) into col 0 top, forcing w1 (midX 100) to cross into col 1;
+        // Hungarian assigns w1 → col 0 top and w0 → col 1 top for strictly lower total travel.
+        let w = [
+            CGRect(x: 210, y: 550, width: 400, height: 400),
+            CGRect(x: 0, y: 550, width: 200, height: 400),
+            CGRect(x: 100, y: 50, width: 400, height: 400),
+            CGRect(x: 900, y: 50, width: 400, height: 400),
+            CGRect(x: 1700, y: 550, width: 400, height: 400),
+            CGRect(x: 1700, y: 50, width: 400, height: 400),
+        ]
+        let plan = try #require(GroupTiling.plan(for: w, display: six))
+        #expect(plan.frames[1].minX == 0 && plan.frames[1].minY == 500)
+        #expect(plan.frames[0].minX == 800 && plan.frames[0].minY == 500)
+    }
+
     private static func display(_ frame: CGRect, profile: DisplayProfile = .init(columns: 2),
                                 ringLimit: Int = 2) -> DisplayContext {
         DisplayContext(

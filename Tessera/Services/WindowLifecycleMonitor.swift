@@ -31,8 +31,22 @@ final class WindowLifecycleMonitor {
     /// Apps whose registration failed (hung, or no AX support), with when: each attempt is a synchronous call into the
     /// app on the main thread, so a refusing app is retried only after `retryAfter`, not on every refresh.
     private var refusedAt: [pid_t: ContinuousClock.Instant] = [:]
+    private var pendingContinuation: Task<Void, Never>?
     private static let retryAfter: Duration = .seconds(30)
+    /// Caps synchronous AX registrations per main-thread turn so many running apps don't freeze the UI at launch.
+    private static let maxRegistrationsPerPass = 6
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "window-lifecycle")
+
+    /// Tears down every per-app AXObserver and cancels any deferred refresh pass.
+    func stop() {
+        pendingContinuation?.cancel()
+        pendingContinuation = nil
+        for entry in observers.values { removeObserver(entry) }
+        observers = [:]
+        lacksCreated = []
+        refusedAt = [:]
+        knownWindows = [:]
+    }
 
     /// Asks one app again now: a just-launched app often refuses until its run loop is up.
     func observe(_ pid: pid_t) {
@@ -61,13 +75,41 @@ final class WindowLifecycleMonitor {
 
         for pid in Array(observers.keys) where !live.contains(pid) {
             if let entry = observers.removeValue(forKey: pid) {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(entry.0), .commonModes)
+                removeObserver(entry)
             }
             knownWindows[pid] = nil
             lacksCreated.remove(pid)
         }
         refusedAt = refusedAt.filter { live.contains($0.key) && ContinuousClock.now - $0.value < Self.retryAfter }
-        for app in apps where refusedAt[app.processIdentifier] == nil { register(app.processIdentifier, current: current) }
+        pendingContinuation?.cancel()
+        pendingContinuation = nil
+        var attempted = 0
+        var hasMore = false
+        for app in apps where refusedAt[app.processIdentifier] == nil {
+            let pid = app.processIdentifier
+            guard observers[pid] == nil || lacksCreated.contains(pid) else { continue }
+            if attempted >= Self.maxRegistrationsPerPass {
+                hasMore = true
+                break
+            }
+            attempted += 1
+            register(pid, current: current)
+        }
+        if hasMore {
+            pendingContinuation = Task { @MainActor [weak self] in
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self?.refresh()
+            }
+        }
+    }
+
+    private func removeObserver(_ entry: (AXObserver, AXUIElement)) {
+        AXObserverRemoveNotification(entry.0, entry.1, kAXWindowCreatedNotification as CFString)
+        AXObserverRemoveNotification(entry.0, entry.1, kAXFocusedWindowChangedNotification as CFString)
+        let source = AXObserverGetRunLoopSource(entry.0)
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        CFRunLoopSourceInvalidate(source)
     }
 
     /// Creates the app's observer, or asks an observer that only got focus changes for window-created again.

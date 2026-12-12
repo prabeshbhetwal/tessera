@@ -8,11 +8,10 @@ extension SPI {
 
     /// Read-only optional Space identity. Tiling remains available when the OS does not expose this information.
     static func activeWorkspaceIDs(in topology: WindowTopology) -> [String: UInt64]? {
-        guard let handle = workspaceSymbols,
-              let main = dlsym(handle, "CGSMainConnectionID"),
-              let copy = dlsym(handle, "CGSCopyManagedDisplaySpaces") else { return nil }
-        let connection = unsafeBitCast(main, to: Connection.self)()
-        guard let value = unsafeBitCast(copy, to: CopySpaces.self)(connection)?.takeRetainedValue(),
+        guard let mainConnection = cgsMainConnectionID,
+              let copySpaces = cgsCopyManagedDisplaySpaces else { return nil }
+        let connection = mainConnection()
+        guard let value = copySpaces(connection)?.takeRetainedValue(),
               let rows = value as? [[String: Any]] else { return nil }
         var byUUID: [String: UInt64] = [:]
         for row in rows {
@@ -36,4 +35,10 @@ extension SPI {
     }
 
     nonisolated(unsafe) private static let workspaceSymbols = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+    private static let cgsMainConnectionID: Connection? = workspaceSymbols
+        .flatMap { dlsym($0, "CGSMainConnectionID") }
+        .map { unsafeBitCast($0, to: Connection.self) }
+    private static let cgsCopyManagedDisplaySpaces: CopySpaces? = workspaceSymbols
+        .flatMap { dlsym($0, "CGSCopyManagedDisplaySpaces") }
+        .map { unsafeBitCast($0, to: CopySpaces.self) }
 }

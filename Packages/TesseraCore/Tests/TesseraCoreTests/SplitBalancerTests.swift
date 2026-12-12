@@ -242,6 +242,24 @@ import Testing
         #expect(SplitBalancer.hasFullCoverage(fullWithLargeGap, usable: CGRect(x: 0, y: 0, width: 1000, height: 1000), gap: 40))
     }
 
+    @Test func interiorSnapNeverExceedsMaxColumnsAcrossBothStrips() {
+        // 5 windows across 3840px with maxColumns = 4, snapping window 2 to an interior strip (1280..1920)
+        // leaves 2 windows on the left and 2 on the right; without overflow stacking, 2+1+2 = 5 > maxColumns (4).
+        let row = [
+            CGRect(x: 0, y: 0, width: 640, height: 1047),
+            CGRect(x: 640, y: 0, width: 640, height: 1047),
+            CGRect(x: 1280, y: 0, width: 640, height: 1047),
+            CGRect(x: 1920, y: 0, width: 960, height: 1047),
+            CGRect(x: 2880, y: 0, width: 960, height: 1047),
+        ]
+        let interior = CGRect(x: 1280, y: 0, width: 640, height: 1047)
+        let disallowed = SplitBalancer.rebalanceAfterSnap(
+            targetIndex: 2, goal: interior, currentFrames: row, usable: Self.ultrawide,
+            gap: 0, portrait: false, minimumTileSize: Self.minTile, maxColumns: 4, maxRows: 2,
+            allowsOverflowStacking: false)
+        #expect(disallowed == nil)
+    }
+
     private func approx(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 1.5) -> Bool {
         abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance
             && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
