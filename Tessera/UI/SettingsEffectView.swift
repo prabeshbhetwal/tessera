@@ -22,8 +22,6 @@ struct SettingsEffectView: View {
             SettingsDisplaysEffect(settings: settings, anchor: anchor, selectedKey: navigation?.displayKey, displays: displays)
         case .splits:
             SettingsSplitsEffect(settings: settings, anchor: anchor, displays: displays)
-        case .feedback:
-            SettingsFeedbackEffect(settings: settings, anchor: anchor, playbackEnabled: playbackEnabled)
         case .general, .automation, .shortcuts, .excludedApps, .updates, .about, .ring, .overlay, .preview, .motion:
             EmptyView()
         }

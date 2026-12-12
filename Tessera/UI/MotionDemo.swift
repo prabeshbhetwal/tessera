@@ -18,7 +18,7 @@ struct MotionDemo: View {
     private var motion: Example {
         switch entry?.section {
         case "Snap speed": .snap
-        case "Preview morph": .morph
+        case "Preview transition": .morph
         default: .ring
         }
     }
@@ -97,7 +97,7 @@ struct MotionDemo: View {
 
     private var explanation: String {
         if entry?.anchor == "Restore Defaults" {
-            return "Restores Ring animation, snap speed and the selected theme’s preview transition settings."
+            return "Restores Ring animation, snap speed, preview transitions, messages, tips and spoken feedback. Your tip history is kept."
         }
         switch motion {
         case .ring:
@@ -113,9 +113,9 @@ struct MotionDemo: View {
         case .morph:
             if reduceMotion { return "With Reduce Motion on, the destination jumps between selections. The sample window stays in place." }
             if duration > 0 {
-                return "While you choose a layout, the destination follows with a \(formattedDuration) spring response. The sample window stays in place."
+                return "While you choose a layout, the destination glides smoothly in \(formattedDuration). The sample window stays in place."
             }
-            let status = settings.preview.morph ? "The spring response is zero." : "Preview morph is off."
+            let status = settings.preview.morph ? "The transition speed is set to off." : "Preview animation is off."
             return "\(status) The destination jumps between selections while the sample window stays in place."
         }
     }

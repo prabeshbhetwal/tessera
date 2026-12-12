@@ -6,8 +6,14 @@ import TesseraCore
 struct RingPane: View {
     @Bindable var model: SettingsModel
     @Environment(\.settingsInspector) private var navigation
+    @Environment(\.settingsHighlight) private var highlight
     @State private var focusedWedge = 0
     @State private var recordingChord = false
+    @State private var zonesExpanded = false
+
+    private static let zoneAnchors: Set<String> = [
+        "Radius", "Thickness", "Point threshold", "Top band", "Bottom band",
+    ]
 
     static let directions = ["Up", "Up-right", "Right", "Down-right", "Down", "Down-left", "Left", "Up-left"]
 
@@ -92,20 +98,25 @@ struct RingPane: View {
             }
 
             Section {
-                let pointMin = min(max(r.outerRadius, r.deadZone + 1).rounded(.up), SettingsGeometryLimits.maxPointThreshold)
-                let radii = SettingsGeometryLimits.ringRadius
-                let thicknesses = SettingsGeometryLimits.ringThickness
-                SliderRow(title: "Radius", value: ring.radius, range: radii.lowerBound...r.radiusCap)
-                    .disabled(!r.showRing)
-                SliderRow(title: "Thickness", value: ring.thickness,
-                          range: thicknesses.lowerBound...r.thicknessCap)
-                    .disabled(!r.showRing)
-                SliderRow(title: "Point threshold", value: ring.flickDistance, range: pointMin...SettingsGeometryLimits.maxPointThreshold)
-                    .disabled(!(r.directions && r.pointing))
-                SliderRow(title: "Top band", value: ring.topBand, range: bandRange(r.topBand, opposite: r.bottomBand), step: 0.05, format: SliderRow.percent)
-                    .disabled(!r.pointing)
-                SliderRow(title: "Bottom band", value: ring.bottomBand, range: bandRange(r.bottomBand, opposite: r.topBand), step: 0.05, format: SliderRow.percent)
-                    .disabled(!r.pointing)
+                DisclosureGroup("Size and gesture zones", isExpanded: $zonesExpanded) {
+                    let pointMin = min(max(r.outerRadius, r.deadZone + 1).rounded(.up), SettingsGeometryLimits.maxPointThreshold)
+                    let radii = SettingsGeometryLimits.ringRadius
+                    let thicknesses = SettingsGeometryLimits.ringThickness
+                    SliderRow(title: "Radius", value: ring.radius, range: radii.lowerBound...r.radiusCap)
+                        .disabled(!r.showRing)
+                    SliderRow(title: "Thickness", value: ring.thickness,
+                              range: thicknesses.lowerBound...r.thicknessCap)
+                        .disabled(!r.showRing)
+                    if !r.showRing {
+                        Caption("Turn on Show the ring in Appearance to adjust ring size.")
+                    }
+                    SliderRow(title: "Point threshold", value: ring.flickDistance, range: pointMin...SettingsGeometryLimits.maxPointThreshold)
+                        .disabled(!(r.directions && r.pointing))
+                    SliderRow(title: "Top band", value: ring.topBand, range: bandRange(r.topBand, opposite: r.bottomBand), step: 0.05, format: SliderRow.percent)
+                        .disabled(!r.pointing)
+                    SliderRow(title: "Bottom band", value: ring.bottomBand, range: bandRange(r.bottomBand, opposite: r.topBand), step: 0.05, format: SliderRow.percent)
+                        .disabled(!r.pointing)
+                }
             } header: {
                 InfoHeader("Size and zones", info: "Letting go within \(SliderRow.points(r.cancelRadius)) of the centre cancels. "
                     + "Raise Point threshold if quick flicks pick a column by mistake. "
@@ -113,7 +124,7 @@ struct RingPane: View {
             }
 
             // The ring's look switches belong to Appearance, which resets them.
-            ResetSection(keeps: "Keeps the ring's look (Appearance).") {
+            ResetSection(keeps: "Keeps the ring’s look (Appearance).") {
                 var next = model.settings
                 next.ring = .default
                 next.ring.takeLook(from: model.settings.ring)
@@ -125,6 +136,9 @@ struct RingPane: View {
         }
         .formStyle(.grouped)
         .onChange(of: focusedWedge, initial: true) { _, direction in navigation?.ringIndex = direction }
+        .onChange(of: highlight, initial: true) { _, id in
+            if let id, Self.zoneAnchors.contains(where: { id == "ring/\($0)" }) { zonesExpanded = true }
+        }
     }
 }
 

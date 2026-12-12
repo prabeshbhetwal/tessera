@@ -32,7 +32,8 @@ struct UpdatesPane: View {
                         .settingAnchor("Check Now")
                     // Sparkle reports false while a check or update session runs, and before the updater has
                     // started, so the wording stays neutral rather than claiming a check is under way.
-                    if !updates.canCheckForUpdates {
+                    // Hide the spinner when a replaced build is already explaining why checks are paused.
+                    if !updates.canCheckForUpdates, !updates.replacedSinceLaunch {
                         Group {
                             ProgressView().controlSize(.small)
                             Text("Waiting for the updater…").font(.caption).foregroundStyle(.secondary)
@@ -59,8 +60,7 @@ struct UpdatesPane: View {
                     .settingAnchor("Download and install automatically")
                 Group {
                     if Self.alwaysBeta {
-                        Toggle("Include beta versions", isOn: .constant(true))
-                            .disabled(true)
+                        LabeledContent("Update channel", value: "Beta")
                     } else {
                         Toggle("Include beta versions", isOn: $model.settings.updates.includeBetas)
                     }
@@ -69,7 +69,7 @@ struct UpdatesPane: View {
             } header: {
                 InfoHeader("Automatic updates", info: "Tessera checks that each update is genuine before installing it. Beta versions get new features first and may be less stable.")
             } footer: {
-                if Self.alwaysBeta { Footer("Beta builds always receive beta updates.") }
+                if Self.alwaysBeta { Footer("Pre-release builds always receive beta updates.") }
             }
 
             ResetSection { model.settings.updates = UpdateSettings() }

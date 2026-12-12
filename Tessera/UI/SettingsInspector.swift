@@ -18,7 +18,7 @@ struct SettingsInspector: View {
         VStack(alignment: .leading, spacing: 14) {
             if context == .docked {
                 HStack {
-                    Label("Live preview", systemImage: "sidebar.right")
+                    Label("Live Preview", systemImage: "sidebar.right")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 4)
@@ -28,9 +28,19 @@ struct SettingsInspector: View {
             }
             switch pane {
             case .motion:
-                MotionDemo(settings: model.settings, entry: entry, direction: navigation.ringIndex,
-                           compact: context == .drawer, playbackEnabled: playbackEnabled)
-                    .id(navigation.motionPreviewRequests)
+                if let anchor = entry?.anchor, SettingsPane.feedbackAnchors.contains(anchor) {
+                    if let entry {
+                        Text(entry.title)
+                            .font(.system(.title3, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    SettingsFeedbackEffect(settings: model.settings, anchor: anchor, playbackEnabled: playbackEnabled)
+                } else {
+                    MotionDemo(settings: model.settings, entry: entry, direction: navigation.ringIndex,
+                               compact: context == .drawer, playbackEnabled: playbackEnabled)
+                        .id(navigation.motionPreviewRequests)
+                }
             case .ring, .overlay, .preview:
                 VisualSettingsPreview(settings: model.settings, pane: pane, entry: entry,
                                       direction: navigation.ringIndex, compact: context == .drawer)
@@ -54,8 +64,8 @@ struct SettingsInspector: View {
         if SettingsDemo.exists(for: pane) {
             Button(action: showDemo) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .buttonStyle(.borderless)
-                .help("Open expanded layout demo")
-                .accessibilityLabel("Open expanded layout demo")
+                .help("Expand preview")
+                .accessibilityLabel("Expand preview")
         }
     }
 }

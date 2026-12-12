@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # One-command Sparkle release: build, zip, sign, add an appcast item, publish a GitHub Release, push the appcast.
 #
-#   scripts/release.sh <version> --notes <file> [--beta] [--github-run ID] [--dry-run]
+#   scripts/release.sh <version> [--notes <file>] [--beta] [--github-run ID] [--dry-run]
 #
 # <version> is SemVer (betas are X.Y.Z-beta.N and need --beta; --beta needs one) and must be newer than every version in
-# appcast.xml. <file> holds the release notes as Markdown; it feeds both the appcast item and the GitHub Release.
+# appcast.xml. By default, release notes are extracted and validated from CHANGELOG.md ('## [<version>]'); pass --notes
+# <file> to override with a standalone Markdown file (still validated by scripts/changelog.py). Notes feed both the
+# appcast item and the GitHub Release.
 # --dry-run builds, zips, signs and verifies, then prints the new appcast item. It skips the branch and sync checks and every
 # publish step (gh release, commit, push), and leaves appcast.xml and git untouched. The zip stays in dist/.
 #
@@ -15,7 +17,7 @@ set -euo pipefail
 
 REPO="prabeshbhetwal/tessera"
 
-usage() { echo "usage: scripts/release.sh <version> --notes <file> [--beta] [--github-run ID] [--dry-run]" >&2; exit 2; }
+usage() { echo "usage: scripts/release.sh <version> [--notes <file>] [--beta] [--github-run ID] [--dry-run]" >&2; exit 2; }
 die() { echo "release: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
 
@@ -30,17 +32,21 @@ while (( $# )); do
     *) [[ -z "$VERSION" ]] || usage; VERSION="$1"; shift ;;
   esac
 done
-[[ -n "$VERSION" && -n "$NOTES" ]] || usage
-[[ -s "$NOTES" ]] || die "notes file missing or empty: $NOTES"
-NOTES="$(realpath "$NOTES")"
+[[ -n "$VERSION" ]] || usage
+if [[ -n "$NOTES" ]]; then
+  [[ -s "$NOTES" ]] || die "notes file missing or empty: $NOTES"
+  NOTES="$(realpath "$NOTES")"
+fi
 
 cd "$(dirname "$0")/.."
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 SOURCE="$WORK/source"
 DERIVED="$WORK/build"
-cp "$NOTES" "$WORK/notes.md"
-NOTES="$WORK/notes.md"
+if [[ -n "$NOTES" ]]; then
+  cp "$NOTES" "$WORK/notes.md"
+  NOTES="$WORK/notes.md"
+fi
 
 step "Checking working tree and branch"
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean; commit or stash first"
@@ -70,6 +76,16 @@ if [[ "$VERSION" == *-* ]] && (( ! BETA )); then
 fi
 if [[ "$VERSION" != *-* ]] && (( BETA )); then
   die "--beta needs a pre-release version such as $VERSION-beta.1; stable $VERSION would reach only beta users"
+fi
+
+step "Validating release notes for $VERSION"
+if [[ -n "$NOTES" ]]; then
+  python3 "$SOURCE/scripts/changelog.py" --check-file "$NOTES" \
+    || die "release notes failed validation: $NOTES"
+else
+  python3 "$SOURCE/scripts/changelog.py" --extract "$VERSION" "$SOURCE/CHANGELOG.md" > "$WORK/notes.md" \
+    || die "add a valid '## [$VERSION]' entry to CHANGELOG.md (or pass --notes <file>)"
+  NOTES="$WORK/notes.md"
 fi
 
 if [[ -n "$RUN_ID" ]]; then

@@ -7,14 +7,27 @@ struct GeneralPane: View {
     @Bindable var model: SettingsModel
     @State private var loginError: String?
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.settingsHighlight) private var highlight
     @State private var needsAccessibility = false
     /// Read once per appearance; `SMAppService.status` is IPC and must never run in `body`.
     @State private var loginNeedsApproval = false
+    @State private var menuItemsExpanded = false
 
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
     /// The on-device model ships with macOS 26; earlier systems can never enable the assistant.
     private static let supportsAppleIntelligenceOS = ProcessInfo.processInfo.isOperatingSystemAtLeast(
         OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+
+    private static let menuItemAnchors: Set<String> = [
+        "Status line (how to snap)", "What Just Happened?", "Snap Front Window submenu",
+        "Columns submenu", "Shortcuts…", "Undo Last Move", "Check for Updates…",
+    ]
+
+    private var shownMenuItemCount: Int {
+        let items = model.settings.menuBarItems
+        return [items.statusLine, items.explain, items.snapSubmenu, items.columnsSubmenu,
+                items.shortcuts, items.undo, items.checkForUpdates].filter(\.self).count
+    }
 
     var body: some View {
         Form {
@@ -42,18 +55,19 @@ struct GeneralPane: View {
             Section {
                 Toggle("Keep Settings on top", isOn: $model.settings.keepsSettingsOnTop)
                     .settingAnchor("Keep Settings on top")
-                Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
-                    .disabled(!SettingsAssistant.isAvailable)
-                    .settingAnchor("Apple Intelligence search")
+                if Self.supportsAppleIntelligenceOS {
+                    Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
+                        .disabled(!SettingsAssistant.isAvailable)
+                        .settingAnchor("Apple Intelligence search")
+                }
             } header: {
-                InfoHeader("Settings window", info: "Keep Settings above ordinary windows while you work. Apple Intelligence lets you search Settings in a sentence using the on-device model.")
+                InfoHeader("Settings window",
+                           info: Self.supportsAppleIntelligenceOS
+                               ? "Keep Settings above ordinary windows while you work. Apple Intelligence lets you search Settings in a sentence using the on-device model."
+                               : "Keep Settings above ordinary windows while you work.")
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !SettingsAssistant.isAvailable {
-                        Footer(Self.supportsAppleIntelligenceOS
-                            ? "Needs Apple Intelligence, which is off or not ready on this Mac."
-                            : "Needs macOS 26 or later with Apple Intelligence.")
-                    }
+                if Self.supportsAppleIntelligenceOS, !SettingsAssistant.isAvailable {
+                    Footer("Needs Apple Intelligence, which is off or not ready on this Mac.")
                 }
             }
 
@@ -76,8 +90,27 @@ struct GeneralPane: View {
                 .settingAnchor("Icon")
                 Toggle("Show each item’s shortcut", isOn: $model.settings.menuBarItems.shortcutKeys).settingAnchor("Show each item's shortcut")
                     .disabled(!model.settings.showMenuBarIcon)
+                DisclosureGroup(isExpanded: $menuItemsExpanded) {
+                    Toggle("Status line (how to snap)", isOn: $model.settings.menuBarItems.statusLine).settingAnchor("Status line (how to snap)")
+                    Toggle("What Just Happened?", isOn: $model.settings.menuBarItems.explain).settingAnchor("What Just Happened?")
+                    Toggle("Snap Front Window submenu", isOn: $model.settings.menuBarItems.snapSubmenu).settingAnchor("Snap Front Window submenu")
+                    Toggle("Columns submenu", isOn: $model.settings.menuBarItems.columnsSubmenu).settingAnchor("Columns submenu")
+                    Toggle("Shortcuts…", isOn: $model.settings.menuBarItems.shortcuts).settingAnchor("Shortcuts…")
+                    Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
+                    Toggle("Check for Updates…", isOn: $model.settings.menuBarItems.checkForUpdates).settingAnchor("Check for Updates…")
+                } label: {
+                    HStack {
+                        Text("Customise menu items")
+                        Spacer()
+                        Text("\(shownMenuItemCount) of 7 shown")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                .disabled(!model.settings.showMenuBarIcon)
             } header: {
-                Text("Menu bar")
+                InfoHeader("Menu bar", info: "Choose the menu bar icon and which menu items appear. Settings… and Quit are always shown.")
             } footer: {
                 if !model.settings.showMenuBarIcon {
                     Footer("To get back here, open Tessera from Spotlight or Finder.")
@@ -85,19 +118,6 @@ struct GeneralPane: View {
                     Footer("Shortcuts are paused, so the icon shows a pause badge. Turn them back on in Shortcuts.")
                 }
             }
-
-            Section {
-                Toggle("Status line (how to snap)", isOn: $model.settings.menuBarItems.statusLine).settingAnchor("Status line (how to snap)")
-                Toggle("What Just Happened?", isOn: $model.settings.menuBarItems.explain).settingAnchor("What Just Happened?")
-                Toggle("Snap Front Window submenu", isOn: $model.settings.menuBarItems.snapSubmenu).settingAnchor("Snap Front Window submenu")
-                Toggle("Columns submenu", isOn: $model.settings.menuBarItems.columnsSubmenu).settingAnchor("Columns submenu")
-                Toggle("Shortcuts…", isOn: $model.settings.menuBarItems.shortcuts).settingAnchor("Shortcuts…")
-                Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
-                Toggle("Check for Updates…", isOn: $model.settings.menuBarItems.checkForUpdates).settingAnchor("Check for Updates…")
-            } header: {
-                InfoHeader("Menu items", info: "Choose what the menu bar menu shows. Settings… and Quit are always there.")
-            }
-            .disabled(!model.settings.showMenuBarIcon)
 
             ResetSection {
                 var next = model.settings
@@ -111,6 +131,9 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: highlight, initial: true) { _, id in
+            if let id, Self.menuItemAnchors.contains(where: { id == "general/\($0)" }) { menuItemsExpanded = true }
+        }
         .onChange(of: appearsActive) { _, active in
             if active { needsAccessibility = !Permissions.isAccessibilityTrusted }
         }

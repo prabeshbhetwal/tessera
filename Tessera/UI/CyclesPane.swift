@@ -23,9 +23,9 @@ struct CyclesPane: View {
                     if model.settings.cycles.isEmpty {
                         Caption("Add a cycle and its steps below.")
                     } else if let navigation, !model.settings.hotkeysEnabled {
-                        Caption("Global hotkeys are paused. Turn them on in Shortcuts to set and use cycle shortcuts.")
+                        Caption("Global shortcuts are paused. Turn them on in Shortcuts to set and use cycle shortcuts.")
                         Button("Open Shortcuts") {
-                            if let entry = SettingsCatalog.entries.first(where: { $0.id == "shortcuts/Use global hotkeys" }) {
+                            if let entry = SettingsCatalog.entries.first(where: { $0.id == "shortcuts/Enable global shortcuts" }) {
                                 navigation.reveal(entry)
                             }
                         }

@@ -23,7 +23,7 @@ public struct RingFeedback: Equatable, Sendable {
             else if ring.directions { hint = "Flick to choose" }
             else if ring.pointing { hint = "Point at a column" }
             else if keyboardEnabled { hint = "← → Select · esc Cancel" }
-            else { hint = "Enable a gesture in Settings → Ring" }
+            else { hint = "Enable a gesture in Settings › Ring" }
             return RingFeedback(title: cancelling ? "Release here to cancel" : "Choose a layout", hint: hint)
         }
     }

@@ -19,11 +19,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Lint scripts and appcast
+      - name: Lint scripts, changelog and appcast
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           xmllint --noout appcast.xml
           python3 scripts/appcast_add_item.py --self-test
+          python3 scripts/changelog.py --self-test
+          python3 scripts/changelog.py --lint CHANGELOG.md
       - name: Select newest Xcode
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
@@ -57,6 +59,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/release/v* ]]; then
             version="${GITHUB_REF#refs/heads/release/v}"
             python3 scripts/appcast_add_item.py --appcast appcast.xml --version "$version" --check-newer
+            python3 scripts/changelog.py --check "$version" CHANGELOG.md
           fi
           APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh "$APP"

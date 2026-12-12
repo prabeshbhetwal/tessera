@@ -77,14 +77,14 @@ extension SettingsStore.LoadResult {
         case nil:
             break
         }
-        if let recoveredFrom {
+        if recoveredFrom != nil {
             return ("Settings were reset", "Tessera couldn’t read its settings file, so it started with defaults. "
-                + "The old file was kept at \(recoveredFrom.path).")
+                + "A copy of the previous file was saved in Tessera’s settings folder.")
         }
-        guard !repairs.isEmpty, let repairBackup else { return nil }
+        guard !repairs.isEmpty, repairBackup != nil else { return nil }
         let what = repairs.count == 1 ? "1 setting" : "\(repairs.count) settings"
         return ("Some settings were repaired", "Tessera fixed \(what) it couldn’t use and kept everything else. "
-            + "A copy of the original file was kept at \(repairBackup.path)." + Self.repairList(repairs))
+            + "A backup of the original file was saved in Tessera’s settings folder." + Self.repairList(repairs))
     }
 
     /// The first five repairs, one per line, then "and N more.", ready to follow a message; empty when there are none.

@@ -16,7 +16,7 @@ extension MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = (["Tessera"] + (paused ? ["hotkeys off"] : [])
+        image.accessibilityDescription = (["Tessera"] + (paused ? ["shortcuts paused"] : [])
             + (updateWaiting ? ["update available"] : [])).joined(separator: ", ")
         return image
     }

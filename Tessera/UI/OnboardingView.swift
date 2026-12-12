@@ -2,9 +2,10 @@ import os
 import SwiftUI
 import TesseraCore
 
-/// Five-step first-run flow (spec §6.2): welcome, Accessibility, optional Screen Recording, tiling, try it.
+/// Four-step first-run flow: welcome, Accessibility, tiling, try it.
+/// Optional Screen Recording is requested just-in-time in Settings › Window Preview.
 struct OnboardingView: View {
-    static let stepCount = 5
+    static let stepCount = 4
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "onboarding")
 
     let chord: TriggerChord
@@ -18,7 +19,6 @@ struct OnboardingView: View {
     /// Set by the app delegate when Accessibility reads as granted but the event tap can't be created.
     static var tapFailed = false
     @State private var tapFailed = OnboardingView.tapFailed
-    @State private var screenAllowed = Permissions.isScreenCaptureAllowed
 
     init(startStep: Int = 0, chord: TriggerChord = .default, onFinish: @escaping () -> Void) {
         _step = State(initialValue: min(max(startStep, 0), Self.stepCount - 1))
@@ -32,8 +32,7 @@ struct OnboardingView: View {
                 switch step {
                 case 0: welcome
                 case 1: accessibility
-                case 2: screenRecording
-                case 3: OnboardingTilingStep()
+                case 2: OnboardingTilingStep()
                 default: tryIt
                 }
             }
@@ -78,13 +77,6 @@ struct OnboardingView: View {
     /// Accessibility is required: nothing past its step is reachable until it's granted.
     private var isBlocked: Bool { step == Self.accessibilityStep && !axTrusted }
 
-    private var nextTitle: String {
-        switch step {
-        case 2 where !screenAllowed: "Skip"
-        default: "Continue"
-        }
-    }
-
     private var footer: some View {
         HStack(spacing: 12) {
             StepIndicator(count: Self.stepCount, current: step)
@@ -94,7 +86,7 @@ struct OnboardingView: View {
             }
             if step > 0 { Button("Back") { step -= 1 } }
             if step < Self.stepCount - 1 {
-                Button(nextTitle) { step += 1 }
+                Button("Continue") { step += 1 }
                     .keyboardShortcut(.defaultAction)
                     .disabled(isBlocked)
             } else {
@@ -142,13 +134,13 @@ struct OnboardingView: View {
             if (showFix && !axTrusted) || tapFailed {
                 VStack(spacing: 8) {
                     Caption(tapFailed
-                        ? "Allowed, but Tessera can’t read the trigger. An older build may hold a stale entry. Reset it, then grant again."
-                        : "Still not granted? An older build may hold a stale entry. Reset it, then grant again.")
+                        ? "Allowed, but Tessera can’t read the trigger. macOS may need this permission refreshed after an update. Reset it, then allow Tessera again."
+                        : "Still not granted? macOS may need this permission refreshed. Reset it, then allow Tessera again.")
                         .multilineTextAlignment(.center)
                     Button("Fix permission", action: resetPermission)
                         .controlSize(.regular)
                     if fixFailed {
-                        Caption("Tessera couldn’t reset the permission. Open System Settings, remove Tessera from Accessibility, then grant it again.")
+                        Caption("Tessera couldn’t reset the permission. Open System Settings, remove Tessera from Accessibility, then allow it again.")
                             .multilineTextAlignment(.center)
                         Button("Open System Settings") { Permissions.openPrivacyPane("Privacy_Accessibility") }
                             .controlSize(.regular)
@@ -156,21 +148,6 @@ struct OnboardingView: View {
                 }
                 .frame(maxWidth: 440)
             }
-        }
-    }
-
-    private var screenRecording: some View {
-        StepPage(
-            symbol: "rectangle.dashed.badge.record", title: "Window snapshots",
-            text: "Optional, and only used by the Window snapshot preview style. The preview is a tinted box by default; with Screen Recording allowed you can switch it to show a picture of the window you’re moving. Tessera takes one still snapshot per gesture and never records or saves anything."
-        ) {
-            PermissionRow(title: "Screen Recording", granted: screenAllowed, actionTitle: "Allow…") {
-                Permissions.requestScreenCapture()
-                screenAllowed = Permissions.isScreenCaptureAllowed
-            }
-            Caption("Choose Window snapshot in Settings › Window Preview. After you allow Screen Recording, macOS asks you to quit and reopen Tessera. Setup continues here.")
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
         }
     }
 
@@ -187,7 +164,7 @@ struct OnboardingView: View {
             }
             .frame(maxWidth: 480)
             if !axTrusted {
-                Caption("Accessibility isn’t granted yet, so the gesture won’t move this window. Go back a step to grant it.")
+                Caption("Accessibility isn’t granted yet, so the gesture won’t move this window. Go back to Allow Accessibility to grant it.")
             }
         }
     }

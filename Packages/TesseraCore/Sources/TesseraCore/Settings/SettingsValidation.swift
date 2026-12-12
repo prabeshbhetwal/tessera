@@ -34,7 +34,7 @@ public enum SettingsValidation {
             try fraction(value.dimStrength, prefix + "Neighbour dim strength")
             try bounded(value.borderWidth, 0...SettingsGeometryLimits.maxBorderWidth, prefix + "Preview border width")
             try bounded(value.cornerRadius, 0...SettingsGeometryLimits.maxCornerRadius, prefix + "Preview corner radius")
-            try bounded(value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, prefix + "Preview spring response")
+            try bounded(value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, prefix + "Preview transition speed")
         }
         func spacing(_ value: Double, _ what: String) throws {
             try require(value >= 0 && value <= maxSpacing, "\(what) must be between 0 and \(Int(maxSpacing)) (found \(value)).")
@@ -45,17 +45,17 @@ public enum SettingsValidation {
 
         try require(
             (1...currentSchemaVersion).contains(s.schemaVersion),
-            "Settings schema version \(s.schemaVersion) is not supported (this version reads 1 to \(currentSchemaVersion))."
+            "This settings file was saved by a newer or unsupported version of Tessera."
         )
         try require(
             s.ring.wedges.count == 8,
-            "The ring needs exactly 8 wedge actions (found \(s.ring.wedges.count))."
+            "The ring needs exactly 8 directions (found \(s.ring.wedges.count))."
         )
 
         let c = s.sizing
         try require(
             c.minColumnWidth > 0 && c.minColumnWidth <= c.idealColumnWidth && c.idealColumnWidth <= c.maxColumnWidth,
-            "Column widths must satisfy 0 < minimum <= ideal <= maximum."
+            "Column widths must be positive, with minimum no larger than ideal and ideal no larger than maximum."
         )
         try require(c.maxColumnWidth <= SettingsGeometryLimits.maxColumnWidth &&
                     c.minRowHeight > 0 && c.minRowHeight <= SettingsGeometryLimits.maxRowHeight,
@@ -71,7 +71,7 @@ public enum SettingsValidation {
         let r = s.ring
         try require(
             r.deadZone >= 0 && r.deadZone < r.flickDistance,
-            "Dead zone must be at least 0 and smaller than the flick distance."
+            "The ring’s centre cancel area must be smaller than the point threshold."
         )
         try require(r.topBand >= 0 && r.bottomBand >= 0 && r.topBand + r.bottomBand < 1,
                     "Top and bottom bands must each be at least 0 and add up to less than 100%.")
@@ -104,25 +104,25 @@ public enum SettingsValidation {
         for key in s.displayOverrides.keys.sorted() {
             let profile = s.displayOverrides[key] ?? DisplayProfile(columns: 0)
             try require((1...maxColumns).contains(profile.columns),
-                        "Display \(key) needs 1 to \(maxColumns) columns (found \(profile.columns)).")
-            try spacing(profile.gap, "Display \(key)’s gap")
-            try spacing(profile.padding, "Display \(key)’s padding")
+                        "A saved display profile needs 1 to \(maxColumns) columns (found \(profile.columns)).")
+            try spacing(profile.gap, "A saved display profile’s gap")
+            try spacing(profile.padding, "A saved display profile’s padding")
             if let group = profile.groupLayout {
-                try bounded(group.minimumTileWidth, GroupLayoutSettings.tileWidthRange, "Display \(key)’s minimum tile width")
-                try bounded(group.minimumTileHeight, GroupLayoutSettings.tileHeightRange, "Display \(key)’s minimum tile height")
-                try bounded(group.maximumColumns, GroupLayoutSettings.columnsRange, "Display \(key)’s maximum group columns")
-                try bounded(group.maximumRows, GroupLayoutSettings.rowsRange, "Display \(key)’s maximum group rows")
+                try bounded(group.minimumTileWidth, GroupLayoutSettings.tileWidthRange, "A saved display profile’s minimum tile width")
+                try bounded(group.minimumTileHeight, GroupLayoutSettings.tileHeightRange, "A saved display profile’s minimum tile height")
+                try bounded(group.maximumColumns, GroupLayoutSettings.columnsRange, "A saved display profile’s maximum group columns")
+                try bounded(group.maximumRows, GroupLayoutSettings.rowsRange, "A saved display profile’s maximum group rows")
             }
         }
 
         for theme in s.customThemes {
             try require(!theme.name.isEmpty, "Every custom theme needs a name.")
-            try fraction(theme.ring.opacity, "Theme \(theme.name)’s ring opacity")
-            try preview(theme.preview, prefix: "Theme ‘\(theme.name)’ ")
+            try fraction(theme.ring.opacity, "Theme “\(theme.name)” ring opacity")
+            try preview(theme.preview, prefix: "Theme “\(theme.name)” ")
         }
 
         let ids = s.hotkeys.map(\.id)
-        try require(Set(ids).count == ids.count, "Two hotkeys share the same id; each needs its own.")
+        try require(Set(ids).count == ids.count, "Two shortcuts share the same identifier; each needs its own.")
 
         try require(!s.trigger.keyCodes.isEmpty, "The trigger chord needs at least one key.")
     }

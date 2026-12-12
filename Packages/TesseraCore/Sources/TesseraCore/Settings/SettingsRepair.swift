@@ -34,7 +34,7 @@ extension SettingsValidation {
             clamp(&value.dimStrength, 0...1, d.preview.dimStrength, prefix + "The neighbour dim strength")
             clamp(&value.borderWidth, 0...SettingsGeometryLimits.maxBorderWidth, d.preview.borderWidth, prefix + "The preview border width")
             clamp(&value.cornerRadius, 0...SettingsGeometryLimits.maxCornerRadius, d.preview.cornerRadius, prefix + "The preview corner radius")
-            clamp(&value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, d.preview.springResponse, prefix + "The preview spring response")
+            clamp(&value.springResponse, 0...SettingsGeometryLimits.maxSpringResponse, d.preview.springResponse, prefix + "The preview transition speed")
         }
 
         if s.ring.wedges.count != 8 {
@@ -99,17 +99,17 @@ extension SettingsValidation {
 
         for key in s.displayOverrides.keys.sorted() {
             guard var p = s.displayOverrides[key] else { continue }
-            clamp(&p.columns, 1...maxColumns, "Display \(key)’s columns")
-            clamp(&p.gap, 0...maxSpacing, d.defaultGap, "Display \(key)’s gap")
-            clamp(&p.padding, 0...maxSpacing, d.defaultPadding, "Display \(key)’s padding")
+            clamp(&p.columns, 1...maxColumns, "A saved display profile’s columns")
+            clamp(&p.gap, 0...maxSpacing, d.defaultGap, "A saved display profile’s gap")
+            clamp(&p.padding, 0...maxSpacing, d.defaultPadding, "A saved display profile’s padding")
             if var group = p.groupLayout {
                 let defaults = GroupLayoutSettings.defaults
                 clamp(&group.minimumTileWidth, GroupLayoutSettings.tileWidthRange, defaults.minimumTileWidth,
-                      "Display \(key)’s minimum tile width")
+                      "A saved display profile’s minimum tile width")
                 clamp(&group.minimumTileHeight, GroupLayoutSettings.tileHeightRange, defaults.minimumTileHeight,
-                      "Display \(key)’s minimum tile height")
-                clamp(&group.maximumColumns, GroupLayoutSettings.columnsRange, "Display \(key)’s maximum group columns")
-                clamp(&group.maximumRows, GroupLayoutSettings.rowsRange, "Display \(key)’s maximum group rows")
+                      "A saved display profile’s minimum tile height")
+                clamp(&group.maximumColumns, GroupLayoutSettings.columnsRange, "A saved display profile’s maximum group columns")
+                clamp(&group.maximumRows, GroupLayoutSettings.rowsRange, "A saved display profile’s maximum group rows")
                 p.groupLayout = group
             }
             s.displayOverrides[key] = p
@@ -121,15 +121,15 @@ extension SettingsValidation {
                 repairs.append("A custom theme with no name is now called Untitled.")
             }
             clamp(&s.customThemes[i].ring.opacity, 0...1, Theme.default.ring.opacity,
-                  "Theme \(s.customThemes[i].name)’s ring opacity")
+                  "Theme “\(s.customThemes[i].name)” ring opacity")
             let name = s.customThemes[i].name
-            preview(&s.customThemes[i].preview, prefix: "Theme ‘\(name)’ · ")
+            preview(&s.customThemes[i].preview, prefix: "Theme “\(name)” · ")
         }
 
         var seen = Set<String>()
         let unique = s.hotkeys.filter { seen.insert($0.id).inserted }
         if unique.count < s.hotkeys.count {
-            repairs.append(count(s.hotkeys.count - unique.count, "hotkey") + " sharing another’s id removed.")
+            repairs.append(count(s.hotkeys.count - unique.count, "duplicate shortcut") + " removed.")
             s.hotkeys = unique
         }
 

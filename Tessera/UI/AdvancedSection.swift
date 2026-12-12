@@ -126,7 +126,7 @@ struct AutomationPane: View {
                 ioMessage = .failure(problem, retry: .export)
             } catch {
                 Self.log.error("Settings export failed: \(error.localizedDescription, privacy: .private)")
-                ioMessage = .failure("Couldn't export the settings. Choose another folder and try again.", retry: .export)
+                ioMessage = .failure("Couldn’t export the settings. Choose another folder and try again.", retry: .export)
             }
         }
     }
@@ -142,11 +142,11 @@ struct AutomationPane: View {
                 pendingImport = ImportReview(url: url, repairs: try await inspect(url, true))
                 confirmingImport = true
             } catch SettingsError.invalid(let problem) {
-                ioMessage = .failure("Import wasn't saved: \(problem)", retry: .importing)
+                ioMessage = .failure("Import wasn’t saved: \(problem)", retry: .importing)
             } catch {
                 guard !Self.cancelled(error) else { return }
                 Self.log.error("Couldn't review settings: \(error.localizedDescription, privacy: .private)")
-                ioMessage = .failure("Couldn't open that settings file. Pick a JSON file exported from Tessera.", retry: .importing)
+                ioMessage = .failure("Couldn’t open that settings file. Pick a JSON file exported from Tessera.", retry: .importing)
             }
         }
     }
@@ -156,14 +156,14 @@ struct AutomationPane: View {
             do {
                 guard let apply = model.importSettings else { throw CocoaError(.fileWriteUnknown) }
                 let repairs = try await apply(url, true)
-                let backup = "Settings imported. Previous settings were backed up in Tessera's settings folder."
+                let backup = "Settings imported. Previous settings were backed up in Tessera’s settings folder."
                 ioMessage = .success(repairs.isEmpty ? backup : "\(backup) Repaired \(repairs.count) settings.")
             } catch SettingsError.invalid(let problem) {
-                ioMessage = .failure("Import wasn't saved: \(problem)", retry: .importing)
+                ioMessage = .failure("Import wasn’t saved: \(problem)", retry: .importing)
             } catch {
                 guard !Self.cancelled(error) else { return }
                 Self.log.error("Settings import failed: \(error.localizedDescription, privacy: .private)")
-                ioMessage = .failure("Import wasn't saved: \(error.localizedDescription)", retry: .importing)
+                ioMessage = .failure("Couldn’t import those settings. Check that the file is readable and try again.", retry: .importing)
             }
         }
     }

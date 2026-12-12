@@ -12,7 +12,7 @@ struct ShortcutsDemo: View {
         let items = settings.hotkeys.filter { !$0.hotkey.isNone }
         let cued: HotkeyBinding? = if case .hotkey(let id) = cues?.cue { items.first { $0.id == id } } else { nil }
         let binding = cued ?? items.first { $0.target(cycles: settings.cycles) != nil }
-        let detail = settings.hotkeysEnabled ? "The example follows the selected shortcut." : "All hotkeys are off."
+        let detail = settings.hotkeysEnabled ? "The example follows the selected shortcut." : "All shortcuts are paused."
         StagePlayer(display: display, settings: settings, frames: frames(binding, display: display), detail: detail) { index in
             // Which shortcut is playing; pressed in on the step it runs.
             if let binding {
@@ -31,7 +31,7 @@ struct ShortcutsDemo: View {
         let keys = binding.hotkey.displayString
         let name = binding.command.summary
         let before = StageFrame(windows: resting, caption: "Press \(keys).")
-        if !settings.hotkeysEnabled { return [StageFrame(windows: resting, caption: "All hotkeys are off, so \(keys) does nothing.")] }
+        if !settings.hotkeysEnabled { return [StageFrame(windows: resting, caption: "All shortcuts are paused, so \(keys) does nothing.")] }
         if !binding.enabled { return [StageFrame(windows: resting, caption: "\(name) is turned off.")] }
         guard let target = binding.target(cycles: settings.cycles) else {
             return [StageFrame(windows: resting, caption: "\(keys): \(name). It doesn’t move the window on this screen.")]

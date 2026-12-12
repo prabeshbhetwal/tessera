@@ -88,10 +88,8 @@ struct CommandEditor: View {
             DisplaySelectorEditor(title: "Display", selector: Binding(get: { display }, set: { command = .rememberSplit(display: $0) }))
         case .forgetSplit(let display):
             DisplaySelectorEditor(title: "Display", selector: Binding(get: { display }, set: { command = .forgetSplit(display: $0) }))
-        case .exportSettings(let path):
-            TextField("File path", text: Binding(get: { path }, set: { command = .exportSettings(path: $0) }))
-        case .importSettings(let path):
-            TextField("File path", text: Binding(get: { path }, set: { command = .importSettings(path: $0) }))
+        case .exportSettings, .importSettings:
+            Caption("Settings file shortcuts are no longer supported. Use Advanced › Settings files instead.")
         case .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
             EmptyView()
         }
@@ -140,6 +138,7 @@ struct CommandEditor: View {
 
 extension Command {
     /// Short human description, used for rows, accessibility labels and intent dialogs.
+    @MainActor
     var summary: String {
         func on(_ d: DisplaySelector) -> String { d == .current ? "" : " on \(d.summary)" }
         switch self {

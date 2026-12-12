@@ -59,7 +59,7 @@ final class CommandExecutor: CommandExecuting {
 
     // MARK: - Shared with Coordinator
 
-    static let ambiguousDisplayColumnsMessage = "Tessera can’t save columns for a display without a distinct identifier"
+    static let ambiguousDisplayColumnsMessage = "Tessera can’t tell these identical displays apart, so columns stay automatic"
 
     /// Changes `display`'s column count, clamped to its range, and saves it as an override.
     /// Returns the new count, or nil when nothing changed.

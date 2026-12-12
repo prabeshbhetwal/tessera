@@ -7,18 +7,27 @@ struct SplitsPane: View {
         + "Choose 0 for no extra wait. A saved split skips this delay."
     @Bindable var model: SettingsModel
     let displays: [DisplayContext]
+    @Environment(\.settingsHighlight) private var highlight
     @State private var confirmingForgetAll = false
     /// Key of the display whose splits sheet is open.
     @State private var managing: String?
+    @State private var snapOptionsExpanded = false
+    @State private var closeOptionsExpanded = false
+    @State private var openOptionsExpanded = false
+
+    private static let snapAnchors: Set<String> = [
+        "Rebalance on", "Learn splits from Ring and shortcut snaps",
+    ]
+    private static let closeAnchors: Set<String> = [
+        "When a window is minimised", "When a window closes but its app keeps running", "When a corner window closes",
+    ]
+    private static let openAnchors: Set<String> = [
+        "Make room on", "Wait before tiling a new app",
+        "When a new window won’t fit in a row", "Snap back immediately when a layout won’t fit",
+    ]
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Include covered windows when tiling", isOn: $model.settings.tileIncludesCoveredWindows)
-                    .settingAnchor("Include covered windows when tiling")
-            } header: {
-                InfoHeader("Manual tiling", info: "Tile All Windows and Tile Evenly can include windows fully covered by other windows on the same display and Space.")
-            }
             Section {
                 Toggle("Learn from my adjustments", isOn: $model.settings.learnSplits).settingAnchor("Learn from my adjustments")
                 Toggle("Resize neighbours to fill the display", isOn: $model.settings.splitReflowsNeighbours).settingAnchor("Resize neighbours to fill the display")
@@ -26,98 +35,96 @@ struct SplitsPane: View {
                 Toggle("Rebalance neighbours after snapping", isOn: $model.settings.splitRebalancesOnSnap)
                     .disabled(!model.settings.learnSplits)
                     .settingAnchor("Rebalance neighbours after snapping")
-                Picker("Rebalance on", selection: $model.settings.splitSnapRebalanceScope) {
-                    Text("Tiled displays only").tag(SplitSnapRebalanceScope.tiledDisplays)
-                    Text("Every display").tag(SplitSnapRebalanceScope.everyDisplay)
-                }
-                .pickerStyle(.radioGroup)
-                .disabled(!model.settings.learnSplits || !model.settings.splitRebalancesOnSnap)
-                .settingAnchor("Rebalance on")
-                Toggle("Learn splits from Ring and shortcut snaps", isOn: $model.settings.splitLearnsFromSnaps)
+                DisclosureGroup("Snap rebalancing options", isExpanded: $snapOptionsExpanded) {
+                    Picker("Rebalance on", selection: $model.settings.splitSnapRebalanceScope) {
+                        Text("Tiled displays only").tag(SplitSnapRebalanceScope.tiledDisplays)
+                        Text("Every display").tag(SplitSnapRebalanceScope.everyDisplay)
+                    }
                     .disabled(!model.settings.learnSplits || !model.settings.splitRebalancesOnSnap)
-                    .settingAnchor("Learn splits from Ring and shortcut snaps")
+                    .settingAnchor("Rebalance on")
+                    Toggle("Learn splits from Ring and shortcut snaps", isOn: $model.settings.splitLearnsFromSnaps)
+                        .disabled(!model.settings.learnSplits || !model.settings.splitRebalancesOnSnap)
+                        .settingAnchor("Learn splits from Ring and shortcut snaps")
+                }
+                Toggle("Include covered windows when tiling", isOn: $model.settings.tileIncludesCoveredWindows)
+                    .settingAnchor("Include covered windows when tiling")
             } header: {
-                Text("Learning and adjustment")
+                InfoHeader("Automatic tiling", info: "Tessera learns how you adjust tiled windows, keeps neighbours aligned, and lets Tile All Windows and Tile Evenly include windows covered by others on the same display and Space.")
             }
 
             Section {
                 Toggle("Fill the space when a window closes", isOn: $model.settings.splitFillsClosedGap).settingAnchor("Fill the space when a window closes")
                     .disabled(!model.settings.learnSplits)
-                Picker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
-                    Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
-                    Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
+                DisclosureGroup("Closing and minimise rules", isExpanded: $closeOptionsExpanded) {
+                    Picker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
+                        Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
+                        Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
+                    }
+                    .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
+                    .settingAnchor("When a window is minimised")
+                    Picker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
+                        Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
+                        Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
+                    }
+                    .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
+                    .settingAnchor("When a window closes but its app keeps running")
+                    Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
+                        Text("Expand the stacked window").tag(SplitCornerCloseAction.expandPartner)
+                        Text("Restore the saved split").tag(SplitCornerCloseAction.restoreSplit)
+                    }
+                    .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
+                    .settingAnchor("When a corner window closes")
                 }
-                .pickerStyle(.radioGroup)
-                .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
-                .settingAnchor("When a window is minimised")
-                Picker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
-                    Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
-                    Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
-                }
-                .pickerStyle(.radioGroup)
-                .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
-                .settingAnchor("When a window closes but its app keeps running")
-                Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
-                    Text("Expand the stacked window").tag(SplitCornerCloseAction.expandPartner)
-                    Text("Restore the saved split").tag(SplitCornerCloseAction.restoreSplit)
-                }
-                .pickerStyle(.radioGroup)
-                .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
-                .settingAnchor("When a corner window closes")
-            } header: {
-                Text("Closing windows")
-            } footer: {
-                if model.settings.learnSplits && !model.settings.splitFillsClosedGap {
-                    Footer("The minimise and close choices need ‘Fill the space when a window closes’.")
-                }
-            }
 
-            Section {
                 Toggle("Make room when a window opens", isOn: $model.settings.splitTilesNewWindow)
                     .disabled(!model.settings.learnSplits)
                     .settingAnchor("Make room when a window opens")
-                Picker("Make room on", selection: $model.settings.splitNewWindowScope) {
-                    Text("Displays already tiled").tag(SplitNewWindowScope.tiledDisplays)
-                    Text("Also wherever the apps have a split").tag(SplitNewWindowScope.rememberedSplits)
-                    Text("Every display").tag(SplitNewWindowScope.everyDisplay)
-                }
-                .pickerStyle(.radioGroup)
-                .help("Equal shares start only when you open an app beside one window each of other apps, up to the display's columns.")
-                .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
-                .settingAnchor("Make room on")
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        let wait = Binding<Int>(
-                            get: { model.settings.splitNewWindowWaitSeconds },
-                            set: { model.settings.splitNewWindowWait = min(max($0, 0), TesseraSettings.maxNewWindowWait) }
-                        )
-                        TextField("Seconds", value: wait, format: .number)
-                            .labelsHidden().multilineTextAlignment(.trailing).frame(width: 44)
-                        Stepper("Seconds", value: wait,
-                                in: 0...TesseraSettings.maxNewWindowWait).labelsHidden()
-                        Text("s")
+                DisclosureGroup("New window and overflow rules", isExpanded: $openOptionsExpanded) {
+                    Picker("Make room on", selection: $model.settings.splitNewWindowScope) {
+                        Text("Displays already tiled").tag(SplitNewWindowScope.tiledDisplays)
+                        Text("Also wherever the apps have a split").tag(SplitNewWindowScope.rememberedSplits)
+                        Text("Every display").tag(SplitNewWindowScope.everyDisplay)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Wait before tiling a new app")
-                        InfoButton(topic: "Wait before tiling a new app", text: Self.waitInfo)
+                    .help("Equal shares start only when you open an app beside one window each of other apps, up to the display’s columns.")
+                    .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
+                    .settingAnchor("Make room on")
+                    LabeledContent {
+                        HStack(spacing: 6) {
+                            let wait = Binding<Int>(
+                                get: { model.settings.splitNewWindowWaitSeconds },
+                                set: { model.settings.splitNewWindowWait = min(max($0, 0), TesseraSettings.maxNewWindowWait) }
+                            )
+                            TextField("Seconds", value: wait, format: .number)
+                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 44)
+                            Stepper("Seconds", value: wait,
+                                    in: 0...TesseraSettings.maxNewWindowWait).labelsHidden()
+                            Text("s")
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Wait before tiling a new app")
+                            InfoButton(topic: "Wait before tiling a new app", text: Self.waitInfo)
+                        }
                     }
+                    .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
+                    .settingAnchor("Wait before tiling a new app")
+                    Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
+                        Text("Keep the group intact").tag(SplitJoinOverflowAction.keepIntact)
+                        Text("Arrange in a grid").tag(SplitJoinOverflowAction.arrangeInGrid)
+                    }
+                    .help("Applies when a newly opened window’s minimum size prevents another column from fitting in a single row.")
+                    .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
+                    .settingAnchor("When a new window won’t fit in a row")
+                    Toggle("Snap back immediately when a layout won’t fit", isOn: $model.settings.splitInstantRollback)
+                        .help("Skip the glide animation when Tessera rolls back a group layout that apps cannot fit.")
+                        .settingAnchor("Snap back immediately when a layout won’t fit")
                 }
-                .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
-                .settingAnchor("Wait before tiling a new app")
-                Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
-                    Text("Keep the group intact").tag(SplitJoinOverflowAction.keepIntact)
-                    Text("Arrange in a grid").tag(SplitJoinOverflowAction.arrangeInGrid)
-                }
-                .pickerStyle(.radioGroup)
-                .help("Applies when a newly opened window’s minimum size prevents another column from fitting in a single row.")
-                .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
-                .settingAnchor("When a new window won’t fit in a row")
-                Toggle("Snap back immediately when a layout won’t fit", isOn: $model.settings.splitInstantRollback)
-                    .help("Skip the glide animation when Tessera rolls back a group layout that apps cannot fit.")
-                    .settingAnchor("Snap back immediately when a layout won’t fit")
             } header: {
-                Text("Opening windows")
+                Text("Closing and opening windows")
+            } footer: {
+                if model.settings.learnSplits && !model.settings.splitFillsClosedGap {
+                    Footer("Closing and minimise rules need “Fill the space when a window closes”.")
+                }
             }
 
             Section {
@@ -126,15 +133,15 @@ struct SplitsPane: View {
                     Text("Stays in place").tag(SplitGapPlacement.staysInPlace)
                     Text("Follows its neighbour").tag(SplitGapPlacement.followsNeighbour)
                 }
-                .pickerStyle(.radioGroup)
+                .disabled(model.settings.splitRestoresOrder)
                 .settingAnchor("Empty space when order changes")
             } header: {
                 Text("Restoring a split")
             } footer: {
                 if model.settings.splitRestoresOrder {
-                    Footer("The gap choice is saved. While Restore last order is on, windows and gaps return to their saved slots.")
+                    Footer("While Restore last order is on, windows and gaps return to their saved slots.")
                 } else {
-                    Footer("The gap choice applies when the order changes within a saved row, or a stacked column on a portrait display.")
+                    Footer("Applies when the order changes within a saved row, or a stacked column on a portrait display.")
                 }
             }
 
@@ -145,11 +152,13 @@ struct SplitsPane: View {
                 ForEach(groups) { group in
                     DisplaySplitsRow(group: group) { managing = group.id }
                 }
-                HStack {
-                    Spacer()
-                    Button("Forget All…", role: .destructive) { confirmingForgetAll = true }
-                        .disabled(groups.isEmpty)
-                        .settingAnchor("Forget All…")
+                if !groups.isEmpty || highlight == "splits/Forget All…" {
+                    HStack {
+                        Spacer()
+                        Button("Forget All…", role: .destructive) { confirmingForgetAll = true }
+                            .disabled(groups.isEmpty)
+                            .settingAnchor("Forget All…")
+                    }
                 }
             } header: {
                 InfoHeader("Learned splits", info: "Window layouts Tessera remembers, for each display. "
@@ -186,6 +195,12 @@ struct SplitsPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: highlight, initial: true) { _, id in
+            guard let id else { return }
+            if Self.snapAnchors.contains(where: { id == "splits/\($0)" }) { snapOptionsExpanded = true }
+            if Self.closeAnchors.contains(where: { id == "splits/\($0)" }) { closeOptionsExpanded = true }
+            if Self.openAnchors.contains(where: { id == "splits/\($0)" }) { openOptionsExpanded = true }
+        }
         .sheet(isPresented: Binding(get: { managing != nil }, set: { if !$0 { managing = nil } })) {
             let group = displayGroups.first { $0.id == managing }
             LearnedSplitsSheet(title: group?.title ?? "", splits: group?.splits ?? []) { keys in

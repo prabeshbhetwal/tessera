@@ -5,10 +5,12 @@ import TesseraCore
 /// How the ring behaves is in the Ring pane; its colours are in Appearance › Ring colours.
 struct RingLookSections: View {
     @Bindable var model: SettingsModel
+    @Environment(\.settingsHighlight) private var highlight
 
     var body: some View {
         let ring = $model.settings.ring
         let r = model.settings.ring
+        let canResetHint = r.pointing && r.clickToSpan && r.showPointingHint && !r.pointingHintDue
         Section {
             Toggle("Show the ring", isOn: ring.showRing).settingAnchor("Show the ring")
             Group {
@@ -23,6 +25,11 @@ struct RingLookSections: View {
                 Toggle("Frosted background", isOn: ring.frosted).settingAnchor("Frosted background")
             }
             .disabled(!r.showRing)
+            Button("Show on Screen") {
+                NotificationCenter.default.post(name: .tesseraPreviewOverlay, object: nil)
+            }
+            .help("Shows the ring on screen for three seconds. No window moves.")
+            .settingAnchor("Show on Screen")
         } header: {
             Text("Ring")
         } footer: {
@@ -36,12 +43,14 @@ struct RingLookSections: View {
             Toggle("Grid lines while picking a column", isOn: ring.showGrid).settingAnchor("Grid lines while picking a column")
             Toggle("Number the grid’s columns", isOn: ring.showColumnNumbers).settingAnchor("Number the grid's columns")
                 .disabled(!r.showGrid)
-            Toggle("Show \u{201C}click to add columns\u{201D} the first few times", isOn: ring.showPointingHint)
+            Toggle("Show “click to add columns” the first few times", isOn: ring.showPointingHint)
                 .disabled(!r.pointing || !r.clickToSpan)
                 .settingAnchor("Pointing hint")
-            Button("Show the hint again") { model.settings.ring.pointingHintsSeen = nil }
-                .disabled(!r.pointing || !r.clickToSpan || !r.showPointingHint || r.pointingHintDue)
-                .settingAnchor("Show the hint again")
+            if canResetHint || highlight == "overlay/Show the hint again" {
+                Button("Show the hint again") { model.settings.ring.pointingHintsSeen = nil }
+                    .disabled(!canResetHint)
+                    .settingAnchor("Show the hint again")
+            }
         } header: {
             InfoHeader("Grid and hints", info: "The grid shows while you point at a column, and when the arrow keys pick one.")
         }
