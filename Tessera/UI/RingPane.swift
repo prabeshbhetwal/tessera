@@ -109,6 +109,7 @@ struct RingPane: View {
                         .disabled(!r.showRing)
                     if !r.showRing {
                         Caption("Turn on Show the ring in Appearance to adjust ring size.")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     SliderRow(title: "Point threshold", value: ring.flickDistance, range: pointMin...SettingsGeometryLimits.maxPointThreshold)
                         .disabled(!(r.directions && r.pointing))

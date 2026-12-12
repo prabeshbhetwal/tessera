@@ -146,7 +146,7 @@ public enum SettingsCatalog {
 
     static let motion: [E] = [
         E("motion", "Ring selection", "Animate Ring selection", ["ripple orbit hover lift feedback motion reduce"]),
-        E("motion", "Snap speed", "Speed", ["snap animation how fast windows move instant"]),
+        E("motion", "Snap speed", "Speed", ["snap animation speed how fast windows move instant"]),
         E("motion", "Snap speed", "Duration", ["snap animation time seconds custom duration"]),
         E("motion", "Preview transition", "Animate the preview between selections", ["morph preview animation transition"]),
         E("motion", "Preview transition", "Transition speed", ["spring response preview animation bounce glide"]),

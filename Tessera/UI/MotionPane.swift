@@ -43,7 +43,10 @@ struct MotionPane: View {
                 DisclosureGroup(isExpanded: $customDurationExpanded) {
                     SliderRow(title: "Duration", value: $model.settings.snapSeconds, range: 0...SnapSpeed.maxSeconds,
                               step: 0.01, format: { $0 == 0 ? "Instant" : String(format: "%.2f s", $0) }, focus: $focusedControl)
-                    if SnapSpeed(seconds: seconds) == nil { Caption("Custom speed. Pick a preset to go back to a set speed.") }
+                    if SnapSpeed(seconds: seconds) == nil {
+                        Caption("Custom speed. Pick a preset to go back to a set speed.")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } label: {
                     HStack {
                         Text("Custom duration")

@@ -342,9 +342,9 @@ extension DisplaySelector {
     @MainActor
     var summary: String {
         switch self {
-        case .current: "window’s display"
-        case .cursor: "display under the cursor"
-        case .index(let n): "display \(n)"
+        case .current: return "window’s display"
+        case .cursor: return "display under the cursor"
+        case .index(let n): return "display \(n)"
         case .id(let key):
             let candidates = DisplayService.connectedScreens(settings: .defaults)
             if let match = DisplayResolver.resolve(.id(key), displays: candidates.map(\.context),
