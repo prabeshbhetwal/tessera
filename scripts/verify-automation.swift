@@ -114,6 +114,22 @@ import TesseraCore
         guard lstat(url.path, &mode) == 0, mode.st_mode & 0o777 == 0o600 else {
             throw Failure(message: "Socket is not owner-only")
         }
+
+        // Pre-existing group-writable directories (e.g., restored backups / umask 002) are tightened safely.
+        let looseDir = URL(fileURLWithPath: "/tmp/tessera-socket-loose-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: looseDir, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o775])
+        defer { try? FileManager.default.removeItem(at: looseDir) }
+        chmod(looseDir.path, 0o775)
+        let looseSocket = looseDir.appendingPathComponent("tessera.sock")
+        let tightened = SocketServer(url: looseSocket)
+        tightened.start()
+        defer { tightened.stop() }
+        var dirStat = stat()
+        guard tightened.isListening, stat(looseDir.path, &dirStat) == 0, dirStat.st_mode & 0o022 == 0 else {
+            throw Failure(message: "Group-writable socket directory was not tightened cleanly")
+        }
+        print("PASS: Group-writable socket directory is tightened automatically")
     }
 
     @MainActor private static func waitWhileMainActorIsBusy(_ replied: DispatchSemaphore) -> Bool {

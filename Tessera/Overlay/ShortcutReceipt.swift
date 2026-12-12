@@ -36,9 +36,13 @@ final class ShortcutReceipt {
         panel.setFrame(frame, display: false)
         let bounds = CGRect(origin: .zero, size: size)
         material.frame = bounds
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         material.appearance = NSAppearance(named: HexColor.isLight(theme.ring.fillHex) ? .aqua : .darkAqua)
         material.layer?.backgroundColor = HexColor.cgColor(theme.ring.fillHex,
-            alpha: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.65)
+            alpha: reduceTransparency ? 1 : 0.65)
+        material.layer?.borderWidth = increaseContrast ? 1 : 0.5
+        material.layer?.borderColor = HexColor.cgColor(theme.ring.strokeHex, alpha: increaseContrast ? 0.35 : 0.18)
         canvas.frame = bounds
         canvas.layer?.frame = bounds
         canvas.layer?.removeAllAnimations()
@@ -78,7 +82,7 @@ final class ShortcutReceipt {
         panel.orderFrontRegardless()
         VoiceOverAnnouncement.post(text)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !reduceMotion, settings.preview.morph {
+        if !reduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1

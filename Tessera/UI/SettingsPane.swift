@@ -42,16 +42,16 @@ enum SettingsPane: CaseIterable, Hashable {
         self = pane
     }
 
-    /// Keep established shortcuts stable when adding or rearranging destinations.
+    /// Sidebar keyboard shortcuts aligned with visible top-to-bottom pane order.
     var shortcutKey: Character? {
         switch self {
         case .general: "1"
         case .ring: "2"
         case .shortcuts: "3"
         case .cycles: "4"
-        case .excludedApps: "5"
-        case .displays: "6"
-        case .splits: "7"
+        case .displays: "5"
+        case .splits: "6"
+        case .excludedApps: "7"
         case .overlay: "8"
         case .motion: "9"
         case .updates, .automation, .preview: nil

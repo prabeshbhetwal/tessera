@@ -46,7 +46,9 @@ public enum KeyNavigator {
         let ordered = ordered(displays)
         guard !ordered.isEmpty else { return s }
         var s = clamped(s, ordered)
-        let n = columnCount(ordered[s.displayIndex])
+        let currentDisplay = ordered[s.displayIndex]
+        let portrait = currentDisplay.range.isPortrait
+        let n = columnCount(currentDisplay)
         let lo = s.columns.lowerBound, hi = s.columns.upperBound
 
         switch key {
@@ -55,8 +57,18 @@ public enum KeyNavigator {
         // Like Shift+arrow text selection: shrink the edge past the anchor first, then grow.
         case .extendLeft: s.columns = hi > s.anchor ? lo...(hi - 1) : max(lo - 1, 0)...hi
         case .extendRight: s.columns = lo < s.anchor ? (lo + 1)...hi : lo...min(hi + 1, n - 1)
-        case .bandUp: s.band = s.band == .bottom ? .full : .top
-        case .bandDown: s.band = s.band == .top ? .full : .bottom
+        case .bandUp:
+            if portrait { s.columns = max(lo - 1, 0)...max(lo - 1, 0) }
+            else { s.band = s.band == .bottom ? .full : .top }
+        case .bandDown:
+            if portrait { s.columns = min(hi + 1, n - 1)...min(hi + 1, n - 1) }
+            else { s.band = s.band == .top ? .full : .bottom }
+        case .extendUp:
+            if portrait { s.columns = hi > s.anchor ? lo...(hi - 1) : max(lo - 1, 0)...hi }
+            else { s.band = s.band == .bottom ? .full : .top }
+        case .extendDown:
+            if portrait { s.columns = lo < s.anchor ? (lo + 1)...hi : lo...min(hi + 1, n - 1) }
+            else { s.band = s.band == .top ? .full : .bottom }
         case .column(let c):
             let i = min(max(c - 1, 0), n - 1)
             s.columns = i...i
@@ -72,6 +84,7 @@ public enum KeyNavigator {
         }
         switch key {
         case .left, .right, .column: s.anchor = s.columns.lowerBound  // a plain move starts a new stretch
+        case .bandUp, .bandDown where portrait: s.anchor = s.columns.lowerBound
         default: break
         }
         return s

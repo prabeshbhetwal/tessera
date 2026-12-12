@@ -79,7 +79,6 @@ final class SplitWatcher {
         key = SplitKey(group, on: display)
         self.learns = learns
         watched = group.map(\.window)
-        baseline = group  // close/minimise can arrive before the delayed read-back
         watchContext = WindowMutationScope.ticket ?? windows.mutationContext.capture()
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -144,7 +143,8 @@ final class SplitWatcher {
     }
 
     func endOwnMove() {
-        ownMoves -= 1
+        assert(ownMoves > 0, "unbalanced SplitWatcher.endOwnMove()")
+        ownMoves = max(0, ownMoves - 1)
         guard ownMoves == 0 else { return }
         ignoreUntil = .now + Self.settle
         refreshBaseline()

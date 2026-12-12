@@ -61,6 +61,17 @@ enum DisplayDirectionAppEnum: String, AppEnum {
     ]
 }
 
+/// Supplies configured cycle names dynamically to the Run Cycle Shortcut picker.
+struct CycleNameOptionsProvider: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        await MainActor.run { CommandBridge.cycleNames() }
+    }
+
+    func defaultResult() async -> String? {
+        await MainActor.run { CommandBridge.cycleNames().first ?? "left" }
+    }
+}
+
 /// A connected display, so Shortcuts can pick one.
 struct DisplayEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Display"
@@ -72,16 +83,18 @@ struct DisplayEntity: AppEntity {
     /// 1-based, left to right.
     let index: Int
     let columns: Int
+    let columnDescription: String
 
     init(_ info: DisplayInfo) {
         id = info.id
         name = info.name ?? "Display \(info.index)"
         index = info.index
         columns = info.columns
+        columnDescription = info.columnCountDescription
     }
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)", subtitle: "Display \(index), \(columns) columns")
+        DisplayRepresentation(title: "\(name)", subtitle: "Display \(index), \(columnDescription)")
     }
 }
 

@@ -25,6 +25,7 @@ final class OverlayController {
         let ring = RingLayer()
         let caption = RingCaptionLayer()
         var gridKey: GridKey?
+        var ringVisible = true
 
         init(frame: CGRect) {
             panel = OverlayController.makePanel(frame: frame)
@@ -84,6 +85,8 @@ final class OverlayController {
     private var scenes: [DisplayID: Scene] = [:]
     private var theme: Theme = .default
     private var ring: RingSettings = .default
+    private var sessionReduceTransparency = false
+    private var sessionIncreaseContrast = false
     private var hudPanel: NSPanel?
     private let hudMaterial = NSVisualEffectView()
     private let hudText = NSTextField(labelWithString: "")
@@ -98,15 +101,21 @@ final class OverlayController {
 
     /// `origin` is the cursor at open time, in global AppKit coordinates. `theme.preview` supplies
     /// preview styling, so pass the user's current `PreviewSettings` inside the theme.
-    func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme) {
+    func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme,
+              reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         self.theme = theme
         self.ring = ring
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        sessionReduceTransparency = reduceTransparency
+        sessionIncreaseContrast = increaseContrast
         let live = Set(displays.map(\.id))
         for (id, scene) in scenes where !live.contains(id) {
             scene.panel.close()
             scenes[id] = nil
         }
 
+        let orbitExtent = max(RingGeometry.extent(ring), RingGeometry.orbitRadius(ring) + 16)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for display in displays {
@@ -132,11 +141,26 @@ final class OverlayController {
             scene.preview.layout(bounds: bounds, scale: scale)
             scene.preview.clear()
             let center = CGPoint(x: origin.x - scene.origin.x, y: origin.y - scene.origin.y)
-            scene.ring.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale)
-            scene.caption.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale)
-            Self.layoutMaterial(scene.material, center: center, ring: ring, theme: theme)
+            let visibleBounds = display.visibleFrame.offsetBy(dx: -scene.origin.x, dy: -scene.origin.y)
+            let ringVisible = bounds.insetBy(dx: -orbitExtent, dy: -orbitExtent).contains(center)
+            scene.ringVisible = ringVisible
+            if ringVisible {
+                scene.ring.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,
+                                     reduceMotion: reduceMotion, reduceTransparency: reduceTransparency,
+                                     increaseContrast: increaseContrast)
+                scene.caption.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,
+                                        visibleBounds: visibleBounds, reduceTransparency: reduceTransparency,
+                                        increaseContrast: increaseContrast)
+                Self.layoutMaterial(scene.material, center: center, ring: ring, theme: theme,
+                                    reduceTransparency: reduceTransparency)
+            } else {
+                scene.ring.clear()
+                scene.ring.root.isHidden = true
+                scene.caption.root.isHidden = true
+                scene.material.isHidden = true
+            }
             // Cells outside the pointed span stay faint; the picked ones are outlined in the accent colour.
-            scene.grid.strokeColor = HexColor.cgColor(theme.ring.gridHex, alpha: 0.28)
+            scene.grid.strokeColor = HexColor.cgColor(theme.ring.gridHex, alpha: increaseContrast ? 0.45 : 0.28)
             scene.grid.fillColor = HexColor.cgColor(theme.ring.gridHex, alpha: 0.03)
             // A dark grid colour gets a light halo, a light one a dark halo.
             scene.gridHalo.strokeColor = CGColor(gray: HexColor.isLight(theme.ring.gridHex) ? 0 : 1, alpha: 0.3)
@@ -149,9 +173,9 @@ final class OverlayController {
     func update(
         selection: Selection, layers: PreviewLayers?, image: CGImage?,
         displays: [DisplayContext], pointMode: Bool, cancelling: Bool,
-        keyboard: Bool = false, keyboardEnabled: Bool = true, tapToTile: Bool = false, hasMoved: Bool = false
+        keyboard: Bool = false, keyboardEnabled: Bool = true, tapToTile: Bool = false, hasMoved: Bool = false,
+        reduceMotion: Bool = false
     ) {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let activeWedge: Int? = switch selection {
         case .wedge(let index, _): index
         default: nil
@@ -170,19 +194,22 @@ final class OverlayController {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, scene) in scenes {
-            if let spanKey {
-                scene.ring.setSpan(spanKey.span, columns: spanKey.display.profile.columns,
-                                   portrait: spanKey.display.range.isPortrait)
-            } else { scene.ring.setActive(activeWedge) }
-            scene.ring.setCancelling(cancelling)
-            scene.ring.setPointMode(pointMode)
-            scene.caption.render(feedback)
-            scene.material.alphaValue = pointMode ? 0.35 : 1
+            if scene.ringVisible {
+                if let spanKey {
+                    scene.ring.setSpan(spanKey.span, columns: spanKey.display.profile.columns,
+                                       portrait: spanKey.display.range.isPortrait)
+                } else { scene.ring.setActive(activeWedge) }
+                scene.ring.setCancelling(cancelling)
+                scene.ring.setPointMode(pointMode)
+                scene.caption.render(feedback)
+                scene.material.alphaValue = pointMode ? 0.35 : 1
+            }
             updateGrid(scene, key: pointMode && ring.showGrid && spanKey?.display.id == id ? spanKey : nil)
             if let visibleLayers {
                 scene.preview.render(
                     visibleLayers, image: image, on: scene.panel.frame, style: theme.preview,
-                    theme: theme, reduceMotion: reduceMotion
+                    theme: theme, reduceMotion: reduceMotion,
+                    reduceTransparency: sessionReduceTransparency, increaseContrast: sessionIncreaseContrast
                 )
             } else {
                 scene.preview.clear()
@@ -207,16 +234,20 @@ final class OverlayController {
     // MARK: HUD
 
     /// Shows `text` on the screen under the mouse at `position`, holds it `seconds`, then fades.
-    func showHUD(_ text: String, position: HUDPosition = .bottom, seconds: Double = 1.2) {
+    func showHUD(_ text: String, position: HUDPosition = .bottom, seconds: Double = 1.2,
+                 appearance: AppAppearance = .system) {
         hudTask?.cancel()
         hudText.stringValue = text
         hudText.sizeToFit()
         let padding = CGSize(width: 20, height: 10)
-        let textSize = hudText.frame.size
-        let panelSize = CGSize(width: ceil(textSize.width) + padding.width * 2, height: ceil(textSize.height) + padding.height * 2)
+        let rawSize = hudText.frame.size
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(origin: .zero, size: panelSize)
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 800, height: 600)
+        let maxPanelWidth = min(560, max(120, visible.width - 24))
+        let panelWidth = min(ceil(rawSize.width) + padding.width * 2, maxPanelWidth)
+        let panelHeight = ceil(rawSize.height) + padding.height * 2
+        let panelSize = CGSize(width: panelWidth, height: panelHeight)
         let y: CGFloat = switch position {
         case .bottom: visible.minY + visible.height * 0.18
         case .center: visible.midY - panelSize.height / 2
@@ -230,10 +261,26 @@ final class OverlayController {
         let panel = hudPanel ?? makeHUDPanel(frame: frame)
         hudPanel = panel
         panel.setFrame(frame, display: false)
+        let resolvedAppearance: NSAppearance? = switch appearance {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        hudMaterial.appearance = resolvedAppearance
         hudMaterial.frame = CGRect(origin: .zero, size: panelSize)
-        hudMaterial.maskImage = Self.capsuleMask(size: panelSize)
-        hudText.frame = CGRect(origin: CGPoint(x: padding.width, y: padding.height), size: textSize)
-        panel.alphaValue = 1
+        hudMaterial.layer?.cornerRadius = panelSize.height / 2
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        hudMaterial.layer?.backgroundColor = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+        hudMaterial.layer?.borderWidth = increaseContrast ? 1 : 0.5
+        hudMaterial.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.6 : 0.25).cgColor
+        hudText.frame = CGRect(x: padding.width, y: padding.height,
+                               width: max(1, panelSize.width - padding.width * 2), height: ceil(rawSize.height))
+        // Cancel any fade-out animation still running from a previous HUD so the new message stays visible.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.orderFrontRegardless()
         VoiceOverAnnouncement.post(text)
 
@@ -253,15 +300,22 @@ final class OverlayController {
         }
     }
 
+    func hideHUD() {
+        hudTask?.cancel()
+        hudPanel?.orderOut(nil)
+    }
+
     private func makeHUDPanel(frame: CGRect) -> NSPanel {
         let panel = Self.makePanel(frame: frame)
         hudMaterial.material = .hudWindow
         hudMaterial.blendingMode = .behindWindow
         hudMaterial.state = .active
-        hudMaterial.appearance = NSAppearance(named: .darkAqua)
+        hudMaterial.wantsLayer = true
+        hudMaterial.layer?.masksToBounds = true
         hudText.font = Self.hudFont
         hudText.textColor = .labelColor
         hudText.alignment = .center
+        hudText.lineBreakMode = .byTruncatingTail
         hudMaterial.addSubview(hudText)
         panel.contentView?.addSubview(hudMaterial)
         return panel
@@ -269,11 +323,17 @@ final class OverlayController {
 
     // MARK: Material
 
-    /// Cuts the material to the eight icon tiles (layout pictures and arrows share them). A light ring fill gets
+    /// Cuts the material to the eight icon tiles (layout pictures only; arrows float bare). A light ring fill gets
     /// the light material, a dark one the dark.
     private static var maskCache: (key: CGSize, image: NSImage)?
 
-    private static func layoutMaterial(_ view: NSVisualEffectView, center: CGPoint, ring: RingSettings, theme: Theme) {
+    private static func layoutMaterial(_ view: NSVisualEffectView, center: CGPoint, ring: RingSettings, theme: Theme,
+                                       reduceTransparency: Bool) {
+        let showMaterial = ring.showRing && ring.frosted && ring.iconStyle == .layouts && !reduceTransparency
+        guard showMaterial else {
+            view.isHidden = true
+            return
+        }
         let extent = RingGeometry.extent(ring)
         let box = CGRect(x: center.x - extent, y: center.y - extent, width: extent * 2, height: extent * 2)
         view.frame = box
@@ -291,17 +351,7 @@ final class OverlayController {
             maskCache = (key, image)
         }
         if view.maskImage !== maskCache?.image { view.maskImage = maskCache?.image }
-        view.isHidden = !(ring.showRing && ring.frosted)
-    }
-
-    private static func capsuleMask(size: CGSize) -> NSImage {
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: size.height / 2, left: size.height / 2, bottom: size.height / 2, right: size.height / 2)
-        return image
+        view.isHidden = false
     }
 
     // MARK: Grid

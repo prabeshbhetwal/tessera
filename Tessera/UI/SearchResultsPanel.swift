@@ -14,8 +14,10 @@ struct SearchResultsPanel: View {
     /// Settings the on-device model picked for a phrase the local search can't fully read.
     @State private var suggested: [SettingsEntry] = []
     @State private var thinking = false
+    @State private var assistantAvailable = false
     @State private var localSearch = LocalSearch()
-    private var local: [SettingsEntry] { localSearch.results(for: trimmed) }
+    private var localMatch: (entries: [SettingsEntry], truncated: Bool) { localSearch.results(for: trimmed) }
+    private var local: [SettingsEntry] { localMatch.entries }
     @State private var suggestedQuery = ""
     private var currentSuggestions: [SettingsEntry] { usesAppleIntelligence && suggestedQuery == trimmed ? suggested : [] }
     @State private var selection: String?
@@ -63,7 +65,7 @@ struct SearchResultsPanel: View {
             Divider()
             footer
         }
-        .animation(SettingsMotion.quick, value: empty)
+        .animation(reduceMotion ? nil : SettingsMotion.quick, value: empty)
         .frame(width: panelWidth)
         // Solid, a step up from the window: a translucent material let the pane's controls smear through.
         .background(Color(nsColor: .controlBackgroundColor))
@@ -72,6 +74,10 @@ struct SearchResultsPanel: View {
         .shadow(color: .black.opacity(0.2), radius: 20, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Search results")
+        .onAppear {
+            assistantAvailable = SettingsAssistant.isAvailable
+            if usesAppleIntelligence && assistantAvailable { SettingsAssistant.prewarm() }
+        }
         .onChange(of: navigation.searchKey) { _, key in
             switch key.action {
             case .move(let step): move(step)
@@ -84,17 +90,26 @@ struct SearchResultsPanel: View {
             guard !Task.isCancelled, searchRun == run else { return }
             suggested = []
             selection = nil
-            guard run.usesAppleIntelligence, SettingsAssistant.isAvailable,
-                  SettingsAssistant.shouldAsk(run.query, localResults: local.count) else { thinking = false; return }
-            thinking = true
-            // Wait for a pause in typing; a new keystroke cancels this task.
+            thinking = false
+            let available = SettingsAssistant.isAvailable
+            assistantAvailable = available
+            guard run.usesAppleIntelligence, available,
+                  SettingsAssistant.shouldAsk(run.query, localResults: local.count) else { return }
+            // Wait for a pause in typing before starting inference (never shift local rows while the user types).
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, searchRun == run else { return }
+            // Only show the loading row when there are no local matches yet so instant local results never bounce.
+            if local.isEmpty { thinking = true }
             let picks = await SettingsAssistant.suggest(for: run.query)
             guard !Task.isCancelled, searchRun == run else { return }
+            let previousSelection = selection
             suggestedQuery = run.query
             suggested = picks
-            if let selected = selection, !ordered.contains(where: { $0.id == selected }) { selection = nil }
+            if let previousSelection, ordered.contains(where: { $0.id == previousSelection }) {
+                selection = previousSelection
+            } else {
+                selection = nil
+            }
             thinking = false
         }
     }
@@ -179,7 +194,10 @@ struct SearchResultsPanel: View {
                     if switchAvailable { KeyHint(keys: ["⌥", "↩"], action: "Switch") }
                     KeyHint(keys: ["esc"], action: "Clear")
                     Spacer(minLength: 0)
-                    if usesAppleIntelligence, SettingsAssistant.isAvailable {
+                    if localMatch.truncated {
+                        Text("Top 20").foregroundStyle(.tertiary)
+                    }
+                    if usesAppleIntelligence, assistantAvailable {
                         Image(systemName: "sparkle").help("Apple Intelligence search")
                     }
                 }
@@ -231,15 +249,21 @@ struct SearchResultsPanel: View {
 /// Cached for the panel's lifetime; reads do not publish SwiftUI changes during layout.
 @MainActor
 private final class LocalSearch {
+    private static let displayLimit = 20
     private var query = ""
     private var matches: [SettingsEntry] = []
+    private var truncated = false
 
-    func results(for query: String) -> [SettingsEntry] {
+    func results(for query: String) -> (entries: [SettingsEntry], truncated: Bool) {
         if self.query != query {
             self.query = query
-            matches = SettingsSearch.results(for: query)
+            let supportsAI = SettingsAssistant.supportsOS
+            let raw = SettingsSearch.results(for: query, limit: Self.displayLimit + 1)
+                .filter { supportsAI || $0.id != "general/Apple Intelligence search" }
+            truncated = raw.count > Self.displayLimit
+            matches = Array(raw.prefix(Self.displayLimit))
         }
-        return matches
+        return (matches, truncated)
     }
 }
 

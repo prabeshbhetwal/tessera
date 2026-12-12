@@ -355,7 +355,7 @@ Open Settings with **⌃⌥⌘,**, from the menu bar, or by opening Tessera agai
 |---|---|
 | *(top)* | General **⌘1** |
 | Controls | Ring **⌘2**, Shortcuts **⌘3**, Cycles **⌘4** |
-| Windows | Displays **⌘6**, Splits **⌘7**, Excluded Apps **⌘5** |
+| Windows | Displays **⌘5**, Splits **⌘6**, Excluded Apps **⌘7** |
 | Presentation | Appearance **⌘8**, Window Preview, Motion & Feedback **⌘9** |
 | System | Updates, Advanced |
 

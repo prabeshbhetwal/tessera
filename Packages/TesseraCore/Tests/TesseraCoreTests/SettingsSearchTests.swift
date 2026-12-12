@@ -90,6 +90,11 @@ import Testing
         #expect(Set(ids).count == ids.count)
     }
 
+    @Test func singularPreservesInvariantWordsAndEsPlurals() {
+        #expect(SettingsSearch.tokens("always macOS series") == ["always", "macos", "series"])
+        #expect(SettingsSearch.tokens("switches boxes") == ["switch", "box"])
+    }
+
 }
 
 /// Core tests read the native view declarations so routes can be checked without starting the app.

@@ -10,13 +10,25 @@ enum Exit: Int32 { case ok = 0, commandError = 1, usage = 2, notRunning = 3, tim
 /// How long to wait for the app's answer before giving up.
 let readTimeoutSeconds = 60
 
+let arguments = Array(CommandLine.arguments.dropFirst())
+let optionPrefix = arguments.firstIndex(of: "--").map { Array(arguments[..<$0]) } ?? arguments
+let wantsJSON = optionPrefix.contains("--json")
+
 func fail(_ message: String, _ code: Exit) -> Never {
-    FileHandle.standardError.write(Data("tessera: \(message)\n".utf8))
+    if wantsJSON, let data = try? JSONEncoder().encode(CommandResult.failure(message)) {
+        print(String(decoding: data, as: UTF8.self))
+    } else {
+        FileHandle.standardError.write(Data("tessera: \(message)\n".utf8))
+    }
     exit(code.rawValue)
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-let wantsJSON = arguments.contains("--json")
+func appVersion() -> String? {
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let infoURL = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
+    guard let plist = NSDictionary(contentsOf: infoURL) else { return nil }
+    return plist["CFBundleShortVersionString"] as? String
+}
 
 if arguments.isEmpty {
     FileHandle.standardError.write(Data((CommandParser.usage + "\n").utf8))
@@ -24,6 +36,10 @@ if arguments.isEmpty {
 }
 if ["-h", "--help", "help"].contains(arguments[0]) {
     print(CommandParser.usage)
+    exit(Exit.ok.rawValue)
+}
+if ["-v", "--version", "version"].contains(arguments[0]) {
+    print("tessera \(appVersion() ?? "(dev)")")
     exit(Exit.ok.rawValue)
 }
 
@@ -102,7 +118,7 @@ let line: Data
 switch response {
 case .line(let data): line = data
 case .timedOut:
-    fail("Tessera didn’t answer within \(readTimeoutSeconds) seconds. The command may still have run. Check before running it again.",
+    fail("Tessera didn't answer within \(readTimeoutSeconds) seconds. The command may still have run. Check before running it again.",
          .timedOut)
 case .incomplete: fail("no response from Tessera", .commandError)
 case .oversized: fail("Tessera's response was too large", .commandError)
@@ -125,7 +141,7 @@ if wantsJSON {
 } else if result.ok {
     for d in result.displays ?? [] {
         print("\(d.index)  \(d.name ?? "Display")  id:\(d.id)  \(describe(d.frame))  "
-            + "\(d.columns) columns (\(d.minColumns)–\(d.maxColumns))")
+            + "\(d.columnCountDescription) (\(d.minColumns)–\(d.maxColumns))")
     }
     if let w = result.window {
         let app = [w.app, w.bundleID.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")

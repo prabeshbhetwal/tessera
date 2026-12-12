@@ -34,18 +34,20 @@ final class RingCaptionLayer {
         }
     }
 
-    func configure(bounds: CGRect, center: CGPoint, ring: RingSettings, theme: Theme, scale: CGFloat) {
-        self.bounds = bounds
+    func configure(bounds: CGRect, center: CGPoint, ring: RingSettings, theme: Theme, scale: CGFloat,
+                   visibleBounds: CGRect? = nil, reduceTransparency: Bool = false, increaseContrast: Bool = false) {
+        self.bounds = visibleBounds ?? bounds
         let extent = ring.directions ? RingGeometry.orbitRadius(ring) + 2 : RingGeometry.extent(ring)
         anchor = CGPoint(x: center.x, y: center.y - extent - 10)
         above = center.y + extent + 10
         root.frame = bounds
         root.isHidden = !ring.showRing || !ring.showActionLabels || !bounds.contains(center)
         for layer in [root, surface, title, hint] { layer.contentsScale = scale }
-        surface.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: 0.96)
-        surface.borderColor = HexColor.cgColor(theme.labelTextHex, alpha: 0.14)
+        surface.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: reduceTransparency ? 1 : 0.96)
+        surface.borderColor = HexColor.cgColor(theme.labelTextHex, alpha: increaseContrast ? 0.35 : 0.14)
+        surface.borderWidth = increaseContrast ? 1 : 0.5
         title.foregroundColor = HexColor.cgColor(theme.labelTextHex)
-        hint.foregroundColor = HexColor.cgColor(theme.labelTextHex, alpha: 0.75)
+        hint.foregroundColor = HexColor.cgColor(theme.labelTextHex, alpha: increaseContrast ? 0.9 : 0.75)
         last = nil
     }
 

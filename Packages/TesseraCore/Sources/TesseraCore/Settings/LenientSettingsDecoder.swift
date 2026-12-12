@@ -10,7 +10,8 @@ enum LenientSettingsDecoder {
     /// (or, for a key with an obvious default, given that default), never the whole list.
     private static let items: [String: String] = [
         "hotkeys": "hotkey", "cycles": "cycle", "customThemes": "custom theme", "learnedSplits": "learned split",
-        "excludedBundleIDs": "excluded app", "displayOverrides": "display setting",
+        "excludedBundleIDs": "excluded app", "autoTileExcludedBundleIDs": "never-auto-tile app",
+        "displayOverrides": "display setting",
     ]
 
     private static var unreadable: SettingsError {

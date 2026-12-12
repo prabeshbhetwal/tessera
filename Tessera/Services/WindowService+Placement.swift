@@ -15,9 +15,8 @@ extension WindowService {
         AXUIElementSetMessagingTimeout(app, Self.timeout)
         AXUIElementSetMessagingTimeout(element, Self.timeout)
 
-        let enhanced = AX.bool(app, Self.enhancedUI) == true
-        if enhanced { AX.setBool(app, Self.enhancedUI, false) }
-        defer { if enhanced { AX.setBool(app, Self.enhancedUI, true) } }
+        beginSuppressingEnhancedUI(pid: window.pid, app: app)
+        defer { endSuppressingEnhancedUI(pid: window.pid, app: app) }
 
         let writes: [() -> AXError] = positionOnly ? [{ AX.setPosition(element, goal.origin) }]
             : crossingDisplays
@@ -27,6 +26,10 @@ extension WindowService {
         for write in writes {
             guard valid() else { break }
             results.append(write())
+        }
+        if results.contains(.apiDisabled) {
+            Self.log.notice("set frame failed (apiDisabled) for \(window.bundleID ?? "?", privacy: .public)")
+            return .apiDisabled
         }
         guard !results.contains(.success) else { return nil }
         let error = results.first ?? .cannotComplete
@@ -42,9 +45,8 @@ extension WindowService {
     ) async -> Bool {
         let app = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(app, Self.timeout)
-        let enhanced = writeOverride == nil && AX.bool(app, Self.enhancedUI) == true
-        if enhanced { AX.setBool(app, Self.enhancedUI, false) }
-        defer { if enhanced { AX.setBool(app, Self.enhancedUI, true) } }
+        if writeOverride == nil { beginSuppressingEnhancedUI(pid: window.pid, app: app) }
+        defer { if writeOverride == nil { endSuppressingEnhancedUI(pid: window.pid, app: app) } }
 
         let clock = ContinuousClock()
         let begin = clock.now
@@ -65,5 +67,27 @@ extension WindowService {
             let slept = (try? await Task.sleep(for: Self.frameInterval)) != nil  // cancelled: stop, don't spin
             guard generations[key] == generation, slept else { return false }
         }
+    }
+
+    private func beginSuppressingEnhancedUI(pid: pid_t, app: AXUIElement) {
+        if var active = enhancedUISuppressions[pid] {
+            active.count += 1
+            enhancedUISuppressions[pid] = active
+            return
+        }
+        let wasEnabled = AX.bool(app, Self.enhancedUI) == true
+        if wasEnabled { AX.setBool(app, Self.enhancedUI, false) }
+        enhancedUISuppressions[pid] = (count: 1, wasEnabled: wasEnabled)
+    }
+
+    private func endSuppressingEnhancedUI(pid: pid_t, app: AXUIElement) {
+        guard var active = enhancedUISuppressions[pid] else { return }
+        active.count -= 1
+        if active.count > 0 {
+            enhancedUISuppressions[pid] = active
+            return
+        }
+        enhancedUISuppressions[pid] = nil
+        if active.wasEnabled { AX.setBool(app, Self.enhancedUI, true) }
     }
 }

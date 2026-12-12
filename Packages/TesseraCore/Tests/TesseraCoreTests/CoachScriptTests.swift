@@ -247,4 +247,14 @@ import Testing
         ]
         #expect(CoachScript.steps(for: portrait).dropFirst().first?.body == "Make Dia shorter. Claude will move with it.")
     }
+
+    @Test func equalThreeWaySharesAndCustomTileShortcutCopy() {
+        let e = Self.event(.splitLearned, fractions: [1.0 / 3, 1.0 / 3, 1.0 / 3])
+        #expect(CoachCopy.shares(apps: e.apps, frames: e.frames, usable: e.usable, portrait: false) == "a third each")
+        let custom = CoachScript.steps(for: e, tileShortcut: "⌘⇧T")[0]
+        #expect(custom.body.contains("Tile All Windows (⌘⇧T)"))
+        let unbound = CoachScript.steps(for: e, tileShortcut: nil)[0]
+        #expect(unbound.body.contains("Tile All Windows puts them back"))
+        #expect(!unbound.body.contains("("))
+    }
 }

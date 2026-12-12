@@ -87,6 +87,19 @@ def build_item(a):
     return item
 
 
+def prune_old_betas(channel, max_betas):
+    """Keep all stable releases plus at most `max_betas` newest beta items so appcast.xml stays compact."""
+    if not max_betas or max_betas <= 0:
+        return
+    beta_count = 0
+    for item in list(channel.findall("item")):
+        ch = item.find(sp("channel"))
+        if ch is not None and (ch.text or "").strip() == "beta":
+            beta_count += 1
+            if beta_count > max_betas:
+                channel.remove(item)
+
+
 def self_test():
     order = ["0.1.0", "0.2.0-alpha", "0.2.0-beta.1", "0.2.0-beta.2", "0.2.0-beta.10", "0.2.0-rc.1",
              "0.2.0", "0.2.1", "0.10.0", "1.0.0"]
@@ -98,6 +111,16 @@ def self_test():
         except ValueError:
             continue
         raise AssertionError(f"accepted invalid version {bad!r}")
+    root = ET.fromstring(SKELETON)
+    ch = root.find("channel")
+    for label, channel_name in [("0.2.0", None), ("0.2.0-beta.3", "beta"), ("0.2.0-beta.2", "beta"), ("0.2.0-beta.1", "beta")]:
+        it = ET.SubElement(ch, "item")
+        ET.SubElement(it, sp("shortVersionString")).text = label
+        if channel_name:
+            ET.SubElement(it, sp("channel")).text = channel_name
+    prune_old_betas(ch, 2)
+    kept = [el.text for el in ch.findall(f".//{sp('shortVersionString')}")]
+    assert kept == ["0.2.0", "0.2.0-beta.3", "0.2.0-beta.2"], f"unexpected beta pruning result: {kept}"
     print("ok")
 
 
@@ -115,6 +138,7 @@ def main():
     ap.add_argument("--notes-file")
     ap.add_argument("--channel")
     ap.add_argument("--min-system")
+    ap.add_argument("--max-betas", type=int, default=0, help="retain at most N newest beta items (0 = keep all)")
     a = ap.parse_args()
 
     if not a.check_newer:
@@ -134,6 +158,7 @@ def main():
         # Newest first: insert before the first existing item, or at the end of an empty channel.
         first = next((i for i, c in enumerate(channel) if c.tag == "item"), len(channel))
         channel.insert(first, build_item(a))
+        prune_old_betas(channel, a.max_betas)
     except (ValueError, OSError, ET.ParseError) as e:
         sys.exit(f"error: {e}")
 

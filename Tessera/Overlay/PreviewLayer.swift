@@ -57,6 +57,7 @@ final class PreviewLayer {
         text.fontSize = Self.labelFont.pointSize
         text.foregroundColor = CGColor(gray: 1, alpha: 1)
         text.alignmentMode = .center
+        text.truncationMode = .end
         root.isHidden = true
     }
 
@@ -81,7 +82,8 @@ final class PreviewLayer {
     /// `theme` supplies every colour: preview, label pill and text, outline and dimming.
     func render(
         _ layers: PreviewLayers, image picture: CGImage?, on panelFrame: CGRect,
-        style: PreviewSettings, theme: Theme, reduceMotion: Bool = false
+        style: PreviewSettings, theme: Theme, reduceMotion: Bool = false,
+        reduceTransparency: Bool = false, increaseContrast: Bool = false
     ) {
         let showsTarget = panelFrame.intersects(layers.frame)
         let neighbours = layers.dimRects.filter { panelFrame.intersects($0) }
@@ -113,13 +115,15 @@ final class PreviewLayer {
         }
         let accent = HexColor.cgColor(theme.previewHex)
         let animate = layers.animate && !reduceMotion
-        pill.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: 0.82)
+        pill.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: reduceTransparency ? 1 : 0.82)
+        pill.borderColor = HexColor.cgColor(theme.labelTextHex, alpha: increaseContrast ? 0.35 : 0.14)
+        pill.borderWidth = increaseContrast ? 1 : 0.5
         text.foregroundColor = HexColor.cgColor(theme.labelTextHex)
 
         let radius = style.useWindowCornerRadius ? Self.windowCornerRadius : CGFloat(style.cornerRadius)
         fill.cornerRadius = radius
         fill.backgroundColor = accent
-        fill.opacity = Float(style.opacity)
+        fill.opacity = Float(reduceTransparency ? max(style.opacity, 0.35) : style.opacity)
         let shown = layers.style == .tint ? nil : picture
         if shown != nil, image.contents == nil, animate {
             let fade = CABasicAnimation(keyPath: "opacity")
@@ -131,14 +135,14 @@ final class PreviewLayer {
         image.cornerRadius = layers.style == .snapshot ? radius : 0
         border.cornerRadius = radius
         border.borderColor = accent
-        border.borderWidth = CGFloat(style.borderWidth)
+        border.borderWidth = CGFloat(style.borderWidth) + (increaseContrast ? 1 : 0)
 
         // First appearance jumps; only later selection changes morph.
         let response: Double? = animate && hasFrame ? layers.springResponse : nil
         let target = local(layers.frame)
         place(fill, target, response)
         place(image, layers.style == .appIcon ? Self.iconFrame(in: target) : target, response)
-        place(border, target, response)
+        place(border, target, response, shadowCornerRadius: radius)
         placeLabel(layers.label, in: target, position: style.labelPosition, response: response)
         hasFrame = true
     }
@@ -157,31 +161,41 @@ final class PreviewLayer {
         pill.isHidden = false
         if text.string as? String != label { text.string = label }
         let size = (label as NSString).size(withAttributes: [.font: Self.labelFont])
-        let textSize = CGSize(width: ceil(size.width), height: ceil(size.height))
+        let rawTextSize = CGSize(width: ceil(size.width), height: ceil(size.height))
+        let maxPillWidth = max(60, root.bounds.width - 16)
         let pillSize = CGSize(
-            width: textSize.width + Self.pillPadding.width * 2,
-            height: textSize.height + Self.pillPadding.height * 2
+            width: min(rawTextSize.width + Self.pillPadding.width * 2, maxPillWidth),
+            height: rawTextSize.height + Self.pillPadding.height * 2
         )
         pill.cornerRadius = pillSize.height / 2
-        text.frame = CGRect(origin: CGPoint(x: Self.pillPadding.width, y: Self.pillPadding.height), size: textSize)
-        let centerY = position == .bottom ? frame.minY + pillSize.height / 2 + 16 : frame.midY
-        let pillFrame = CGRect(
-            x: frame.midX - pillSize.width / 2, y: centerY - pillSize.height / 2,
-            width: pillSize.width, height: pillSize.height
+        text.frame = CGRect(
+            x: Self.pillPadding.width, y: Self.pillPadding.height,
+            width: max(1, pillSize.width - Self.pillPadding.width * 2), height: rawTextSize.height
         )
+        let centerY = position == .bottom ? frame.minY + pillSize.height / 2 + 16 : frame.midY
+        let clampedX = min(max(8, frame.midX - pillSize.width / 2), max(8, root.bounds.maxX - pillSize.width - 8))
+        let clampedY = min(max(8, centerY - pillSize.height / 2), max(8, root.bounds.maxY - pillSize.height - 8))
+        let pillFrame = CGRect(x: clampedX, y: clampedY, width: pillSize.width, height: pillSize.height)
         place(pill, pillFrame, response)
     }
 
     /// Sets the model frame, then springs from the current on-screen (presentation) value so
-    /// retargeting mid-flight stays continuous.
-    private func place(_ layer: CALayer, _ frame: CGRect, _ response: Double?) {
+    /// retargeting mid-flight stays continuous. When `shadowCornerRadius` is provided, updates an explicit
+    /// `shadowPath` to avoid offscreen alpha-shadow rasterisation during morphs.
+    private func place(_ layer: CALayer, _ frame: CGRect, _ response: Double?, shadowCornerRadius: CGFloat? = nil) {
         let position = CGPoint(x: frame.midX, y: frame.midY)
         let bounds = CGRect(origin: .zero, size: frame.size)
+        let nextShadow: CGPath? = shadowCornerRadius.map { r in
+            let clamped = min(r, bounds.width / 2, bounds.height / 2)
+            return CGPath(roundedRect: bounds, cornerWidth: max(0, clamped), cornerHeight: max(0, clamped), transform: nil)
+        }
         guard let response else {
             layer.removeAnimation(forKey: "position")
             layer.removeAnimation(forKey: "bounds")
+            layer.removeAnimation(forKey: "shadowPath")
             layer.position = position
             layer.bounds = bounds
+            if let nextShadow { layer.shadowPath = nextShadow }
             return
         }
         guard position != layer.position || bounds != layer.bounds else { return }
@@ -197,6 +211,18 @@ final class PreviewLayer {
             layer.bounds = bounds
             layer.add(Self.spring("bounds", from: NSValue(rect: fromBounds), to: NSValue(rect: bounds), response),
                       forKey: "bounds")
+            if let nextShadow {
+                let fromShadow = presentation?.shadowPath ?? layer.shadowPath
+                layer.shadowPath = nextShadow
+                if let fromShadow {
+                    let animation = CASpringAnimation(perceptualDuration: response, bounce: 0)
+                    animation.keyPath = "shadowPath"
+                    animation.fromValue = fromShadow
+                    animation.toValue = nextShadow
+                    animation.duration = animation.settlingDuration
+                    layer.add(animation, forKey: "shadowPath")
+                }
+            }
         }
     }
 

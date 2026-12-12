@@ -10,6 +10,8 @@ protocol CommandExecuting: AnyObject {
 @MainActor
 enum CommandBridge {
     static var executor: (any CommandExecuting)?
+    /// Live cycle names for App Intents dynamic options; defaults to built-in cycles before startup finishes.
+    static var cycleNames: () -> [String] = { Cycle.defaults.map(\.name) }
     struct CoachRequest: Sendable {
         let event: HelpEvent
         let action: CoachAction

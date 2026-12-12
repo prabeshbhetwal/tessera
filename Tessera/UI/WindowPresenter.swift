@@ -66,14 +66,11 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         // oversized view bottom-anchored and the top (sidebar, pane header) is clipped under the title bar.
         // Size the window here and let the view fill it instead.
         controller.sizingOptions = []
-        // Fixed size, never resized by the user, zoomed or made full screen. Only the position is remembered.
-        let window = makeWindow(title: "Tessera Settings", controller: controller)
+        let window = makeWindow(title: "Tessera Settings", controller: controller, resizable: true)
         // A slim title bar: the sidebar button and, centred where the title would be, the search field. The title
         // stays for the Window menu and VoiceOver; the sidebar's foot shows the app's name instead.
         window.toolbarStyle = .unifiedCompact
         window.titleVisibility = .hidden
-        // A fixed-size window has no zoom action.
-        window.standardWindowButton(.zoomButton)?.isHidden = true
         window.collectionBehavior.insert(.fullScreenNone)
         window.center()
         window.setFrameAutosaveName("TesseraSettings")
@@ -81,18 +78,26 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         return window
     }
 
-    /// Fit the Settings window's preferred size to the screen it is on.
-    /// Re-applied on every open, so a frame saved by an older build or on another display can't stick.
+    /// Fit the Settings window's minimum/preferred size to the screen it is on while allowing user resizing
+    /// (for Large Text, Display Zoom, and dense editors like Cycles, Shortcuts, and Learned Splits).
     private func fitSettingsWindow(_ window: NSWindow) {
         let screen = window.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = NSSize(width: min(SettingsView.width, max(1, visible.width - 40)),
-                          height: min(SettingsView.height, max(1, visible.height - 60)))
-        window.contentMinSize = size
-        window.contentMaxSize = size
-        if window.contentRect(forFrameRect: window.frame).size != size {
+        let preferred = NSSize(width: min(SettingsView.width, max(1, visible.width - 40)),
+                               height: min(SettingsView.height, max(1, visible.height - 60)))
+        let minSize = NSSize(width: min(760, preferred.width), height: min(540, preferred.height))
+        let maxSize = NSSize(width: max(preferred.width, visible.width - 24),
+                             height: max(preferred.height, visible.height - 24))
+        window.contentMinSize = minSize
+        window.contentMaxSize = maxSize
+        let current = window.contentRect(forFrameRect: window.frame).size
+        let hasSavedFrame = UserDefaults.standard.string(forKey: "NSWindow Frame TesseraSettings") != nil
+        let clamped = NSSize(width: min(max(current.width, minSize.width), maxSize.width),
+                             height: min(max(current.height, minSize.height), maxSize.height))
+        let target = hasSavedFrame ? clamped : preferred
+        if current != target {
             let top = window.frame.maxY
-            window.setContentSize(size)
+            window.setContentSize(target)
             window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
         }
         if !visible.contains(window.frame) {
@@ -101,10 +106,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeWindow(title: String, controller: NSViewController) -> NSWindow {
+    private func makeWindow(title: String, controller: NSViewController, resizable: Bool = false) -> NSWindow {
         let window = NSWindow(contentViewController: controller)
         window.title = title
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.styleMask = resizable ? [.titled, .closable, .miniaturizable, .resizable] : [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.delegate = self

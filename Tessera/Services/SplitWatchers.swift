@@ -73,6 +73,8 @@ final class SplitWatchers {
     private var offScreenChecks: [CGWindowID: Int] = [:]
     var missingAttempts: [String: Int] = [:]
     private var lifecycleTimer: Timer?
+    var pendingObserves: [pid_t: Task<Void, Never>] = [:]
+    var notificationTokens: [NSObjectProtocol] = []
     var reconciliation: Task<Void, Never>?
     private var arming = 0
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
@@ -84,12 +86,7 @@ final class SplitWatchers {
         self.displays = displays
         self.model = model
         self.lastLayoutSettings = model.settings
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkMissingWindows() }
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        lifecycleTimer = timer
+        ensureLifecycleTimer()
         lifecycle.onCreated = { [weak self] pid, id in
             self?.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id)
         }
@@ -104,6 +101,7 @@ final class SplitWatchers {
     /// the arrangement as a split (Tile Evenly).
     @discardableResult
     func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) -> Bool {
+        ensureLifecycleTimer()
         guard rememberWorkspace(group, display: display) else { return false }
         nextReconciliation[display.id.storageKey] = nil
         missingAttempts[display.id.storageKey] = nil
@@ -121,17 +119,32 @@ final class SplitWatchers {
         watcher(for: display).save(found, display: display)
     }
 
-    /// Stops every display's watch and any pending re-arm.
+    /// Stops every display's watch, lifecycle observers, timers and any pending re-arm.
     func stop() {
         convergenceTask?.cancel(); convergenceTask = nil; convergenceID = nil
         startupRestore?.cancel()
         startupRestore = nil
+        lifecycleTimer?.invalidate()
+        lifecycleTimer = nil
+        for task in pendingObserves.values { task.cancel() }
+        pendingObserves = [:]
+        lifecycle.stop()
         workspaceStore.removeAll()
         activeWorkspaceKeys = [:]
         watchedDisplays = [:]
         minimisedWindows.forgetAll()
         cancelPendingWork()
         for watcher in watchers.values { watcher.stop() }
+    }
+
+    func ensureLifecycleTimer() {
+        guard lifecycleTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkMissingWindows() }
+        }
+        timer.tolerance = 0.25
+        RunLoop.main.add(timer, forMode: .common)
+        lifecycleTimer = timer
     }
 
     /// Undo cancels queued layout work while keeping lifecycle notifications subscribed. Looks for new windows can
@@ -170,7 +183,8 @@ final class SplitWatchers {
     }
 
     func endOwnMove() {
-        ownMoves -= 1
+        assert(ownMoves > 0, "unbalanced SplitWatchers.endOwnMove()")
+        ownMoves = max(0, ownMoves - 1)
         for watcher in watchers.values { watcher.endOwnMove() }
         if ownMoves == 0 { armSoon() }
     }
@@ -190,6 +204,7 @@ final class SplitWatchers {
         arming += 1
         defer { arming -= 1 }
         guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
+        ensureLifecycleTimer()
         lifecycle.refresh()
         for display in displays.displays {
             await readAndArm(display)

@@ -53,6 +53,7 @@ final class RingLayer {
     private var quietStroke = CGColor(gray: 1, alpha: 0.65)
     private var quietFill = CGColor(gray: 1, alpha: 0.28)
     private var accent = CGColor(gray: 1, alpha: 1)
+    private var increaseContrast = false
 
     init() {
         for layer in [boundaryHalo, boundary] { root.addSublayer(layer) }
@@ -79,14 +80,16 @@ final class RingLayer {
 
     /// `center` is in this layer's local coordinates (AppKit orientation, y up).
     func configure(bounds: CGRect, center: CGPoint, ring: RingSettings, theme: Theme, scale: CGFloat,
-                   reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+                   reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                   reduceTransparency: Bool = false, increaseContrast: Bool = false) {
         settings = ring
         animate = ring.selectionMotionEnabled && !reduceMotion && ring.showRing
+        self.increaseContrast = increaseContrast
         stroke = HexColor.cgColor(theme.ring.strokeHex)
-        quietStroke = HexColor.cgColor(theme.ring.strokeHex, alpha: 0.65)
-        quietFill = HexColor.cgColor(theme.ring.strokeHex, alpha: 0.28)
+        quietStroke = HexColor.cgColor(theme.ring.strokeHex, alpha: increaseContrast ? 0.85 : 0.65)
+        quietFill = HexColor.cgColor(theme.ring.strokeHex, alpha: increaseContrast ? 0.42 : 0.28)
         accent = HexColor.cgColor(theme.accentHex)
-        let tint = HexColor.cgColor(theme.ring.fillHex, alpha: theme.ring.opacity)
+        let tint = HexColor.cgColor(theme.ring.fillHex, alpha: reduceTransparency ? 1 : theme.ring.opacity)
         let shadow = CGColor(gray: HexColor.isLight(theme.ring.strokeHex) ? 0 : 1, alpha: 1)
 
         for layer in [root, boundary, boundaryHalo, cancelMark] {
@@ -204,7 +207,7 @@ final class RingLayer {
 
     private func style(_ glyph: GlyphLayers, selected: Bool) {
         let arrows = settings.iconStyle == .arrows
-        glyph.outline.lineWidth = (arrows ? 1.8 : 1.25) + (selected ? 0.25 : 0)
+        glyph.outline.lineWidth = (arrows ? 1.8 : 1.25) + (selected ? 0.25 : 0) + (increaseContrast ? 0.35 : 0)
         glyph.outline.strokeColor = selected ? (arrows ? accent : stroke) : quietStroke
         glyph.fill.fillColor = selected ? accent : quietFill
     }

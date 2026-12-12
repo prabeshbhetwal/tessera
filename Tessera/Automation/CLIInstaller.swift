@@ -1,6 +1,6 @@
 import Foundation
 
-/// Symlinks the bundled `tessera` CLI into `~/.local/bin` from Settings › Automation & Data.
+/// Symlinks the bundled `tessera` CLI into `~/.local/bin` from Settings › Advanced.
 @MainActor
 enum CLIInstaller {
     enum InstallError: LocalizedError {
@@ -58,6 +58,39 @@ enum CLIInstaller {
         }
         guard ownsLink else { return nil }
         return install()
+    }
+
+    /// True when `~/.local/bin` appears on `PATH` or in the user's common shell startup files.
+    static var isLinkFolderConfiguredInShell: Bool {
+        let folder = linkURL.deletingLastPathComponent().path(percentEncoded: false)
+        let pathEntries = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        if pathEntries.contains(folder) || pathEntries.contains("~/.local/bin") { return true }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let profiles = [".zshrc", ".zprofile", ".bashrc", ".bash_profile", ".profile", ".config/fish/config.fish"]
+        return profiles.contains { relative in
+            guard let text = try? String(contentsOf: home.appendingPathComponent(relative), encoding: .utf8) else { return false }
+            return text.contains(".local/bin")
+        }
+    }
+
+    /// Removes the symlink only if Tessera created or owns it; never deletes a user-managed file.
+    static func uninstall() -> Result<Void, Error> {
+        let fm = FileManager.default
+        let link = linkURL
+        guard let destination = try? fm.destinationOfSymbolicLink(atPath: link.path) else {
+            UserDefaults.standard.removeObject(forKey: ownedTargetKey)
+            return .success(())
+        }
+        guard isInstalled || ownsLink || isTesseraLink(destination: destination) else {
+            return .failure(InstallError.occupied(link))
+        }
+        do {
+            try fm.removeItem(at: link)
+            UserDefaults.standard.removeObject(forKey: ownedTargetKey)
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
     }
 
     /// Creates (or repoints) the symlink. Replaces only a link Tessera owns or one that targets a

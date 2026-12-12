@@ -11,6 +11,16 @@ import FoundationModels
 enum SettingsAssistant {
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-search")
     private static let byID = Dictionary(SettingsCatalog.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static let maxQueryLength = 160
+    private static let responseTimeout: Duration = .seconds(5)
+
+    /// True on macOS 26+, where the on-device FoundationModels framework ships.
+    static var supportsOS: Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
+    }
 
     static var isAvailable: Bool {
         #if canImport(FoundationModels)
@@ -25,21 +35,43 @@ enum SettingsAssistant {
         return words >= 3 || (localResults == 0 && query.count >= 4)
     }
 
-    /// Up to three catalog entries, best first; empty when the model is unavailable, unsure or fails.
+    /// Hints the system to load model assets ahead of the first query when the search panel opens.
+    static func prewarm() {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
+            let session = LanguageModelSession(instructions: instructions)
+            session.prewarm()
+        }
+        #endif
+    }
+
+    /// Up to three catalog entries, best first; empty when the model is unavailable, times out, is unsure or fails.
     static func suggest(for query: String) async -> [SettingsEntry] {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
-            let session = LanguageModelSession(instructions: instructions)
-            do {
-                let reply = try await session.respond(to: "Search: \(query)", generating: SettingPicks.self)
-                // The model can only point at real settings: anything not in the catalog is dropped.
-                var seen: Set<String> = []
-                return Array(reply.content.ids.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }.prefix(3))
-            } catch is CancellationError {
-                return []
-            } catch {
-                log.error("On-device settings search failed: \(error.localizedDescription, privacy: .private)")
-                return []
+            let bounded = String(query.prefix(maxQueryLength))
+            return await withTaskGroup(of: [SettingsEntry]?.self) { group in
+                group.addTask {
+                    let session = LanguageModelSession(instructions: instructions)
+                    do {
+                        let reply = try await session.respond(to: "Search: \(bounded)", generating: SettingPicks.self)
+                        // The model can only point at real settings: anything not in the catalog is dropped.
+                        var seen: Set<String> = []
+                        return Array(reply.content.ids.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }.prefix(3))
+                    } catch is CancellationError {
+                        return []
+                    } catch {
+                        log.error("On-device settings search failed: \(error.localizedDescription, privacy: .private)")
+                        return []
+                    }
+                }
+                group.addTask {
+                    try? await Task.sleep(for: responseTimeout)
+                    return nil
+                }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first ?? []
             }
         }
         #endif

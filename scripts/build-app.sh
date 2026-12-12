@@ -60,8 +60,8 @@ xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
   "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
 
 APP="$DERIVED/Build/Products/$CONFIG/Tessera.app"
-# --deep: re-signs nested code (embedded CLI, debug dylib) with the same identity.
-codesign --force --deep -s "$SIGN_ID" "$APP" >&2
+# Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
+bash scripts/sign-app.sh "$APP" "$SIGN_ID" >&2
 if [[ "${TESSERA_REGISTER_APP:-1}" == 1 ]]; then
   # Deliberate local builds can be opened by bundle ID.
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >&2

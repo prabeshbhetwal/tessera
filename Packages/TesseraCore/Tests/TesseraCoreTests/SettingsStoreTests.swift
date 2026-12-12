@@ -184,6 +184,41 @@ import Testing
         }
     }
 
+    @Test func testImportMissingFileUsesPlainLanguageNotRawPOSIX() async throws {
+        let dir = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = makeStore(in: dir)
+        do {
+            _ = try await store.importSettings(from: dir.appendingPathComponent("missing.json"))
+            Issue.record("expected missing file to throw")
+        } catch SettingsError.invalid(let message) {
+            #expect(message.contains("wasn’t found"))
+            #expect(!message.contains("NSPOSIXErrorDomain"))
+            #expect(!message.contains("No such file"))
+        }
+    }
+
+    @Test func testLenientDecoderDropsSingleBadAutoTileExclusion() throws {
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(TesseraSettings.defaults)) as? [String: Any])
+        object["autoTileExcludedBundleIDs"] = ["com.good.app", 42]
+        let decoded = try SettingsStore.decode(JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.settings.autoTileExcludedBundleIDs == ["com.good.app"])
+        #expect(decoded.repairs.count == 1)
+    }
+
+    @Test func testRollingImportBackupsArePrunedToTen() async throws {
+        let dir = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = makeStore(in: dir)
+        try await store.save(.defaults)
+        for _ in 0..<14 {
+            try await store.replace(with: .defaults, previous: .defaults)
+        }
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.hasPrefix("settings.before-import-") }
+        #expect(backups.count == 10)
+    }
+
     @Test func testImportRejectsNewerSchema() async throws {
         let dir = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }

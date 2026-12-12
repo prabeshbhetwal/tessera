@@ -8,12 +8,14 @@ public enum ColumnsMenu {
         public let checked: Bool
     }
 
-    /// The step items, then one item per count in `range`.
-    public static func entries(range: ClosedRange<Int>, current: Int) -> [Entry] {
-        [Entry(title: "One More Column", change: .delta(1), enabled: current < range.upperBound, checked: false),
-         Entry(title: "One Fewer Column", change: .delta(-1), enabled: current > range.lowerBound, checked: false)]
+    /// The step items, then one item per count in `range`. Adapts wording to rows on portrait displays.
+    public static func entries(range: ClosedRange<Int>, current: Int, portrait: Bool = false) -> [Entry] {
+        let singular = portrait ? "Row" : "Column"
+        let plural = portrait ? "Rows" : "Columns"
+        return [Entry(title: "One More \(singular)", change: .delta(1), enabled: current < range.upperBound, checked: false),
+                Entry(title: "One Fewer \(singular)", change: .delta(-1), enabled: current > range.lowerBound, checked: false)]
             + range.map { count in
-                Entry(title: count == 1 ? "1 Column" : "\(count) Columns", change: .set(count),
+                Entry(title: count == 1 ? "1 \(singular)" : "\(count) \(plural)", change: .set(count),
                       enabled: true, checked: count == current)
             }
     }

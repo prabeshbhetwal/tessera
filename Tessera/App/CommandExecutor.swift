@@ -97,7 +97,10 @@ final class CommandExecutor: CommandExecuting {
                 throw Failure(message: Self.ambiguousDisplayColumnsMessage)
             }
             let columns = setColumns(change, on: display) ?? display.profile.columns
-            return CommandResult(ok: true, message: "\(columns) columns")
+            let unit = display.range.isPortrait
+                ? (columns == 1 ? "row" : "rows")
+                : (columns == 1 ? "column" : "columns")
+            return CommandResult(ok: true, message: "\(columns) \(unit)")
         case let .moveToDisplay(step):
             return try await moveToDisplay(step, source: source)
         case let .tileWindows(selector):
@@ -203,7 +206,9 @@ final class CommandExecutor: CommandExecuting {
 
     private func displayInfos() -> [DisplayInfo] {
         DisplayResolver.ordered(displays.displays).enumerated().map { i, d in
-            let name = NSScreen.screens.first { $0.frame == d.frame }?.localizedName
+            let centre = CGPoint(x: d.visibleFrame.midX, y: d.visibleFrame.midY)
+            let name = (NSScreen.screens.first { $0.frame == d.frame }
+                ?? NSScreen.screens.first { $0.frame.contains(centre) })?.localizedName
             return DisplayInfo(index: i + 1, id: d.id.storageKey, name: name, frame: d.frame,
                                columns: d.profile.columns, minColumns: d.range.minCols, maxColumns: d.range.maxCols)
         }
@@ -256,8 +261,7 @@ final class CommandExecutor: CommandExecuting {
         switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
-        case .applied: return nil
-        case .superseded: throw Failure(message: "Another move replaced this one")
+        case .applied, .superseded: return nil
         }
     }
 

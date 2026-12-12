@@ -19,6 +19,9 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     /// windows). Cleared once the person gives the alert attention or the session ends.
     @Published private(set) var updateWaiting = false
 
+    /// Cached off-body check: true when the app on disk differs from the build that launched.
+    @Published private(set) var replacedSinceLaunch = false
+
     /// Pass-through: Sparkle documents no KVO for it, so views re-render when `canCheckForUpdates` flips
     /// at the end of a check.
     var lastUpdateCheckDate: Date? { controller.updater.lastUpdateCheckDate }
@@ -39,6 +42,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     private override init() {
         super.init()
+        refreshReplacedStatus()
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheckForUpdates)
         // The alert's checkbox writes Sparkle's own preference. Delivered on main, then read live, so a value
@@ -82,18 +86,18 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     static let replacedMessage =
         "Tessera was replaced while it was open. Quit Tessera and open it again, then check for updates."
 
-    /// True when the app on disk is not the build that is running (rebuilt in place, or a newer copy dragged over
-    /// it). Sparkle's check compares the appcast against the version loaded at launch, but its installer compares
-    /// against the app on disk, so they disagree: the check offers a release the installer then refuses as a
-    /// downgrade, which shows only "An error occurred while running the updater".
-    var replacedSinceLaunch: Bool {
-        guard let onDisk = Self.bundleVersionOnDisk() else { return false }
-        return onDisk != Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    /// Refreshes `replacedSinceLaunch` from disk. Call on Settings appearance/activation and before checks—never in `body`.
+    func refreshReplacedStatus() {
+        let onDisk = Self.bundleVersionOnDisk()
+        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let replaced = onDisk != nil && onDisk != running
+        if replacedSinceLaunch != replaced { replacedSinceLaunch = replaced }
     }
 
     /// Refuses every check while `replacedSinceLaunch`: a manual check shows `replacedMessage`, a scheduled one
     /// fails silently and Settings › Updates says why.
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        refreshReplacedStatus()
         guard replacedSinceLaunch else { return }
         throw NSError(domain: "com.prabeshbhetwal.Tessera.updates", code: 1,
                       userInfo: [NSLocalizedDescriptionKey: Self.replacedMessage])

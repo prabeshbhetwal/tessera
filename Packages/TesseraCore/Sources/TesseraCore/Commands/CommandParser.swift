@@ -33,6 +33,7 @@ public enum CommandParser {
           tessera settings open
           tessera settings export <path>
           tessera settings import <path>
+          tessera --version
         Use `..` for ranges that involve a negative column. Negative columns count from the right (-1 is the last).
         """
 
@@ -65,15 +66,18 @@ public enum CommandParser {
         return try build(verb: verb, positional: segments, options: options, prefix: "")
     }
 
-    /// `arguments` is argv without the program name. A bare `--json` is accepted anywhere and ignored (the CLI
-    /// reads it itself).
+    /// `arguments` is argv without the program name. A bare `--json` before `--` is accepted anywhere and ignored
+    /// (the CLI reads it itself). `--` ends option parsing so following arguments are always treated as positionals.
     public static func parse(arguments: [String]) throws -> Command {
         var positional: [String] = []
         var options: [String: String] = [:]
         var i = 0
+        var literal = false
         while i < arguments.count {
             let arg = arguments[i]
             i += 1
+            if literal { positional.append(arg); continue }
+            if arg == "--" { literal = true; continue }
             if arg == "--json" { continue }
             guard arg.hasPrefix("--"), arg.count > 2 else { positional.append(arg); continue }
             let body = arg.dropFirst(2)

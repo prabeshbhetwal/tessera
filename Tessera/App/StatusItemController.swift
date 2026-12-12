@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import TesseraCore
 
@@ -16,7 +17,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         didSet { if accessibilityGranted != oldValue { updateIcon() } }
     }
     /// Accessibility reads as granted but the event tap can't be created (a stale entry). Set by the app delegate.
-    var tapFailed = false
+    var tapFailed = false {
+        didSet { if tapFailed != oldValue { updateIcon() } }
+    }
 
     /// Mirrors `UpdateService.updateWaiting`, so the badge appears without the menu being opened.
     private var updateWaiting = false {
@@ -35,14 +38,21 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// The display the Columns items act on: the front window's, looked up each time the menu opens.
     private let currentDisplay: () async -> DisplayContext?
     private let autoTileAction: () async -> LastAutoTileAction?
+    private let canUndo: () async -> Bool
     private var columnsLookup: Task<Void, Never>?
     private var autoTileLookup: Task<Void, Never>?
+    private var undoLookup: Task<Void, Never>?
+    private let columnsSubmenu: NSMenu = {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        return menu
+    }()
     private let updates: UpdateService
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var icon: MenuBarIcon = .tiles
     private let aboutItem = NSMenuItem(title: "About Tessera", action: #selector(openAbout), keyEquivalent: "")
     private let status = NSMenuItem()
-    private let hotkeysOffItem = NSMenuItem(title: "Shortcuts Paused", action: #selector(openShortcuts), keyEquivalent: "")
+    private let hotkeysOffItem = NSMenuItem(title: "Resume Shortcuts", action: #selector(resumeShortcuts), keyEquivalent: "")
     private let explainItem = NSMenuItem(title: "What Just Happened?", action: #selector(explain), keyEquivalent: "")
     private let statusSeparator = NSMenuItem.separator()
     private let snapItem = NSMenuItem(title: "Snap Front Window", action: nil, keyEquivalent: "")
@@ -57,13 +67,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     init(model: SettingsModel, updates: UpdateService, presenter: @escaping () -> WindowPresenter?,
          run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?,
-         autoTileAction: @escaping () async -> LastAutoTileAction? = { nil }) {
+         autoTileAction: @escaping () async -> LastAutoTileAction? = { nil },
+         canUndo: @escaping () async -> Bool = { true }) {
         self.model = model
         self.updates = updates
         self.presenter = presenter
         self.run = run
         self.currentDisplay = currentDisplay
         self.autoTileAction = autoTileAction
+        self.canUndo = canUndo
         super.init()
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -76,6 +88,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
              ("Tile Evenly", .tileEvenly(display: .current))]
                 + WindowAction.allCases.map { action in (action.displayName, .apply(.action(action), display: .current)) },
             target: self, separatorsAfter: [2, 4, 8])
+        columnsItem.submenu = columnsSubmenu
         showColumns(for: nil)
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for entry in [aboutItem, .separator(), status, hotkeysOffItem, explainItem, statusSeparator, snapItem, columnsItem,
@@ -100,14 +113,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let granted = accessibilityGranted
+        let granted = accessibilityGranted && !tapFailed
+        let secureInput = granted && IsSecureEventInputEnabled()
         let s = model.settings
         let items = s.menuBarItems
-        status.title = granted
-            ? "Hold \(ModifierKey.describe(s.trigger.keyCodes)) to snap"
-            : tapFailed ? "Tessera can’t read the trigger" : "Accessibility not granted"
-        // The status line always shows when setup is unfinished: it says why the rest is greyed out.
-        status.isHidden = granted && !items.statusLine
+        status.title = if !granted {
+            tapFailed ? "Tessera can’t read the trigger" : "Accessibility not granted"
+        } else if secureInput {
+            "Paused while entering a password"
+        } else {
+            "Hold \(ModifierKey.describe(s.trigger.keyCodes)) to snap"
+        }
+        // The status line always shows when setup is unfinished or Secure Input is active: it says why keys don't fire.
+        status.isHidden = granted && !secureInput && !items.statusLine
         hotkeysOffItem.isHidden = s.hotkeysEnabled
         explainItem.isHidden = !items.explain
         statusSeparator.isHidden = status.isHidden && hotkeysOffItem.isHidden && explainItem.isHidden
@@ -120,7 +138,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         undoSkipAutoTileItem.isHidden = true
         undoSkipAutoTileItem.representedObject = nil
         autoTileLookup?.cancel()
+        undoLookup?.cancel()
         if granted, items.undo {
+            undoLookup = Task { [weak self] in
+                guard let hasUndo = await self?.canUndo(), !Task.isCancelled else { return }
+                self?.undoItem.isEnabled = hasUndo
+            }
             autoTileLookup = Task { [weak self] in
                 guard let action = await self?.autoTileAction(), !Task.isCancelled else { return }
                 self?.undoSkipAutoTileItem.title = "Undo and Don’t Auto-Tile \(action.appName)"
@@ -130,7 +153,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 self?.undoSkipAutoTileItem.isHidden = false
             }
         }
-        for entry in [explainItem, snapItem, columnsItem, undoItem] { entry.isEnabled = granted }
+        for entry in [explainItem, snapItem, columnsItem] { entry.isEnabled = granted }
+        undoItem.isEnabled = granted
         // A waiting update shows its item even when hidden in settings, so the cue can reach the person;
         // clicking it brings Sparkle's alert forward.
         checkItem.title = updateWaiting ? "Update Available…" : "Check for Updates…"
@@ -156,28 +180,45 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Only the counts `display` allows, its current count ticked. With no window there is nothing to act on.
-    private func showColumns(for display: DisplayContext?) {
-        guard let display else { return showColumnsNote("No Window in Front") }
-        let entries = ColumnsMenu.entries(range: display.range.minCols...display.range.maxCols,
-                                          current: display.profile.columns)
-        let menu = Self.submenu(entries.map { ($0.title, .columns($0.change, display: .current)) },
-                                target: self, separatorsAfter: [1])
-        for (item, entry) in zip(menu.items.filter { !$0.isSeparatorItem }, entries) {
-            item.isEnabled = entry.enabled
-            item.state = entry.checked ? .on : .off
-        }
-        columnsItem.submenu = menu
-        showShortcuts(in: menu)
+    func menuDidClose(_ menu: NSMenu) {
+        columnsLookup?.cancel()
+        columnsLookup = nil
+        autoTileLookup?.cancel()
+        autoTileLookup = nil
+        undoLookup?.cancel()
+        undoLookup = nil
     }
 
-    /// A Columns submenu holding one greyed line, so nothing in it can be chosen.
+    /// Only the counts `display` allows, its current count ticked. Updates `columnsSubmenu` in place so an open
+    /// submenu never flickers or dismisses when the async front-window query answers.
+    private func showColumns(for display: DisplayContext?) {
+        guard let display else {
+            columnsItem.title = "Columns"
+            return showColumnsNote("No Window in Front")
+        }
+        let portrait = display.range.isPortrait
+        columnsItem.title = portrait ? "Rows" : "Columns"
+        let entries = ColumnsMenu.entries(range: display.range.minCols...display.range.maxCols,
+                                          current: display.profile.columns, portrait: portrait)
+        columnsSubmenu.removeAllItems()
+        for (index, entry) in entries.enumerated() {
+            let item = NSMenuItem(title: entry.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = CommandBox(.columns(entry.change, display: .current))
+            item.isEnabled = entry.enabled
+            item.state = entry.checked ? .on : .off
+            columnsSubmenu.addItem(item)
+            if index == 1 { columnsSubmenu.addItem(.separator()) }
+        }
+        showShortcuts(in: columnsSubmenu)
+    }
+
+    /// Updates `columnsSubmenu` in place to hold one greyed note, so nothing in it can be chosen.
     private func showColumnsNote(_ title: String) {
-        let menu = NSMenu()
+        columnsSubmenu.removeAllItems()
         let note = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         note.isEnabled = false
-        menu.addItem(note)
-        columnsItem.submenu = menu
+        columnsSubmenu.addItem(note)
     }
 
     private func showShortcuts(in menu: NSMenu?) {
@@ -189,7 +230,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private func updateIcon() {
-        item.button?.image = accessibilityGranted
+        let healthy = accessibilityGranted && !tapFailed
+        item.button?.image = healthy
             // Paused hotkeys badge the chosen picture rather than replace it, so the picker always shows its effect;
             // the trigger itself still works.
             ? icon.image(paused: !hotkeysOn, updateWaiting: updateWaiting)
@@ -219,6 +261,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func openSetup() { presenter()?.showOnboarding(startStep: OnboardingView.accessibilityStep) }
     @objc private func openSettings() { presenter()?.showSettings() }
     @objc private func openShortcuts() { presenter()?.showSettings(pane: .shortcuts) }
+    @objc private func resumeShortcuts() { model.settings.hotkeysEnabled = true }
     @objc private func openAbout() { presenter()?.showSettings(pane: .about) }
     @objc private func explain() { run(.explain) }
     @objc private func undoLastMove() { run(.undo) }

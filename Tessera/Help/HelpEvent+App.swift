@@ -2,13 +2,13 @@ import AppKit
 import TesseraCore
 
 extension HelpEvent {
-    /// "Safari": the running app's name, else (an app that just quit) the installed app's, then the bundle identifier,
-    /// then "Untitled".
+    /// "Safari": the running app's name, else (an app that just quit) the installed app's, else "Untitled".
+    /// Never exposes raw reverse-DNS bundle identifiers in coach prose.
     @MainActor
     static func appName(_ window: WindowRef) -> String {
         if let name = NSRunningApplication(processIdentifier: window.pid)?.localizedName { return name }
-        guard let id = window.bundleID else { return "Untitled" }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return id }
+        guard let id = window.bundleID,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return "Untitled" }
         return FileManager.default.displayName(atPath: url.path)
     }
 
@@ -18,9 +18,12 @@ extension HelpEvent {
     static func make(kind: HelpEventKind, source: CommandSource, display: DisplayContext,
                      group: [(window: WindowRef, frame: CGRect)], split: LearnedSplit?,
                      previous: LearnedSplit?, undoMarker: Int? = nil, groupGrid: GroupGrid? = nil) -> HelpEvent {
+        let centre = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
+        let screenName = (NSScreen.screens.first { $0.frame == display.frame }
+            ?? NSScreen.screens.first { $0.frame.contains(centre) })?.localizedName ?? "this display"
         let event = HelpEvent(
             kind: kind, source: source, displayKey: display.id.storageKey,
-            displayName: NSScreen.screens.first { $0.frame == display.frame }?.localizedName ?? "this display",
+            displayName: screenName,
             apps: group.map { appName($0.window) }, frames: group.map(\.frame),
             usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
             portrait: display.range.isPortrait, key: SplitKey(group, on: display), split: split, previousSplit: previous,

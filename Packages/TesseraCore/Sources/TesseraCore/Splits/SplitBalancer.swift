@@ -251,20 +251,38 @@ public enum SplitBalancer {
         else if right.isEmpty && left.count == 1 && strips[1].length > strips[0].length { right.append(left.removeFirst()) }
 
         var combined: [Int: CGRect] = [:]
+        var leftUsed = 0
         if !left.isEmpty {
+            let leftBudget = max(1, maxP - (right.isEmpty ? 0 : 1))
             guard let pLeft = packTracks(left, into: strips[0], crossBounds: cBounds, gap: gap,
                                          minPrimary: minP, minCross: minC,
-                                         maxPrimaryTracks: max(1, maxP - (right.isEmpty ? 0 : 1)),
+                                         maxPrimaryTracks: leftBudget,
                                          maxCrossCells: maxC, allowsOverflowStacking: allowsOverflowStacking, axis: axis) else { return nil }
+            leftUsed = distinctPrimaryTrackCount(pLeft.values, axis: axis)
             for (k, v) in pLeft { combined[k] = v }
         }
         if !right.isEmpty {
+            let rightBudget = maxP - leftUsed
+            guard rightBudget >= 1 else { return nil }
             guard let pRight = packTracks(right, into: strips[1], crossBounds: cBounds, gap: gap,
                                           minPrimary: minP, minCross: minC,
-                                          maxPrimaryTracks: max(1, maxP - (left.isEmpty ? 0 : 1)),
+                                          maxPrimaryTracks: rightBudget,
                                           maxCrossCells: maxC, allowsOverflowStacking: allowsOverflowStacking, axis: axis) else { return nil }
+            let rightUsed = distinctPrimaryTrackCount(pRight.values, axis: axis)
+            guard leftUsed + rightUsed <= maxP else { return nil }
             for (k, v) in pRight { combined[k] = v }
         }
         return combined
+    }
+
+    private static func distinctPrimaryTrackCount(_ frames: some Collection<CGRect>, axis: BalancerAxis) -> Int {
+        var spans: [Interval] = []
+        for frame in frames {
+            let p = axis.primary(frame)
+            if !spans.contains(where: { abs($0.lo - p.lo) <= 1 && abs($0.hi - p.hi) <= 1 }) {
+                spans.append(p)
+            }
+        }
+        return spans.count
     }
 }

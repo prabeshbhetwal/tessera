@@ -177,7 +177,12 @@ extension CommandExecutor {
         let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed, exact: groupGrid != nil)
         let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }
         let moved = n - stuck.count
-        let split = SplitMemory.lookup(SplitKey(ordered, on: display), in: model.settings.learnedSplits)
+        let splitKey = SplitKey(ordered, on: display)
+        let split = SplitMemory.lookup(splitKey, in: model.settings.learnedSplits)
+        if learned, moved > 0, split != nil {
+            let promoted = SplitMemory.touch(splitKey, in: model.settings.learnedSplits)
+            if promoted != model.settings.learnedSplits { model.settings.learnedSplits = promoted }
+        }
         let kind: HelpEventKind = if moved < n {
             .tilePartial(moved: moved, total: n,
                          stuck: stuck.map { HelpEvent.appName(ordered[$0].window) })

@@ -3,6 +3,11 @@ import TesseraCore
 
 /// ⌃⌥Z. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
+    /// True when at least one completed or in-flight move is available to undo.
+    var hasUndoSteps: Bool {
+        undo.lastOrder >= 0 || !inFlight.isEmpty
+    }
+
     /// Current latest undo marker when an undoable step exists and no newer move is in flight.
     var latestUndoMarker: Int? {
         let latestOrder = undo.lastOrder

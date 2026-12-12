@@ -30,6 +30,8 @@ final class Coordinator {
     var saveFailing = false
     /// Called after every settings change has been applied (the app delegate updates the menu bar item).
     var onSettingsChange: ((TesseraSettings) -> Void)?
+    /// Called if the event tap discovers Accessibility permission was revoked live.
+    var onPermissionLost: (() -> Void)?
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "coordinator")
 
     /// A mouse move this far from the last nav key hands selection back to the cursor (M2 spec §3).
@@ -78,6 +80,8 @@ final class Coordinator {
         var announced: String?
         /// The cursor selection was a grid span last time (boundary hysteresis).
         var pointing = false
+        /// Background preview context tasks (neighbour frames, window snapshot); cancelled when the session ends.
+        var contextTasks: [Task<Void, Never>] = []
     }
 
     init(model: SettingsModel, store: SettingsStore) {
@@ -137,6 +141,7 @@ final class Coordinator {
         guard session == nil else { return }
         sampleTask?.cancel()
         overlay.hide()
+        overlay.hideHUD()
         shortcutReceipt.hide()
         if shortcut {
             shortcutReceipt.show(title: "Right half", action: .rightHalf, settings: model.settings)
@@ -146,7 +151,9 @@ final class Coordinator {
         guard let display = all.display(at: NSEvent.mouseLocation) ?? all.first else { return }
         let origin = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
         let settings = model.settings
-        overlay.show(origin: origin, displays: all, ring: settings.ring, theme: settings.activeTheme)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        overlay.show(origin: origin, displays: all, ring: settings.ring, theme: settings.activeTheme,
+                     reduceMotion: reduceMotion)
         let action = settings.ring.sampleAction
         let selection = Selection.wedge(index: 2, action: action)
         let left = GridGeometry.frame(for: .leftHalf, display: display, current: .zero)
@@ -154,9 +161,16 @@ final class Coordinator {
         let target = GridGeometry.frame(for: action, display: display, current: current)
         let layers = PreviewModel.layers(
             PreviewInput(target: target, current: current, neighbours: [], selection: selection,
-                         reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion),
+                         reduceMotion: reduceMotion),
             settings: settings.preview)
-        overlay.update(selection: selection, layers: layers, image: nil, displays: all, pointMode: false, cancelling: false)
+        let sampleImage: CGImage? = if settings.preview.style == .appIcon {
+            {
+                var rect = CGRect(x: 0, y: 0, width: 256, height: 256)
+                return NSApp.applicationIconImage.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            }()
+        } else { nil }
+        overlay.update(selection: selection, layers: layers, image: sampleImage, displays: all,
+                       pointMode: false, cancelling: false, reduceMotion: reduceMotion)
         sampleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self, self.session == nil else { return }
@@ -210,7 +224,9 @@ final class Coordinator {
         let (stream, continuation) = AsyncStream.makeStream(of: TriggerOutput.self)
         let settings = model.settings
         let chord = isRecording ? TriggerChord(keyCodes: []) : settings.trigger
-        let service = InputService(chord: chord) { continuation.yield($0) }
+        let service = InputService(chord: chord, onPermissionLost: { [weak self] in
+            Task { @MainActor in self?.onPermissionLost?() }
+        }) { continuation.yield($0) }
         service.updatePrimaryHeight(DisplayService.primaryHeight)
         service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
                               ringKeyNavigation: settings.ringKeyNavigation)
@@ -264,6 +280,7 @@ final class Coordinator {
             let title = result.message ?? command.summary
             let action: WindowAction? = if case let .apply(.action(value), _) = command { value }
                 else { WindowAction.allCases.first { $0.displayName == title.components(separatedBy: " · ")[0] } }
+            overlay.hideHUD()
             shortcutReceipt.show(title: title, action: action, settings: model.settings)
             return
         }
@@ -277,7 +294,8 @@ final class Coordinator {
     func showHUD(_ text: String, always: Bool = false) {
         let s = model.settings
         guard s.showHUD || always else { return }
-        overlay.showHUD(text, position: s.hudPosition, seconds: s.hudSeconds)
+        shortcutReceipt.hide()
+        overlay.showHUD(text, position: s.hudPosition, seconds: s.hudSeconds, appearance: s.appearance)
     }
 
     // MARK: - Trigger outputs
@@ -330,6 +348,7 @@ final class Coordinator {
     private func open(at origin: CGPoint, inputGeneration generation: Int) {
         hotkeyFeedbackGeneration += 1
         shortcutReceipt.hide()
+        overlay.hideHUD()
         // A running sample is left to its own timer: after a successful open it finds a session and does
         // nothing; after an aborted open it still hides the sample panels.
         cancelSession()
@@ -356,10 +375,12 @@ final class Coordinator {
         guard !all.isEmpty, all.allSatisfy({ mutationTicket.topology.contains($0) }) else {
             lookup.cancel(); input?.abortSession(); showHUD("Displays are changing; try again"); return
         }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         session = Session(id: id, mutationTicket: mutationTicket, origin: origin, lookup: lookup,
-                          reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                          reduceMotion: reduceMotion,
                           displays: all, cursor: origin, hint: model.settings.ring.pointingHintDue)
-        overlay.show(origin: origin, displays: all, ring: model.settings.ring, theme: model.settings.activeTheme)
+        overlay.show(origin: origin, displays: all, ring: model.settings.ring, theme: model.settings.activeTheme,
+                     reduceMotion: reduceMotion)
         refreshSelection()  // the cursor starts in the middle: show the cancel mark lit
         Task {
             let result = await lookup.value
@@ -391,13 +412,14 @@ final class Coordinator {
         let preview = model.settings.preview
         let height = DisplayService.primaryHeight
         if preview.showNeighbours {
-            Task {
+            let task = Task {
                 guard allowsPreview(for: id, target: target) else { return }
                 let frames = await windows.neighbourFrames(excluding: target, primaryHeight: height)
-                guard allowsPreview(for: id, target: target) else { return }
+                guard !Task.isCancelled, allowsPreview(for: id, target: target) else { return }
                 session?.neighbours = frames
                 refreshSelection()
             }
+            session?.contextTasks.append(task)
         }
         switch preview.style {
         case .tint:
@@ -410,15 +432,16 @@ final class Coordinator {
             refreshSelection()
         case .snapshot:
             guard Permissions.isScreenCaptureAllowed, let windowID = target.windowID else { break }
-            Task {
+            let task = Task {
                 guard allowsPreview(for: id, target: target) else { return }
                 let image = await thumbnails.snapshot(windowID: windowID) { [weak self] in
                     self?.allowsPreview(for: id, target: target) == true
                 }
-                guard allowsPreview(for: id, target: target) else { return }
+                guard !Task.isCancelled, allowsPreview(for: id, target: target) else { return }
                 session?.image = image
                 refreshSelection()
             }
+            session?.contextTasks.append(task)
         }
     }
 
@@ -490,15 +513,24 @@ final class Coordinator {
             cancelForNoFrontWindow()
             return
         }
+        var pointMode = false
+        if case .span = selection { pointMode = true }
+        let cancelling = s.nav == nil
+            && hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) < settings.ring.cancelRadius
+        let tapToTile = !s.leftDeadZone && settings.ring.tapTilesWindows
         // Announcing is an accessibility round trip; only do it when someone can hear it.
-        if settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled,
-           let label = frame.flatMap({ PreviewModel.label(for: selection, frame: $0, portrait: portrait) }),
-           label != s.announced {
-            s.announced = label
-            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
-                .announcement: label,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
+        if settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled {
+            let announcement: String? = if let frame {
+                PreviewModel.label(for: selection, frame: frame, portrait: portrait)
+            } else {
+                RingFeedback.make(selection: selection, ring: settings.ring, keyboard: s.nav != nil,
+                                  keyboardEnabled: settings.ringKeyNavigation, tapToTile: tapToTile,
+                                  cancelling: cancelling && s.leftDeadZone, portrait: portrait).title
+            }
+            if let announcement, announcement != s.announced {
+                s.announced = announcement
+                VoiceOverAnnouncement.post(announcement)
+            }
         }
         session = s
         let layers = frame.map {
@@ -508,14 +540,10 @@ final class Coordinator {
                 settings: settings.preview, hint: s.hint && s.nav == nil // clicks span columns; keys don't
             )
         }
-        var pointMode = false
-        if case .span = selection { pointMode = true }
-        let cancelling = s.nav == nil
-            && hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) < settings.ring.cancelRadius
         overlay.update(selection: selection, layers: layers, image: s.image,
                        displays: s.displays, pointMode: pointMode, cancelling: cancelling,
                        keyboard: s.nav != nil, keyboardEnabled: settings.ringKeyNavigation,
-                       tapToTile: !s.leftDeadZone && settings.ring.tapTilesWindows, hasMoved: s.leftDeadZone)
+                       tapToTile: tapToTile, hasMoved: s.leftDeadZone, reduceMotion: s.reduceMotion)
     }
 
     private func targetFrame(for selection: Selection, in s: Session) -> CGRect? {
@@ -644,6 +672,7 @@ final class Coordinator {
 
     /// Closes the session. Doesn't cancel the window lookup: `apply` may still need its result.
     private func end(_ s: Session, markHint: Bool = true) {
+        for task in s.contextTasks { task.cancel() }
         session = nil
         overlay.hide()
         if markHint, s.hint, s.pointed {

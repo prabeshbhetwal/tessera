@@ -122,10 +122,15 @@ public enum SettingsSearch {
     private static let locale = Locale(identifier: "en_AU")
     private static let letters = CharacterSet.alphanumerics
 
+    private static let invariantPlurals: Set<String> = ["always", "macos", "series"]
+
     private static func singular(_ word: String) -> String {
-        guard word.count > 3, word.hasSuffix("s"),
+        guard word.count > 3, word.hasSuffix("s"), !invariantPlurals.contains(word),
               !["ss", "us", "is"].contains(where: word.hasSuffix) else { return word }
         if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        if ["ches", "shes", "xes", "zes"].contains(where: word.hasSuffix) {
+            return String(word.dropLast(2))
+        }
         return String(word.dropLast())
     }
 

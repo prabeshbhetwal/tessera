@@ -46,6 +46,9 @@
         <command name="perform action" code="TessPact" description="Run a window action such as &quot;leftHalf&quot; or &quot;maximize&quot;.">
             <cocoa class="TesseraPerformActionCommand"/>
             <direct-parameter type="text"/>
+            <parameter name="display" code="TDsp" type="text" optional="yes" description="&quot;current&quot; (default), &quot;cursor&quot;, a number, or &quot;id:…&quot;.">
+                <cocoa key="display"/>
+            </parameter>
         </command>
 
         <command name="run cycle" code="TessCycl" description="Advance a named cycle such as &quot;left&quot;.">
@@ -68,6 +71,20 @@
             </parameter>
         </command>
 
+        <command name="forget split" code="TessFspl" description="Forget the learned split for the apps currently on a display.">
+            <cocoa class="TesseraForgetSplitCommand"/>
+            <parameter name="display" code="TDsp" type="text" optional="yes" description="&quot;current&quot; (default), &quot;cursor&quot;, a number, or &quot;id:…&quot;.">
+                <cocoa key="display"/>
+            </parameter>
+        </command>
+
+        <command name="tile all windows" code="TessTile" description="Tile windows using your learned split or equal shares, including covered windows by default.">
+            <cocoa class="TesseraTileWindowsCommand"/>
+            <parameter name="display" code="TDsp" type="text" optional="yes" description="&quot;current&quot; (default), &quot;cursor&quot;, a number, or &quot;id:…&quot;.">
+                <cocoa key="display"/>
+            </parameter>
+        </command>
+
         <command name="tile evenly" code="TessTevn" description="Tile windows in equal shares, including covered windows by default. Keep the learned split for the next Tile.">
             <cocoa class="TesseraTileEvenlyCommand"/>
             <parameter name="display" code="TDsp" type="text" optional="yes" description="&quot;current&quot; (default), &quot;cursor&quot;, a number, or &quot;id:…&quot;.">
@@ -75,10 +92,17 @@
             </parameter>
         </command>
 
-        <command name="change columns" code="TessCcol" description="Add or remove columns on the current display.">
+        <command name="explain" code="TessExpl" description="Open What Just Happened? for the latest tiling event.">
+            <cocoa class="TesseraExplainCommand"/>
+        </command>
+
+        <command name="change columns" code="TessCcol" description="Add or remove columns on a display.">
             <cocoa class="TesseraChangeColumnsCommand"/>
             <parameter name="by" code="by  " type="integer" description="For example 1 or -1.">
                 <cocoa key="delta"/>
+            </parameter>
+            <parameter name="display" code="TDsp" type="text" optional="yes" description="&quot;current&quot; (default), &quot;cursor&quot;, a number, or &quot;id:…&quot;.">
+                <cocoa key="display"/>
             </parameter>
         </command>
 

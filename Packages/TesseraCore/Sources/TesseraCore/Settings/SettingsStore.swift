@@ -9,6 +9,7 @@ public actor SettingsStore {
     private let fileURL: URL
     private let now: @Sendable () -> Date
     private static let maxFileBytes = 16 * 1024 * 1024
+    private static let maxRollingBackups = 10
     /// Set by `load()` when the file on disk must survive this session; `save` then refuses.
     private var saveRefusal: SaveRefusal?
 
@@ -54,6 +55,7 @@ public actor SettingsStore {
         if !decoded.repairs.isEmpty {
             repairBackup = copyOriginal(original, as: "settings.pre-repair-\(Self.timestamp(now()))")
             if repairBackup == nil { saveRefusal = .noRepairBackup }
+            else { Self.pruneBackups(in: fileURL.deletingLastPathComponent(), prefix: "settings.pre-repair-") }
         }
         // Successful repairs are written back only after their originals are backed up.
         if saveRefusal == nil, decoded.migratedFrom != nil, copyOriginal(original, as: "settings.v1-backup") == nil {
@@ -125,6 +127,7 @@ public actor SettingsStore {
         if let original {
             let backup = folder.appendingPathComponent("settings.before-import-\(UUID().uuidString).json")
             try original.write(to: backup, options: .withoutOverwriting)
+            Self.pruneBackups(in: folder, prefix: "settings.before-import-")
         }
         try replacement.write(to: fileURL, options: .atomic)
     }
@@ -134,7 +137,7 @@ public actor SettingsStore {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard url.standardizedFileURL.resolvingSymlinksInPath() != fileURL.standardizedFileURL.resolvingSymlinksInPath(),
               !Self.sameFile(url, fileURL) else {
-            throw SettingsError.invalid("Choose an export location outside Tessera's live settings file.")
+            throw SettingsError.invalid("Choose an export location outside Tessera’s live settings file.")
         }
         try SettingsValidation.validate(s)
         try Self.write(s, to: url, createFolder: false)
@@ -152,7 +155,7 @@ public actor SettingsStore {
         } catch SettingsError.invalid(let problem) {
             throw SettingsError.invalid("\(name): \(problem)")
         } catch {
-            throw SettingsError.invalid("Could not read \(name): \(error.localizedDescription)")
+            throw SettingsError.invalid(Self.readErrorMessage(for: error, fileName: name))
         }
         do {
             let decoded = try Self.decode(data)
@@ -244,12 +247,42 @@ public actor SettingsStore {
             .first { !Self.pathExists($0) }
     }
 
+    private static func readErrorMessage(for error: Error, fileName: String) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSPOSIXErrorDomain {
+            switch Int32(nsError.code) {
+            case ENOENT: return "\(fileName) wasn’t found."
+            case EACCES, EPERM: return "\(fileName) couldn’t be opened because macOS denied access."
+            case EISDIR: return "\(fileName) is a folder. Choose a JSON settings file."
+            default: break
+            }
+        }
+        return "\(fileName) couldn’t be read. Check that the file is readable and try again."
+    }
+
+    /// Keeps only the newest `maxRollingBackups` rolling backups matching `prefix` (never touches `v1-backup` or `corrupt`).
+    private static func pruneBackups(in folder: URL, prefix: String) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
+                                                     options: [.skipsHiddenFiles]) else { return }
+        let matching = urls.filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "json" }
+        guard matching.count > maxRollingBackups else { return }
+        let ordered = matching.sorted { a, b in
+            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if da != db { return da > db }
+            return a.lastPathComponent > b.lastPathComponent
+        }
+        for stale in ordered.dropFirst(maxRollingBackups) {
+            try? fm.removeItem(at: stale)
+        }
+    }
+
     private static func timestamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter.string(from: date)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return String(format: "%04d%02d%02d-%02d%02d%02d",
+                      c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
     }
 }

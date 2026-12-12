@@ -1,3 +1,4 @@
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import os
@@ -31,10 +32,13 @@ final class InputService: @unchecked Sendable {
     fileprivate static let logger = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "InputService")
 
     fileprivate let onOutput: @Sendable (TriggerOutput) -> Void
+    fileprivate let onPermissionLost: (@Sendable () -> Void)?
     private let shared: OSAllocatedUnfairLock<Shared>
 
-    init(chord: TriggerChord, onOutput: @escaping @Sendable (TriggerOutput) -> Void) {
+    init(chord: TriggerChord, onPermissionLost: (@Sendable () -> Void)? = nil,
+         onOutput: @escaping @Sendable (TriggerOutput) -> Void) {
         self.onOutput = onOutput
+        self.onPermissionLost = onPermissionLost
         self.shared = OSAllocatedUnfairLock(initialState: Shared(config: MachineConfig(chord: chord)))
     }
 
@@ -63,8 +67,7 @@ final class InputService: @unchecked Sendable {
             CFMachPortInvalidate(tap)
             return false
         }
-        session.tap = tap
-        session.source = source
+        session.attach(tap: tap, source: source)
         shared.withLock { $0.session = session }
 
         // The thread's closure keeps `session` (the refcon) alive until the run loop exits.
@@ -134,7 +137,13 @@ final class InputService: @unchecked Sendable {
     }
 
     /// Re-enables a tap the system disabled. More than 5 restarts within 2 s → pause 2 s first.
+    /// If Accessibility was revoked live, notifies `onPermissionLost` instead of spinning forever.
     fileprivate func tapWasDisabled(_ session: TapSession) {
+        if !AXIsProcessTrusted() {
+            Self.logger.error("Event tap disabled because Accessibility permission was revoked")
+            onPermissionLost?()
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let needsBackoff = shared.withLock { state -> Bool in
             state.restarts = state.restarts.filter { now - $0 < 2 } + [now]
@@ -142,7 +151,13 @@ final class InputService: @unchecked Sendable {
         }
         if needsBackoff {
             Self.logger.warning("Event tap disabled repeatedly; pausing 2 s")
-            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 2) { session.enable() }
+            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard AXIsProcessTrusted() else {
+                    self?.onPermissionLost?()
+                    return
+                }
+                session.enable()
+            }
         } else {
             session.enable()
         }
@@ -153,13 +168,12 @@ final class InputService: @unchecked Sendable {
 private final class TapSession: @unchecked Sendable {
     private struct Control {
         var runLoop: CFRunLoop?
+        var tap: CFMachPort?
+        var source: CFRunLoopSource?
         var stopped = false
     }
 
     let service: InputService
-    /// Set once in `InputService.start()` before the thread starts; read-only afterwards.
-    var tap: CFMachPort?
-    var source: CFRunLoopSource?
     private var machine: TriggerMachine
     private var generation: Int
     private var pointer: GesturePointer?
@@ -173,26 +187,47 @@ private final class TapSession: @unchecked Sendable {
         self.machine = Self.machine(config)
     }
 
+    func attach(tap: CFMachPort, source: CFRunLoopSource) {
+        control.withLockUnchecked {
+            $0.tap = tap
+            $0.source = source
+        }
+    }
+
     private static func machine(_ c: InputService.MachineConfig) -> TriggerMachine {
         TriggerMachine(chord: c.chord, hotkeys: c.hotkeys, ringKeyNavigation: c.ringKeyNavigation)
     }
 
     /// Tap-thread body: runs until `stop()`, then tears the tap down on this same thread.
     func run() {
+        let (tap, source) = control.withLockUnchecked { ($0.tap, $0.source) }
         guard let tap, let source else { return }
         let runLoop = CFRunLoopGetCurrent()
         CFRunLoopAddSource(runLoop, source, .commonModes)
-        control.withLockUnchecked { $0.runLoop = runLoop }
-        CGEvent.tapEnable(tap: tap, enable: true)
+        control.withLockUnchecked { state in
+            state.runLoop = runLoop
+            if !state.stopped, let activeTap = state.tap {
+                CGEvent.tapEnable(tap: activeTap, enable: true)
+            }
+        }
 
         // Bounded runs so a stop() that lands before CFRunLoopRun starts is still observed.
         while !control.withLockUnchecked({ $0.stopped }) {
             _ = CFRunLoopRunInMode(.defaultMode, 0.5, false)
         }
 
-        CGEvent.tapEnable(tap: tap, enable: false)
+        // Clear `tap` under the lock before invalidating so a concurrent `enable()` never touches an invalidated port.
+        let activeTap = control.withLockUnchecked { state -> CFMachPort? in
+            state.stopped = true
+            state.runLoop = nil
+            state.source = nil
+            let current = state.tap
+            state.tap = nil
+            return current
+        }
+        if let activeTap { CGEvent.tapEnable(tap: activeTap, enable: false) }
         CFRunLoopRemoveSource(runLoop, source, .commonModes)
-        CFMachPortInvalidate(tap)
+        if let activeTap { CFMachPortInvalidate(activeTap) }
     }
 
     func stop() {
@@ -204,8 +239,10 @@ private final class TapSession: @unchecked Sendable {
     }
 
     func enable() {
-        guard let tap, !control.withLockUnchecked({ $0.stopped }) else { return }
-        CGEvent.tapEnable(tap: tap, enable: true)
+        control.withLockUnchecked { state in
+            guard !state.stopped, let tap = state.tap else { return }
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
     }
 
     /// Returns true when the event must be suppressed.
@@ -334,14 +371,26 @@ private final class TapSession: @unchecked Sendable {
         for entry in deviceMasks where flags.rawValue & entry.mask != 0 {
             keys.insert(entry.keyCode)
         }
+        // Synthetic keyboards (Universal Control, Screen Sharing/VNC, Karabiner, Stream Deck) may set only generic
+        // modifier flags without side-specific device bits. Fall back to the left key code when neither side bit is set.
+        if flags.contains(.maskControl), keys.isDisjoint(with: [59, 62]) { keys.insert(59) }
+        if flags.contains(.maskShift), keys.isDisjoint(with: [56, 60]) { keys.insert(56) }
+        if flags.contains(.maskAlternate), keys.isDisjoint(with: [58, 61]) { keys.insert(58) }
+        if flags.contains(.maskCommand), keys.isDisjoint(with: [55, 54]) { keys.insert(55) }
         if flags.contains(.maskSecondaryFn) { keys.insert(63) }
         return keys
     }
 
+    /// Side-agnostic modifier flags for global shortcuts (works on both physical and synthetic/remote keyboards).
     /// Arrow and navigation-cluster keys carry a synthetic Fn flag; dropping it lets ⌃⌥← match exactly.
-    /// Same normalization as the shortcut recorder, so recorded hotkeys (incl. F-keys) match.
     static func hotkeyModifiers(_ flags: CGEventFlags, keyCode: UInt16) -> Modifiers {
-        Modifiers(deviceKeyCodes: pressedModifiers(flags)).normalized(forKeyCode: keyCode)
+        var modifiers: Modifiers = []
+        if flags.contains(.maskControl) || flags.rawValue & (0x0000_0001 | 0x0000_2000) != 0 { modifiers.insert(.control) }
+        if flags.contains(.maskAlternate) || flags.rawValue & (0x0000_0020 | 0x0000_0040) != 0 { modifiers.insert(.option) }
+        if flags.contains(.maskCommand) || flags.rawValue & (0x0000_0008 | 0x0000_0010) != 0 { modifiers.insert(.command) }
+        if flags.contains(.maskShift) || flags.rawValue & (0x0000_0002 | 0x0000_0004) != 0 { modifiers.insert(.shift) }
+        if flags.contains(.maskSecondaryFn) { modifiers.insert(.function) }
+        return modifiers.normalized(forKeyCode: keyCode)
     }
 }
 

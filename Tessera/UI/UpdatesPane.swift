@@ -6,6 +6,7 @@ import TesseraCore
 struct UpdatesPane: View {
     @Bindable var model: SettingsModel
     @ObservedObject private var updates = UpdateService.shared
+    @Environment(\.appearsActive) private var appearsActive
 
     /// A beta build always accepts beta updates (`UpdateSettings.allowedChannels`), so the switch has no say there.
     static var alwaysBeta: Bool {
@@ -75,6 +76,8 @@ struct UpdatesPane: View {
             ResetSection { model.settings.updates = UpdateSettings() }
         }
         .formStyle(.grouped)
+        .onAppear { updates.refreshReplacedStatus() }
+        .onChange(of: appearsActive) { _, active in if active { updates.refreshReplacedStatus() } }
     }
 }
 
