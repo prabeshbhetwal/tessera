@@ -54,10 +54,10 @@ public enum SplitRestoration {
             spare -= extra
         }
 
-        // In a previously packed group the departed window's slot should disappear once preferences are met.
-        // Give any excess to an unranked survivor (frontmost first), or the lowest-priority preference.
-        // A lone window can keep its preferred size, and a deliberately inset split can keep its empty space.
-        if spare > 0, current.count > 1, axis.coversLine(previousFrames, within: usable, gap: gap),
+        // In a previously packed group the departed window's slot should disappear once preferences are met,
+        // including when a single survivor remains. Give any excess to an unranked survivor (frontmost first),
+        // or the lowest-priority preference. A deliberately inset split keeps its empty space.
+        if spare > 0, axis.coversLine(previousFrames, within: usable, gap: gap),
            let recipient = current.indices.first(where: { preferences[$0] == nil }) ?? ranked.last?.index {
             sizes[recipient] += spare
             spare = 0
@@ -114,6 +114,8 @@ public enum SplitRestoration {
         var appCounts: [String: Int] = [:]
 
         for split in splits where split.key.display == display {
+            // A multi-window column width must never shrink or size a lone surviving window.
+            guard windows.count > 1 || split.slots.count == 1 else { continue }
             guard split.slots.map(\.bundleID).sorted() == split.key.apps,
                   split.slots.allSatisfy({ $0.rect.isUsableForRestoration }) else { continue }
             let slots = Dictionary(grouping: split.slots, by: \.bundleID)

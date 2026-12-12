@@ -40,7 +40,8 @@ extension CommandExecutor {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
         case let .success((key, _)):
-            splitWatcher.watch(found, display: display)
+            if found.count > 1 { splitWatcher.watch(found, display: display) }
+            else { splitWatcher.watchers[display.id.storageKey]?.stop() }
             return CommandResult(ok: true, message: "Remembered split · \(SplitLabel.apps(key)) · "
                 + SplitLabel.display(key, displays: [display]))
         }
@@ -173,7 +174,10 @@ extension CommandExecutor {
         let placed: ManagedWindowGroup = zip(ordered, observed).compactMap { entry, frame in
             frame.map { (entry.window, $0) }
         }
-        if placed.count == n { splitWatcher.watch(placed, display: display, learns: !evenly) }
+        if placed.count == n {
+            if placed.count > 1 { splitWatcher.watch(placed, display: display, learns: !evenly) }
+            else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+        }
         let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed, exact: groupGrid != nil)
         let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }
         let moved = n - stuck.count

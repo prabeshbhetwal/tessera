@@ -213,13 +213,15 @@ extension SplitWatchers {
                 ? abs(frame.width - usable.width) <= slack
                 : abs(frame.height - usable.height) <= slack
         }
-        // Skip stale gapped learned splits when closing out of a full or corner layout so empty corners never return.
-        let rawLearned = protected.isEmpty ? SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits) : nil
+        // Skip stale gapped learned splits when closing out of a full or corner layout so empty corners never return,
+        // and never apply a solo split when closing down to a lone unreserved survivor.
+        let rawLearned = protected.isEmpty && left.count > 1
+            ? SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits) : nil
         let learned: [CGRect]? = if let split = rawLearned,
                                     !preCloseCovered || SplitBalancer.hasFullCoverage(split, usable: usable, gap: display.profile.gap) {
             settings.learnedFrames(for: left, display: display)
         } else { nil }
-        let balancerPlan = protected.isEmpty && (!preCloseStacked || !allFullCross)
+        let balancerPlan = protected.isEmpty && (left.count == 1 || !preCloseStacked || !allFullCross)
             ? SplitBalancer.rebalanceAfterClose(survivors: current, closed: closed.map(\.frame),
                                                 usable: usable, gap: display.profile.gap, portrait: display.range.isPortrait)
             : nil
@@ -237,6 +239,9 @@ extension SplitWatchers {
         } else if let learned {
             goals = learned
             usedLearned = true
+        } else if protected.isEmpty, left.count == 1, let plan = balancerPlan {
+            // Closing down to a lone unreserved survivor always expands it cleanly to fill the usable display.
+            goals = plan.frames
         } else if protected.isEmpty, allFullCross, let restored = preferredFrames(left, previousFrames: previousFrames) {
             preferred = restored
             goals = restored
@@ -288,7 +293,7 @@ extension SplitWatchers {
         if moves.isEmpty {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(left, displayKey: displayKey)
-            watch(left, display: display)
+            if left.count > 1 { watch(left, display: display) } else { watchers[displayKey]?.stop() }
             for entry in closed where !miniRefs.contains(entry.window) {
                 if let bundle = entry.window.bundleID { closedOutOf[bundle, default: [:]][displayKey] = left.map(\.window) }
             }
@@ -321,7 +326,7 @@ extension SplitWatchers {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(finals, displayKey: displayKey)
         }
-        watch(finals, display: display)
+        if finals.count > 1 { watch(finals, display: display) } else { watchers[displayKey]?.stop() }
         if !minimised {
             for case let bundleID? in closed.filter({ !miniRefs.contains($0.window) }).map(\.window.bundleID) {
                 closedOutOf[bundleID, default: [:]][displayKey] = left.map(\.window)
