@@ -4,6 +4,8 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.43] — 2026-12-12
+
 ### Added
 - Universal macOS 15+ builds (Apple Silicon and Intel) for both Tessera and the bundled `tessera` command-line tool.
 - Added **Remember Split**, **Forget Split** and **What Just Happened?** actions to Shortcuts, added **tile all windows**, **forget split**, **explain** and display targeting to AppleScript, added `--version` and **Uninstall** for the command-line tool, and added a dynamic cycle picker to **Run Cycle** in Shortcuts.
