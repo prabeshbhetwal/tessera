@@ -4,6 +4,36 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.43</title>
+            <pubDate>Sat, 12 Dec 2026 04:57:19 +0000</pubDate>
+            <sparkle:version>20261212.045422</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.43</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- Universal macOS 15+ builds (Apple Silicon and Intel) for both Tessera and the bundled `tessera` command-line tool.
+- Added **Remember Split**, **Forget Split** and **What Just Happened?** actions to Shortcuts, added **tile all windows**, **forget split**, **explain** and display targeting to AppleScript, added `--version` and **Uninstall** for the command-line tool, and added a dynamic cycle picker to **Run Cycle** in Shortcuts.
+- Added vertical **↑ / ↓** and **⇧↑ / ⇧↓** row navigation in the open Ring on portrait displays, plus live **Rows** wording in menus and confirmations.
+
+### Changed
+- Streamlined the Settings sidebar into 12 panes across four task groups, moving **Advanced** (command-line tool, URL automation and settings backups) under **System**, merging **Feedback** into **Motion &amp; Feedback**, aligning **⌘5–⌘7** with sidebar order, allowing the Settings window to resize, and placing **About** solely on the clickable brand footer (**⌘0**).
+- Tucked power-user controls behind collapsible sections in **General** (menu items), **Appearance** (theme colour customisation and a **Save as Theme…** sheet), **Ring** (size and gesture zones), **Displays** (automatic column sizing), **Splits** (edge-case window rules with compact menus), and **Motion &amp; Feedback** (custom snap duration). Searching with **⌘F** still finds every setting and expands its section automatically.
+- Removed the optional Screen Recording step from first-run setup (now four steps) and replaced permanently disabled controls and technical jargon with plain Australian English across Settings, alerts, menus and validation messages.
+- Unified **Shortcuts** terminology across menus and Settings (including one-click **Resume Shortcuts** in the menu bar and **Enable global shortcuts**), renamed **Preview transition** and **Transition speed**, and moved **Show on Screen** into **Appearance › Ring**.
+- Improved Accessibility across floating overlays and Settings: consistent **Reduce Transparency**, **Increase Contrast**, **Reduce Motion**, light/dark **Appearance**, VoiceOver Ring open announcements, and visible keyboard focus indicators on the About footer.
+- Promoted frequently used learned splits when tiled so daily layouts stay remembered, minimised travel distance when tiling 5+ windows in grids, and pruned old automatic settings backups to the newest 10.
+
+### Fixed
+- Global shortcuts and the Ring trigger now work reliably with Universal Control, Screen Sharing, virtual keyboards and macro pads.
+- Fixed rapid HUD confirmations vanishing mid-fade, prevented HUD messages and shortcut receipts from overlapping, clamped captions and preview labels clear of the Dock, camera notch and narrow screen edges, and hid frosted boxes behind bare arrow glyphs.
+- Fixed smooth tiling of multiple windows belonging to the same browser or app, cleaned up background observers and timers when paused, and surfaced permission issues immediately in the menu bar icon and first-run setup.
+- Fixed Apple Intelligence settings search bouncing local results while typing or hanging without a timeout, hid the macOS 26 search option on macOS 15, prevented crafted links from showing arbitrary text on screen, and automatically repaired restrictive settings-folder permissions for the command-line tool.
+- **Border width** now displays half-point values accurately (such as `1.5 pt`), percentages omit stray spaces (`50%`), and display usable resolutions include `pt`.
+- Renaming a cycle in **Cycles** now edits freely without discarding in-progress input or sharing validation messages across cycles, and displays its target monitor by name instead of an internal storage key.
+- Disabled **Empty space when order changes** while **Restore last order** is active, hid inactive reset actions when there is nothing to clear, disabled **Undo Last Move** when there is nothing to undo, and stopped showing an update spinner when Tessera needs to be reopened.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.43/Tessera-0.2.0-beta.43.zip" length="9252038" type="application/octet-stream" sparkle:edSignature="JGHbDuUcDClmaXBpi4eLTcSZ2fR6VHbJMjKAd6afqW713nCcQaom6wJdQAmIJKNxiXscWhA6jrM+4ZCZ22BqDw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.42</title>
             <pubDate>Thu, 10 Dec 2026 05:03:47 +0000</pubDate>
             <sparkle:version>20261210.045918</sparkle:version>
@@ -426,196 +456,8 @@ Settings is now grouped by what you're doing:
 The Settings sidebar opened too narrow, so the search field cut off the first letter of "Search settings". The sidebar now opens at a comfortable width and never gets narrow enough to clip the field.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.14/Tessera-0.2.0-beta.14.zip" length="4819357" type="application/octet-stream" sparkle:edSignature="BeDm1V5A6urwl1uXIP1AKMH6KHYN7SiLd3Ey+GciaK9nCEdXewtim6N5FCq0FWzyTXDBEyL3qB0/6T/wdBIMDw=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.13</title>
-            <pubDate>Mon, 09 Nov 2026 06:45:00 +0000</pubDate>
-            <sparkle:version>20261109.064324</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.13</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Search your settings
-
-A search field at the top of the Settings sidebar finds any setting from a rough description, such as "remove gap between tiled apps". Pick a result, or use ↑ ↓ and Return, and Settings opens the pane, scrolls to the setting and highlights it.
-
-- ⌘F focuses the field. Esc or the clear button brings the pane list back.
-- Typos, half-typed words and everyday words (spacing, gap, gutter) all work.
-- On Macs with Apple Intelligence turned on, a search written as a sentence is also read by Apple's on-device model. Nothing leaves your Mac. General › App › **Understand searches with Apple Intelligence** turns this off.
-
-## Updates have their own pane
-
-Settings › **Updates** holds every update control: Last checked, Check Now, how often to check, automatic install and beta versions. It has its own Restore Defaults.
-
-- If Tessera was replaced while it was open, a check now says to quit and reopen Tessera, instead of failing with "Update Error!".
-
-## Menu bar icons
-
-- The icon you pick now always shows. While hotkeys are paused, a small pause disc sits in its corner instead of replacing it.
-- Eight new icons drawn in the app icon's tile style: Tiles, Badge, Slot, Mosaic, Ring, Split, Columns and Quarters. Your saved choice carries over to the nearest new icon.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.13/Tessera-0.2.0-beta.13.zip" length="4818625" type="application/octet-stream" sparkle:edSignature="vM9oTLJ+KzsELtIpGIM8jmFp0GZtmBd2+loZUhJv8BX8SMjGJz2ppcEx5Oc97c+Y8A9kahed/8UIiq9jWzyoDA=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.12</title>
-            <pubDate>Sun, 08 Nov 2026 08:53:25 +0000</pubDate>
-            <sparkle:version>20261108.085207</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.12</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Opening a window makes room
-
-When an app opens a window beside windows that are already tiled side by side, Tessera tiles them again with the new window. If you've taught a split for those apps, they go back to it. Otherwise each window gets an equal share. Adjust them by hand, and Tessera remembers that split for those apps next time.
-
-- A "Made room for …" card explains what happened. ⌃⌥Z undoes it.
-- Settings › Splits › **Make room when a window opens** turns this on or off. It's on by default.
-- **Make room on** has two options:
-  - **Displays already tiled** is the default.
-  - **Also wherever the apps have a split** also arranges a display when you open an app you've taught a split for.
-- Unhiding an app or switching Spaces never rearranges your windows.
-- A window opened inside an app that's already in front (⌘N) isn't tiled in yet.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.12/Tessera-0.2.0-beta.12.zip" length="4492089" type="application/octet-stream" sparkle:edSignature="7OLNTRgVJJ4F/PADvd8pSLY/wk4s+BsZ6leMJmpg671S/jq+YdD51XsG8753f098Q5Fx2tgbr2oh4A1bSU5CDA=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.11</title>
-            <pubDate>Sun, 08 Nov 2026 03:47:43 +0000</pubDate>
-            <sparkle:version>20261108.034626</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.11</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Fixed
-- The Settings title bar is now the same height on every pane. Switching away from Excluded Apps no longer leaves the sidebar partly hidden under the title bar.
-- The Excluded Apps filter now sits at the top of the app list and appears once at least one app is excluded.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.11/Tessera-0.2.0-beta.11.zip" length="4443690" type="application/octet-stream" sparkle:edSignature="Ev9f1oetOWElECgxA5zFWljfyDoVYQZ0WLhwTMozTaGRv/oXWV+ogbXazz2KdRtViE5d3EFIIvoZ9ogLvdSjBw=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.10</title>
-            <pubDate>Sun, 08 Nov 2026 02:57:20 +0000</pubDate>
-            <sparkle:version>20261108.025434</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.10</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Fixed
-- Grid layouts with a very large gap no longer place windows outside the usable area of the display.
-
-## Other
-- Tessera is now licensed under GPL-3.0, with privacy and security notices included.
-- README updated with screenshots and a short release procedure.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.10/Tessera-0.2.0-beta.10.zip" length="4437475" type="application/octet-stream" sparkle:edSignature="ecIrQvUUEj+0ErLfDFZ3XcEqmKrpxrx57BBI9Upca9mU/w4bXDB63+9xMYpbIkWzLSUz17Bivy62D39RfWMOAg=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.9</title>
-            <pubDate>Sat, 07 Nov 2026 15:33:46 +0000</pubDate>
-            <sparkle:version>20261107.153327</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.9</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- Changed: the ring always shows its wedge icons. Ring › Appearance › Layout icons offers Layout pictures or Arrows; "None" is gone, because it left the ring (and the Ring pane's wedge picker) blank. If you had chosen None, you'll see layout pictures again.
-- Changed: About's icon in Settings is pink, so it no longer looks like General's.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.9/Tessera-0.2.0-beta.9.zip" length="4369948" type="application/octet-stream" sparkle:edSignature="Qzid/EQqaiHwqDwSmWWDgwOHFfMb+SffWHfq63PRZB4ZTj1PCKUo0cPwJTpyibElahZQK0aScDSAWy0xIOMBBA=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.8</title>
-            <pubDate>Sat, 07 Nov 2026 15:00:51 +0000</pubDate>
-            <sparkle:version>20261107.145712</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.8</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- Fixed: windows that sit with a gap between them (for example after macOS restores them at login) now close it the first time you drag an edge. Before, "Resize neighbours to fill the display" did nothing across a gap, and Tessera saved the gap as part of your split.
-- Splits already saved with a gap stay until your next adjustment, or until you forget them in Settings › Splits.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.8/Tessera-0.2.0-beta.8.zip" length="4375709" type="application/octet-stream" sparkle:edSignature="dc+JcBi+T9Dda0MYL9G0H6qhKQFCKjJA/wKMsZ+l2nCuji2XRwgEOJxc7giHjPUokNel8DJG9J8KytqwGYxbBA=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.7</title>
-            <pubDate>Sat, 07 Nov 2026 14:50:06 +0000</pubDate>
-            <sparkle:version>20261107.144733</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.7</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- New: the menu bar menu shows each item's hotkey at the right edge, such as ⌃⌥T for Tile All Windows and ⌃⌥Z for Undo Last Move, so you can learn them from the menu. A hotkey you change shows the next time the menu opens.
-- New: Settings › General › Menu bar › Show each item's shortcut (on by default) hides them.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.7/Tessera-0.2.0-beta.7.zip" length="4373470" type="application/octet-stream" sparkle:edSignature="rZF5c8toPyt47JVxC9Gotdj1FhD5iSDvF85a+R31FSax4TaPFxfq5Nw1/XW8Tq5mroS5j9DhSoOua6btn92eCw=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.6</title>
-            <pubDate>Sat, 07 Nov 2026 14:34:50 +0000</pubDate>
-            <sparkle:version>20261107.143334</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.6</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- New: closing a window no longer leaves a gap. When a window that sits side by side with others closes (or its app quits), the rest cover its space straight away: the apps left go back to the split you taught Tessera for them, or, without one, the window beside the space you used last grows into it. A column beside a closed column widens together. ⌃⌥Z puts the windows back.
-- New: Settings › Splits › Fill the space when a window closes (on by default) turns it off.
-- New: setup has a "Tiling that remembers" step, and a tip explains the first gap Tessera fills.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.6/Tessera-0.2.0-beta.6.zip" length="4367804" type="application/octet-stream" sparkle:edSignature="BGJ50cE6jEKxcAx+BqgUauJBSZ2bW96RYY1qvVvurZ/Qmrfcfs2bt24EfbG7783QSx0u8UEX4n/MxbN+CfSmBg=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.5</title>
-            <pubDate>Sat, 07 Nov 2026 08:48:06 +0000</pubDate>
-            <sparkle:version>20261107.084715</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.5</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- New: What Just Happened? Press ⌃⌥/ (or choose What Just Happened? in the menu bar) and a card explains Tessera's last move: which windows it tiled, whether it used your learned split, and what to press to change it. ‹ and › step through the last 10 events. From the command line: `tessera explain`.
-- New: tips that appear on their own. The first time you tile, and when Tessera does something you might not expect (such as tiling with a split you taught it), a card points at the windows and explains what happened. The first Tile card can walk you through dragging an edge: the neighbours follow, Tessera saves the split, and Undo puts the old split back.
-- New: buttons on the card for Tile Evenly Instead, Forget This Split and Undo.
-- Turn tips off, or stop the screen dimming behind them, in Settings › General › Help.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.5/Tessera-0.2.0-beta.5.zip" length="4320242" type="application/octet-stream" sparkle:edSignature="YZ22ZEvFUMVhaGfbtyn0WKpvPy117MOH23JVBruTFwMH2JIsrzMvYYDEFWnYUsHJDCNtbJq+/ylLO0yfDOElBg=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.4</title>
-            <pubDate>Thu, 05 Nov 2026 13:47:39 +0000</pubDate>
-            <sparkle:version>20261105.133800</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.4</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- Fixed: neighbours now fill the space without a Tile first. Snap windows side by side any way you like (Ring, shortcuts, menu) and resizing one makes the windows beside it follow, from launch onwards. It keeps working after Undo, a display change, sleep and wake, and Tile Evenly. Tile Evenly still never overwrites your learned split.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.4/Tessera-0.2.0-beta.4.zip" length="4015620" type="application/octet-stream" sparkle:edSignature="ZCfuvsx1j5ol1IC02HCjJdjAkZ/c2ZS0SWK45mrcL3r49cfzlE9J0qDcLZKV7Tpr3mQaq4G7VZgfAjv7nu5ABQ=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.3</title>
-            <pubDate>Wed, 04 Nov 2026 04:30:33 +0000</pubDate>
-            <sparkle:version>20261104.042915</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.3</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- New: neighbours fill the space. After a Tile, resize or move one window and the windows beside it follow its new edges, so no part of the display is left empty. The new arrangement is remembered as your split. Turn it off in Settings › Splits › "Resize neighbours to fill the display".
-- Fixed: one ⌃⌥Z after a Tile now undoes only the Tile's own moves, and every window undoes in the order it moved, even if you moved a window with a shortcut while the Tile was still gliding.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.3/Tessera-0.2.0-beta.3.zip" length="3996931" type="application/octet-stream" sparkle:edSignature="LmxEHG0D1NiafDDoGr2y8zUHtZltJy/ag3n3BaLtaEdTn9y0NeyuPf0wQMQuzFaHKzL6p3nrvLPY0BhiQRhgBw=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.2</title>
-            <pubDate>Thu, 29 Oct 2026 04:51:31 +0000</pubDate>
-            <sparkle:version>20261029.044943</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.2</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- New: Tile Evenly. Tiles every window on a display in equal shares, ignoring your learned split without forgetting it. Find it in the menu bar under Snap, in Shortcuts, App Intents, AppleScript, `tessera tile evenly` and `tessera://tile/evenly`.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.2/Tessera-0.2.0-beta.2.zip" length="3952200" type="application/octet-stream" sparkle:edSignature="W8Kh4oRLlzmBF2uEYH5JZZRhw8OtVOMn2sU3sApEEjCSci8JLB6Tc/0xMFRn0LfuLt9wSjQMHOCTxpsmJ8eWDA=="></enclosure>
-        </item>
-        <item>
-            <title>Tessera 0.2.0-beta.1</title>
-            <pubDate>Mon, 05 Oct 2026 09:58:34 +0000</pubDate>
-            <sparkle:version>20261005.095705</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.1</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Tessera 0.2.0 beta 1
-
-The first beta delivered through Tessera's built-in updater.
-
-**New**
-
-- **Check for Updates.** It's in About, the menu bar menu and General → Updates. Tessera checks on the schedule you choose (daily, weekly, fortnightly or monthly), shows these notes, and installs only updates signed with Tessera's key. Turn on "Include beta versions" to receive betas like this one.
-- **Update cue.** When an automatic check finds an update, a dot appears on the menu bar icon and the menu item reads "Update Available…".
-- **Learned splits.** After Tile or Remember Split, Tessera learns how you adjust a display's windows and reuses those sizes next time. Manage them in Settings → Splits.
-- **Icon-only Ring**, with an action caption and shortcut receipts.
-
-**Changed**
-
-- About has its own pane (⌘0).
-
-This beta isn't notarised. On a Mac that hasn't run Tessera before, Control-click the app and choose Open the first time.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.1/Tessera-0.2.0-beta.1.zip" length="3933950" type="application/octet-stream" sparkle:edSignature="zcrayy0v4VTT+WoTXAAlmoUGXOf8EM0gQ/zx45PGAOOaSQ8Em5i2yj7NE9VAwSIwrSoO0nzPo8jLeAZ9aLZUCA=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: o0CdQ4G/y0FgfnmosX7kOQfXGIRKFkSWSHV9yDkmjxxl8GDQuhqyUO/5DVeppKnvT1U8lKg3t0RABnEf1S/TDA==
-length: 59670
+edSignature: IdHYiKfv2qGAsJQH+KuUAs8bfO0lE5swNLUsN1CcU9E6SFO8D9+TaBBQlCAwRZR9PyALWRO+BARueQT/tu9lAQ==
+length: 47033
 -->
