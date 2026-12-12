@@ -12,14 +12,17 @@ import Testing
         tracker.record(visibleByPID: [100: [1]], hiddenPIDs: [], topologyVersion: 1, workspaces: space1, now: t0)
 
         // PID 200 (ordered-out tray app) shows window 20 before activating.
-        #expect(tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                          topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(0.5)))
+        let first = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                              topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(0.5))
+        #expect(first)
         // Subsequent activations of the now-visible app are normal switches, not reopens.
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.0)))
+        let second = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                               topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.0))
+        #expect(!second)
         // An app already visible on the Space is never treated as a tray reopen.
-        #expect(!tracker.consumeTrayReopen(pid: 100, nowVisible: [1], isHidden: false,
-                                           topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.2)))
+        let alreadyOpen = tracker.consumeTrayReopen(pid: 100, nowVisible: [1], isHidden: false,
+                                                    topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.2))
+        #expect(!alreadyOpen)
     }
 
     @Test func handlesTimerTickBetweenWindowShowAndActivation() {
@@ -30,11 +33,13 @@ import Testing
         tracker.record(visibleByPID: [100: [1], 200: [20]], hiddenPIDs: [], topologyVersion: 1, workspaces: space1,
                        now: t0.addingTimeInterval(0.9))
 
-        #expect(tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                          topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.0)))
+        let claimed = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.0))
+        #expect(claimed)
         // Consumed once; cannot double-fire.
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.1)))
+        let repeated = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                 topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(1.1))
+        #expect(!repeated)
     }
 
     @Test func expiredRecentAppearanceDoesNotTriggerLater() {
@@ -44,9 +49,10 @@ import Testing
         tracker.record(visibleByPID: [100: [1], 200: [20]], hiddenPIDs: [], topologyVersion: 1, workspaces: space1,
                        now: t0.addingTimeInterval(1.0))
 
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space1,
-                                           now: t0.addingTimeInterval(1.0 + WindowPresenceTracker.recentAppearanceWindow + 0.1)))
+        let expired = tracker.consumeTrayReopen(
+            pid: 200, nowVisible: [20], isHidden: false, topologyVersion: 1, workspaces: space1,
+            now: t0.addingTimeInterval(1.0 + WindowPresenceTracker.recentAppearanceWindow + 0.1))
+        #expect(!expired)
     }
 
     @Test func hidingAndUnhidingNeverCountsAsTrayReopen() {
@@ -59,8 +65,9 @@ import Testing
         // Even if the 1-second poll runs immediately after unhide, prior hidden state prevents recent appearance.
         tracker.record(visibleByPID: [100: [1], 200: [20]], hiddenPIDs: [], topologyVersion: 1, workspaces: space1,
                        now: t0.addingTimeInterval(0.2))
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(0.3)))
+        let reopened = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                 topologyVersion: 1, workspaces: space1, now: t0.addingTimeInterval(0.3))
+        #expect(!reopened)
     }
 
     @Test func spaceAndTopologyTransitionsSuppressReopen() {
@@ -69,15 +76,18 @@ import Testing
         tracker.record(visibleByPID: [100: [1]], hiddenPIDs: [], topologyVersion: 1, workspaces: space1, now: t0)
 
         // Switching to Space 2 where PID 200 already has a window must not trigger even before notification.
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space2, now: t0.addingTimeInterval(0.2)))
+        let wrongSpace = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                   topologyVersion: 1, workspaces: space2, now: t0.addingTimeInterval(0.2))
+        #expect(!wrongSpace)
         // Display topology change must not trigger.
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 2, workspaces: space1, now: t0.addingTimeInterval(0.2)))
+        let wrongTopology = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                      topologyVersion: 2, workspaces: space1, now: t0.addingTimeInterval(0.2))
+        #expect(!wrongTopology)
         // Invalidation on Space notification requires a fresh snapshot before any reopen can trigger.
         tracker.invalidateForContextChange(spaceChanged: true, now: t0.addingTimeInterval(0.3))
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: space2, now: t0.addingTimeInterval(0.4)))
+        let afterInvalidate = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                        topologyVersion: 1, workspaces: space2, now: t0.addingTimeInterval(0.4))
+        #expect(!afterInvalidate)
     }
 
     @Test func fallbackSpaceCooldownAppliesWhenSpaceIDsAreUnavailable() {
@@ -87,10 +97,12 @@ import Testing
         tracker.record(visibleByPID: [100: [1]], hiddenPIDs: [], topologyVersion: 1, workspaces: [:],
                        now: t0.addingTimeInterval(0.5))
 
-        #expect(!tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                           topologyVersion: 1, workspaces: [:], now: t0.addingTimeInterval(1.0)))
-        #expect(tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
-                                          topologyVersion: 1, workspaces: [:],
-                                          now: t0.addingTimeInterval(WindowPresenceTracker.fallbackSpaceCooldown + 0.1)))
+        let duringCooldown = tracker.consumeTrayReopen(pid: 200, nowVisible: [20], isHidden: false,
+                                                       topologyVersion: 1, workspaces: [:], now: t0.addingTimeInterval(1.0))
+        #expect(!duringCooldown)
+        let afterCooldown = tracker.consumeTrayReopen(
+            pid: 200, nowVisible: [20], isHidden: false, topologyVersion: 1, workspaces: [:],
+            now: t0.addingTimeInterval(WindowPresenceTracker.fallbackSpaceCooldown + 0.1))
+        #expect(afterCooldown)
     }
 }

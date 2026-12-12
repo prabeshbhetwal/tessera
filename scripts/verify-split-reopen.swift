@@ -64,14 +64,21 @@ enum VerifySplitReopen {
         ], frontToBack: [0], usable: usable)
         let t3 = fixture.windows[0], unisync = fixture.windows[1]
 
-        var onScreen: [pid_t: Set<CGWindowID>] = [t3.pid: [t3.windowID!]]
-        var frontPID: pid_t = t3.pid
+        @MainActor final class ProbeState {
+            var onScreen: [pid_t: Set<CGWindowID>]
+            var frontPID: pid_t
+            init(onScreen: [pid_t: Set<CGWindowID>], frontPID: pid_t) {
+                self.onScreen = onScreen
+                self.frontPID = frontPID
+            }
+        }
+        let probeState = ProbeState(onScreen: [t3.pid: [t3.windowID!]], frontPID: t3.pid)
         let probe = SplitWatchers.ProcessProbe(
-            onScreenWindows: { onScreen },
+            onScreenWindows: { probeState.onScreen },
             hiddenPIDs: { [] },
             appInfo: { pid in
-                if pid == t3.pid { return (t3.bundleID, false, frontPID == t3.pid) }
-                if pid == unisync.pid { return (unisync.bundleID, false, frontPID == unisync.pid) }
+                if pid == t3.pid { return (t3.bundleID, false, probeState.frontPID == t3.pid) }
+                if pid == unisync.pid { return (unisync.bundleID, false, probeState.frontPID == unisync.pid) }
                 return nil
             }
         )
@@ -86,8 +93,8 @@ enum VerifySplitReopen {
 
         // UniSync shows its reused window BEFORE activating.
         fixture.state.withLock { $0.frontToBack = [unisync, t3] }
-        onScreen[unisync.pid] = [unisync.windowID!]
-        frontPID = unisync.pid
+        probeState.onScreen[unisync.pid] = [unisync.windowID!]
+        probeState.frontPID = unisync.pid
 
         watchers.joinSoon(pid: unisync.pid, launched: false, activated: true)
         // Simulate an immediate AX focus-changed notification racing the async `hasMinimisedWindow` check.
