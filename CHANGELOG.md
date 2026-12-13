@@ -4,6 +4,13 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.44] — 2026-12-13
+
+### Fixed
+- Closing a tiled group down to a single window now expands that window cleanly to fill the display instead of shrinking it to an old multi-app width or restoring a gapped single-window layout.
+- Tessera no longer watches or learns single-window splits after closing neighbours or tiling one window, preventing stray solo entries from accumulating under **Settings › Splits**.
+- Reopening apps that hide their window in the menu bar or tray (such as UniSync, Slack or WhatsApp) now tiles them reliably alongside open windows instead of leaving them untiled.
+
 ## [0.2.0-beta.43] — 2026-12-12
 
 ### Added
