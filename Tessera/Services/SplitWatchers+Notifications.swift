@@ -44,6 +44,11 @@ extension SplitWatchers {
             })
         }
         notificationTokens.append(center.addObserver(
+            forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.presenceTracker.markHidden(pid) }
+        })
+        notificationTokens.append(center.addObserver(
             forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated { self?.unhiddenApp(pid) }

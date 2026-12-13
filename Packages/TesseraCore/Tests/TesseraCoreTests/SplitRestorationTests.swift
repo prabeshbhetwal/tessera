@@ -142,6 +142,35 @@ import Testing
         #expect(recovered == [screen])
     }
 
+    @Test func loneSurvivorIgnoresMultiAppColumnWidths() {
+        var threeApp = split(["t3code", "hopper", "antigravity"], widths: [1161, 1739, 940], updated: 1)
+        threeApp.recordResize(threeApp.slots[0], usable: usable)
+        var twoApp = split(["t3code", "antigravity"], widths: [1168, 2672], updated: 2)
+        twoApp.recordResize(twoApp.slots[0], usable: usable)
+
+        let leftHalf = rect(0, 1920)
+        let rightHalf = rect(1920, 1920)
+        let restored = SplitRestoration.frames(
+            windows: [("t3code", leftHalf)], usable: usable, gap: 0, portrait: false,
+            display: display, splits: [threeApp, twoApp], previousFrames: [leftHalf, rightHalf])
+        #expect(restored == nil)
+    }
+
+    @Test func loneSurvivorFromPackedRowExpandsEvenWithGappedSoloSplit() throws {
+        var gappedSolo = LearnedSplit(
+            key: SplitKey(display: display, bundleIDs: ["t3code"]),
+            slots: [Slot(bundleID: "t3code", rect: UnitRect(rect(424, 2550), in: usable))],
+            updated: Date(timeIntervalSinceReferenceDate: 3))
+        gappedSolo.recordResize(gappedSolo.slots[0], usable: usable)
+
+        let leftHalf = rect(0, 1920)
+        let rightHalf = rect(1920, 1920)
+        let recovered = try #require(SplitRestoration.frames(
+            windows: [("t3code", leftHalf)], usable: usable, gap: 0, portrait: false,
+            display: display, splits: [gappedSolo], previousFrames: [leftHalf, rightHalf]))
+        #expect(recovered == [usable])
+    }
+
     private func restore(_ windows: [(String?, CGRect)], history: [LearnedSplit]) -> [CGRect]? {
         SplitRestoration.frames(windows: windows, usable: usable, gap: 0, portrait: false, display: display, splits: history)
     }

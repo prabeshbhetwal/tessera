@@ -113,6 +113,7 @@ extension SplitWatchers {
     }
 
     func contextsChanged(spaceNotification: Bool) {
+        presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
         snapshotActiveWorkspaces()
         displays.refresh()
         let change = windows.mutationContext.consumeChanges(spaceNotification: spaceNotification)
@@ -228,6 +229,7 @@ extension SplitWatchers {
 
     func unhiddenApp(_ pid: pid_t) {
         unhidden[pid] = Date()
+        presenceTracker.markUnhidden(pid)
         for (key, record) in workspaceStore.records where currentWorkspaceKeys().contains(key)
             && record.recoveryPending && record.members.contains(where: { $0.window.pid == pid }) {
             workspaceStore[key]?.retryAfter = nil

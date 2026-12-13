@@ -263,7 +263,7 @@ final class SplitWatcher {
         let resized = resizedByHand
         handWindow = nil
         resizedByHand = nil
-        guard learns, handMade else { return }
+        guard learns, handMade, visible.count > 1 else { return }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
         switch save(visible, display: display, onlyIfChanged: true, resizedByHand: resized) {
         case .failure(let rejection):

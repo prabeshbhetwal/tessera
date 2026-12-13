@@ -65,6 +65,8 @@ final class SplitWatchers {
     var convergenceTask: Task<Void, Never>?
     var convergenceID: UUID?
     let lifecycle: WindowLifecycleMonitor
+    let probe: ProcessProbe
+    var presenceTracker = WindowPresenceTracker()
 
     let lifecycleLog = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "split-lifecycle")
     let decisionLog = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "split-decision")
@@ -80,8 +82,10 @@ final class SplitWatchers {
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
 
     init(windows: WindowService, displays: DisplayService, model: SettingsModel,
-         lifecycle: WindowLifecycleMonitor = WindowLifecycleMonitor()) {
+         lifecycle: WindowLifecycleMonitor = WindowLifecycleMonitor(),
+         probe: ProcessProbe = .live) {
         self.lifecycle = lifecycle
+        self.probe = probe
         self.windows = windows
         self.displays = displays
         self.model = model
@@ -91,10 +95,11 @@ final class SplitWatchers {
             self?.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id)
         }
         lifecycle.onFocusChanged = { [weak self] pid in
-            self?.joinSoon(pid: pid, launched: false)
+            self?.joinSoon(pid: pid, launched: false, focusChanged: true)
             self?.armSoon()
         }
         connectNotifications()
+        recordOnScreenPresence()
     }
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
@@ -129,6 +134,7 @@ final class SplitWatchers {
         for task in pendingObserves.values { task.cancel() }
         pendingObserves = [:]
         lifecycle.stop()
+        presenceTracker.reset()
         workspaceStore.removeAll()
         activeWorkspaceKeys = [:]
         watchedDisplays = [:]
@@ -209,6 +215,7 @@ final class SplitWatchers {
         for display in displays.displays {
             await readAndArm(display)
         }
+        recordOnScreenPresence()
     }
 
     private func checkMissingWindows() {
@@ -225,11 +232,13 @@ final class SplitWatchers {
             }
             return true
         }.map { ($0, $0.watched, $0.revision) }
-        guard !groups.isEmpty else { return }
+        guard !groups.isEmpty || model.settings.splitTilesNewWindow else { return }
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        let visible = Set(rows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
         // An empty list is the window server not answering (fast user switching), not every window closing.
         guard !rows.isEmpty else { return }
+        recordOnScreenPresence(rows: rows)
+        guard !groups.isEmpty else { return }
+        let visible = Set(rows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
         rememberBackgroundWindows(rows)
         // "Twice running": a window seen again, or no longer watched, starts over.
         let watchedIDs = Set(watchers.values.flatMap { $0.watched.compactMap(\.windowID) })

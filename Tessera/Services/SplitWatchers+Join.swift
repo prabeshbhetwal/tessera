@@ -43,13 +43,15 @@ extension SplitWatchers {
     /// stops a watch once a window overlaps it. Each retry adds the groups formed since. A launch looks a few times,
     /// since its first window can take a while. `restoring` is set for a window restored after the rest covered its
     /// space (`MinimisedWindows`): it joins the windows it left, even when only one of them is left there.
-    func joinSoon(pid: pid_t, launched: Bool, activated: Bool = false, windowCreated: Bool = false,
-                  createdWindowID: CGWindowID? = nil, restoring: (others: [WindowRef], displayKey: String)? = nil) {
+    func joinSoon(pid: pid_t, launched: Bool, activated: Bool = false, focusChanged: Bool = false,
+                  windowCreated: Bool = false, createdWindowID: CGWindowID? = nil,
+                  restoring: (others: [WindowRef], displayKey: String)? = nil) {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
         else { return }
         // An app relaunched after quitting out of a group (the rest covered its space) comes back to the windows it left.
-        let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        let info = probe.appInfo(pid)
+        let bundleID = info?.bundleID
         if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
         // Peers whose app has quit since are no group to come back to.
         let contexts = (bundleID.flatMap { closedOutOf[$0] } ?? [:])
@@ -58,23 +60,41 @@ extension SplitWatchers {
         let restored = restoring != nil || !contexts.isEmpty
         // A just-launched or restored app activates too: keep that look (its retries, groups and scope).
         if !launched, restoring == nil, !windowCreated, firstWindowLooks.contains(pid) { return }
-        // Brought to the front with no window on screen (a Dock click on an app whose windows were closed or hidden):
-        // the window it shows next is a new one, even if the app reuses the closed window's ID. Treated as a launch.
-        // Not an unhide (its windows are old ones coming back), and none of its windows is minimised: a window restored
-        // from the Dock is not a new one.
-        // Only a real activation (a Dock click), not a focus change after an app closed its last window, and never Finder,
-        // which comes to the front with no window whenever the desktop is clicked.
-        let reopenedCandidate = activated && !launched && !windowCreated && restoring == nil
-            && NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != "com.apple.finder"
-            && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && Self.onScreenWindows(of: pid).isEmpty
-            && NSRunningApplication(processIdentifier: pid)?.isHidden == false && !wasUnhidden(pid)
+        // Brought to the front with no window on screen (Dock click) or showing an ordered-out window from the menu bar
+        // or tray: the window it shows is a new one, even if the app reuses the closed window's ID. Treated as a launch.
+        // Not an unhide (its windows are old ones coming back), not a Space switch, not a leave-space restore, and never
+        // Finder, which comes to the front with no window whenever the desktop is clicked.
+        let unhiddenRecently = wasUnhidden(pid)
+        let nowOnScreen = currentOnScreenWindows(of: pid)
+        let eligibleForReopen = !launched && !windowCreated && restoring == nil
+            && bundleID != "com.apple.finder"
+            && info?.isFrontmost == true && info?.isHidden == false && !unhiddenRecently
+            && !hasLeaveSpaceRestore(for: pid)
+        var reopenedCandidate = false
+        if let nowOnScreen {
+            let nowTicket = windows.mutationContext.capture()
+            if eligibleForReopen, activated || focusChanged {
+                let dockReopen = activated && nowOnScreen.isEmpty
+                let trayReopen = presenceTracker.consumeTrayReopen(
+                    pid: pid, nowVisible: nowOnScreen, isHidden: false,
+                    topologyVersion: nowTicket.topologyVersion, workspaces: nowTicket.workspaces)
+                reopenedCandidate = dockReopen || trayReopen
+            } else if activated || unhiddenRecently || nowOnScreen.isEmpty {
+                presenceTracker.sync(
+                    pid: pid, visible: nowOnScreen, isHidden: info?.isHidden ?? false,
+                    topologyVersion: nowTicket.topologyVersion, workspaces: nowTicket.workspaces)
+            }
+        }
         if reopenedCandidate {
             pendingJoins[pid]?.cancel()
+            // Protect this async check from being cancelled and downgraded by an immediate AX focus-changed callback.
+            firstWindowLooks.insert(pid)
             pendingJoins[pid] = Task { [weak self] in
                 guard let self else { return }
                 let hasMinimised = await self.windows.hasMinimisedWindow(pid: pid)
                 guard !Task.isCancelled else { return }
                 self.pendingJoins[pid] = nil
+                self.firstWindowLooks.remove(pid)
                 self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: !hasMinimised,
                                windowCreated: windowCreated, createdWindowID: createdWindowID,
                                restoring: restoring, contexts: contexts, restored: restored)
@@ -120,9 +140,9 @@ extension SplitWatchers {
         if launched || reopened || restored || windowCreated { firstWindowLooks.insert(pid) } else { firstWindowLooks.remove(pid) }
         if asLaunch { launchLooks.insert(pid) } else { launchLooks.remove(pid) }
         lookOrigins[pid] = origin
-        // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock reopen does.
-        let freshApp = asLaunch || (windowCreated && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-            && Self.onScreenWindows(of: pid).subtracting(pendingNewWindows[pid] ?? []).isEmpty)
+        // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock or tray reopen does.
+        let freshApp = asLaunch || (windowCreated && probe.appInfo(pid)?.isFrontmost == true
+            && (currentOnScreenWindows(of: pid) ?? []).subtracting(pendingNewWindows[pid] ?? []).isEmpty)
         let trigger = restoring != nil ? "restore" : launched ? "launch" : reopened ? "reopen" : windowCreated ? "created" : "activate"
         let request = JoinRequest(pid: pid, trigger: trigger, origin: origin, known: tiled, groups: tiled,
                                   startsGroups: startsGroups, restored: restored, existing: existing,
@@ -276,15 +296,6 @@ extension SplitWatchers {
             keys[id] = topology.key(containing: bounds)
         }
         return keys
-    }
-
-    /// Layer-0 windows of `pid` on screen now, from the window server (no Accessibility call).
-    private static func onScreenWindows(of pid: pid_t) -> Set<CGWindowID> {
-        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return Set(rows.compactMap { row in
-            guard row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowLayer as String] as? Int == 0 else { return nil }
-            return row[kCGWindowNumber as String] as? CGWindowID
-        })
     }
 
     /// An app unhidden in the last few seconds brings back windows it already had; none of them is joining.
