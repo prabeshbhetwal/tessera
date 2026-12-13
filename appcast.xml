@@ -4,6 +4,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.44</title>
+            <pubDate>Sun, 13 Dec 2026 00:27:55 +0000</pubDate>
+            <sparkle:version>20261213.002505</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.44</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Fixed
+- Closing a tiled group down to a single window now expands that window cleanly to fill the display instead of shrinking it to an old multi-app width or restoring a gapped single-window layout.
+- Tessera no longer watches or learns single-window splits after closing neighbours or tiling one window, preventing stray solo entries from accumulating under **Settings › Splits**.
+- Reopening apps that hide their window in the menu bar or tray (such as UniSync, Slack or WhatsApp) now tiles them reliably alongside open windows instead of leaving them untiled.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.44/Tessera-0.2.0-beta.44.zip" length="9313727" type="application/octet-stream" sparkle:edSignature="5jd85DD36IX44xKbK2me7AEsHDbk1DQsGLKBpS/8FSNYhce4whT9aSilTrVlzOS3R+Rp8a9YMSzfcRAXgVtPAA=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.43</title>
             <pubDate>Sat, 12 Dec 2026 04:57:19 +0000</pubDate>
             <sparkle:version>20261212.045422</sparkle:version>
@@ -444,20 +457,8 @@ Settings is now grouped by what you're doing:
 - Settings search finds every setting in its new place.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.15/Tessera-0.2.0-beta.15.zip" length="4838825" type="application/octet-stream" sparkle:edSignature="+AxZ6EfTbciFiTD/ViU8V4WHe4pH0lgqI0pTXWmVEzpry2grKwlKTRysqo+7ReGui9MDScTPDqXyGxYGwpAaCw=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.14</title>
-            <pubDate>Mon, 09 Nov 2026 07:06:04 +0000</pubDate>
-            <sparkle:version>20261109.070419</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.14</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings sidebar fits the search field
-
-The Settings sidebar opened too narrow, so the search field cut off the first letter of "Search settings". The sidebar now opens at a comfortable width and never gets narrow enough to clip the field.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.14/Tessera-0.2.0-beta.14.zip" length="4819357" type="application/octet-stream" sparkle:edSignature="BeDm1V5A6urwl1uXIP1AKMH6KHYN7SiLd3Ey+GciaK9nCEdXewtim6N5FCq0FWzyTXDBEyL3qB0/6T/wdBIMDw=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: IdHYiKfv2qGAsJQH+KuUAs8bfO0lE5swNLUsN1CcU9E6SFO8D9+TaBBQlCAwRZR9PyALWRO+BARueQT/tu9lAQ==
-length: 47033
+edSignature: 9GHYtOLKZLQrs6WmthUnS9SXG62my/Z6VxH3G438Yu0OtLMFyb1jGG9vhaAq3gdeXX9+JPyA3tm9HNVnmzrhDw==
+length: 47360
 -->
