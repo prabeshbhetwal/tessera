@@ -35,7 +35,7 @@ struct SettingsFeedbackEffect: View {
             SettingsEffect(summary: "Tessera can show a tip when you first use a feature.",
                 facts: [.init("Automatic tips", SettingsEffect.onOff(settings.help.autoShow))])
         case "Dim the screen behind tips":
-            SettingsEffect(summary: "The coach can dim the rest of the display behind a tip.",
+            SettingsEffect(summary: "The coach can dim the rest of the display behind a tip. Adjust Dim strength in Window Preview.",
                 facts: [.init("Dim behind tips", SettingsEffect.onOff(settings.help.dimScreen))])
         case "Position":
             SettingsEffect(summary: "Sets where confirmations appear on the display under the pointer.",

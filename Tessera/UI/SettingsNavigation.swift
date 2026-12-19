@@ -20,6 +20,7 @@ final class SettingsNavigation {
     var displayKey: String?
     var groupTilingPreviewCount = 3
     var hotkeyID: String?
+    var cycleName: String?
     var shortcutDraft: HotkeyBinding?
 
     func revealShortcut(_ id: String) {
@@ -27,7 +28,18 @@ final class SettingsNavigation {
         highlight = "shortcuts/\(Self.shortcutAnchor(id))"
         reveals += 1
     }
-    var cycleName: String?
+
+    func saveCycleShortcut(_ hotkey: Hotkey, draftID: String, model: SettingsModel) {
+        guard !hotkey.isNone, model.settings.hotkeysEnabled,
+              var draft = shortcutDraft, draft.id == draftID,
+              case .cycle(let name) = draft.command,
+              model.settings.cycles.contains(where: { $0.name == name }) else { return }
+        draft.hotkey = hotkey
+        draft.enabled = true
+        model.settings.hotkeys.append(draft)
+        shortcutDraft = nil
+        revealShortcut(draft.id)
+    }
 
     func inspect(_ anchor: String, in paneKey: String) {
         guard pane.key == paneKey, pane.previews(anchor) else { return }

@@ -227,6 +227,15 @@ private func verifyCycleRecorder() throws {
     fixture.navigation.pane = .cycles
     try require(fixture.navigation.shortcutDraft == nil && fixture.model.settings.hotkeys.count == count,
                 "Abandoning Set Shortcut persisted an unrecorded shortcut")
+    fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
+    guard let draft = fixture.navigation.shortcutDraft else { throw FixtureFailure(detail: "Missing retry draft") }
+    let key = Hotkey(keyCode: 12, modifiers: [.control, .option])
+    fixture.navigation.saveCycleShortcut(key, draftID: draft.id, model: fixture.model)
+    fixture.navigation.saveCycleShortcut(key, draftID: draft.id, model: fixture.model)
+    let saved = CycleShortcutStatus.selection(for: cycle.name, in: fixture.model.settings).binding
+    try require(fixture.navigation.shortcutDraft == nil && fixture.model.settings.hotkeys.count == count + 1
+                && saved?.id == draft.id && saved?.hotkey == key && saved?.enabled == true,
+                "Recording a cycle shortcut did not save exactly one enabled binding")
 }
 
 @MainActor

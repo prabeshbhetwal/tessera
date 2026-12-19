@@ -82,17 +82,17 @@ struct CyclesEditor: View {
     private func stepRow(cycle c: Int, step s: Int) -> some View {
         let count = cycles[c].steps.count
         let number = Text("\(s + 1).")
-                .monospacedDigit()
-                .frame(width: 24, alignment: .trailing)
-                .padding(2)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(
-                    focusedStep == StepID(cycle: c, step: s) ? Color.accentColor : .clear, lineWidth: 1.5))
-                .focusable(interactions: .edit)
-                .focusEffectDisabled()
-                .focused($focusedStep, equals: StepID(cycle: c, step: s))
-                .accessibilityLabel("Step \(s + 1) of \(count): \(cycles[c].steps[s].summary)")
-                .accessibilityAction(named: "Move up") { move(cycle: c, step: s, by: -1) }
-                .accessibilityAction(named: "Move down") { move(cycle: c, step: s, by: 1) }
+            .monospacedDigit()
+            .frame(width: 24, alignment: .trailing)
+            .padding(2)
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(
+                focusedStep == StepID(cycle: c, step: s) ? Color.accentColor : .clear, lineWidth: 1.5))
+            .focusable(interactions: .edit)
+            .focusEffectDisabled()
+            .focused($focusedStep, equals: StepID(cycle: c, step: s))
+            .accessibilityLabel("Step \(s + 1) of \(count): \(cycles[c].steps[s].summary)")
+            .accessibilityAction(named: "Move up") { move(cycle: c, step: s, by: -1) }
+            .accessibilityAction(named: "Move down") { move(cycle: c, step: s, by: 1) }
         let editor = TargetEditor(target: stepBinding(cycle: c, step: s))
         let actions = HStack {
             Button { move(cycle: c, step: s, by: -1) } label: { Image(systemName: "chevron.up") }

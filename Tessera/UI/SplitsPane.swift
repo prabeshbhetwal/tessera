@@ -56,33 +56,21 @@ struct SplitsPane: View {
                 Toggle("Fill the space when a window closes", isOn: $model.settings.splitFillsClosedGap).settingAnchor("Fill the space when a window closes")
                     .disabled(!model.settings.learnSplits)
                 DisclosureGroup("Closing and minimise rules", isExpanded: $closeOptionsExpanded) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("When a window is minimised").fixedSize(horizontal: false, vertical: true)
-                        Picker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
+                    SplitRulePicker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
                         Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
                         Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
-                        }
-                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a window is minimised")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("When a window closes but its app keeps running").fixedSize(horizontal: false, vertical: true)
-                        Picker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
+                    SplitRulePicker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
                         Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
                         Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
-                        }
-                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a window closes but its app keeps running")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("When a corner window closes").fixedSize(horizontal: false, vertical: true)
-                        Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
+                    SplitRulePicker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
                         Text("Expand the stacked window").tag(SplitCornerCloseAction.expandPartner)
                         Text("Restore the saved split").tag(SplitCornerCloseAction.restoreSplit)
-                        }
-                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a corner window closes")
@@ -92,14 +80,10 @@ struct SplitsPane: View {
                     .disabled(!model.settings.learnSplits)
                     .settingAnchor("Make room when a window opens")
                 DisclosureGroup("New window and overflow rules", isExpanded: $openOptionsExpanded) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Make room on").fixedSize(horizontal: false, vertical: true)
-                        Picker("Make room on", selection: $model.settings.splitNewWindowScope) {
+                    SplitRulePicker("Make room on", selection: $model.settings.splitNewWindowScope) {
                         Text("Displays already tiled").tag(SplitNewWindowScope.tiledDisplays)
                         Text("Also wherever the apps have a split").tag(SplitNewWindowScope.rememberedSplits)
                         Text("Every display").tag(SplitNewWindowScope.everyDisplay)
-                        }
-                        .labelsHidden()
                     }
                     .help("Equal shares start only when you open an app beside one window each of other apps, up to the display’s columns.")
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
@@ -124,13 +108,9 @@ struct SplitsPane: View {
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
                     .settingAnchor("Wait before tiling a new app")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("When a new window won’t fit in a row").fixedSize(horizontal: false, vertical: true)
-                        Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
+                    SplitRulePicker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
                         Text("Keep the group intact").tag(SplitJoinOverflowAction.keepIntact)
                         Text("Arrange in a grid").tag(SplitJoinOverflowAction.arrangeInGrid)
-                        }
-                        .labelsHidden()
                     }
                     .help("Applies when a newly opened window’s minimum size prevents another column from fitting in a single row.")
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
@@ -293,4 +273,29 @@ private struct DisplaySplitsRow: View {
 
 #Preview {
     SplitsPane(model: SettingsModel(), displays: [])
+}
+
+/// Long rules need their own line even when the sidebar and preview are both visible.
+private struct SplitRulePicker<Value: Hashable, Options: View>: View {
+    let title: String
+    @Binding var selection: Value
+    @ViewBuilder let options: Options
+
+    init(_ title: String, selection: Binding<Value>, @ViewBuilder options: () -> Options) {
+        self.title = title
+        _selection = selection
+        self.options = options()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            Picker(title, selection: $selection) { options }
+                .labelsHidden()
+                .accessibilityLabel(title)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+    }
 }

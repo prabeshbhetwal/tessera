@@ -66,7 +66,7 @@ enum VisualSettingEffect {
                 let parts = [p.labelShowsSize ? "size in points" : nil, p.labelShowsSlot ? "layout name" : nil].compactMap { $0 }
                 guard p.showLabel && !parts.isEmpty else { return "Enable the destination label and at least one of its two parts to show it." }
                 return "The label shows the \(parts.joined(separator: " and ")) at the \(p.labelPosition == .bottom ? "bottom" : "centre") of the destination."
-            case "Dim strength": return "A covered window dims by \(percent(p.dimStrength)) when dimming is enabled."
+            case "Dim strength": return "Covered windows and the background behind tips share this strength (\(percent(p.dimStrength))). You can turn each effect on separately."
             case "Dim the windows the preview covers":
                 return p.showNeighbours ? "A window covered by the destination dims by \(percent(p.dimStrength))." : "Covered windows retain their usual brightness."
             default: return p.showCurrentOutline ? "A dashed outline marks the window’s starting frame while the filled rectangle marks its destination." : "Only the destination is outlined. The moving window’s starting frame has no dashed outline."

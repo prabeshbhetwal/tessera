@@ -63,5 +63,62 @@ func verifySettingsConsistency(in output: URL) throws {
         _ = try split.window.bitmap(after: 0.55)
         _ = try split.capture("split-\(anchor.prefix(4))", in: output)
     }
+    try verifySettingsEdits(in: output)
     print("PASS sidebar stability, editor widths, preview shortcut and direct search actions")
+}
+
+@MainActor
+private func verifySettingsEdits(in output: URL) throws {
+    let added = SettingsFixture(.shortcuts, appearance: .aqua)
+    defer { added.window.close() }
+    let initial = try added.window.bitmap()
+    let binding = HotkeyBinding(id: "test-new", hotkey: .none, command: .apply(.action(.maximize), display: .current), enabled: false)
+    added.model.settings.hotkeys.append(binding)
+    added.navigation.revealShortcut(binding.id)
+    _ = try added.window.bitmap(after: 0.65)
+    let revealed = try added.capture("new-shortcut", in: output)
+    try verifyPixelChange(from: initial, to: revealed, horizontalRegion: 0.25..<0.89,
+                          description: "Adding a shortcut reveals a different part of the form")
+    let preview = SettingsFixture(.preview, appearance: .aqua, size: CGSize(width: 805, height: 740))
+    defer { preview.window.close() }
+    preview.model.settings.preview.style = .appIcon
+    preview.model.settings.preview.labelPosition = .center
+    _ = try preview.capture("icon-centred", in: output)
+    preview.model.settings.preview.labelShowsSize = false
+    preview.model.settings.preview.labelShowsSlot = false
+    let position = SettingsCatalog.entries.first { $0.id == "preview/Position" }
+    let sample = VisualSettingExamples.window(for: position, pane: .preview, settings: preview.model.settings)
+    try require(!sample.theme.preview.labelShowsSlot && !sample.theme.preview.labelShowsSize,
+                "An empty preview label acquired invented contents")
+    preview.model.settings.preview.showNeighbours = false
+    preview.model.settings.help.dimScreen = true
+    preview.navigation.inspect("Position", in: "preview")
+    _ = try preview.capture("label-empty", in: output)
+    preview.navigation.pane = .overlay
+    preview.model.settings.ring.showRing = false
+    preview.model.settings.ring.directions = false
+    preview.model.settings.ring.pointing = false
+    preview.model.settings.ringKeyNavigation = false
+    _ = try preview.window.bitmap()
+    preview.navigation.inspectedEntry = nil
+    _ = try preview.capture("appearance-hidden", in: output)
+    preview.navigation.pane = .motion
+    preview.model.settings.preview.morph = true
+    preview.model.settings.preview.springResponse = 0
+    preview.model.settings.preview.opacity = 0.95
+    preview.model.settings.preview.borderWidth = 10
+    _ = try preview.window.bitmap()
+    preview.navigation.inspect("Transition speed", in: "motion")
+    _ = try preview.capture("zero-duration", in: output)
+    for id in ["motion/Show Tips Again", "splits/Forget All…"] {
+        guard let item = SettingsCatalog.entries.first(where: { $0.id == id }) else {
+            throw FixtureFailure(detail: "Missing search result for \(id)")
+        }
+        try require(SettingsDirectMatches.availability(item, settings: .defaults) != nil, "Missing unavailable reason for \(id)")
+    }
+    let cycle = SettingsFixture(.cycles, appearance: .aqua, size: CGSize(width: 760, height: 740))
+    defer { cycle.window.close() }
+    cycle.model.settings.cycles[0].steps = [.span(columns: -16 ... -12, band: .bottom)]
+    _ = try cycle.capture("long-cycle", in: output)
+    print("PASS shortcut reveal, empty label and unavailable search action checks")
 }

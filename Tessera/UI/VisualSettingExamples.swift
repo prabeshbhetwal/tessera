@@ -127,7 +127,7 @@ enum VisualSettingExamples {
                 if preview.opacity == 0 && preview.borderWidth == 0 { preview.opacity = 0.35 }
                 note = "Colour example with a visible tinted destination."
             }
-        case "Label", "Label text", "Position":
+        case "Label", "Label text":
             if !preview.showLabel || (!preview.labelShowsSize && !preview.labelShowsSlot) {
                 preview.showLabel = true
                 if !preview.labelShowsSize && !preview.labelShowsSlot { preview.labelShowsSlot = true }

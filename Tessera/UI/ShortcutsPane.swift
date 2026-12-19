@@ -47,15 +47,7 @@ struct ShortcutsPane: View {
                         Spacer()
                         HotkeyRecorder(title: "Shortcut for \(draft.command.summary)", hotkey: Binding(
                             get: { .none },
-                            set: { key in
-                                guard !key.isNone, navigation.shortcutDraft?.id == draft.id else { return }
-                                var saved = draft
-                                saved.hotkey = key
-                                saved.enabled = true
-                                model.settings.hotkeys.append(saved)
-                                navigation.shortcutDraft = nil
-                                navigation.revealShortcut(saved.id)
-                            }
+                            set: { navigation.saveCycleShortcut($0, draftID: draft.id, model: model) }
                         ), requestFocus: true)
                         Button("Discard") { navigation.shortcutDraft = nil }
                     }
