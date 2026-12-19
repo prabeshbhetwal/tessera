@@ -65,7 +65,7 @@ public struct SoloLayout: Codable, Equatable, Sendable {
         return true
     }
 
-    static func isValidKey(_ key: String) -> Bool {
+    public static func isValidKey(_ key: String) -> Bool {
         !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && key != SplitKey.unknownApp && !DisplayID.isTransientStorageKey(key)
     }

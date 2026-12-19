@@ -320,9 +320,11 @@ extension SplitWatchers {
         for (index, frame) in landed.enumerated() { if let frame { finals[index].frame = frame } }
         let grew = moves.filter { landed[$0] != nil }.map { HelpEvent.appName(left[$0].window) }
         guard !Task.isCancelled else { return .skipped }
-        // A refusal keeps the vacancy on record, so a later event can try again; only a full fill consumes it.
+        // A confirmed landing can be smaller than requested (for example, terminal row rounding).
+        // A lone window has no seam to repair. Keep its real frame for learning and Undo.
         let unfitted = WindowService.unfittedIndices(goals: goals, landed: landed, exact: rebuiltGrid)
-        let incomplete = !unfitted.isEmpty
+        let soloLanded = solo && landed[0] != nil
+        let incomplete = !unfitted.isEmpty && !soloLanded
         if incomplete {
             workspaceStore.remember(finals, at: origin, topology: ticket.topology, baselineAt: .now)
             workspaceStore[origin]?.recoveryPending = true

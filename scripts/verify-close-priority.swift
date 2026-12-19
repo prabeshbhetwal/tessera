@@ -9,6 +9,7 @@ final class ClosePriorityFixture: Sendable {
         var removed: [CGWindowID: Bool] = [:]
         var writes: Set<CGWindowID> = []
         var minimumWidths: [CGWindowID: CGFloat]
+        var maximumWidth: CGFloat = .infinity
     }
 
     let windows: [WindowRef]
@@ -38,7 +39,7 @@ final class ClosePriorityFixture: Sendable {
         state.withLock { state in
             let id = window.windowID!
             var actual = frame
-            actual.size.width = max(frame.width, state.minimumWidths[id, default: 0])
+            actual.size.width = min(state.maximumWidth, max(frame.width, state.minimumWidths[id, default: 0]))
             state.frames[id] = actual
             state.writes.insert(id)
         }

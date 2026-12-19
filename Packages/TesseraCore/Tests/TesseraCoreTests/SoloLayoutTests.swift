@@ -86,6 +86,7 @@ import TesseraCore
         }
         #expect(layout.remember(current.offsetBy(dx: 2000, dy: 0), for: app, usable: usable) == false)
         for invalid in ["", " \n\t", SplitKey.unknownApp, "uuid:a|display:1"] {
+            #expect(!SoloLayout.isValidKey(invalid))
             #expect(layout.remember(current, for: invalid, usable: usable) == false)
         }
         #expect(layout == unchanged)

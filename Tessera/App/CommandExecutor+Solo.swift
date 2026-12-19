@@ -42,7 +42,7 @@ extension CommandExecutor {
 
     private func readSoloWindow() async -> SoloMenuSnapshot? {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        guard let front = try? await frontmost(), let app = front.window.bundleID, !app.isEmpty,
+        guard let front = try? await frontmost(), let app = front.window.bundleID, SoloLayout.isValidKey(app),
               let display = try? resolve(.current, windowFrame: front.frame) else { return nil }
         let key = display.id.storageKey
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
@@ -91,16 +91,21 @@ extension CommandExecutor {
         var policy = model.settings.soloLayout(on: live.display) ?? SoloLayout()
         let message: String
         switch action {
-        case .remember:
-            _ = policy.remember(live.frame, for: app, usable: live.usable)
-            guard policy.apps[app] != nil else { throw changed }
-            message = "Remembered size and position for " + live.appName
-        case .useForDisplay:
+        case .remember, .useForDisplay:
+            // Validate from scratch. An old app entry must never make a rejected save look successful.
             var sample = SoloLayout()
-            guard sample.remember(live.frame, for: app, usable: live.usable), let rect = sample.apps[app] else { throw changed }
-            policy.mode = .custom
-            policy.custom = rect
-            message = "Saved this display’s last-window layout"
+            guard sample.remember(live.frame, for: app, usable: live.usable), let rect = sample.apps[app] else {
+                throw Failure(message: "Move the window into the usable area of this display and try again.")
+            }
+            if action == .remember {
+                policy.keepApps.remove(app)
+                policy.apps[app] = rect
+                message = "Remembered size and position for " + live.appName
+            } else {
+                policy.mode = .custom
+                policy.custom = rect
+                message = "Saved this display’s last-window layout"
+            }
         case .keep:
             policy.apps[app] = nil
             policy.keepApps.insert(app)

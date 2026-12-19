@@ -21,6 +21,7 @@ import TesseraCore
         try await close(mode: .keep, saved: nil, minimise: false, expected: half)
         try await close(mode: .third, saved: custom, minimise: true, expected: custom)
         try await close(mode: .third, saved: custom, minimise: true, expected: half, leaveSpace: true)
+        try await constrainedWindow()
         try await staleAndUnattended()
         print("PASS: Solo defaults, saved app priority, keep, minimise reservations, manual learning and Undo")
     }
@@ -106,6 +107,28 @@ import TesseraCore
             guard let receipt = owner.lastSoloMove, await owner.windows.undoLast(expectedMarker: receipt.marker).restored,
                   fixture.visible().first?.frame == half else { throw Failure.undo }
         } else if owner.lastSoloMove != nil { throw Failure.undo }
+    }
+
+    private static func constrainedWindow() async throws {
+        let fixture = pair()
+        fixture.state.withLock { $0.maximumWidth = 3800 }
+        let (owner, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: screen)
+        defer { owner.stop() }
+        var layout = SoloLayout()
+        layout.learn = true
+        model.settings.setSoloLayout(layout, on: display)
+        let key = display.id.storageKey
+        owner.watch(fixture.visible(), display: display)
+        fixture.remove(1)
+        owner.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[1].element)
+        for _ in 0..<100 where owner.pendingFills[key] != nil { try await Task.sleep(for: .milliseconds(40)) }
+        guard owner.pendingFills[key] == nil,
+              owner.workspaceStore[owner.workspaceKey(key)]?.recoveryPending == false,
+              owner.soloObservers[key]?.watched == [fixture.windows[0]],
+              let move = owner.lastSoloMove, move.frame.width == 3800,
+              await owner.windows.undoLast(expectedMarker: move.marker).restored,
+              fixture.visible().first?.frame == half else { throw Failure.undo }
+        print("PASS: A constrained solo landing retains learning and Undo without retrying the old split")
     }
 
     private static func staleAndUnattended() async throws {
