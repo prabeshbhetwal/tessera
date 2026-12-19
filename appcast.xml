@@ -4,6 +4,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.45</title>
+            <pubDate>Sat, 19 Dec 2026 15:57:57 +0000</pubDate>
+            <sparkle:version>20261219.155546</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.45</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- Choose how the last window fits each display, including a centred third on an ultrawide and full width on a laptop.
+- Opt in to remembering manual moves and resizes for each app on each display. Tessera can also restore the layout when the app opens alone. These preferences are separate from saved splits.
+- Use the **Last Window** menu to centre a window, remember its placement or keep an app in place. **Undo Automatic Expansion** restores the previous frame.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.45/Tessera-0.2.0-beta.45.zip" length="9052675" type="application/octet-stream" sparkle:edSignature="fxIiR/X2qMHYArkFP/7CY5COZdriO3A+QBXhpeqrogNyXHRH7BHCcL0JH7Nua7DMI+fLu2UL1+slI1wIOgE5Dw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.44</title>
             <pubDate>Sun, 13 Dec 2026 00:27:55 +0000</pubDate>
             <sparkle:version>20261213.002505</sparkle:version>
@@ -431,34 +444,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - With Reduce Motion on, the highlight moves without animating.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.16/Tessera-0.2.0-beta.16.zip" length="4935944" type="application/octet-stream" sparkle:edSignature="ovj4TBKHgilD6xMsEkSUSif7qcPrGDCKJADlIT2hiP5ZYwNK/qJkZ0aGkLJ/oqW41pVgBcYmoRovOYW3BO0HCg=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.15</title>
-            <pubDate>Mon, 09 Nov 2026 08:35:46 +0000</pubDate>
-            <sparkle:version>20261109.083406</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.15</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings, reorganised
-
-Settings is now grouped by what you're doing:
-
-- **General**
-- **Controls:** Ring, Shortcuts, Cycles, Excluded Apps
-- **Windows:** Displays, Splits
-- **Look:** Appearance (formerly Overlay), Motion
-- **Updates** and **About**
-
-⌘1–9 follow the new order; ⌘0 opens About.
-
-- The keys that open the ring now live at the top of **Ring**. Ring covers how the ring behaves; how it looks (show the ring, icons, grid lines) is in **Appearance**.
-- Ring colours have one home: **Appearance › Ring colours**.
-- Much less text. Short lines under each pane title, and an ⓘ beside a section when you want the details. Warnings still show where they matter.
-- **About:** a copy icon beside the version replaces the Copy version button.
-- Settings search finds every setting in its new place.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.15/Tessera-0.2.0-beta.15.zip" length="4838825" type="application/octet-stream" sparkle:edSignature="+AxZ6EfTbciFiTD/ViU8V4WHe4pH0lgqI0pTXWmVEzpry2grKwlKTRysqo+7ReGui9MDScTPDqXyGxYGwpAaCw=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 9GHYtOLKZLQrs6WmthUnS9SXG62my/Z6VxH3G438Yu0OtLMFyb1jGG9vhaAq3gdeXX9+JPyA3tm9HNVnmzrhDw==
-length: 47360
+edSignature: ywSDHhMXrtXkILIa7My3GIv1MX0jR+GtnP7iXj6MXMC+3+SEHkmJ04ELO2ZijpV+NnZb1N6ofoVn7aA46j0VDA==
+length: 47022
 -->
