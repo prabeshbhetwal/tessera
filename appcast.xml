@@ -4,6 +4,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.46</title>
+            <pubDate>Sat, 19 Dec 2026 16:57:40 +0000</pubDate>
+            <sparkle:version>20261219.165534</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.46</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Fixed
+- Settings keeps its sidebar stable when switching panes. Preview styles, cycle controls and window rules stay readable in smaller windows.
+- Search highlights the action Return will open, finds shortcuts and permissions, and offers only relevant keyboard hints.
+- Live Preview follows the selected display and window style. Press **⌥⌘P** to hide or show it, or expand an example for a closer look.
+- Adding a shortcut reveals its recorder. Removing a shortcut asks for confirmation, and leaving an unfinished cycle shortcut no longer saves an empty entry.
+- Settings explains what resets change and clarifies automatic spacing, motion timing, exclusions and permission status.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.46/Tessera-0.2.0-beta.46.zip" length="9163400" type="application/octet-stream" sparkle:edSignature="9lLWo8gM7Rztc9j5PW0FQZg0Ca2SDNVRnCLOM0ijKqSRcEy2ejUVK1U2QgiVFOC3qiX2iFVgci3MhQhOqg6PBw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.45</title>
             <pubDate>Sat, 19 Dec 2026 15:57:57 +0000</pubDate>
             <sparkle:version>20261219.155546</sparkle:version>
@@ -424,28 +439,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - With icons only, the magnifying glass at the top (or **⌘F**) widens the sidebar for searching.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.17/Tessera-0.2.0-beta.17.zip" length="4986296" type="application/octet-stream" sparkle:edSignature="Zz7FIc+YU9AbrtLQk1rn2RbROWvWY6VCFJbLCqDoimhGXVYd+/S3OEXDnLJlZs1FpVzOwaRmjM26fuSWO4fgBQ=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.16</title>
-            <pubDate>Mon, 09 Nov 2026 12:19:18 +0000</pubDate>
-            <sparkle:version>20261109.121747</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.16</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Splits, organised by display
-
-- **Settings › Splits** now shows one row per display: its name, how many splits Tessera has learned there, and **Manage…**. Stays tidy with one monitor or many; disconnected displays are marked "Not connected".
-- **Manage…** opens that display's splits in a sheet: app icons and names, when each was learned, and search by app.
-- Forget one split with its ⊖ button, select several and press Delete, or forget everything on that display. Forgetting several asks first.
-
-## Ring picker glides
-
-- In **Ring › Directions**, a soft highlight now glides around the ring as you hover between layouts, taking the short way round, and the layout under it lifts slightly.
-- The keyboard focus (← →) glides the same way.
-- With Reduce Motion on, the highlight moves without animating.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.16/Tessera-0.2.0-beta.16.zip" length="4935944" type="application/octet-stream" sparkle:edSignature="ovj4TBKHgilD6xMsEkSUSif7qcPrGDCKJADlIT2hiP5ZYwNK/qJkZ0aGkLJ/oqW41pVgBcYmoRovOYW3BO0HCg=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ywSDHhMXrtXkILIa7My3GIv1MX0jR+GtnP7iXj6MXMC+3+SEHkmJ04ELO2ZijpV+NnZb1N6ofoVn7aA46j0VDA==
-length: 47022
+edSignature: ZxpeALTcjhnguFpAu1pIGOr9M6dGl81mjX2i3UXxMdJY+dRHbm8CvvgXCUsMNEqfhWpleYzVvktmTlxipj4oAg==
+length: 46892
 -->
