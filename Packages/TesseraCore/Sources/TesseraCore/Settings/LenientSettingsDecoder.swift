@@ -74,6 +74,17 @@ enum LenientSettingsDecoder {
     private static func repair(_ root: inout [String: Any], at path: [any CodingKey], defaults: [String: Any],
                                templates: [String: [String: Any]]) -> String? {
         let first = path[0].stringValue
+        if first == "soloLayouts" {
+            // Every field defaults when absent. Drop only the unreadable rectangle or exception
+            // inside a collection, preserving the display's other apps and preferences.
+            let field = path.dropFirst(2).first?.stringValue
+            let depth = field == "apps" || field == "keepApps" ? 4 : 3
+            root = set(root, at: path.prefix(depth), to: nil) as? [String: Any] ?? root
+            if field == "apps" { return "Removed an unreadable single-window app frame." }
+            if field == "keepApps" { return "Removed an unreadable single-window exception." }
+            if field == "custom" { return "Removed an unreadable custom single-window frame." }
+            return "Removed an unreadable single-window setting."
+        }
         if let item = items[first], path.count >= 2 {
             let element = path.prefix(2)
             let inner = path.dropFirst(2)

@@ -130,7 +130,8 @@ extension SplitWatchers {
         let startsGroups = launched || reopened || windowCreated
         // An activation only ever joins a group that is there now; a launch may meet one formed while it loads, and on
         // the narrow scope that is the only way it can tile.
-        guard !tiled.isEmpty || (startsGroups && settings.splitNewWindowScope != .tiledDisplays) else {
+        let restoresSolo = settings.soloLayouts?.values.contains(where: { $0.restoreOnOpen }) == true
+        guard !tiled.isEmpty || (startsGroups && (settings.splitNewWindowScope != .tiledDisplays || restoresSolo)) else {
             decisionLog.debug("join skipped: no group; pid \(pid)")
             return
         }

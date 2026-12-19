@@ -229,7 +229,12 @@ extension SplitWatchers {
         var usedLearned = false
         var goals = current
         var rebuiltGrid = false
-        if let plan = balancerPlan, plan.inTrackCornerClose {
+        let solo = protected.isEmpty && left.count == 1
+        if solo {
+            // Solo preferences never consult the multi-window history, even for a stacked corner.
+            let policy = settings.soloLayout(on: display) ?? SoloLayout()
+            goals = [policy.target(for: left[0].window.bundleID, current: current[0], usable: usable) ?? current[0]]
+        } else if let plan = balancerPlan, plan.inTrackCornerClose {
             if settings.splitCornerCloseAction == .restoreSplit, let learned {
                 goals = learned
                 usedLearned = true
@@ -239,9 +244,6 @@ extension SplitWatchers {
         } else if let learned {
             goals = learned
             usedLearned = true
-        } else if protected.isEmpty, left.count == 1, let plan = balancerPlan {
-            // Closing down to a lone unreserved survivor always expands it cleanly to fill the usable display.
-            goals = plan.frames
         } else if protected.isEmpty, allFullCross, let restored = preferredFrames(left, previousFrames: previousFrames) {
             preferred = restored
             goals = restored
@@ -293,7 +295,10 @@ extension SplitWatchers {
         if moves.isEmpty {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(left, displayKey: displayKey)
-            if left.count > 1 { watch(left, display: display) } else { watchers[displayKey]?.stop() }
+            if left.count > 1 { watch(left, display: display) } else {
+                watchers[displayKey]?.stop()
+                if solo { observeSolo(left, on: display, ticket: ticket) }
+            }
             for entry in closed where !miniRefs.contains(entry.window) {
                 if let bundle = entry.window.bundleID { closedOutOf[bundle, default: [:]][displayKey] = left.map(\.window) }
             }
@@ -315,9 +320,11 @@ extension SplitWatchers {
         for (index, frame) in landed.enumerated() { if let frame { finals[index].frame = frame } }
         let grew = moves.filter { landed[$0] != nil }.map { HelpEvent.appName(left[$0].window) }
         guard !Task.isCancelled else { return .skipped }
-        // A refusal keeps the vacancy on record, so a later event can try again; only a full fill consumes it.
+        // A confirmed landing can be smaller than requested (for example, terminal row rounding).
+        // A lone window has no seam to repair. Keep its real frame for learning and Undo.
         let unfitted = WindowService.unfittedIndices(goals: goals, landed: landed, exact: rebuiltGrid)
-        let incomplete = !unfitted.isEmpty
+        let soloLanded = solo && landed[0] != nil
+        let incomplete = !unfitted.isEmpty && !soloLanded
         if incomplete {
             workspaceStore.remember(finals, at: origin, topology: ticket.topology, baselineAt: .now)
             workspaceStore[origin]?.recoveryPending = true
@@ -326,7 +333,16 @@ extension SplitWatchers {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(finals, displayKey: displayKey)
         }
-        if finals.count > 1 { watch(finals, display: display) } else { watchers[displayKey]?.stop() }
+        if finals.count > 1 { watch(finals, display: display) } else {
+            watchers[displayKey]?.stop()
+            if solo, !incomplete {
+                observeSolo(finals, on: display, ticket: ticket)
+                if let undoMarker {
+                    lastSoloMove = SoloMove(window: finals[0].window, frame: finals[0].frame,
+                                            marker: undoMarker, display: displayKey, ticket: ticket)
+                }
+            }
+        }
         if !minimised {
             for case let bundleID? in closed.filter({ !miniRefs.contains($0.window) }).map(\.window.bundleID) {
                 closedOutOf[bundleID, default: [:]][displayKey] = left.map(\.window)
@@ -338,7 +354,10 @@ extension SplitWatchers {
             guard let actual = landed[index] else { return true }
             return unfitted.contains(index) || (!isLine && !CommandExecutor.sameFrame(actual, goals[index]))
         }
-        let kind: HelpEventKind = if stuck.isEmpty {
+        let kind: HelpEventKind = if solo, stuck.isEmpty, let entry = finals.first {
+            .lastWindow(app: HelpEvent.appName(entry.window),
+                        personalised: settings.soloLayout(on: display)?.apps[entry.window.bundleID ?? ""] != nil)
+        } else if stuck.isEmpty {
             .gapFilled(closed: closed.map { HelpEvent.appName($0.window) }, filled: grew,
                        usedSplit: usedLearned || preferred != nil, minimised: minimised)
         } else {

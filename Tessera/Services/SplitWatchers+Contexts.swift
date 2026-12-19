@@ -137,7 +137,11 @@ extension SplitWatchers {
                 pendingResumes[key]?.cancel(); pendingResumes[key] = nil; resumeIDs[key] = nil
             }
         }
-        for key in affected { watchers[key]?.stop() }
+        if change.topology { stopSoloObservers() }
+        for key in affected {
+            watchers[key]?.stop()
+            stopSolo(on: key)
+        }
         for key in Array(watchers.keys) where current[key] == nil { retireWatcher(key) }
         if spaceNotification || change.topology { workspaceStore.discardUnknown(on: affected.union(change.displays)) }
         for (key, display) in current {

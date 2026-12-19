@@ -39,6 +39,11 @@ public enum Target: Codable, Equatable, Sendable {
     case span(columns: ClosedRange<Int>, band: Band)
 }
 
+/// Context-bound menu actions. The executor verifies the live window again before applying them.
+public enum SoloAction: String, Codable, Equatable, Sendable {
+    case undo, centreThird, remember, useForDisplay, keep, forget
+}
+
 /// The single command language every input surface produces.
 public enum Command: Codable, Equatable, Sendable {
     case apply(Target, display: DisplaySelector)
@@ -57,6 +62,7 @@ public enum Command: Codable, Equatable, Sendable {
     /// Opens the help coach on request.
     case explain
     case undo
+    case soloWindow(SoloAction, token: String)
     /// Undoes the last automatic tile, rolls back any learned split from it, and excludes `bundleID` from auto-tiling.
     case undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?)
     case openSettings

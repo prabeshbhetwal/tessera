@@ -31,7 +31,8 @@ extension SplitWatchers {
             // A recovery moves this display's own windows: joining now would have both move them.
             guard pendingFills[key] == nil, pendingResumes[key] == nil else { reason = "recoveryRunning"; continue }
             let group = request.groups[key] ?? []
-            guard !group.isEmpty || startsHere else { continue }
+            let restoreSingle = request.startsGroups && settings.soloLayout(on: display)?.restoreOnOpen == true
+            guard !group.isEmpty || startsHere || restoreSingle else { continue }
             // With no group here the newcomer often opens over the only other window: keep covered windows in the read.
             let read = await windows.visibleWindowsCounted(
                 on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: settings.tilingExcludedBundleIDs,
@@ -61,6 +62,18 @@ extension SplitWatchers {
                 guard joined.contains(where: { waiting.now.contains($0.window) }) else { continue }
                 found.removeAll { newcomers.contains($0.window) }
                 joined.removeAll { newcomers.contains($0.window) }
+            }
+            if restoreSingle, read.skipped == 0, read.found.count == 1, joined.count == 1,
+               let entry = joined.first, group.isEmpty || request.restored {
+                if request.settles {
+                    observeSolo(joined, on: display, ticket: ticket)
+                    held.append(entry.window)
+                } else if await restoreSolo(entry.window, on: display, ticket: ticket) {
+                    done = true
+                } else {
+                    stoppedReason = "soloChanged"
+                }
+                continue
             }
             let members = group.filter { window in !joined.contains { $0.window == window } }
             if !members.isEmpty, !joined.isEmpty {

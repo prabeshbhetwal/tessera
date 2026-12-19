@@ -144,7 +144,7 @@ enum VerifySplitReopen {
         print("PASS: Activating an already-visible app leaves untiled windows undisturbed")
     }
 
-    @MainActor private static func makeWatchers(
+    @MainActor static func makeWatchers(
         fixture: ClosePriorityFixture, usable: CGRect,
         lifecycle: WindowLifecycleMonitor = WindowLifecycleMonitor(),
         probe: SplitWatchers.ProcessProbe = .live

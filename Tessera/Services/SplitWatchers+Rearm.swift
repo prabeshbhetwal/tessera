@@ -32,11 +32,11 @@ extension SplitWatchers {
             workspaceStore[origin]?.recovery = nil
             workspaceStore[origin]?.retryAfter = nil
         }
-        await arm(found, on: display)
+        await arm(found, on: display, completeRead: read.skipped == 0)
     }
 
     /// Reconciles one display snapshot before replacing its managed window group.
-    func arm(_ found: [(window: WindowRef, frame: CGRect)], on display: DisplayContext) async {
+    func arm(_ found: [(window: WindowRef, frame: CGRect)], on display: DisplayContext, completeRead: Bool = true) async {
         // A Tessera move began while reading: its end arms again from settled frames.
         guard !Task.isCancelled, ownMoves == 0 else { return }
         guard pendingFills[display.id.storageKey] == nil, pendingResumes[display.id.storageKey] == nil else { return }
@@ -44,6 +44,7 @@ extension SplitWatchers {
         guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { return }
         let current = watchers[display.id.storageKey]
         let revision = current?.revision
+        if !completeRead || found.count != 1 { stopSolo(on: display.id.storageKey) }
         let key = SplitKey(found, on: display)
         let origin = workspaceKey(display.id.storageKey, ticket: ticket)
         // A focus move (`Maximize` / `Center`) covers its peers without closing them; keep the cohort intact until
@@ -115,7 +116,8 @@ extension SplitWatchers {
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         guard found.count > 1, case .success = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)
         else {
-            current?.stop()  // stacked or a lone window: nothing to reflow
+            current?.stop()
+            if completeRead { observeSolo(found, on: display, ticket: ticket) }
             return
         }
         missingAttempts[display.id.storageKey] = nil

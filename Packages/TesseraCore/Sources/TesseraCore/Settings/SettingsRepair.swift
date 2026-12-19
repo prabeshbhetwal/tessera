@@ -97,6 +97,30 @@ extension SettingsValidation {
             repairs.append(count(extra, "oldest learned split") + " removed to stay within \(SplitMemory.capacity).")
         }
 
+        for key in s.soloLayouts?.keys.sorted() ?? [] {
+            guard SoloLayout.isValidKey(key) else {
+                s.soloLayouts?[key] = nil
+                repairs.append("Removed a single-window layout without a stable display identifier.")
+                continue
+            }
+            guard var layout = s.soloLayouts?[key] else { continue }
+            if layout.custom?.isValidSoloRect == false {
+                layout.custom = nil
+                repairs.append("Removed an invalid custom single-window frame.")
+            }
+            let apps = layout.apps.filter { SoloLayout.isValidKey($0.key) && $0.value.isValidSoloRect }
+            if apps.count != layout.apps.count {
+                repairs.append(count(layout.apps.count - apps.count, "invalid single-window app frame") + " removed.")
+                layout.apps = apps
+            }
+            let keepApps = layout.keepApps.filter(SoloLayout.isValidKey)
+            if keepApps.count != layout.keepApps.count {
+                repairs.append(count(layout.keepApps.count - keepApps.count, "invalid single-window exception") + " removed.")
+                layout.keepApps = keepApps
+            }
+            s.soloLayouts?[key] = layout
+        }
+
         for key in s.displayOverrides.keys.sorted() {
             guard var p = s.displayOverrides[key] else { continue }
             clamp(&p.columns, 1...maxColumns, "A saved display profile’s columns")

@@ -24,6 +24,7 @@ final class SplitWatcher {
     var onReflowEnded: (() -> Void)?
     var onHandBegan: (() -> Void)?
     var onManualDeparture: (() -> Void)?
+    var soloOnly = false
     /// A watched window closed or was minimised (see `closed`): the group as it last settled, its display's storage
     /// key, and whether a minimise rather than a close ended the watch.
     var onWindowClosed: ((_ group: [(window: WindowRef, frame: CGRect)], _ displayKey: String, _ minimised: Bool, _ baselineAt: ContinuousClock.Instant) -> Void)?
@@ -153,6 +154,16 @@ final class SplitWatcher {
     func handle(_ notification: String, element: AXUIElement) {
         // A queued callback from an earlier group must not close or adjust its replacement.
         guard key != nil, let window = watched.first(where: { CFEqual($0.element, element) }) else { return }
+        if soloOnly {
+            switch notification {
+            case kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification:
+                stop()
+                onEnded?()
+                return
+            default:
+                guard mouseButtonsPressed() || handWindow != nil else { return }
+            }
+        }
         switch notification {
         case kAXUIElementDestroyedNotification:
             closed()
@@ -215,6 +226,10 @@ final class SplitWatcher {
         // Wait for Tessera's moves and the person's drag to settle before measuring.
         guard quiet, handWindow == nil || !mouseButtonsPressed() else {
             schedule()
+            return
+        }
+        if soloOnly {
+            await learnSolo(generation, key: key)
             return
         }
         adjusting = false  // this pass handles it
