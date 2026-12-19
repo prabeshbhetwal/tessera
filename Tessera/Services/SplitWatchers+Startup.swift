@@ -29,6 +29,10 @@ extension SplitWatchers {
             guard !Task.isCancelled, ownMoves == 0, model.settings == settings else { return }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }
+            if found.count == 1, settings.soloLayout(on: display)?.restoreOnOpen == true {
+                await restoreSolo(found[0].window, on: display, ticket: ticket)
+                continue
+            }
             // A valid manual arrangement is authoritative; startup only recovers stacked known groups.
             let overlaps = found.indices.contains { a in
                 found.indices.contains { b in

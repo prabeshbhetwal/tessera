@@ -1,0 +1,95 @@
+import CoreGraphics
+import Foundation
+
+public enum SoloMode: String, Codable, CaseIterable, Sendable {
+    case fill, keep, third, half, twoThirds, custom
+}
+
+/// Single-window defaults and app-specific choices for one display.
+public struct SoloLayout: Codable, Equatable, Sendable {
+    public var mode: SoloMode = .fill
+    public var learn = false
+    public var restoreOnOpen = false
+    public var custom: UnitRect?
+    public var apps: [String: UnitRect] = [:]
+    public var keepApps: Set<String> = []
+
+    public init() {}
+
+    /// A partial display entry inherits defaults for any omitted preferences.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try values.decodeIfPresent(SoloMode.self, forKey: .mode) ?? mode
+        learn = try values.decodeIfPresent(Bool.self, forKey: .learn) ?? learn
+        restoreOnOpen = try values.decodeIfPresent(Bool.self, forKey: .restoreOnOpen) ?? restoreOnOpen
+        custom = try values.decodeIfPresent(UnitRect.self, forKey: .custom)
+        apps = try values.decodeIfPresent([String: UnitRect].self, forKey: .apps) ?? apps
+        keepApps = try values.decodeIfPresent(Set<String>.self, forKey: .keepApps) ?? keepApps
+    }
+
+    /// A nil target leaves the current frame untouched. Learning controls observation, never playback.
+    public func target(for bundleID: String?, current: CGRect, usable: CGRect) -> CGRect? {
+        guard Self.hasArea(usable) else { return nil }
+        if let bundleID, Self.isValidKey(bundleID) {
+            if keepApps.contains(bundleID) { return nil }
+            if let saved = apps[bundleID]?.soloFrame(in: usable) { return saved }
+        }
+
+        let width: CGFloat
+        switch mode {
+        case .fill: return usable
+        case .keep: return nil
+        case .third: width = usable.width / 3
+        case .half: width = usable.width / 2
+        case .twoThirds: width = usable.width / 3 * 2
+        case .custom: return custom?.soloFrame(in: usable)
+        }
+        return CGRect(x: usable.minX + (usable.width - width) / 2, y: usable.minY, width: width, height: usable.height)
+    }
+
+    /// Explicit saves work even when automatic learning is off. Only a valid save clears a keep exception.
+    @discardableResult
+    public mutating func remember(_ frame: CGRect, for bundleID: String, usable: CGRect) -> Bool {
+        guard Self.isValidKey(bundleID), Self.hasArea(usable), Self.hasArea(frame) else { return false }
+        let clipped = frame.intersection(usable)
+        guard Self.hasArea(clipped) else { return false }
+        var rect = UnitRect(clipped, in: usable)
+        // Rounding the position and size separately can put the far edge just past one.
+        if rect.x + rect.width > 1 { rect.width = 1 - rect.x }
+        if rect.y + rect.height > 1 { rect.height = 1 - rect.y }
+        guard rect.isValidSoloRect else { return false }
+
+        let cleared = keepApps.remove(bundleID) != nil
+        if let old = apps[bundleID], old.isValidSoloRect, old.matchesSoloRect(rect) { return cleared }
+        apps[bundleID] = rect
+        return true
+    }
+
+    public static func isValidKey(_ key: String) -> Bool {
+        !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && key != SplitKey.unknownApp && !DisplayID.isTransientStorageKey(key)
+    }
+
+    private static func hasArea(_ frame: CGRect) -> Bool {
+        // CGRect.width and .height can standardise negative sizes.
+        !frame.isInfinite && frame.size.width > 0 && frame.size.height > 0
+            && frame.origin.x.isFinite && frame.origin.y.isFinite && frame.maxX.isFinite && frame.maxY.isFinite
+    }
+}
+
+extension UnitRect {
+    var isValidSoloRect: Bool {
+        isUsableForRestoration && x < 1 && y < 1
+    }
+
+    fileprivate func soloFrame(in usable: CGRect) -> CGRect? {
+        guard isValidSoloRect else { return nil }
+        let frame = absolute(in: usable).intersection(usable)
+        return frame.isEmpty ? nil : frame
+    }
+
+    fileprivate func matchesSoloRect(_ other: UnitRect) -> Bool {
+        abs(x - other.x) <= 1e-9 && abs(y - other.y) <= 1e-9
+            && abs(width - other.width) <= 1e-9 && abs(height - other.height) <= 1e-9
+    }
+}

@@ -47,9 +47,10 @@ struct DisplaysPane: View {
                 InfoHeader("Column sizing", info: "Sets how Tessera chooses automatic columns for displays without custom settings. Minimum ≤ ideal ≤ maximum.")
             }
 
-            ResetSection(changes: "Clears all saved display overrides (\(model.settings.displayOverrides.count)), including disconnected displays, and resets sizing and spacing.") {
+            ResetSection(changes: "Clears all saved display overrides (\(model.settings.displayOverrides.count)), including disconnected displays. Resets last-window layouts, sizing and spacing.") {
                 var next = model.settings
                 next.displayOverrides = [:]
+                next.soloLayouts = nil
                 next.sizing = .default
                 next.defaultGap = TesseraSettings.defaults.defaultGap
                 next.defaultPadding = TesseraSettings.defaults.defaultPadding
@@ -126,6 +127,8 @@ private struct DisplayRow: View {
                 .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
                 .onHover { if $0 { inspect("Padding") } }
+                .disabled(!canSaveProfile)
+            DisplaySoloControls(model: model, display: display, tagged: tagged, inspect: inspect)
                 .disabled(!canSaveProfile)
             DisplayGroupLayoutControls(
                 display: DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame,

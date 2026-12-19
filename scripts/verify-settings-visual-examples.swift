@@ -74,6 +74,14 @@ private func verifyGroupTilingPreview(in output: URL) throws {
     let fixture = SettingsFixture(.displays, appearance: .aqua, initialSettings: settings, displays: [display])
     defer { fixture.window.close() }
 
+    fixture.navigation.inspect("When one window remains", in: "displays")
+    let full = try fixture.capture("display-solo-fill", in: output)
+    var solo = SoloLayout()
+    solo.mode = .third
+    solo.learn = true
+    fixture.model.settings.setSoloLayout(solo, on: display)
+    let third = try fixture.capture("display-solo-third", in: output)
+    try changedArtwork(full, third, topic: "Last-window layout on the selected display")
     fixture.navigation.inspect("Group tiling layout", in: "displays")
     let row = try fixture.capture("display-group-tiling-automatic", in: output)
     let rowSample = DisplayGroupTilingSample(display: display, windowCount: 3)

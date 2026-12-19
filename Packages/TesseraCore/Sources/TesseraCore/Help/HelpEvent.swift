@@ -17,6 +17,7 @@ public enum HelpEventKind: Equatable, Sendable {
     case tiled(usedSplit: Bool)
     case tiledEvenly(hasSplit: Bool)
     case tilePartial(moved: Int, total: Int, stuck: [String])
+    case lastWindow(app: String, personalised: Bool)
     case neighboursFollowed(changed: String, followers: [String])
     /// `closed` left a tiled group (closed, or `minimised`); `filled` grew into its space, or the apps left went
     /// back to their learned split (`usedSplit`).
@@ -127,7 +128,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .tiledEvenly: .tiledEvenly
         case .tilePartial: .tilePartial
         case .neighboursFollowed: .neighboursFollowed
-        case .gapFilled: .gapFilled
+        case .lastWindow, .gapFilled: .gapFilled
         case .windowJoined: .windowJoined
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned

@@ -4,6 +4,13 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.45] — 2026-12-20
+
+### Added
+- Choose how the last window fits each display, including a centred third on an ultrawide and full width on a laptop.
+- Opt in to remembering manual moves and resizes for each app on each display. Tessera can also restore the layout when the app opens alone. These preferences are separate from saved splits.
+- Use the **Last Window** menu to centre a window, remember its placement or keep an app in place. **Undo Automatic Expansion** restores the previous frame.
+
 ## [0.2.0-beta.44] — 2026-12-13
 
 ### Fixed

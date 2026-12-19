@@ -124,7 +124,7 @@ enum SettingsPane: CaseIterable, Hashable {
         case .shortcuts: "Keyboard shortcuts for every action."
         case .cycles: "One shortcut that steps through several layouts."
         case .splits: "Window layouts Tessera remembers for your apps."
-        case .displays: "Rows, columns and spacing for each screen."
+        case .displays: "Rows, columns, spacing and last-window layouts."
         case .ring: "How you open the Ring and pick layouts."
         case .overlay: "Window appearance, Ring styling and theme colours."
         case .motion: "Animations, confirmations, tips and spoken feedback."

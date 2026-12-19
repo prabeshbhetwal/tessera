@@ -17,6 +17,7 @@ enum WindowLayoutPolicy {
             && Set(a.autoTileExcludedBundleIDs) == Set(b.autoTileExcludedBundleIDs)
             && a.defaultGap == b.defaultGap && a.defaultPadding == b.defaultPadding && a.sizing == b.sizing
             && a.displayOverrides[display] == b.displayOverrides[display]
+            && a.soloLayouts?[display] == b.soloLayouts?[display]
             && a.learnedSplits.filter { $0.key.display == display } == b.learnedSplits.filter { $0.key.display == display }
     }
 }
