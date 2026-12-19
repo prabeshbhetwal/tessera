@@ -33,6 +33,7 @@ extension SplitWatchers {
 
     func cancelLayouts(_ displays: Set<String>) {
         for key in displays {
+            stopSolo(on: key)
             pendingFills[key]?.cancel(); pendingFills[key] = nil; fillIDs[key] = nil; fillGroups[key] = nil
             pendingResumes[key]?.cancel(); pendingResumes[key] = nil; resumeIDs[key] = nil
             watchers[key]?.cancelAdjustment()

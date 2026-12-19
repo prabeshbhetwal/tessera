@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
             autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
+            soloMenu: { [weak self] in await self?.coordinator?.executor.soloMenu() },
             canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
         )
         guard let fileURL = Self.settingsURL() else {
@@ -186,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .apply, .cycle, .columns, .moveToDisplay, .tileWindows, .tileEvenly, .rememberSplit,
              .explain, .undo, .openSettings:
             await coordinator.run(command, source: .automation)
-        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile:
+        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile, .soloWindow:
             log.notice("Refused restricted automation URL command")
         }
     }

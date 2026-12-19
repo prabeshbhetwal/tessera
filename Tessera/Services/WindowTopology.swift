@@ -104,7 +104,7 @@ struct WindowTopology: Equatable, Sendable {
         }
         let namedKeys = settings.cycles.compactMap { key($0.display) } + hotkeyKeys
         let storedKeys = Array(settings.displayOverrides.keys) + settings.learnedSplits.map(\.key.display) + namedKeys
-        let families = knownFamilies(from: storedKeys)
+        let families = knownFamilies(from: storedKeys + (settings.soloLayouts?.keys.map { $0 } ?? []))
         return identityHistory.withLock { history in
             let before = history.families.count
             history.families.formUnion(families)

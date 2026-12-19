@@ -20,6 +20,10 @@ final class SplitWatchers {
     let windows: WindowService
     let displays: DisplayService
     let model: SettingsModel
+    // A solo observer is deliberately outside the tiled cohorts used by join, resume and close.
+    var soloMouseDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    var soloObservers: [String: SplitWatcher] = [:]
+    var lastSoloMove: SoloMove?
     var lastLayoutSettings: TesseraSettings
     /// Keyed by `DisplayID.storageKey`.
     private(set) var watchers: [String: SplitWatcher] = [:]
@@ -108,6 +112,7 @@ final class SplitWatchers {
     func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) -> Bool {
         ensureLifecycleTimer()
         guard rememberWorkspace(group, display: display) else { return false }
+        stopSolo(on: display.id.storageKey)
         nextReconciliation[display.id.storageKey] = nil
         missingAttempts[display.id.storageKey] = nil
         lifecycle.remember(group.map(\.window))
@@ -141,6 +146,8 @@ final class SplitWatchers {
         minimisedWindows.forgetAll()
         cancelPendingWork()
         for watcher in watchers.values { watcher.stop() }
+        stopSoloObservers()
+        lastSoloMove = nil
     }
 
     func ensureLifecycleTimer() {
@@ -162,6 +169,7 @@ final class SplitWatchers {
         nextReconciliation = [:]
         missingAttempts = [:]
         for watcher in watchers.values { watcher.cancelAdjustment() }
+        for watcher in soloObservers.values { watcher.cancelAdjustment() }
         reconciliation?.cancel()
         reconciliation = nil
         pendingArm?.cancel()
@@ -186,12 +194,17 @@ final class SplitWatchers {
         ownMoveCount += 1
         pendingArm?.cancel()
         for watcher in watchers.values { watcher.beginOwnMove() }
+        for watcher in soloObservers.values {
+            watcher.cancelAdjustment()
+            watcher.beginOwnMove()
+        }
     }
 
     func endOwnMove() {
         assert(ownMoves > 0, "unbalanced SplitWatchers.endOwnMove()")
         ownMoves = max(0, ownMoves - 1)
         for watcher in watchers.values { watcher.endOwnMove() }
+        for watcher in soloObservers.values { watcher.endOwnMove() }
         if ownMoves == 0 { armSoon() }
     }
 
@@ -292,6 +305,7 @@ final class SplitWatchers {
     }
 
     func retireWatcher(_ key: String) {
+        stopSolo(on: key)
         watchers.removeValue(forKey: key)?.stop()
         watchedDisplays[key] = nil
         activeWorkspaceKeys[key] = nil

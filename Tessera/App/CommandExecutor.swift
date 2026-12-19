@@ -24,6 +24,7 @@ final class CommandExecutor: CommandExecuting {
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
     var snapLearnRecord: SnapLearnRecord?
+    var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
@@ -114,6 +115,9 @@ final class CommandExecutor: CommandExecuting {
         case .explain:
             onExplain?()
             return .success
+        case let .soloWindow(action, token):
+            guard source == .menu else { throw Failure(message: "Choose this action from the menu bar.") }
+            return try await runSolo(action, token: token)
         case .undo:
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
@@ -221,7 +225,7 @@ final class CommandExecutor: CommandExecuting {
         return Target.span(columns: (span.columns.lowerBound + 1)...(span.columns.upperBound + 1), band: span.band).summary
     }
 
-    private func frontmost() async throws(Failure) -> (window: WindowRef, frame: CGRect) {
+    func frontmost() async throws(Failure) -> (window: WindowRef, frame: CGRect) {
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
         }
@@ -256,7 +260,7 @@ final class CommandExecutor: CommandExecuting {
     }
 
     /// Nil, or a note to add to the result message when the app kept a different size.
-    private func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
+    func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
                       source: CommandSource) async throws(Failure) -> String? {
         switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
         case let .failed(reason): throw Failure(message: reason)

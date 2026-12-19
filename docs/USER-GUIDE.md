@@ -136,6 +136,20 @@ A portrait display uses **rows** instead of columns, stacked top to bottom.
 
 **Gap and padding:** the gap is the space between windows. Padding is the space at the screen edges. Both are 8 pt by default and can be set per display in **Settings › Displays**.
 
+### When one window remains
+
+In **Settings › Displays**, set **When one window remains** separately for each screen. Leave the laptop on **Fill display** and choose **Centred third** on an ultrawide. Other choices keep the window in place or centre it at half or two-thirds width. For a custom frame, arrange the only window, then choose **Last Window › Use This Layout for This Display** in the menu bar.
+
+Open **Last-window preferences** on that display to choose what Tessera learns.
+
+- **Learn manual moves and resizes** remembers the only window after you finish dragging it by its title bar or edge. The saved size and position belong to that app on that display. Automatic placements, Undo and snaps do not teach a new size.
+- **Apply when opening alone** uses the same preference when an app opens alone or Tessera starts. It needs **Make room when a window opens** in Splits.
+- A saved app preference takes priority over the display default. Turning off learning keeps previous choices. Use **Forget** beside the app to return to the display default. Single-window preferences do not take up space in the learned splits list.
+
+Both options start off. Automatic placement and learning require **Learn from my adjustments** in Splits. Closing a neighbour also requires **Fill the space when a window closes**. A reserved space stays empty when **Leave the space empty** is selected.
+
+When just one eligible window is present, the **Last Window** menu lets you centre it at one third, remember the current frame for the app, or keep the app in place. After an automatic expansion, choose **Undo Automatic Expansion** or use **Undo Last Move** (⌃⌥Z by default) before making another move.
+
 **Moving to another display:** **⌃⌥N** (next) and **⌃⌥P** (previous). The window keeps its relative column position on the new display. If it wasn't in a column, it is scaled to the same proportion of the screen.
 
 ---

@@ -101,6 +101,15 @@ public enum SettingsValidation {
             }
         }
 
+        for (key, layout) in s.soloLayouts ?? [:] {
+            try require(SoloLayout.isValidKey(key), "A single-window layout needs a stable display identifier.")
+            try require(layout.custom?.isValidSoloRect != false, "A custom single-window frame is invalid.")
+            try require(layout.apps.allSatisfy { SoloLayout.isValidKey($0.key) && $0.value.isValidSoloRect },
+                        "A saved single-window app or frame is invalid.")
+            try require(layout.keepApps.allSatisfy(SoloLayout.isValidKey),
+                        "A single-window exception needs an app identifier.")
+        }
+
         for key in s.displayOverrides.keys.sorted() {
             let profile = s.displayOverrides[key] ?? DisplayProfile(columns: 0)
             try require((1...maxColumns).contains(profile.columns),

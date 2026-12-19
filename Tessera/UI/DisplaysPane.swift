@@ -50,6 +50,7 @@ struct DisplaysPane: View {
             ResetSection {
                 var next = model.settings
                 next.displayOverrides = [:]
+                next.soloLayouts = nil
                 next.sizing = .default
                 next.defaultGap = TesseraSettings.defaults.defaultGap
                 next.defaultPadding = TesseraSettings.defaults.defaultPadding
@@ -123,6 +124,8 @@ private struct DisplayRow: View {
             SliderRow(title: "Gap", value: binding(\.gap, anchor: "Gap"), range: 0...40, anchor: tagged ? "Gap" : nil)
                 .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
+                .disabled(!canSaveProfile)
+            DisplaySoloControls(model: model, display: display, tagged: tagged, inspect: inspect)
                 .disabled(!canSaveProfile)
             DisplayGroupLayoutControls(
                 display: DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame,

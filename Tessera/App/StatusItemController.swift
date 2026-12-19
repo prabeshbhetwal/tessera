@@ -38,6 +38,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// The display the Columns items act on: the front window's, looked up each time the menu opens.
     private let currentDisplay: () async -> DisplayContext?
     private let autoTileAction: () async -> LastAutoTileAction?
+    private let soloMenu: () async -> SoloMenuSnapshot?
+    private var soloLookup: Task<Void, Never>?
+    private let soloItem = NSMenuItem(title: "Last Window", action: nil, keyEquivalent: "")
     private let canUndo: () async -> Bool
     private var columnsLookup: Task<Void, Never>?
     private var autoTileLookup: Task<Void, Never>?
@@ -68,6 +71,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     init(model: SettingsModel, updates: UpdateService, presenter: @escaping () -> WindowPresenter?,
          run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?,
          autoTileAction: @escaping () async -> LastAutoTileAction? = { nil },
+         soloMenu: @escaping () async -> SoloMenuSnapshot? = { nil },
          canUndo: @escaping () async -> Bool = { true }) {
         self.model = model
         self.updates = updates
@@ -75,6 +79,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.run = run
         self.currentDisplay = currentDisplay
         self.autoTileAction = autoTileAction
+        self.soloMenu = soloMenu
         self.canUndo = canUndo
         super.init()
         let menu = NSMenu()
@@ -88,10 +93,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
              ("Tile Evenly", .tileEvenly(display: .current))]
                 + WindowAction.allCases.map { action in (action.displayName, .apply(.action(action), display: .current)) },
             target: self, separatorsAfter: [2, 4, 8])
+        soloItem.isHidden = true
         columnsItem.submenu = columnsSubmenu
         showColumns(for: nil)
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        for entry in [aboutItem, .separator(), status, hotkeysOffItem, explainItem, statusSeparator, snapItem, columnsItem,
+        for entry in [aboutItem, .separator(), status, hotkeysOffItem, explainItem, statusSeparator, snapItem, soloItem, columnsItem,
                       actionsSeparator, setupItem, settingsItem, shortcutsItem, undoItem, undoSkipAutoTileItem, checkItem, .separator(), quit] {
             menu.addItem(entry)
         }
@@ -134,6 +140,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         actionsSeparator.isHidden = snapItem.isHidden && columnsItem.isHidden
         setupItem.isHidden = granted && !tapFailed
         shortcutsItem.isHidden = !items.shortcuts
+        updateSoloMenu(enabled: granted && !secureInput, items: items)
         undoItem.isHidden = !items.undo
         undoSkipAutoTileItem.isHidden = true
         undoSkipAutoTileItem.representedObject = nil
@@ -180,7 +187,29 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
+    private func updateSoloMenu(enabled: Bool, items: MenuBarItems) {
+        soloLookup?.cancel()
+        soloItem.isHidden = true
+        undoItem.title = "Undo Last Move"
+        undoItem.representedObject = nil
+        guard enabled, items.snapSubmenu || items.undo else { return }
+        soloLookup = Task { [weak self] in
+            guard let self, let snapshot = await soloMenu(), !Task.isCancelled else { return }
+            if items.undo, snapshot.marker != nil {
+                undoItem.title = snapshot.undoTitle
+                undoItem.representedObject = CommandBox(.soloWindow(.undo, token: snapshot.token))
+            }
+            if items.snapSubmenu {
+                soloItem.title = "Last Window · " + snapshot.appName
+                soloItem.submenu = Self.submenu(snapshot.entries, target: self, separatorsAfter: [0])
+                soloItem.isHidden = false
+            }
+        }
+    }
+
     func menuDidClose(_ menu: NSMenu) {
+        soloLookup?.cancel()
+        soloLookup = nil
         columnsLookup?.cancel()
         columnsLookup = nil
         autoTileLookup?.cancel()
@@ -264,7 +293,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func resumeShortcuts() { model.settings.hotkeysEnabled = true }
     @objc private func openAbout() { presenter()?.showSettings(pane: .about) }
     @objc private func explain() { run(.explain) }
-    @objc private func undoLastMove() { run(.undo) }
+    @objc private func undoLastMove() {
+        run((undoItem.representedObject as? CommandBox)?.command ?? .undo)
+    }
     @objc private func checkForUpdates() { updates.checkForUpdates() }
 }
 

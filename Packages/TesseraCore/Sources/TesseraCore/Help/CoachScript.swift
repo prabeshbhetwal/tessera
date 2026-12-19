@@ -128,6 +128,12 @@ public enum CoachScript {
                 title: "Neighbours followed",
                 body: "You resized \(changed), so \(CoachCopy.list(others)) moved to fill the space. You can turn this off in Settings › Splits.",
                 actions: [.done, .undoMove, .openSplitsSettings])]
+        case .lastWindow(let app, let personalised):
+            let reason = personalised ? "its saved size and position" : "the display’s last-window layout"
+            return [CoachStep(
+                title: "One window remains",
+                body: "\(app) is now alone, so Tessera applied \(reason). Change this in Settings › Displays.",
+                actions: [.done, .undoMove])]
         case .gapFilled(let closed, let filled, let usedSplit, let minimised):
             let gone = CoachCopy.list(closed) + (minimised ? (closed.count == 1 ? " was minimised" : " were minimised") : " closed")
             if usedSplit, event.split == nil {

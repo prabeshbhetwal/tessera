@@ -300,6 +300,8 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var splitInstantRollback = false
     /// Oldest first, at most `SplitMemory.capacity`.
     public var learnedSplits: [LearnedSplit] = []
+    /// Single-window preferences by stable `DisplayID.storageKey`, independent of profiles and learned splits.
+    public var soloLayouts: [String: SoloLayout]?
     public var updates = UpdateSettings()
     public var help = HelpSettings()
 
