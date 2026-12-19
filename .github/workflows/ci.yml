@@ -1,9 +1,10 @@
 name: CI
 
 on:
+  # Release refs often point to a commit already on main. Path filters can skip that push entirely.
   push:
-    branches: [main, 'release/v*']
-    paths-ignore: ['**.md', 'docs/**']
+    branches: ['release/v*']
+  workflow_call:
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
 
