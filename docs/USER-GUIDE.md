@@ -172,7 +172,7 @@ These work without the ring. You can rebind every one of them in **Settings › 
 | ⌃⌥/ | What Just Happened? (see [8a](#8a-what-just-happened)) |
 | ⌃⌥⌘, | Open Settings |
 
-**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**, pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
+**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
 
 **Recording keys:** click the shortcut (or select it and press Space), then type the new one. Esc cancels; Delete clears.
 

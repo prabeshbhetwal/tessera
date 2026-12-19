@@ -72,13 +72,24 @@ private func verifySettingsEdits(in output: URL) throws {
     let added = SettingsFixture(.shortcuts, appearance: .aqua)
     defer { added.window.close() }
     let initial = try added.window.bitmap()
-    let binding = HotkeyBinding(id: "test-new", hotkey: .none, command: .apply(.action(.maximize), display: .current), enabled: false)
-    added.model.settings.hotkeys.append(binding)
-    added.navigation.revealShortcut(binding.id)
+    let original = added.model.settings.hotkeys
+    added.navigation.addShortcut(to: added.model)
+    guard let binding = added.model.settings.hotkeys.last else { throw FixtureFailure(detail: "Missing new shortcut") }
+    try require(added.model.settings.hotkeys.dropLast().elementsEqual(original) &&
+                added.navigation.newShortcutID == binding.id &&
+                added.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
+                "Add Shortcut changed the binding order or targeted the wrong recorder")
     _ = try added.window.bitmap(after: 0.65)
     let revealed = try added.capture("new-shortcut", in: output)
     try verifyPixelChange(from: initial, to: revealed, horizontalRegion: 0.25..<0.89,
-                          description: "Adding a shortcut reveals a different part of the form")
+                          description: "Add Shortcut reveals the new recorder")
+    added.navigation.addShortcut(to: added.model)
+    try require(added.navigation.newShortcutID != binding.id &&
+                added.navigation.newShortcutID == added.model.settings.hotkeys.last?.id &&
+                added.model.settings.hotkeys.dropLast().elementsEqual(original + [binding]),
+                "A second addition lost the first shortcut or did not select the newest recorder")
+    added.navigation.pane = .general
+    try require(added.navigation.newShortcutID == nil, "The temporary editor position survived leaving Shortcuts")
     let preview = SettingsFixture(.preview, appearance: .aqua, size: CGSize(width: 805, height: 740))
     defer { preview.window.close() }
     preview.model.settings.preview.style = .appIcon

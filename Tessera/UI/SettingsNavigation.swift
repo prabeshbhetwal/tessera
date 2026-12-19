@@ -11,6 +11,7 @@ final class SettingsNavigation {
             if oldValue != pane {
                 inspectedEntry = nil
                 shortcutDraft = nil
+                newShortcutID = nil
             }
         }
     }
@@ -22,6 +23,18 @@ final class SettingsNavigation {
     var hotkeyID: String?
     var cycleName: String?
     var shortcutDraft: HotkeyBinding?
+    /// Keep the newest editor next to Add Shortcut without changing which binding wins a conflict.
+    var newShortcutID: String?
+
+    func addShortcut(to model: SettingsModel) {
+        guard model.settings.hotkeysEnabled else { return }
+        let binding = HotkeyBinding(
+            id: UUID().uuidString, hotkey: .none, command: .apply(.action(.maximize), display: .current), enabled: false
+        )
+        model.settings.hotkeys.append(binding)
+        revealShortcut(binding.id)
+        newShortcutID = binding.id
+    }
 
     func revealShortcut(_ id: String) {
         pane = .shortcuts
@@ -39,6 +52,7 @@ final class SettingsNavigation {
         model.settings.hotkeys.append(draft)
         shortcutDraft = nil
         revealShortcut(draft.id)
+        newShortcutID = draft.id
     }
 
     func inspect(_ anchor: String, in paneKey: String) {

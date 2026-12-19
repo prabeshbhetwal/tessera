@@ -298,7 +298,7 @@ struct SettingsView: View {
         case .general: GeneralPane(model: model)
         case .updates: UpdatesPane(model: model)
         case .excludedApps: ExcludedAppsPane(model: model)
-        case .shortcuts: ShortcutsPane(model: model, showLayoutDemo: presentShortcutDemo)
+        case .shortcuts: ShortcutsPane(model: model, navigation: navigation, showLayoutDemo: presentShortcutDemo)
         case .cycles: CyclesPane(model: model, showPreview: { withAnimation(glide) { previewExpanded = true } })
         case .splits: SplitsPane(model: model, displays: displays)
         case .displays: DisplaysPane(model: model, displays: displays)
