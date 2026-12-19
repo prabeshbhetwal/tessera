@@ -78,14 +78,21 @@ struct SettingsEffect: View {
     }
 }
 
+extension View {
+    func settingsSampleSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return background(.quinary, in: shape)
+            .overlay { shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.65)).allowsHitTesting(false) }
+    }
+}
+
 struct SettingsEffectCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        content
+        VStack(alignment: .leading, spacing: 6) { content }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary) }
+            .settingsSampleSurface()
     }
 }

@@ -110,7 +110,10 @@ struct CommandEditor: View {
             StepperRow(title: "Columns", value: Binding(get: { n }, set: { command = .columns(.set($0), display: display) }), range: 1...16)
         case .delta(let d):
             StepperRow(
-                title: "By", value: Binding(get: { d }, set: { command = .columns(.delta($0), display: display) }),
+                title: "By", value: Binding(get: { d }, set: { value in
+                    let delta = value == 0 ? (d < 0 ? 1 : -1) : value
+                    command = .columns(.delta(delta), display: display)
+                }),
                 range: -8...8, format: { $0 > 0 ? "+\($0)" : "\($0)" }
             )
         }
@@ -147,6 +150,7 @@ extension Command {
         case .cycle(let name): return "Cycle “\(name)”"
         case .columns(.set(let n), let display): return "Set \(n) columns" + on(display)
         case .columns(.delta(let d), let display):
+            if d == 0 { return "Choose a non-zero column change" }
             return "\(d.magnitude) \(d >= 0 ? "more" : "fewer") column\(d.magnitude == 1 ? "" : "s")" + on(display)
         case .moveToDisplay(.next): return "Move to Next Display"
         case .moveToDisplay(.previous): return "Move to Previous Display"

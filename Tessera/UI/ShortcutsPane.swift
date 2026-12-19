@@ -4,6 +4,7 @@ import TesseraCore
 /// Global hotkeys and their command bindings.
 struct ShortcutsPane: View {
     @Bindable var model: SettingsModel
+    var navigation: SettingsNavigation
     var showLayoutDemo: (String) -> Void = { _ in }
     @State private var systemHotkeys: Set<Hotkey> = []
 
@@ -28,44 +29,63 @@ struct ShortcutsPane: View {
         Form {
             Section {
                 Toggle("Enable global shortcuts", isOn: $model.settings.hotkeysEnabled).settingAnchor("Enable global shortcuts")
-                Button("Add Shortcut", action: addHotkey)
+                Button("Add Shortcut") { navigation.addShortcut(to: model) }
                     .disabled(!model.settings.hotkeysEnabled)
                     .settingAnchor("Add Shortcut")
+                if let id = navigation.newShortcutID, let item = model.settings.hotkeys.first(where: { $0.id == id }) {
+                    row(item, conflict: conflicts[id], cycleNames: cycleNames)
+                        .id(id)
+                        .disabled(!model.settings.hotkeysEnabled)
+                }
             } header: {
                 InfoHeader("Shortcuts", info: "Click a shortcut, or select it and press Space, then type the new one. Esc cancels, Delete clears. Warnings identify shortcuts that may be intercepted. With duplicates, only the first enabled action runs.")
             } footer: {
                 if !model.settings.hotkeysEnabled {
-                    Footer("All shortcuts are paused. The ring still works; set its trigger in Ring › Trigger.")
+                    Footer("All shortcuts are paused. Set the Ring trigger in Ring › Trigger.")
+                }
+            }
+
+            if let draft = navigation.shortcutDraft {
+                Section("New cycle shortcut") {
+                    HStack {
+                        Text(draft.command.summary)
+                        Spacer()
+                        HotkeyRecorder(title: "Shortcut for \(draft.command.summary)", hotkey: Binding(
+                            get: { .none },
+                            set: { navigation.saveCycleShortcut($0, draftID: draft.id, model: model) }
+                        ), requestFocus: true)
+                        Button("Discard") { navigation.shortcutDraft = nil }
+                    }
+                    .settingAnchor(SettingsNavigation.shortcutAnchor(draft.id))
+                    .disabled(!model.settings.hotkeysEnabled)
                 }
             }
 
             ForEach(HotkeyGroup.allCases, id: \.self) { group in
-                let items = model.settings.hotkeys.filter { $0.command.hotkeyGroup == group }
+                let items = model.settings.hotkeys.filter { $0.id != navigation.newShortcutID && $0.command.hotkeyGroup == group }
                 if !items.isEmpty {
                     Section(group.rawValue) {
                         ForEach(items) { item in
-                            HotkeyRow(
-                                binding: binding(for: item.id),
-                                conflict: conflicts[item.id],
-                                cycleNames: cycleNames,
-                                preview: item.enabled && !item.hotkey.isNone && item.target(cycles: model.settings.cycles) != nil
-                                    ? { showLayoutDemo(item.id) } : nil,
-                                remove: { model.settings.hotkeys.removeAll { $0.id == item.id } }
-                            )
-                            .settingAnchor(SettingsNavigation.shortcutAnchor(item.id))
+                            row(item, conflict: conflicts[item.id], cycleNames: cycleNames)
                         }
                     }
                     .disabled(!model.settings.hotkeysEnabled)
                 }
             }
 
-            ResetSection(keeps: "Keeps shortcuts you added.") {
+            ResetSection(keeps: "Keeps shortcuts you added.", changes: "Replaces edits to built-in shortcuts and enables global shortcuts.") {
+                navigation.shortcutDraft = nil
+                navigation.newShortcutID = nil
                 let defaultIDs = Set(HotkeyBinding.defaults.map(\.id))
                 model.settings.hotkeys = HotkeyBinding.defaults + model.settings.hotkeys.filter { !defaultIDs.contains($0.id) }
                 model.settings.hotkeysEnabled = true
             }
         }
         .formStyle(.grouped)
+        .onDisappear {
+            navigation.shortcutDraft = nil
+            navigation.newShortcutID = nil
+        }
         .onAppear { systemHotkeys = SystemHotkeys.enabled() }
     }
 
@@ -79,10 +99,19 @@ struct ShortcutsPane: View {
         )
     }
 
-    private func addHotkey() {
-        model.settings.hotkeys.append(HotkeyBinding(
-            id: UUID().uuidString, hotkey: .none, command: .apply(.action(.maximize), display: .current), enabled: false
-        ))
+    private func row(_ item: HotkeyBinding, conflict: String?, cycleNames: [String]) -> some View {
+        HotkeyRow(
+            binding: binding(for: item.id),
+            conflict: conflict,
+            cycleNames: cycleNames,
+            preview: item.enabled && !item.hotkey.isNone && item.target(cycles: model.settings.cycles) != nil
+                ? { showLayoutDemo(item.id) } : nil,
+            remove: {
+                if navigation.newShortcutID == item.id { navigation.newShortcutID = nil }
+                model.settings.hotkeys.removeAll { $0.id == item.id }
+            }
+        )
+        .settingAnchor(SettingsNavigation.shortcutAnchor(item.id))
     }
 }
 
@@ -92,12 +121,14 @@ private struct HotkeyRow: View {
     let cycleNames: [String]
     let preview: (() -> Void)?
     let remove: () -> Void
+    @State private var confirmingRemoval = false
+    @Environment(\.settingsHighlight) private var highlight
 
     var body: some View {
         let summary = binding.command.summary
         DisclosureGroup {
             CommandEditor(command: $binding.command, cycleNames: cycleNames)
-            if let preview { Button("Preview layout", action: preview) }
+            if let preview { Button("Preview Layout", action: preview) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
@@ -115,8 +146,12 @@ private struct HotkeyRow: View {
                     HotkeyRecorder(title: "Shortcut for \(summary)", hotkey: Binding(
                         get: { binding.hotkey },
                         set: { binding.hotkey = $0; binding.enabled = !$0.isNone }
-                    ))
-                    Button(action: remove) { Image(systemName: "minus.circle") }
+                    ), requestFocus: highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))")
+                    Button { confirmingRemoval = true } label: { Image(systemName: "minus.circle") }
+                        .confirmationDialog("Remove the shortcut for \(summary)?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                            Button("Remove Shortcut", role: .destructive, action: remove)
+                            Button("Cancel", role: .cancel) {}
+                        }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Remove \(summary)")
                         .help("Remove this shortcut")

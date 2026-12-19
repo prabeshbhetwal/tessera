@@ -8,7 +8,11 @@ import TesseraCore
 final class SettingsNavigation {
     var pane: SettingsPane = .general {
         didSet {
-            if oldValue != pane { inspectedEntry = nil }
+            if oldValue != pane {
+                inspectedEntry = nil
+                shortcutDraft = nil
+                newShortcutID = nil
+            }
         }
     }
     var inspectedEntry: SettingsEntry?
@@ -18,6 +22,38 @@ final class SettingsNavigation {
     var groupTilingPreviewCount = 3
     var hotkeyID: String?
     var cycleName: String?
+    var shortcutDraft: HotkeyBinding?
+    /// Keep the newest editor next to Add Shortcut without changing which binding wins a conflict.
+    var newShortcutID: String?
+
+    func addShortcut(to model: SettingsModel) {
+        guard model.settings.hotkeysEnabled else { return }
+        let binding = HotkeyBinding(
+            id: UUID().uuidString, hotkey: .none, command: .apply(.action(.maximize), display: .current), enabled: false
+        )
+        model.settings.hotkeys.append(binding)
+        revealShortcut(binding.id)
+        newShortcutID = binding.id
+    }
+
+    func revealShortcut(_ id: String) {
+        pane = .shortcuts
+        highlight = "shortcuts/\(Self.shortcutAnchor(id))"
+        reveals += 1
+    }
+
+    func saveCycleShortcut(_ hotkey: Hotkey, draftID: String, model: SettingsModel) {
+        guard !hotkey.isNone, model.settings.hotkeysEnabled,
+              var draft = shortcutDraft, draft.id == draftID,
+              case .cycle(let name) = draft.command,
+              model.settings.cycles.contains(where: { $0.name == name }) else { return }
+        draft.hotkey = hotkey
+        draft.enabled = true
+        model.settings.hotkeys.append(draft)
+        shortcutDraft = nil
+        revealShortcut(draft.id)
+        newShortcutID = draft.id
+    }
 
     func inspect(_ anchor: String, in paneKey: String) {
         guard pane.key == paneKey, pane.previews(anchor) else { return }
@@ -74,23 +110,22 @@ final class SettingsNavigation {
 
     static func shortcutAnchor(_ id: String) -> String { "Hotkey \(id)" }
 
-    /// Reveal a cycle's existing recorder or make a placeholder after a deliberate Set Shortcut action.
+    /// Reveal a cycle's existing recorder or prepare a temporary draft after a deliberate Set Shortcut action.
     func revealCycleShortcut(_ name: String, model: SettingsModel) {
         guard model.settings.cycles.contains(where: { $0.name == name }) else { return }
         guard model.settings.hotkeysEnabled else {
             if let entry = Self.inspectorEntries["shortcuts/Enable global shortcuts"] { reveal(entry) }
             return
         }
-        let binding: HotkeyBinding
-        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
-            binding = existing
-        } else {
-            binding = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
-            model.settings.hotkeys.append(binding)
-        }
         pane = .shortcuts
-        highlight = "\(pane.key)/\(Self.shortcutAnchor(binding.id))"
-        reveals += 1
+        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
+            revealShortcut(existing.id)
+        } else {
+            if shortcutDraft?.command != .cycle(name: name) {
+                shortcutDraft = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
+            }
+            if let draft = shortcutDraft { revealShortcut(draft.id) }
+        }
         AccessibilityNotification.Announcement("Shortcut for \(name), \(pane.title)").post()
     }
 

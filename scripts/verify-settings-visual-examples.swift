@@ -214,16 +214,28 @@ private func verifyCycleRecorder() throws {
 
     fixture.model.settings.hotkeysEnabled = true
     fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
-    guard let binding = CycleShortcutStatus.selection(for: cycle.name, in: fixture.model.settings).binding else {
+    guard let binding = fixture.navigation.shortcutDraft else {
         throw FixtureFailure(detail: "Set Shortcut did not prepare a recorder for the selected cycle")
     }
     try require(binding.hotkey.isNone && !binding.enabled &&
                 fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
                 "Set Shortcut did not open the exact unassigned recorder")
     fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
-    try require(fixture.model.settings.hotkeys.count == count + 1 &&
+    try require(fixture.model.settings.hotkeys.count == count &&
                 fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
-                "Reopening a Cycle recorder duplicated its shortcut")
+                "Reopening a Cycle recorder saved or duplicated its temporary shortcut")
+    fixture.navigation.pane = .cycles
+    try require(fixture.navigation.shortcutDraft == nil && fixture.model.settings.hotkeys.count == count,
+                "Abandoning Set Shortcut persisted an unrecorded shortcut")
+    fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
+    guard let draft = fixture.navigation.shortcutDraft else { throw FixtureFailure(detail: "Missing retry draft") }
+    let key = Hotkey(keyCode: 12, modifiers: [.control, .option])
+    fixture.navigation.saveCycleShortcut(key, draftID: draft.id, model: fixture.model)
+    fixture.navigation.saveCycleShortcut(key, draftID: draft.id, model: fixture.model)
+    let saved = CycleShortcutStatus.selection(for: cycle.name, in: fixture.model.settings).binding
+    try require(fixture.navigation.shortcutDraft == nil && fixture.model.settings.hotkeys.count == count + 1
+                && saved?.id == draft.id && saved?.hotkey == key && saved?.enabled == true,
+                "Recording a cycle shortcut did not save exactly one enabled binding")
 }
 
 @MainActor

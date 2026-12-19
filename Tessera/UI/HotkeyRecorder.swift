@@ -74,6 +74,8 @@ struct RecorderField: View {
     let recording: Bool
     let start: () -> Void
     let clear: () -> Void
+    var deleteAction = "Clear"
+    var requestFocus = false
     @FocusState private var focused: Bool
 
     /// A real button: every click starts recording. (It was text marked as an editable focus target, so a
@@ -94,6 +96,9 @@ struct RecorderField: View {
             .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focused)
+            .onChange(of: requestFocus, initial: true) { _, requested in
+                if requested { focused = true }
+            }
             .onKeyPress(keys: [.space, .return]) { _ in
                 if !recording { start() }
                 return .handled
@@ -107,8 +112,8 @@ struct RecorderField: View {
             .accessibilityValue(recording ? "Recording. Press the new shortcut, or Escape to cancel." : text)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if !recording { start() } }
-            .accessibilityAction(named: "Clear", clear)
-            .help("Space or Return to record, Delete to clear")
+            .accessibilityAction(named: Text(deleteAction), clear)
+            .help("Space or Return to record, Delete to \(deleteAction.lowercased())")
     }
 }
 
@@ -116,6 +121,7 @@ struct RecorderField: View {
 struct HotkeyRecorder: View {
     let title: String
     @Binding var hotkey: Hotkey
+    var requestFocus = false
     @State private var recording = false
     @State private var pending: Hotkey?
     @State private var liveModifiers: Modifiers = []
@@ -125,7 +131,7 @@ struct HotkeyRecorder: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            RecorderField(title: title, text: text, recording: recording, start: start, clear: { hotkey = .none })
+            RecorderField(title: title, text: text, recording: recording, start: start, clear: { hotkey = .none }, requestFocus: requestFocus)
             if rejected {
                 Caption("Use ⌃, ⌥ or ⌘, or an F-key.")
             }
@@ -196,6 +202,7 @@ struct HotkeyRecorder: View {
             NotificationCenter.default.post(name: .tesseraRecorderActive, object: nil, userInfo: ["active": false])
         }
         monitor = nil
+        rejected = false
         pending = nil
         recording = false
     }

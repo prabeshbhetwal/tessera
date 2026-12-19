@@ -57,10 +57,10 @@ struct ExcludedAppsPane: View {
                     .settingAnchor("Apps")
             } header: {
                 InfoHeader("Ignore completely",
-                           info: "While one of these apps is in front, the ring trigger and your shortcuts do nothing, so the app’s own shortcuts keep working.")
+                           info: "While one of these apps is in front, the Ring trigger and your shortcuts do nothing, so the app’s own shortcuts keep working.")
             }
 
-            ResetSection {
+            ResetSection(changes: "Clears both exclusion lists. Never auto-tile has \(model.settings.autoTileExcludedBundleIDs.count) entries and Ignore completely has \(model.settings.excludedBundleIDs.count).") {
                 model.settings.autoTileExcludedBundleIDs = []
                 model.settings.excludedBundleIDs = []
             }
@@ -101,7 +101,12 @@ struct ExcludedAppsPane: View {
         ForEach(shown, id: \.self) { bundleID in
             HStack {
                 AppIcon(bundleID: bundleID)
-                Text(Self.name(for: bundleID))
+                VStack(alignment: .leading) {
+                    Text(Self.name(for: bundleID))
+                    if model.settings.excludedBundleIDs.contains(bundleID) && model.settings.autoTileExcludedBundleIDs.contains(bundleID) {
+                        Caption("In both lists. Ignore completely takes priority.")
+                    }
+                }
                 Spacer()
                 Button {
                     remove(bundleID, from: kind)
@@ -109,8 +114,8 @@ struct ExcludedAppsPane: View {
                     Image(systemName: "minus.circle")
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("Remove \(Self.name(for: bundleID))")
-                .help(kind == .autoTile ? "Allow automatic tiling again" : "Remove from excluded apps")
+                .accessibilityLabel("Remove \(Self.name(for: bundleID)) from \(kind == .autoTile ? "Never auto-tile" : "Ignore completely")")
+                .help(kind == .autoTile ? "Remove from Never auto-tile" : "Remove from Ignore completely")
             }
         }
     }

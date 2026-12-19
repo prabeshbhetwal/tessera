@@ -7,6 +7,7 @@ public enum SettingsCatalog {
         + overlay + preview + motion + updates + automation + about
 
     static let general: [E] = [
+        E("general", "Permissions", "Accessibility", ["grant accessibility permission move windows"]),
         E("general", "Startup", "Launch at login", ["start automatically open when mac starts"]),
         E("general", "Settings window", "Keep Settings on top", ["floating float pin unpin above other windows"]),
         E("general", "Settings window", "Understand searches with Apple Intelligence", anchor: "Apple Intelligence search",
@@ -20,7 +21,7 @@ public enum SettingsCatalog {
         E("general", "Menu bar", "Columns submenu", ["menu"]),
         E("general", "Menu bar", "Shortcuts…", ["menu item"]),
         E("general", "Menu bar", "Undo Last Move", ["menu revert"]),
-        E("general", "Menu bar", "Check for Updates…", ["menu item"]),
+        E("general", "Menu bar", "Show Check for Updates in the menu", anchor: "Check for Updates…", ["menu item"]),
         E("general", "", "Restore Defaults", ["reset general"]),
     ]
 
@@ -66,7 +67,7 @@ public enum SettingsCatalog {
           ["delay seconds timer brief quick open finder utility new window tile later"]),
         E("splits", "Closing and opening windows", "When a new window won’t fit in a row",
           ["overflow keep group intact arrange in a grid minimum width system settings bounce rollback"]),
-        E("splits", "Closing and opening windows", "Snap back immediately when a layout won’t fit",
+        E("splits", "Layout recovery", "Snap back immediately when a layout won’t fit",
           ["instant rollback quieter snap back faster animation glide refuse undo"]),
         E("splits", "Restoring a split", "Restore last order", ["window order arrangement"]),
         E("splits", "Restoring a split", "Empty space when order changes", ["gap placement follows neighbour"]),
@@ -90,9 +91,9 @@ public enum SettingsCatalog {
         E("displays", "Group tiling · Advanced", "Maximum tiling columns", ["group grid max columns limit"]),
         E("displays", "Group tiling · Advanced", "Maximum tiling rows", ["group grid max rows limit"]),
         E("displays", "Group tiling · Advanced", "Full-height tile side", ["half window left right primary tall group grid"]),
-        E("displays", "New displays", "Gap for new displays", anchor: "New displays gap",
+        E("displays", "Automatic spacing", "Default gap", anchor: "New displays gap",
           ["default space between windows other monitors"]),
-        E("displays", "New displays", "Padding for new displays", anchor: "New displays padding",
+        E("displays", "Automatic spacing", "Default padding", anchor: "New displays padding",
           ["default margin screen edge other monitors"]),
         E("displays", "Column sizing", "Minimum column width", ["narrow smallest column"]),
         E("displays", "Column sizing", "Ideal column width", ["preferred column"]),
@@ -115,7 +116,7 @@ public enum SettingsCatalog {
         E("ring", "Size and zones", "Point threshold", ["pointing distance where pointing begins"]),
         E("ring", "Size and zones", "Top band", ["zone top"]),
         E("ring", "Size and zones", "Bottom band", ["zone bottom"]),
-        E("ring", "Ring keyboard", "Navigate the open ring with the keyboard", ["arrow keys"]),
+        E("ring", "Ring keyboard", "Navigate the open Ring with the keyboard", anchor: "Navigate the open ring with the keyboard", ["arrow keys"]),
         E("ring", "", "Restore Defaults", ["reset ring trigger gestures"]),
     ]
 
@@ -124,8 +125,8 @@ public enum SettingsCatalog {
         E("overlay", "Ring", "Show on Screen", ["preview ring test try"]),
         E("overlay", "Theme", "Theme", ["colour scheme preset look save custom appearance"]),
         E("overlay", "Theme", "Save as Theme…", anchor: "Save theme", ["create replace custom preset name save the current look"]),
-        E("overlay", "Grid and hints", "Show the hint again", ["reset pointing hint"]),
-        E("overlay", "Ring", "Show the ring", ["ring visible circle hidden invisible"]),
+        E("overlay", "Grid and hints", "Show the Hint Again", anchor: "Show the hint again", ["reset pointing hint"]),
+        E("overlay", "Ring", "Show the Ring", anchor: "Show the ring", ["ring visible circle hidden invisible"]),
         E("overlay", "Ring", "Action name and input hints", ["ring label caption"]),
         E("overlay", "Ring", "Layout icons", ["ring icon style"]),
         E("overlay", "Ring", "Dashed circle where pointing begins", ["boundary dashed line"]),
@@ -134,16 +135,16 @@ public enum SettingsCatalog {
         E("overlay", "Grid and hints", "Number the grid’s columns", anchor: "Number the grid's columns", ["column numbers"]),
         E("overlay", "Grid and hints", "Show “click to add columns” the first few times", anchor: "Pointing hint",
           ["hint click add columns"]),
-        E("overlay", "Ring colours", "Ring", ["ring colour fill"]),
-        E("overlay", "Ring colours", "Ring tint", ["ring colour strength"]),
-        E("overlay", "Ring colours", "Lines and icons", ["stroke colour"]),
-        E("overlay", "Ring colours", "Selected layout", ["accent highlight colour"]),
-        E("overlay", "Ring colours", "Grid", ["grid colour"]),
-        E("overlay", "Preview and label colours", "Snap preview", ["preview colour"]),
-        E("overlay", "Preview and label colours", "Label", ["label colour"]),
-        E("overlay", "Preview and label colours", "Label text", ["label text colour"]),
-        E("overlay", "Preview and label colours", "Outline of the current frame", ["outline colour"]),
-        E("overlay", "Preview and label colours", "Dimming", ["dim colour"]),
+        E("overlay", "Theme › Customise colours", "Ring", ["ring colour fill"]),
+        E("overlay", "Theme › Customise colours", "Ring tint", ["ring colour strength"]),
+        E("overlay", "Theme › Customise colours", "Lines and icons", ["stroke colour"]),
+        E("overlay", "Theme › Customise colours", "Selected layout", ["accent highlight colour"]),
+        E("overlay", "Theme › Customise colours", "Grid", ["grid colour"]),
+        E("overlay", "Theme › Customise colours", "Snap preview", ["preview colour"]),
+        E("overlay", "Theme › Customise colours", "Label", ["label colour"]),
+        E("overlay", "Theme › Customise colours", "Label text", ["label text colour"]),
+        E("overlay", "Theme › Customise colours", "Outline of the current frame", ["outline colour"]),
+        E("overlay", "Theme › Customise colours", "Dimming", ["dim colour"]),
         E("overlay", "", "Restore Defaults", ["reset appearance overlay look"]),
     ]
 
@@ -152,7 +153,7 @@ public enum SettingsCatalog {
         E("motion", "Snap speed", "Speed", ["snap animation speed how fast windows move instant"]),
         E("motion", "Snap speed", "Duration", ["snap animation time seconds custom duration"]),
         E("motion", "Preview transition", "Animate the preview between selections", ["morph preview animation transition"]),
-        E("motion", "Preview transition", "Transition speed", ["spring response preview animation bounce glide"]),
+        E("motion", "Preview transition", "Transition duration", anchor: "Transition speed", ["transition speed", "spring response preview animation bounce glide"]),
         E("motion", "Messages", "Show messages", ["hud confirmation after snapping feedback"]),
         E("motion", "Messages", "Position", ["message hud where"]),
         E("motion", "Messages", "Stays for", ["message hud how long seconds time"]),
@@ -167,11 +168,12 @@ public enum SettingsCatalog {
     static let automation: [E] = [
         E("automation", "URL automation", "Allow URL automation", ["advanced url scheme links websites permission tessera"]),
         E("automation", "Command-line tool", "Install Command-Line Tool", ["advanced cli terminal shell scripts reinstall path"]),
-        E("automation", "Settings files", "Export settings…", ["advanced export settings save backup json preferences"]),
-        E("automation", "Settings files", "Import settings…", ["advanced import settings restore backup json preferences"]),
+        E("automation", "Settings files", "Export Settings…", anchor: "Export settings…", ["advanced export settings save backup json preferences"]),
+        E("automation", "Settings files", "Import Settings…", anchor: "Import settings…", ["advanced import settings restore backup json preferences"]),
     ]
 
     static let preview: [E] = [
+        E("preview", "Preview", "Screen Recording", ["permission window snapshot capture"]),
         E("preview", "Preview", "Fill the preview with", ["preview style fill"]),
         E("preview", "Preview", "Fill opacity", ["preview transparency"]),
         E("preview", "Preview", "Border width", ["preview outline stroke thickness"]),
@@ -189,7 +191,7 @@ public enum SettingsCatalog {
 
     static let updates: [E] = [
         E("updates", "Updates", "Last checked", ["update when last time"]),
-        E("updates", "Updates", "Check Now", ["update now latest version new"]),
+        E("updates", "Updates", "Check for Updates", anchor: "Check Now", ["check now", "update now latest version new"]),
         E("updates", "Automatic updates", "Check for updates automatically", ["auto update"]),
         E("updates", "Automatic updates", "Frequency", ["update how often daily weekly"]),
         E("updates", "Automatic updates", "Download and install automatically", ["auto update install"]),

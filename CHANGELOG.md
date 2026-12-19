@@ -4,6 +4,15 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.46] — 2026-12-20
+
+### Fixed
+- Settings keeps its sidebar stable when switching panes. Preview styles, cycle controls and window rules stay readable in smaller windows.
+- Search highlights the action Return will open, finds shortcuts and permissions, and offers only relevant keyboard hints.
+- Live Preview follows the selected display and window style. Press **⌥⌘P** to hide or show it, or expand an example for a closer look.
+- Adding a shortcut reveals its recorder. Removing a shortcut asks for confirmation, and leaving an unfinished cycle shortcut no longer saves an empty entry.
+- Settings explains what resets change and clarifies automatic spacing, motion timing, exclusions and permission status.
+
 ## [0.2.0-beta.45] — 2026-12-20
 
 ### Added

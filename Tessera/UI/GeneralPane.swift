@@ -32,10 +32,15 @@ struct GeneralPane: View {
 
     var body: some View {
         Form {
-            if needsAccessibility {
+            if needsAccessibility || highlight == "general/Accessibility" {
                 Section("Permissions") {
-                    Callout(.info, "Allow Accessibility to move windows and use Ring gestures.") {
-                        Button("Grant Accessibility…") { Permissions.promptAccessibility() }
+                    if needsAccessibility {
+                        Callout(.warning, "Allow Accessibility to move windows and use Ring gestures.") {
+                            Button("Grant Accessibility…") { Permissions.promptAccessibility() }
+                        }
+                        .settingAnchor("Accessibility")
+                    } else {
+                        Callout(.success, "Accessibility access granted.").settingAnchor("Accessibility")
                     }
                 }
             }
@@ -120,7 +125,7 @@ struct GeneralPane: View {
                 }
             }
 
-            ResetSection {
+            ResetSection(changes: "Turns off Launch at login and restores the default menu bar and Settings window preferences.") {
                 var next = model.settings
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true

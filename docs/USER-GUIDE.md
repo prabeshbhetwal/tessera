@@ -172,7 +172,7 @@ These work without the ring. You can rebind every one of them in **Settings › 
 | ⌃⌥/ | What Just Happened? (see [8a](#8a-what-just-happened)) |
 | ⌃⌥⌘, | Open Settings |
 
-**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**, pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
+**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
 
 **Recording keys:** click the shortcut (or select it and press Space), then type the new one. Esc cancels; Delete clears.
 
@@ -377,11 +377,11 @@ Click Tessera’s name and version at the foot of the sidebar (or press **⌘0**
 
 ### Live Preview
 
-Ring, Cycles, Displays, Splits, Appearance, Window Preview and Motion & Feedback include visual examples. Point to a visual control, edit its value or open it from search to see the effect. VoiceOver offers **Show in live preview** on those controls. On narrow screens the example appears below the form, where **⌥⌘P** collapses or reopens it.
+Ring, Cycles, Displays, Splits, Appearance, Window Preview and Motion & Feedback include visual examples. Point to a visual control, edit its value or open it from search to see the effect. VoiceOver offers **Show in live preview** on those controls. Use **⌥⌘P** to hide or show Live Preview. It appears beside the form or, on narrow screens, below it. Expand the preview to see the same example at a larger size.
 
 In **Motion & Feedback**, select a snap speed to see the sample window move. Select a preview transition to see its translucent destination move while the window stays put. Ring selection demonstrates the change between directions, and **Stays for** demonstrates the lifetime of a sample message. These examples play automatically when selected or edited. With macOS Reduce Motion enabled, automatic demonstrations stay still.
 
-General, Shortcuts, Excluded Apps, Updates, Advanced and About give the full width to their controls and inline help. To try an assigned layout shortcut, open its editor and choose **Preview layout**. The demos run inside Settings. **Appearance › Ring › Show on Screen** still displays an explicit sample on your desktop.
+General, Shortcuts, Excluded Apps, Updates, Advanced and About give the full width to their controls and inline help. To try an assigned layout shortcut, open its editor and choose **Preview Layout**. The demos run inside Settings. **Appearance › Ring › Show on Screen** still displays an explicit sample on your desktop.
 
 ### General
 
@@ -399,11 +399,11 @@ Enable, record and edit global shortcuts. See [Hotkeys](#4-hotkeys).
 
 ### Cycles
 
-Choose **Next layout** in Live Preview to step through the selected cycle and return to its first layout. To use it with a real window, choose **Set Shortcut…** next to the cycle and record the keys in Shortcuts. See [Cycles](#5-cycles).
+Choose **Next Layout** in Live Preview to step through the selected cycle and return to its first layout. To use it with a real window, choose **Set Shortcut…** next to the cycle and record the keys in Shortcuts. The draft is saved only when you record a shortcut. See [Cycles](#5-cycles).
 
 ### Displays
 
-Choose columns or portrait rows, gap and padding for each connected display. **New displays** supplies the default gap and padding. **Automatic column sizing** (collapsed by default) sets the width range, minimum portrait row height and column limit for the Ring’s pointing grid.
+Choose columns or portrait rows, gap and padding for each connected display. **Automatic spacing** sets the gap and padding for current and future displays using automatic settings. **Automatic column sizing** (collapsed by default) sets the width range, minimum portrait row height and column limit for the Ring’s pointing grid.
 
 **Group tiling layout** uses the display’s available space and its own limits. In **Advanced group tiling**, the default **Minimum tile width** is 640 pt and **Minimum tile height** is 400 pt. **Maximum tiling columns** starts at 8 and **Maximum tiling rows** at 3. Choose **Full-height tile side** to put the long tile on the left or right in a three-window landscape grid, or leave it on **Automatic** to let Tessera choose by window position. These settings affect group tiling and automatic joins. The Ring keeps its separate pointing grid.
 
@@ -440,14 +440,14 @@ Control when Tessera learns layouts, follows manual resizes, rebalances neighbou
 
 - **Animate Ring selection** is on by default. Turn it off for a stationary selection marker. This control is separate from window glides and preview transitions.
 - **Snap speed** offers Instant, Snappy (0.12 s), Smooth (0.2 s), Fluid (0.3 s) and Relaxed (0.45 s). Expand **Custom duration** to choose any duration from instant to one second.
-- **Preview transition** animates the destination frame between selections. Adjust **Transition speed** to change its speed.
+- **Preview transition** animates the destination frame between selections. Use **Transition duration** to set how long this takes. Zero makes the change instant.
 - **Messages** controls the position and duration of on-screen confirmations, plus **Preview Shortcut**. **Tips** controls coach cards and their dimming. **Spoken feedback** controls VoiceOver announcements while selecting a layout. See [What Just Happened?](#8a-what-just-happened).
 
 With **Reduce Motion** on in System Settings › Accessibility › Display, the Ring’s marker stays still and the windows and preview move instantly.
 
 ### Updates
 
-Check when Tessera last looked for an update and choose **Check Now** to check immediately. Configure automatic checks, their frequency, automatic downloading and installation, and whether to include beta versions.
+Check when Tessera last looked for an update and choose **Check for Updates** to check immediately. Configure automatic checks, their frequency, automatic downloading and installation, and whether to include beta versions.
 
 ### Advanced
 

@@ -73,9 +73,9 @@ struct AutomationPane: View {
                 Text("Command-line tool")
             }
             Section {
-                Button("Export settings…", action: exportSettings)
+                Button("Export Settings…", action: exportSettings)
                     .settingAnchor("Export settings…")
-                Button("Import settings…") { importing = true }
+                Button("Import Settings…") { importing = true }
                     .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: chooseSettingsFile)
                     .disabled(reviewingImport)
                     .settingAnchor("Import settings…")

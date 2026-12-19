@@ -34,9 +34,10 @@ struct MotionPane: View {
                     get: { SnapSpeed(seconds: seconds) },
                     set: { if let speed = $0 { model.settings.snapSeconds = speed.seconds } }
                 )) {
+                    if SnapSpeed(seconds: seconds) == nil { Text("Custom").tag(SnapSpeed?.none) }
                     ForEach(SnapSpeed.allCases, id: \.self) { Text($0.displayName).tag(Optional($0)) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .focused($focusedControl, equals: "Speed")
                 .settingAnchor("Speed")
 
@@ -58,7 +59,7 @@ struct MotionPane: View {
                     }
                 }
             } header: {
-                InfoHeader("Snap speed", info: "How long a window takes to glide into place, for the ring and shortcuts alike. Instant jumps straight there.")
+                InfoHeader("Snap speed", info: "How long a window takes to glide into place, for the Ring and shortcuts alike. Instant jumps straight there.")
             }
 
             Section {
@@ -66,12 +67,12 @@ struct MotionPane: View {
                     .focused($focusedControl, equals: "Animate the preview between selections")
                     .settingAnchor("Animate the preview between selections")
                 if s.morph || highlight == "motion/Transition speed" {
-                    SliderRow(title: "Transition speed", value: p.springResponse, range: 0...SettingsGeometryLimits.maxSpringResponse,
-                              step: 0.01, format: SliderRow.seconds, focus: $focusedControl)
+                    SliderRow(title: "Transition duration", value: p.springResponse, range: 0...SettingsGeometryLimits.maxSpringResponse,
+                              step: 0.01, format: { $0 == 0 ? "Instant" : SliderRow.seconds($0) }, anchor: "Transition speed", focus: $focusedControl)
                         .disabled(!s.morph)
                 }
             } header: {
-                InfoHeader("Preview transition", info: "The preview glides smoothly between selections. Lower values are snappier; 0 turns the animation off.")
+                InfoHeader("Preview transition", info: "The preview glides smoothly between selections. A shorter duration is faster. At zero, the preview changes instantly even when animation is enabled.")
             }
 
             Section {
@@ -102,7 +103,8 @@ struct MotionPane: View {
                     .settingAnchor("Announce the selection with VoiceOver")
             }
 
-            ResetSection(keeps: "Keeps your tip history.") {
+            ResetSection(keeps: "Keeps your tip history.",
+                         changes: "The preview transition will use the saved animation and duration from “\(model.settings.themeName)”. Other motion and feedback settings return to their app defaults.") {
                 var next = model.settings
                 next.ring.selectionMotion = nil
                 next.snapSeconds = TesseraSettings.defaults.snapSeconds
@@ -120,7 +122,7 @@ struct MotionPane: View {
         }
         .formStyle(.grouped)
         .onChange(of: focusedControl) { _, anchor in
-            if let anchor { navigation?.inspect(anchor, in: "motion") }
+            if let anchor { navigation?.inspect(anchor == "Transition duration" ? "Transition speed" : anchor, in: "motion") }
         }
         .onChange(of: highlight, initial: true) { _, id in
             if id == "motion/Duration" || SnapSpeed(seconds: model.settings.snapSeconds) == nil {

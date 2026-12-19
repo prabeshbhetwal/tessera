@@ -45,12 +45,11 @@ struct SettingsInspector: View {
                 VisualSettingsPreview(settings: model.settings, pane: pane, entry: entry,
                                       direction: navigation.ringIndex, compact: context == .drawer)
             default:
-                if let entry {
-                    Text(entry.title)
-                        .font(.system(.title3, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                }
+                Text(topicTitle)
+                    .font(.system(.title3, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 40, alignment: .topLeading)
+                    .accessibilityAddTraits(.isHeader)
                 SettingsEffectView(model: model, pane: pane, entry: entry, displays: displays, playbackEnabled: playbackEnabled)
             }
             if context == .drawer { demoButton }
@@ -60,8 +59,20 @@ struct SettingsInspector: View {
         .accessibilityElement(children: .contain)
     }
 
+    private var topicTitle: String {
+        let display = displays.first { $0.id.storageKey == navigation.displayKey } ?? displays.first
+        if pane == .displays && entry?.anchor == "Columns" && display?.range.isPortrait == true { return "Rows" }
+        if let entry { return entry.title }
+        switch pane {
+        case .displays: return "Display layout"
+        case .cycles: return "Cycle steps"
+        case .splits: return "Window layout"
+        default: return pane.title
+        }
+    }
+
     @ViewBuilder private var demoButton: some View {
-        if SettingsDemo.exists(for: pane) {
+        if pane.hasLivePreview {
             Button(action: showDemo) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .buttonStyle(.borderless)
                 .help("Expand preview")
@@ -104,7 +115,7 @@ struct VisualSettingsPreview: View {
                 .frame(height: expanded ? 122 : nil)
         } else if pane == .ring && anchor == "Press and release without moving to tile all windows" {
             RingTapSample(tilesOnRelease: ring.tapTilesWindows, artworkHeight: expanded ? 120 : 61)
-        } else if pane == .preview || entry?.section == "Preview and label colours" {
+        } else if pane == .preview || ["Snap preview", "Label", "Label text", "Outline of the current frame", "Dimming"].contains(anchor) {
             let sample = VisualSettingExamples.window(for: entry, pane: pane, settings: settings)
             if compact, let note = sample.note { sampleNote(note) }
             OverlaySample(theme: sample.theme, action: .rightHalf)
@@ -117,10 +128,14 @@ struct VisualSettingsPreview: View {
             let sample = VisualSettingExamples.ring(for: entry, pane: pane, settings: settings)
             let showsTheme = pane == .overlay && (entry == nil || anchor == "Theme")
             if compact, let note = sample.notes.first { sampleNote(note) }
-            SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index, showsMotionDemo: pane != .overlay,
-                                initialSpan: sample.span, activationBand: sample.activationBand, keyboardSelection: sample.keyboard,
-                                keyboardNavigation: settings.ringKeyNavigation)
-                .frame(height: expanded ? 252 : compact ? 112 : showsTheme ? 158 : 195)
+            if pane == .overlay && !sample.ring.showRing && (showsTheme || anchor == "Show the ring") {
+                Label("Ring hidden", systemImage: "eye.slash").foregroundStyle(.secondary)
+            } else {
+                SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index, showsMotionDemo: pane != .overlay,
+                                    initialSpan: sample.span, activationBand: sample.activationBand, keyboardSelection: sample.keyboard,
+                                    keyboardNavigation: settings.ringKeyNavigation)
+                    .frame(height: expanded ? 252 : compact ? 112 : showsTheme ? 158 : 195)
+            }
             if showsTheme {
                 OverlaySample(theme: sample.theme, action: .rightHalf)
                     .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)

@@ -43,13 +43,13 @@ struct RingPane: View {
                 ChordRecorder(chord: $model.settings.trigger, recording: $recordingChord)
                     .settingAnchor("Chord")
             } header: {
-                InfoHeader("Trigger", info: "Hold these keys to open the ring, then let go to snap. "
+                InfoHeader("Trigger", info: "Hold these keys to open the Ring, then let go to snap. "
                     + "Click the keys to record new ones, or select them and press Delete for the default.")
             } footer: {
                 if recordingChord {
                     Footer("Hold the keys you want, then let go. Esc cancels.")
                 } else if model.settings.trigger.keyCodes.count == 1 {
-                    Footer("With one key, the ring opens every time you press it.")
+                    Footer("With one key, the Ring opens every time you press it.")
                 }
             }
 
@@ -63,7 +63,7 @@ struct RingPane: View {
                     }
                 }
             } header: {
-                InfoHeader("Directions", info: "Click a direction on the ring, or use ← →, then choose what it does.")
+                InfoHeader("Directions", info: "Click a direction on the Ring, or use ← →, then choose what it does.")
             }
             .disabled(!r.directions)
 
@@ -76,7 +76,7 @@ struct RingPane: View {
                 Toggle("Press and release without moving to tile all windows", isOn: ring.tapTilesWindows).settingAnchor("Press and release without moving to tile all windows")
             } header: {
                 InfoHeader("Gestures", info: "Keep going past the icons to point at a column. "
-                    + "To cancel, let go in the middle of the ring or right-click.")
+                    + "To cancel, let go in the middle of the Ring or right-click.")
             } footer: {
                 if r.tapTilesWindows && (r.directions || r.pointing) {
                     Footer("Pressing and letting go without moving tiles every window on that display.")
@@ -88,8 +88,8 @@ struct RingPane: View {
             }
 
             Section("Ring keyboard") {
-                Toggle("Navigate the open ring with the keyboard", isOn: $model.settings.ringKeyNavigation).settingAnchor("Navigate the open ring with the keyboard")
-                DisclosureGroup("Keys while the ring is open") {
+                Toggle("Navigate the open Ring with the keyboard", isOn: $model.settings.ringKeyNavigation).settingAnchor("Navigate the open ring with the keyboard")
+                DisclosureGroup("Keys while the Ring is open") {
                     ForEach(Self.ringKeys, id: \.key) { row in
                         LabeledContent(row.key, value: row.effect)
                     }
@@ -108,7 +108,7 @@ struct RingPane: View {
                               range: thicknesses.lowerBound...r.thicknessCap)
                         .disabled(!r.showRing)
                     if !r.showRing {
-                        Caption("Turn on Show the ring in Appearance to adjust ring size.")
+                        Caption("Turn on Show the Ring in Appearance to adjust its size.")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     SliderRow(title: "Point threshold", value: ring.flickDistance, range: pointMin...SettingsGeometryLimits.maxPointThreshold)
@@ -125,7 +125,7 @@ struct RingPane: View {
             }
 
             // The ring's look switches belong to Appearance, which resets them.
-            ResetSection(keeps: "Keeps the ring’s look (Appearance).") {
+            ResetSection(keeps: "Keeps Ring appearance and selection animation.") {
                 var next = model.settings
                 next.ring = .default
                 next.ring.takeLook(from: model.settings.ring)

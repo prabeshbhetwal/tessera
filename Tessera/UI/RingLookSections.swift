@@ -2,7 +2,7 @@ import SwiftUI
 import TesseraCore
 
 /// The ring's look, shown in Appearance: whether it shows, its icons and hints, and the grid while pointing.
-/// How the ring behaves is in the Ring pane; its colours are in Appearance › Ring colours.
+/// How the ring behaves is in the Ring pane; its colours are in Appearance › Theme › Customise colours.
 struct RingLookSections: View {
     @Bindable var model: SettingsModel
     @Environment(\.settingsHighlight) private var highlight
@@ -12,7 +12,7 @@ struct RingLookSections: View {
         let r = model.settings.ring
         let canResetHint = r.pointing && r.clickToSpan && r.showPointingHint && !r.pointingHintDue
         Section {
-            Toggle("Show the ring", isOn: ring.showRing).settingAnchor("Show the ring")
+            Toggle("Show the Ring", isOn: ring.showRing).settingAnchor("Show the ring")
             Group {
                 Toggle("Action name and input hints", isOn: ring.showActionLabels).settingAnchor("Action name and input hints")
                 Picker("Layout icons", selection: ring.iconStyle) {
@@ -28,13 +28,13 @@ struct RingLookSections: View {
             Button("Show on Screen") {
                 NotificationCenter.default.post(name: .tesseraPreviewOverlay, object: nil)
             }
-            .help("Shows the ring on screen for three seconds. No window moves.")
+            .help("Shows the Ring on screen for three seconds. No window moves.")
             .settingAnchor("Show on Screen")
         } header: {
             Text("Ring")
         } footer: {
             if !r.showRing {
-                Footer("The ring is hidden, but gestures still work. The preview shows where the window will go.")
+                Footer("The Ring is hidden. Enabled gestures still work. The preview shows where the window will go.")
             }
         }
 
@@ -47,7 +47,7 @@ struct RingLookSections: View {
                 .disabled(!r.pointing || !r.clickToSpan)
                 .settingAnchor("Pointing hint")
             if canResetHint || highlight == "overlay/Show the hint again" {
-                Button("Show the hint again") { model.settings.ring.pointingHintsSeen = nil }
+                Button("Show the Hint Again") { model.settings.ring.pointingHintsSeen = nil }
                     .disabled(!canResetHint)
                     .settingAnchor("Show the hint again")
             }

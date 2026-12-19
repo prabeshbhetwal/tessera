@@ -18,7 +18,8 @@ struct ChordRecorder: View {
                     text: recording ? (peak.isEmpty ? "Hold keys…" : ModifierKey.describe(peak)) : ModifierKey.describe(chord.keyCodes),
                     recording: recording,
                     start: start,
-                    clear: { chord = .default }
+                    clear: { chord = .default },
+                    deleteAction: "Restore default chord"
                 )
             }
         }

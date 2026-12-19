@@ -109,7 +109,7 @@ func writeBitmap(_ image: NSBitmapImageRep, named name: String, in output: URL) 
 }
 
 @MainActor
-private func verifyPixelChange(from before: NSBitmapImageRep, to after: NSBitmapImageRep,
+func verifyPixelChange(from before: NSBitmapImageRep, to after: NSBitmapImageRep,
                                horizontalRegion: Range<Double>, description: String) throws {
     let width = before.pixelsWide
     let height = before.pixelsHigh
@@ -199,6 +199,7 @@ struct VerifySettingsPreview {
         compact.window.close()
         print("PASS Command–6 opens Splits in compact Settings")
         try verifyPreviewRouting()
+        try verifySettingsConsistency(in: output)
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)
         try captureFullWindowExamples(in: output)

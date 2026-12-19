@@ -91,7 +91,7 @@ struct SettingsSplitsEffect: View {
                 facts: [.init(opens ? "Overflow" : "Saved choice", overflowChoice)])
         case "Snap back immediately when a layout won’t fit":
             SettingsEffect(
-                summary: settings.splitInstantRollback
+                summary: instantRollback
                     ? "When a group layout cannot fit, windows snap back immediately instead of gliding back."
                     : "When a group layout cannot fit, windows glide back using your snap speed.",
                 facts: [.init("Rollback", rollbackSpeed)])
@@ -146,7 +146,11 @@ struct SettingsSplitsEffect: View {
         settings.splitJoinOverflowAction == .arrangeInGrid ? "Arrange in a grid" : "Keep the group intact"
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var instantRollback: Bool { reduceMotion || settings.splitInstantRollback || settings.snapSeconds == 0 }
+
     private var rollbackSpeed: String {
+        if reduceMotion { return "Instant (Reduce Motion)" }
         if settings.splitInstantRollback { return "Immediate" }
         return settings.snapSeconds == 0 ? "Instant (snap speed)" : String(format: "%.2f s glide", settings.snapSeconds)
     }
@@ -194,7 +198,7 @@ struct SettingsSplitsEffect: View {
     }
 
     private var openingComparison: some View {
-        let arrives = pair + [CGRect(x: 515, y: 110, width: 410, height: 340)]
+        let arrives = pair + [CGRect(x: 345, y: 325, width: 310, height: 200)]
         let title = anchor == "Wait before tiling a new app" && settings.splitNewWindowWaitSeconds > 0
             ? "After \(settings.splitNewWindowWaitSeconds) s" : "C joins the split"
         return comparison("C opens", arrives, ["A", "B", "C"], opens ? title : "C stays separate",
@@ -215,10 +219,10 @@ struct SettingsSplitsEffect: View {
     }
 
     private var rollbackComparison: some View {
-        let arrives = pair + [CGRect(x: 515, y: 110, width: 410, height: 340)]
-        return comparison("Layout won’t fit", arrives, ["A", "B", "C"],
-                          settings.splitInstantRollback ? "Snaps back at once" : "Glides back",
-                          arrives, ["A", "B", "C"])
+        var attempted = pair
+        attempted[0].size.width += 150
+        return comparison("A overlaps B", attempted, ["A", "B"],
+                          instantRollback ? "Back at once" : "Glides back", pair, ["A", "B"])
     }
 
     private enum OpeningScene: String, CaseIterable {

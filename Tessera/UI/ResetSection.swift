@@ -4,11 +4,13 @@ import SwiftUI
 /// It wipes the pane's settings in one step, so it asks first.
 struct ResetSection: View {
     var keeps: String? = nil
+    let changes: String?
     let action: () -> Void
     @State private var confirming = false
 
-    init(keeps: String? = nil, action: @escaping () -> Void) {
+    init(keeps: String? = nil, changes: String? = nil, action: @escaping () -> Void) {
         self.keeps = keeps
+        self.changes = changes
         self.action = action
     }
 
@@ -23,7 +25,7 @@ struct ResetSection: View {
                         Button("Restore Defaults", role: .destructive, action: action)
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        if let keeps { Text(keeps) }
+                        Text([changes, keeps].compactMap { $0 }.joined(separator: "\n\n"))
                     }
             }
         }
