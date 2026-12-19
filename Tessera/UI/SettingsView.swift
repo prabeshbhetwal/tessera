@@ -19,7 +19,6 @@ struct SettingsView: View {
     @State private var previewExpanded = true
     @State private var showsExpandedDemo = false
     @FocusState private var sidebarFocused: Bool
-    private var inspectorID: String { navigation.inspectedEntry?.id ?? navigation.pane.key }
 
     /// Fit the longest name at the user's system sidebar text size, including icons and row insets.
     private var fittedWidth: CGFloat {
@@ -41,10 +40,21 @@ struct SettingsView: View {
         GeometryReader { geometry in
             let layout = SettingsLayout(size: geometry.size, fittedSidebar: fittedWidth,
                                         prefersCompact: navigation.compactSidebar, rememberedSidebar: navigation.sidebarWidth,
-                                        hasLivePreview: navigation.pane.hasLivePreview)
+                                        hasLivePreview: navigation.pane.hasLivePreview, previewVisible: previewExpanded)
             shell(layout)
                 .toolbar {
                     ToolbarItem(placement: .navigation) { sidebarButton(forcedCompact: layout.forcesCompactSidebar) }
+                    if navigation.pane.hasLivePreview && !layout.showsPreviewDrawer {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                previewExpanded.toggle()
+                            } label: {
+                                Label(previewExpanded ? "Hide Live Preview" : "Show Live Preview", systemImage: "sidebar.right")
+                            }
+                            .help(previewExpanded ? "Hide Live Preview" : "Show Live Preview")
+                            .keyboardShortcut("p", modifiers: [.command, .option])
+                        }
+                    }
                     ToolbarItem(placement: .principal) {
                         searchField(width: min(SearchResultsPanel.fieldWidth, max(90, geometry.size.width - 218)))
                     }
@@ -92,7 +102,7 @@ struct SettingsView: View {
                                           playbackEnabled: !showsExpandedDemo, showDemo: { showsExpandedDemo = true })
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .id(inspectorID)
+                    .id(navigation.pane)
                     .frame(width: layout.previewWidth)
                     .frame(maxHeight: .infinity))
                     .accessibilityIdentifier("settings-live-preview")
@@ -143,7 +153,7 @@ struct SettingsView: View {
                                       playbackEnabled: !showsExpandedDemo, showDemo: { showsExpandedDemo = true })
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .id(inspectorID)
+                .id(navigation.pane)
                 .frame(height: layout.drawerHeight)
                 .transition(.opacity)
             }

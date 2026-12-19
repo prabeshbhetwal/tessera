@@ -27,7 +27,7 @@ struct DisplaysPane: View {
                 SliderRow(title: "Gap", value: $model.settings.defaultGap, range: 0...40, anchor: "New displays gap")
                 SliderRow(title: "Padding", value: $model.settings.defaultPadding, range: 0...40, anchor: "New displays padding")
             } header: {
-                InfoHeader("New displays", info: "Used by any display you haven’t changed. Gap is the space between windows; padding is the space at the screen edges.")
+                InfoHeader("Automatic spacing", info: "Applies to new and connected displays using automatic settings. Gap separates windows. Padding leaves space at screen edges.")
             }
 
             Section {
@@ -47,7 +47,7 @@ struct DisplaysPane: View {
                 InfoHeader("Column sizing", info: "Sets how Tessera chooses automatic columns for displays without custom settings. Minimum ≤ ideal ≤ maximum.")
             }
 
-            ResetSection {
+            ResetSection(changes: "Clears all saved display overrides (\(model.settings.displayOverrides.count)), including disconnected displays, and resets sizing and spacing.") {
                 var next = model.settings
                 next.displayOverrides = [:]
                 next.sizing = .default
@@ -119,10 +119,13 @@ private struct DisplayRow: View {
 
             StepperRow(title: range.isPortrait ? "Rows" : "Columns", value: binding(\.columns, anchor: "Columns"),
                        range: range.minCols...range.maxCols, anchor: tagged ? "Columns" : nil)
+                .onHover { if $0 { inspect("Columns") } }
                 .disabled(!canSaveProfile || range.minCols == range.maxCols)
             SliderRow(title: "Gap", value: binding(\.gap, anchor: "Gap"), range: 0...40, anchor: tagged ? "Gap" : nil)
+                .onHover { if $0 { inspect("Gap") } }
                 .disabled(!canSaveProfile)
             SliderRow(title: "Padding", value: binding(\.padding, anchor: "Padding"), range: 0...40, anchor: tagged ? "Padding" : nil)
+                .onHover { if $0 { inspect("Padding") } }
                 .disabled(!canSaveProfile)
             DisplayGroupLayoutControls(
                 display: DisplayContext(id: display.id, frame: display.frame, visibleFrame: display.visibleFrame,
@@ -132,7 +135,6 @@ private struct DisplayRow: View {
         } header: {
             HStack {
                 Text(name)
-                    .settingAnchor(tagged ? "Display profile" : nil)
                 Spacer()
                 if override != nil {
                     Button("Use Automatic") {
@@ -140,9 +142,14 @@ private struct DisplayRow: View {
                         inspector?.inspect("Display profile", in: "displays")
                         model.settings.displayOverrides[key] = nil
                     }
+                        .settingAnchor(tagged ? "Display profile" : nil)
                         .controlSize(.small)
                         .accessibilityLabel("Use automatic settings for \(name)")
                         .help("Restore automatic layout and spacing for this display")
+                } else if tagged {
+                    Text("Already automatic")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .settingAnchor("Display profile")
                 }
             }
         } footer: {

@@ -48,8 +48,8 @@ private struct SettingAnchor: ViewModifier {
                             Capsule().fill(.tint).frame(width: 2).padding(.vertical, 5)
                         }
                     }
-                    .padding(.horizontal, -8)
-                    .padding(.vertical, -5)
+                    .padding(.horizontal, lit ? 0 : -2)
+                    .padding(.vertical, lit ? 0 : -2)
                     .allowsHitTesting(false)
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: lit)

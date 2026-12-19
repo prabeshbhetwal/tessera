@@ -18,6 +18,9 @@ import Testing
         ("launch on startup", "general/Launch at login"),
         ("keep settings on top", "general/Keep Settings on top"),
         ("floating settings window", "general/Keep Settings on top"),
+        ("accessibility", "general/Accessibility"),
+        ("screen recording", "preview/Screen Recording"),
+        ("check for updates", "updates/Check Now"),
         ("dark mode", "overlay/Appearance"),
         ("hide menu bar icon", "general/Show the menu bar icon"),
         ("beta", "updates/Include beta versions"),
@@ -152,7 +155,7 @@ import Testing
     @Test func splitSearchUsesTheNativeSectionHeadings() throws {
         let source = try #require(Self.uiSources["SplitsPane.swift"])
         let headings = Self.captures(#"\}\s*header:\s*\{\s*(?:Text|InfoHeader)\("([^"]+)""#, in: source).map { $0[0] }
-        #expect(headings == ["Automatic tiling", "Closing and opening windows", "Restoring a split", "Learned splits"])
+        #expect(headings == ["Automatic tiling", "Closing and opening windows", "Layout recovery", "Restoring a split", "Learned splits"])
         let searchSections = SettingsCatalog.entries.filter { $0.pane == "splits" && !$0.section.isEmpty }.map(\.section)
         #expect(Set(searchSections) == Set(headings))
     }

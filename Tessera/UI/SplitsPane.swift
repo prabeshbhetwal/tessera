@@ -23,7 +23,7 @@ struct SplitsPane: View {
     ]
     private static let openAnchors: Set<String> = [
         "Make room on", "Wait before tiling a new app",
-        "When a new window won’t fit in a row", "Snap back immediately when a layout won’t fit",
+        "When a new window won’t fit in a row",
     ]
 
     var body: some View {
@@ -56,21 +56,33 @@ struct SplitsPane: View {
                 Toggle("Fill the space when a window closes", isOn: $model.settings.splitFillsClosedGap).settingAnchor("Fill the space when a window closes")
                     .disabled(!model.settings.learnSplits)
                 DisclosureGroup("Closing and minimise rules", isExpanded: $closeOptionsExpanded) {
-                    Picker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("When a window is minimised").fixedSize(horizontal: false, vertical: true)
+                        Picker("When a window is minimised", selection: $model.settings.splitOnMinimise) {
                         Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
                         Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
+                        }
+                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a window is minimised")
-                    Picker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("When a window closes but its app keeps running").fixedSize(horizontal: false, vertical: true)
+                        Picker("When a window closes but its app keeps running", selection: $model.settings.splitOnCloseKeepsRunning) {
                         Text("Re-tile remaining windows").tag(SplitMinimiseAction.retile)
                         Text("Leave the space empty").tag(SplitMinimiseAction.leaveSpace)
+                        }
+                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a window closes but its app keeps running")
-                    Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("When a corner window closes").fixedSize(horizontal: false, vertical: true)
+                        Picker("When a corner window closes", selection: $model.settings.splitCornerCloseAction) {
                         Text("Expand the stacked window").tag(SplitCornerCloseAction.expandPartner)
                         Text("Restore the saved split").tag(SplitCornerCloseAction.restoreSplit)
+                        }
+                        .labelsHidden()
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitFillsClosedGap)
                     .settingAnchor("When a corner window closes")
@@ -80,10 +92,14 @@ struct SplitsPane: View {
                     .disabled(!model.settings.learnSplits)
                     .settingAnchor("Make room when a window opens")
                 DisclosureGroup("New window and overflow rules", isExpanded: $openOptionsExpanded) {
-                    Picker("Make room on", selection: $model.settings.splitNewWindowScope) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Make room on").fixedSize(horizontal: false, vertical: true)
+                        Picker("Make room on", selection: $model.settings.splitNewWindowScope) {
                         Text("Displays already tiled").tag(SplitNewWindowScope.tiledDisplays)
                         Text("Also wherever the apps have a split").tag(SplitNewWindowScope.rememberedSplits)
                         Text("Every display").tag(SplitNewWindowScope.everyDisplay)
+                        }
+                        .labelsHidden()
                     }
                     .help("Equal shares start only when you open an app beside one window each of other apps, up to the display’s columns.")
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
@@ -108,16 +124,17 @@ struct SplitsPane: View {
                     }
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
                     .settingAnchor("Wait before tiling a new app")
-                    Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("When a new window won’t fit in a row").fixedSize(horizontal: false, vertical: true)
+                        Picker("When a new window won’t fit in a row", selection: $model.settings.splitJoinOverflowAction) {
                         Text("Keep the group intact").tag(SplitJoinOverflowAction.keepIntact)
                         Text("Arrange in a grid").tag(SplitJoinOverflowAction.arrangeInGrid)
+                        }
+                        .labelsHidden()
                     }
                     .help("Applies when a newly opened window’s minimum size prevents another column from fitting in a single row.")
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
                     .settingAnchor("When a new window won’t fit in a row")
-                    Toggle("Snap back immediately when a layout won’t fit", isOn: $model.settings.splitInstantRollback)
-                        .help("Skip the glide animation when Tessera rolls back a group layout that apps cannot fit.")
-                        .settingAnchor("Snap back immediately when a layout won’t fit")
                 }
             } header: {
                 Text("Closing and opening windows")
@@ -125,6 +142,13 @@ struct SplitsPane: View {
                 if model.settings.learnSplits && !model.settings.splitFillsClosedGap {
                     Footer("Closing and minimise rules need “Fill the space when a window closes”.")
                 }
+            }
+
+            Section {
+                Toggle("Snap back immediately when a layout won’t fit", isOn: $model.settings.splitInstantRollback)
+                    .settingAnchor("Snap back immediately when a layout won’t fit")
+            } header: {
+                InfoHeader("Layout recovery", info: "Applies when manual tiling, rebalancing or opening a window produces a layout that cannot fit.")
             }
 
             Section {

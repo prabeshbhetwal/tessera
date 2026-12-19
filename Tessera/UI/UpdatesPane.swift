@@ -28,7 +28,7 @@ struct UpdatesPane: View {
                         .symbolRenderingMode(.multicolor)
                 }
                 HStack {
-                    Button("Check Now") { updates.checkForUpdates() }
+                    Button("Check for Updates") { updates.checkForUpdates() }
                         .disabled(!updates.canCheckForUpdates)
                         .settingAnchor("Check Now")
                     // Sparkle reports false while a check or update session runs, and before the updater has

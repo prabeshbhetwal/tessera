@@ -22,12 +22,13 @@ struct HelpSection: View {
                     .disabled(!hasSeen)
                     .settingAnchor("Show Tips Again")
                     if tipsReset { Caption("Tips will show again.") }
+                    else if !hasSeen { Caption("No tips have been shown yet.") }
                     Spacer()
                 }
                 .onDisappear { tipsReset = false }
             }
         } header: {
-            InfoHeader("Tips", info: "What Just Happened? in the menu bar explains the last thing Tessera did. Choose the dimming colour in Appearance and its strength in Window Preview.")
+            InfoHeader("Tips", info: "What Just Happened? in the menu bar explains the last thing Tessera did. Choose the dimming colour in Appearance. Dim strength in Window Preview also controls the background behind tips.")
         }
     }
 }

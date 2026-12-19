@@ -11,7 +11,7 @@ struct CyclesEditor: View {
     @FocusState private var focusedStep: StepID?
     @State private var removingCycle: Int?
 
-    private static let info = "Each press of a cycle’s shortcut moves the window to its next step. Reorder steps with the arrows, or select a step’s number and press ⌘↑ or ⌘↓. Renaming a cycle updates its shortcuts. Removing a cycle disables its shortcuts."
+    static let info = "Press the shortcut again within two seconds on the same window to advance. After the last step, the cycle starts again. Reorder steps with the arrows, or select a step’s number and press ⌘↑ or ⌘↓. Renaming a cycle updates its shortcuts. Removing a cycle disables its shortcuts."
 
     private struct StepID: Hashable {
         let cycle: Int
@@ -57,7 +57,7 @@ struct CyclesEditor: View {
                     Text("Cycle “\(cycles[c].name)”")
                     Spacer()
                     if inspector != nil {
-                        Button("Show in preview") {
+                        Button("Show in Preview") {
                             inspectCycle(at: c)
                             showPreview()
                         }
@@ -75,15 +75,13 @@ struct CyclesEditor: View {
             HStack {
                 Button("Add Cycle", action: addCycle)
                 Spacer()
-                InfoButton(topic: "Cycles", text: Self.info)
             }
         }
     }
 
     private func stepRow(cycle c: Int, step s: Int) -> some View {
         let count = cycles[c].steps.count
-        return HStack {
-            Text("\(s + 1).")
+        let number = Text("\(s + 1).")
                 .monospacedDigit()
                 .frame(width: 24, alignment: .trailing)
                 .padding(2)
@@ -95,8 +93,8 @@ struct CyclesEditor: View {
                 .accessibilityLabel("Step \(s + 1) of \(count): \(cycles[c].steps[s].summary)")
                 .accessibilityAction(named: "Move up") { move(cycle: c, step: s, by: -1) }
                 .accessibilityAction(named: "Move down") { move(cycle: c, step: s, by: 1) }
-            TargetEditor(target: stepBinding(cycle: c, step: s))
-            Spacer(minLength: 0)
+        let editor = TargetEditor(target: stepBinding(cycle: c, step: s))
+        let actions = HStack {
             Button { move(cycle: c, step: s, by: -1) } label: { Image(systemName: "chevron.up") }
                 .disabled(s == 0)
                 .accessibilityLabel("Move step \(s + 1) up")
@@ -108,6 +106,18 @@ struct CyclesEditor: View {
             Button { cycles[c].steps.remove(at: s) } label: { Image(systemName: "minus.circle") }
                 .accessibilityLabel("Remove step \(s + 1)")
                 .help("Remove step")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                number
+                editor
+                Spacer(minLength: 0)
+                actions
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack { number; Spacer(); actions }
+                editor
+            }
         }
         .buttonStyle(.borderless)
         .onKeyPress(keys: [.upArrow, .downArrow]) { press in
@@ -168,6 +178,7 @@ private struct CycleNameField: View {
             .onChange(of: name) { _, updated in
                 if !focused { draft = updated; error = nil }
             }
+            .onChange(of: draft) { _, _ in error = nil }
             .onSubmit { commit() }
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { commit() }
@@ -179,7 +190,6 @@ private struct CycleNameField: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !otherNames.contains(trimmed) else {
             error = "Use a unique, non-empty name."
-            draft = name
             return
         }
         error = nil
@@ -289,13 +299,15 @@ struct DisplaySelectorEditor: View {
                     case .current: selector = .current
                     case .cursor: selector = .cursor
                     case .index: selector = .index(1)
-                    case .id: selector = connected.first.map { .id($0.context.id.storageKey) } ?? .current
+                    case .id:
+                        if let first = connected.first { selector = .id(first.context.id.storageKey) }
                     }
                 }) {
                     Text("Window’s display").tag(Kind.current)
                     Text("Under the cursor").tag(Kind.cursor)
                     Text("Number (left to right)").tag(Kind.index)
-                    Text("Specific display").tag(Kind.id)
+                    Text(connected.isEmpty ? "Specific display (no stable ID)" : "Specific display")
+                        .tag(Kind.id).disabled(connected.isEmpty)
                 }
                 .labelsHidden()
                 .fixedSize()

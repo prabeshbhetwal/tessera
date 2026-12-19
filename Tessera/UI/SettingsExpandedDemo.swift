@@ -6,6 +6,7 @@ struct SettingsExpandedDemo: View {
     let model: SettingsModel
     let navigation: SettingsNavigation
     let displays: [DisplayContext]
+    @State private var interactive = false
     @State private var cues = DemoCueState()
     @Environment(\.dismiss) private var dismiss
 
@@ -14,18 +15,25 @@ struct SettingsExpandedDemo: View {
             HStack {
                 Text("\(navigation.pane.title) demo").font(.headline)
                 Spacer()
+                if [.ring, .splits, .displays, .overlay].contains(navigation.pane) {
+                    Button(interactive ? "Back to Preview" : "Interactive Demo") { interactive.toggle() }
+                }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(14)
             Divider()
-            if navigation.pane == .cycles {
+            if interactive || navigation.pane == .shortcuts {
+                SettingsDemo(pane: navigation.pane, settings: model.settings)
+                    .environment(cues)
+                    .frame(height: 490)
+            } else if navigation.pane == .cycles {
                 CyclesDemo(settings: model.settings, selectedName: navigation.cycleName,
                            displays: displays, artworkHeight: 180)
                     .padding()
                     .frame(minWidth: 300, idealWidth: 440)
-            } else if navigation.pane == .displays, let anchor = navigation.inspectedEntry?.anchor {
+            } else if navigation.pane == .displays {
                 ScrollView {
-                    SettingsDisplaysEffect(settings: model.settings, anchor: anchor,
+                    SettingsDisplaysEffect(settings: model.settings, anchor: navigation.inspectedEntry?.anchor,
                                            selectedKey: navigation.displayKey, displays: displays)
                         .environment(\.settingsInspector, navigation)
                         .padding()
@@ -42,46 +50,24 @@ struct SettingsExpandedDemo: View {
                         .padding()
                         .frame(minWidth: 300, idealWidth: 440)
                 }
-            } else if navigation.pane == .splits, let anchor = navigation.inspectedEntry?.anchor,
-                      anchor != "Resize neighbours to fill the display", anchor != "Fill the space when a window closes" {
+            } else if navigation.pane == .splits {
                 ScrollView {
-                    SettingsSplitsEffect(settings: model.settings, anchor: anchor, displays: displays, expanded: true)
+                    SettingsSplitsEffect(settings: model.settings, anchor: navigation.inspectedEntry?.anchor, displays: displays, expanded: true)
                         .padding(16)
                 }
                 .frame(minWidth: 360, idealWidth: 460, maxHeight: 420)
-            } else if usesGuidedVisual {
+            } else {
                 ScrollView {
                     VisualSettingsPreview(settings: model.settings, pane: navigation.pane, entry: navigation.inspectedEntry,
                                           direction: navigation.ringIndex, compact: false, expanded: true)
                         .padding(16)
                 }
                 .frame(minWidth: 360, idealWidth: 460, maxHeight: 440)
-            } else {
-                SettingsDemo(pane: navigation.pane, settings: model.settings)
-                    .environment(cues)
-                    .frame(height: 490)
             }
         }
         .onAppear {
             cues.cue = initialCue
             cues.apply = { [model] change in change(&model.settings) }
-        }
-    }
-
-    private var usesGuidedVisual: Bool {
-        guard let anchor = navigation.inspectedEntry?.anchor, navigation.pane.previews(anchor) else { return false }
-        switch navigation.pane {
-        case .overlay: return true
-        case .ring:
-            return [
-                "Pointing: a longer move picks a column of the grid",
-                "Click while pointing to span several columns",
-                "Press and release without moving to tile all windows",
-                "Navigate the open ring with the keyboard",
-                "Top band",
-                "Bottom band",
-            ].contains(anchor)
-        default: return false
         }
     }
 

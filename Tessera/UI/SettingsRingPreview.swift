@@ -67,8 +67,7 @@ struct SettingsRingPreview: View {
             }
         }
         .frame(minHeight: 0, idealHeight: 196)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.65)).allowsHitTesting(false) }
+        .settingsSampleSurface()
         .onChange(of: actionIndex) { _, _ in
             stopReplay()
             chosenIndex = nil

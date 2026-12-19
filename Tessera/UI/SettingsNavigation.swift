@@ -8,7 +8,10 @@ import TesseraCore
 final class SettingsNavigation {
     var pane: SettingsPane = .general {
         didSet {
-            if oldValue != pane { inspectedEntry = nil }
+            if oldValue != pane {
+                inspectedEntry = nil
+                shortcutDraft = nil
+            }
         }
     }
     var inspectedEntry: SettingsEntry?
@@ -17,6 +20,13 @@ final class SettingsNavigation {
     var displayKey: String?
     var groupTilingPreviewCount = 3
     var hotkeyID: String?
+    var shortcutDraft: HotkeyBinding?
+
+    func revealShortcut(_ id: String) {
+        pane = .shortcuts
+        highlight = "shortcuts/\(Self.shortcutAnchor(id))"
+        reveals += 1
+    }
     var cycleName: String?
 
     func inspect(_ anchor: String, in paneKey: String) {
@@ -74,23 +84,22 @@ final class SettingsNavigation {
 
     static func shortcutAnchor(_ id: String) -> String { "Hotkey \(id)" }
 
-    /// Reveal a cycle's existing recorder or make a placeholder after a deliberate Set Shortcut action.
+    /// Reveal a cycle's existing recorder or prepare a temporary draft after a deliberate Set Shortcut action.
     func revealCycleShortcut(_ name: String, model: SettingsModel) {
         guard model.settings.cycles.contains(where: { $0.name == name }) else { return }
         guard model.settings.hotkeysEnabled else {
             if let entry = Self.inspectorEntries["shortcuts/Enable global shortcuts"] { reveal(entry) }
             return
         }
-        let binding: HotkeyBinding
-        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
-            binding = existing
-        } else {
-            binding = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
-            model.settings.hotkeys.append(binding)
-        }
         pane = .shortcuts
-        highlight = "\(pane.key)/\(Self.shortcutAnchor(binding.id))"
-        reveals += 1
+        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
+            revealShortcut(existing.id)
+        } else {
+            if shortcutDraft?.command != .cycle(name: name) {
+                shortcutDraft = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
+            }
+            if let draft = shortcutDraft { revealShortcut(draft.id) }
+        }
         AccessibilityNotification.Announcement("Shortcut for \(name), \(pane.title)").post()
     }
 

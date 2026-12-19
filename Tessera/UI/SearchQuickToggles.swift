@@ -40,6 +40,7 @@ enum SearchQuickToggles {
             "shortcuts/Enable global shortcuts": Switch(path: \.hotkeysEnabled),
             "ring/Navigate the open ring with the keyboard": Switch(path: \.ringKeyNavigation),
             "motion/Announce the selection with VoiceOver": Switch(path: \.announceSelection),
+            "splits/Restore last order": Switch(path: \.splitRestoresOrder),
             "splits/Include covered windows when tiling": Switch(path: \.tileIncludesCoveredWindows),
             "splits/Learn from my adjustments": Switch(path: \.learnSplits),
             "splits/Resize neighbours to fill the display": Switch(path: \.splitReflowsNeighbours, enabled: learning),

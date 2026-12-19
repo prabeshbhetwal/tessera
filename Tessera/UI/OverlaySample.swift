@@ -67,11 +67,10 @@ struct OverlaySample: View {
                             MockWindow().aspectRatio(current.width / current.height, contentMode: .fit).clipShape(shape)
                         case .appIcon:
                             let side = min(96 * scale, min(target.width, target.height) / 3)
-                            Image(systemName: "macwindow")
-                                .font(.system(size: max(1, side * 0.55), weight: .semibold))
-                                .foregroundStyle(.white)
+                            Image(nsImage: NSApp.applicationIconImage)
+                                .resizable().scaledToFit()
                                 .frame(width: side, height: side)
-                                .background(.indigo.gradient, in: .rect(cornerRadius: side * 0.22))
+                                .offset(y: example.label != nil && style.labelPosition == .center ? -target.height * 0.29 : 0)
                         case .tint:
                             EmptyView()
                         }

@@ -115,7 +115,7 @@ struct MotionDemo: View {
             if duration > 0 {
                 return "While you choose a layout, the destination glides smoothly in \(formattedDuration). The sample window stays in place."
             }
-            let status = settings.preview.morph ? "The transition speed is set to off." : "Preview animation is off."
+            let status = settings.preview.morph ? "The duration is zero, so transitions are instant." : "Preview animation is off."
             return "\(status) The destination jumps between selections while the sample window stays in place."
         }
     }
@@ -200,7 +200,7 @@ private struct MotionWindowSample: View {
             }
         }
         .clipShape(.rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor).opacity(0.7)).allowsHitTesting(false) }
+        .settingsSampleSurface()
     }
 
     private func setSide(_ right: Bool) {
@@ -279,7 +279,7 @@ private struct DestinationMotionLayer: NSViewRepresentable {
         override func layout() {
             super.layout()
             guard bounds.width > 0, bounds.height > 0 else { return }
-            var style = PreviewSettings.default
+            var style = theme.preview
             style.morph = response > 0
             style.springResponse = response
             style.showLabel = false

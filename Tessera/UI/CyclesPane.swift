@@ -14,30 +14,26 @@ struct CyclesPane: View {
         })
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("One shortcut, several layouts", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.callout.weight(.semibold))
-                    Text("Press the same shortcut again within two seconds on the same window to advance. The cycle returns to the start after the last layout.")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if model.settings.cycles.isEmpty {
-                        Caption("Add a cycle and its steps below.")
-                    } else if let navigation, !model.settings.hotkeysEnabled {
-                        Caption("Global shortcuts are paused. Turn them on in Shortcuts to set and use cycle shortcuts.")
+                if model.settings.cycles.isEmpty {
+                    Caption("Add a cycle and its steps below.")
+                } else if let navigation, !model.settings.hotkeysEnabled {
+                    Callout(.info, "Global shortcuts are paused.") {
                         Button("Open Shortcuts") {
                             if let entry = SettingsCatalog.entries.first(where: { $0.id == "shortcuts/Enable global shortcuts" }) {
                                 navigation.reveal(entry)
                             }
                         }
-                        .controlSize(.small)
                     }
                 }
-                .padding(.vertical, 4)
+            } header: {
+                InfoHeader("Cycle steps", info: CyclesEditor.info)
             }
             CyclesEditor(cycles: $model.editableCycles, showPreview: showPreview, recordedShortcuts: recorded,
                          openShortcut: model.settings.hotkeysEnabled && navigation != nil
                             ? { name in navigation?.revealCycleShortcut(name, model: model) } : nil)
-            ResetSection { model.updateCycles(Cycle.defaults) }
+            ResetSection(changes: "Replaces all \(model.settings.cycles.count) cycles with the defaults. Shortcuts for removed cycles will be disabled.") {
+                model.updateCycles(Cycle.defaults)
+            }
         }
         .formStyle(.grouped)
     }

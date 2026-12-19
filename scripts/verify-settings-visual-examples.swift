@@ -206,16 +206,19 @@ private func verifyCycleRecorder() throws {
 
     fixture.model.settings.hotkeysEnabled = true
     fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
-    guard let binding = CycleShortcutStatus.selection(for: cycle.name, in: fixture.model.settings).binding else {
+    guard let binding = fixture.navigation.shortcutDraft else {
         throw FixtureFailure(detail: "Set Shortcut did not prepare a recorder for the selected cycle")
     }
     try require(binding.hotkey.isNone && !binding.enabled &&
                 fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
                 "Set Shortcut did not open the exact unassigned recorder")
     fixture.navigation.revealCycleShortcut(cycle.name, model: fixture.model)
-    try require(fixture.model.settings.hotkeys.count == count + 1 &&
+    try require(fixture.model.settings.hotkeys.count == count &&
                 fixture.navigation.highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))",
-                "Reopening a Cycle recorder duplicated its shortcut")
+                "Reopening a Cycle recorder saved or duplicated its temporary shortcut")
+    fixture.navigation.pane = .cycles
+    try require(fixture.navigation.shortcutDraft == nil && fixture.model.settings.hotkeys.count == count,
+                "Abandoning Set Shortcut persisted an unrecorded shortcut")
 }
 
 @MainActor

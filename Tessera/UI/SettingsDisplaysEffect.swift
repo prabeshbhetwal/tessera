@@ -70,7 +70,7 @@ struct SettingsDisplaysEffect: View {
                 if anchor == "Column limit" {
                     columnLimit
                 }
-                if anchor == "Display profile", let current, current.profile.isUserOverride {
+                if anchor == "Display profile", let current, isCustom(current) {
                     HStack(spacing: 8) {
                         tileSample(current, label: "Custom · \(current.profile.columns)")
                         Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -80,7 +80,7 @@ struct SettingsDisplaysEffect: View {
                     SettingsEffectCard {
                         tileSample(example, label: portraitSample ? "Example portrait display" : SettingsEffect.displayName(example))
                         if !portraitSample {
-                            Text(example.profile.isUserOverride ? "Custom profile" : "Automatic profile")
+                            Text(isCustom(example) ? (example.profile.isUserOverride ? "Custom profile" : "Custom group tiling · automatic grid") : "Automatic profile")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -89,6 +89,10 @@ struct SettingsDisplaysEffect: View {
             }
             effect(example)
         }
+    }
+
+    private func isCustom(_ display: DisplayContext) -> Bool {
+        display.profile.isUserOverride || display.profile.groupLayout != nil
     }
 
     private func tileSample(_ display: DisplayContext, label: String) -> some View {
@@ -129,7 +133,11 @@ struct SettingsDisplaysEffect: View {
         var facts: [SettingsEffect.Fact] = []
         switch anchor {
         case "Display profile":
-            summary = "Use Automatic resets the tiling preferences, Ring grid, gap and edge padding for this display."
+            if let chosen, chosen.id.storedProfile(in: settings.displayOverrides) != nil {
+                summary = "Use Automatic resets the tiling preferences, Ring grid, gap and edge padding for this display."
+            } else {
+                summary = "This display already uses automatic layout and spacing."
+            }
         case "Columns":
             summary = "Changes the number of rows on a portrait display or columns on a landscape display."
         case "Gap":
@@ -165,7 +173,7 @@ struct SettingsDisplaysEffect: View {
         }
         if anchor == "Minimum portrait row height", portraitSample {
             facts.append(.init("Applies to", "Portrait displays"))
-        } else if showsAutomatic, let chosen, chosen.profile.isUserOverride, anchor != "Display profile" {
+        } else if showsAutomatic, let chosen, isCustom(snapshot(chosen)), anchor != "Display profile" {
             facts.append(.init("Example", "Automatic profile. This display has custom settings."))
         }
         if let display {

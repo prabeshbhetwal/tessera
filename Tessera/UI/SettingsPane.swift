@@ -28,7 +28,7 @@ enum SettingsPane: CaseIterable, Hashable {
         switch (self, anchor) {
         case (.ring, "Chord"), (.ring, "Scroll while holding to change the column count"),
              (.overlay, "Save theme"), (.overlay, "Show on Screen"), (.overlay, "Show the hint again"),
-             (.splits, "Forget All…"),
+             (.splits, "Forget All…"), (.preview, "Screen Recording"),
              (.motion, "Announce the selection with VoiceOver"), (.motion, "Show Tips Again"),
              (.motion, "Preview Shortcut"):
             return false
@@ -124,8 +124,8 @@ enum SettingsPane: CaseIterable, Hashable {
         case .shortcuts: "Keyboard shortcuts for every action."
         case .cycles: "One shortcut that steps through several layouts."
         case .splits: "Window layouts Tessera remembers for your apps."
-        case .displays: "Columns and spacing for each screen."
-        case .ring: "How you open the ring and pick layouts."
+        case .displays: "Rows, columns and spacing for each screen."
+        case .ring: "How you open the Ring and pick layouts."
         case .overlay: "Window appearance, Ring styling and theme colours."
         case .motion: "Animations, confirmations, tips and spoken feedback."
         case .about: ""

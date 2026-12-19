@@ -122,7 +122,7 @@ struct CyclesDemo: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     if !cycle.steps.isEmpty {
-                        Button("Next layout") { advance(plan) }
+                        Button("Next Layout") { advance(plan) }
                             .controlSize(.small)
                             .accessibilityLabel("Advance sample for \(cycle.name)")
                             .accessibilityIdentifier("cycle-preview-advance")

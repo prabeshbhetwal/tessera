@@ -26,7 +26,7 @@ struct PaneHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            PaneIcon(pane: pane, size: 36)
+            PaneIcon(pane: pane, size: 40)
             VStack(alignment: .leading, spacing: 3) {
                 Text(pane.title).font(.title2.weight(.semibold))
                 Text(pane.blurb)

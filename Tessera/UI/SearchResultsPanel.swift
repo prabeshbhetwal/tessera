@@ -17,7 +17,11 @@ struct SearchResultsPanel: View {
     @State private var assistantAvailable = false
     @State private var localSearch = LocalSearch()
     private var localMatch: (entries: [SettingsEntry], truncated: Bool) { localSearch.results(for: trimmed) }
-    private var local: [SettingsEntry] { localMatch.entries }
+    private var local: [SettingsEntry] {
+        let direct = SettingsDirectMatches.results(for: trimmed, settings: model.settings)
+        let ids = Set(direct.map(\.id))
+        return direct + localMatch.entries.filter { !ids.contains($0.id) }
+    }
     @State private var suggestedQuery = ""
     private var currentSuggestions: [SettingsEntry] { usesAppleIntelligence && suggestedQuery == trimmed ? suggested : [] }
     @State private var selection: String?
@@ -94,6 +98,7 @@ struct SearchResultsPanel: View {
             let available = SettingsAssistant.isAvailable
             assistantAvailable = available
             guard run.usesAppleIntelligence, available,
+                  SettingsDirectMatches.results(for: trimmed, settings: model.settings).isEmpty,
                   SettingsAssistant.shouldAsk(run.query, localResults: local.count) else { return }
             // Wait for a pause in typing before starting inference (never shift local rows while the user types).
             try? await Task.sleep(for: .milliseconds(500))
@@ -155,7 +160,8 @@ struct SearchResultsPanel: View {
     private func row(_ entry: SettingsEntry, showsPane: Bool) -> some View {
         let quick = SearchQuickToggles.switch(for: entry)
         return ResultRow(
-            entry: entry, query: trimmed, showsPane: showsPane, selected: selection == entry.id,
+            entry: entry, query: trimmed, showsPane: showsPane, selected: focusedResult == entry.id,
+            availability: SettingsDirectMatches.availability(entry, settings: model.settings),
             isOn: quick.map { quick in
                 Binding(get: { model.settings[keyPath: quick.path] }, set: {
                     if let anchor = entry.anchor { navigation.inspect(anchor, in: entry.pane) }
@@ -185,9 +191,13 @@ struct SearchResultsPanel: View {
     }
 
     private var footer: some View {
-        let switchAvailable = ordered.contains(where: { SearchQuickToggles.switch(for: $0) != nil })
+        let active = ordered.first { $0.id == focusedResult }
+        let switchAvailable = active.flatMap { SearchQuickToggles.switch(for: $0) }?.enabled(model.settings) == true
         return Group {
-            if panelWidth >= 370 {
+            if active == nil {
+                KeyHint(keys: ["esc"], action: "Clear")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if panelWidth >= 370 {
                 HStack(spacing: 11) {
                     KeyHint(keys: ["↑", "↓"], action: "Move")
                     KeyHint(keys: ["↩"], action: "Open")
@@ -218,7 +228,7 @@ struct SearchResultsPanel: View {
     private func move(_ step: Int) {
         let ids = ordered.map(\.id)
         guard !ids.isEmpty else { return }
-        let current = selection.flatMap { ids.firstIndex(of: $0) } ?? (step > 0 ? -1 : ids.count)
+        let current = focusedResult.flatMap { ids.firstIndex(of: $0) } ?? 0
         selection = ids[min(max(current + step, 0), ids.count - 1)]
         if let entry = ordered.first(where: { $0.id == selection }) {
             let pane = SettingsPane(key: entry.pane)?.title ?? entry.pane

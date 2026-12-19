@@ -3,41 +3,57 @@ import TesseraCore
 
 struct PreviewPane: View {
     @Bindable var model: SettingsModel
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.settingsHighlight) private var highlight
     @State private var screenCaptureAllowed = Permissions.isScreenCaptureAllowed
     private var customIndex: Int? { model.customThemeIndex }
 
     var body: some View {
         let s = model.settings.preview
         Form {
-            Section("Preview") {
+            Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Fill the preview with")
                     ViewThatFits(in: .horizontal) {
                         PreviewStylePicker(selection: preview(\.style), theme: model.settings.activeTheme)
                             .fixedSize(horizontal: true, vertical: false)
-                        Picker("Fill the preview with", selection: preview(\.style)) {
-                            ForEach(PreviewStyle.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(PreviewStyle.allCases, id: \.self) { style in
+                                Button {
+                                    preview(\.style).wrappedValue = style
+                                } label: {
+                                    Label(style.displayName, systemImage: s.style == style ? "checkmark.circle.fill" : "circle")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(s.style == style ? .isSelected : [])
+                            }
                         }
-                        .pickerStyle(.radioGroup)
-                        .labelsHidden()
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .settingAnchor("Fill the preview with")
-                Caption(Self.caption(for: s.style))
                 if s.style == .snapshot, !screenCaptureAllowed {
                     Callout(.warning, "Needs Screen Recording permission. Until then the preview stays a tinted box.") {
-                        Button("Allow…") {
+                        Button("Grant Screen Recording…") {
                             Permissions.requestScreenCapture()
                             screenCaptureAllowed = Permissions.isScreenCaptureAllowed
                         }
                     }
+                    .settingAnchor("Screen Recording")
+                } else if highlight == "preview/Screen Recording" {
+                    Callout(.info, screenCaptureAllowed ? "Screen Recording access granted." : "Only Window snapshot needs Screen Recording. Select it to grant access.")
+                        .settingAnchor("Screen Recording")
                 }
                 SliderRow(title: "Fill opacity", value: preview(\.opacity), range: 0...1, step: 0.05, format: SliderRow.percent)
                 SliderRow(title: "Border width", value: preview(\.borderWidth), range: 0...10, step: 0.5)
                 Toggle("Match the window's corner radius", isOn: preview(\.useWindowCornerRadius)).settingAnchor("Match the window's corner radius")
                 SliderRow(title: "Corner radius", value: preview(\.cornerRadius), range: 0...30)
                     .disabled(s.useWindowCornerRadius)
+            } header: {
+                InfoHeader("Preview", info: Self.caption(for: s.style))
             }
 
             Section("Label") {
@@ -50,6 +66,7 @@ struct PreviewPane: View {
                         Text("Bottom").tag(LabelPosition.bottom)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(!s.labelShowsSize && !s.labelShowsSlot)
                     .settingAnchor("Position")
                 }
                 .disabled(!s.showLabel)
@@ -61,11 +78,13 @@ struct PreviewPane: View {
             Section("Around the preview") {
                 Toggle("Dim the windows the preview covers", isOn: preview(\.showNeighbours)).settingAnchor("Dim the windows the preview covers")
                 SliderRow(title: "Dim strength", value: preview(\.dimStrength), range: 0...1, step: 0.05, format: SliderRow.percent)
-                    .disabled(!s.showNeighbours)
+                    .disabled(!s.showNeighbours && !model.settings.help.dimScreen)
+                    .help("Shared by window previews and the background behind tips.")
                 Toggle("Outline where the window is now (dashed)", isOn: preview(\.showCurrentOutline)).settingAnchor("Outline where the window is now (dashed)")
             }
 
-            ResetSection(keeps: "Keeps your theme colours and motion preferences.") {
+            ResetSection(keeps: "Keeps your theme colours and motion preferences.",
+                         changes: customIndex == nil ? nil : "This also replaces the preview saved in “\(model.settings.themeName)”.") {
                 var next = model.settings
                 var preview = PreviewSettings.default
                 preview.morph = next.preview.morph
@@ -76,6 +95,9 @@ struct PreviewPane: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: appearsActive) { _, active in
+            if active { screenCaptureAllowed = Permissions.isScreenCaptureAllowed }
+        }
         .onAppear { screenCaptureAllowed = Permissions.isScreenCaptureAllowed }
     }
 

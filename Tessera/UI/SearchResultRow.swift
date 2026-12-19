@@ -8,6 +8,7 @@ struct ResultRow: View {
     let query: String
     let showsPane: Bool
     let selected: Bool
+    let availability: String?
     let isOn: Binding<Bool>?
     let switchEnabled: Bool
     let onOpen: () -> Void
@@ -18,7 +19,9 @@ struct ResultRow: View {
             if showsPane { PaneIcon(pane: pane, size: 22) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.emphasised(entry.title, query)).lineLimit(2)
-                if let place = place(pane) {
+                if let availability {
+                    Text(availability).font(.caption).foregroundStyle(.secondary)
+                } else if let place = place(pane) {
                     Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
