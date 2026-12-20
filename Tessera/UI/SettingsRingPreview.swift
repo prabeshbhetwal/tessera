@@ -53,14 +53,47 @@ struct SettingsRingPreview: View {
                           tapToTile: selection == .none && ring.tapTilesWindows, cancelling: false)
     }
 
+    static let outerPadding: CGFloat = 4
+
+    /// Scales the sample caption for short previews and side-by-side Reduce Motion miniatures.
+    struct CaptionMetrics: Equatable {
+        let titleSize: CGFloat
+        let hintSize: CGFloat
+        let lineSpacing: CGFloat
+        let horizontalPadding: CGFloat
+        let verticalPadding: CGFloat
+        let bottomPadding: CGFloat
+        let artworkSpacing: CGFloat
+        let cornerRadius: CGFloat
+        let titleLineLimit: Int
+        let minimumScaleFactor: CGFloat
+
+        init(for size: CGSize) {
+            let narrow = size.width < 155
+            let compact = narrow || size.height < 165
+            titleSize = compact ? 11 : 13
+            hintSize = compact ? 9 : 11
+            lineSpacing = compact ? 1 : 3
+            horizontalPadding = narrow ? 6 : 12
+            verticalPadding = compact ? 4 : 6
+            bottomPadding = compact ? 3 : 8
+            artworkSpacing = compact ? 2 : 6
+            cornerRadius = narrow ? 8 : 10
+            titleLineLimit = narrow && size.height >= 120 ? 2 : 1
+            minimumScaleFactor = 0.75
+        }
+    }
+
     var body: some View {
         GeometryReader { viewport in
-            let compact = viewport.size.height < 165
-            VStack(spacing: compact ? 2 : 6) {
+            let metrics = CaptionMetrics(for: viewport.size)
+            VStack(spacing: metrics.artworkSpacing) {
                 artwork
-                if ring.showRing && ring.showActionLabels { caption(compact: compact).padding(.bottom, compact ? 3 : 8) }
+                if ring.showRing && ring.showActionLabels {
+                    caption(metrics: metrics).padding(.bottom, metrics.bottomPadding)
+                }
             }
-            .padding(4)
+            .padding(Self.outerPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) {
                 if !automaticallyDemonstratesMotion { controls.padding(6) }
@@ -168,19 +201,26 @@ struct SettingsRingPreview: View {
         .controlSize(.small)
     }
 
-    private func caption(compact: Bool) -> some View {
+    private func caption(metrics: CaptionMetrics) -> some View {
         let colour = Color(cgColor: HexColor.cgColor(theme.labelTextHex))
         let hint = showsPointingHint ? "Click to add columns" : feedback.hint
-        return VStack(spacing: compact ? 1 : 3) {
-            Text(feedback.title).font(.system(size: compact ? 11 : 13, weight: .semibold))
-            Text(hint).font(.system(size: compact ? 9 : 11)).foregroundStyle(colour.opacity(0.75))
+        return VStack(spacing: metrics.lineSpacing) {
+            Text(feedback.title)
+                .font(.system(size: metrics.titleSize, weight: .semibold))
+                .lineLimit(metrics.titleLineLimit)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(hint)
+                .font(.system(size: metrics.hintSize))
+                .foregroundStyle(colour.opacity(0.75))
+                .lineLimit(1)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        .minimumScaleFactor(metrics.minimumScaleFactor)
         .foregroundStyle(colour)
-        .padding(.horizontal, 12)
-        .padding(.vertical, compact ? 4 : 6)
-        .background(Color(cgColor: HexColor.cgColor(theme.labelHex, alpha: 0.96)), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.vertical, metrics.verticalPadding)
+        .background(Color(cgColor: HexColor.cgColor(theme.labelHex, alpha: 0.96)),
+                    in: RoundedRectangle(cornerRadius: metrics.cornerRadius))
         .accessibilityHidden(true)
     }
 

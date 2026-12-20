@@ -4,6 +4,9 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+### Fixed
+- Kept the miniature Ring caption readable in **Motion & Feedback** when **Reduce Motion** shows Before and After previews side by side in narrow windows.
+
 ## [0.2.0-beta.46] — 2026-12-20
 
 ### Fixed
