@@ -64,6 +64,7 @@ func verifySettingsConsistency(in output: URL) throws {
         _ = try split.capture("split-\(anchor.prefix(4))", in: output)
     }
     try verifySettingsEdits(in: output)
+    try verifyMiniatureRingCaption(in: output)
     print("PASS sidebar stability, editor widths, preview shortcut and direct search actions")
 }
 
@@ -132,4 +133,70 @@ private func verifySettingsEdits(in output: URL) throws {
     cycle.model.settings.cycles[0].steps = [.span(columns: -16 ... -12, band: .bottom)]
     _ = try cycle.capture("long-cycle", in: output)
     print("PASS shortcut reveal, empty label and unavailable search action checks")
+}
+
+@MainActor
+private func verifyMiniatureRingCaption(in output: URL) throws {
+    let narrowDocked = SettingsLayout(size: CGSize(width: 760, height: 740), fittedSidebar: 180, prefersCompact: false,
+                                      rememberedSidebar: 0, hasLivePreview: true)
+    let defaultDocked = SettingsLayout(size: CGSize(width: SettingsView.width, height: SettingsView.height),
+                                       fittedSidebar: 180, prefersCompact: false, rememberedSidebar: 0, hasLivePreview: true)
+    let ring = RingSettings.default
+    let previewWidths = [narrowDocked.previewWidth, defaultDocked.previewWidth]
+    for previewWidth in previewWidths {
+        let cardWidth = (previewWidth - 32 - 8) / 2
+        let size = CGSize(width: cardWidth, height: 171)
+        let metrics = SettingsRingPreview.CaptionMetrics(for: size)
+        let textWidth = size.width - SettingsRingPreview.outerPadding * 2 - metrics.horizontalPadding * 2
+        try require(textWidth > 0, "Miniature Ring caption had no room for text at \(Int(previewWidth)) pt")
+        let hintFont = NSFont.systemFont(ofSize: metrics.hintSize)
+        let titleFont = NSFont.systemFont(ofSize: metrics.titleSize, weight: .semibold)
+        for action in WindowAction.allCases {
+            let feedback = RingFeedback.make(selection: .wedge(index: 0, action: action), ring: ring,
+                                             keyboard: false, keyboardEnabled: true, tapToTile: false, cancelling: false)
+            try require(fitsWithoutTruncation(feedback.hint, font: hintFont, width: textWidth, maxLines: 1),
+                        "Miniature Ring hint '\(feedback.hint)' truncated at \(Int(cardWidth)) pt card width")
+            try require(fitsWithoutTruncation(feedback.title, font: titleFont, width: textWidth, maxLines: metrics.titleLineLimit),
+                        "Miniature Ring title '\(feedback.title)' truncated at \(Int(cardWidth)) pt card width")
+        }
+    }
+
+    let fullMetrics = SettingsRingPreview.CaptionMetrics(for: CGSize(width: narrowDocked.previewWidth - 32, height: 195))
+    try require(fullMetrics.titleSize == 13 && fullMetrics.hintSize == 11 && fullMetrics.horizontalPadding == 12,
+                "Full-width Ring preview lost its standard caption metrics")
+
+    for (name, appearance, direction, compact, width, height) in [
+        ("motion-ring-reduced-narrow-light", NSAppearance.Name.aqua, 2, false, narrowDocked.previewWidth, CGFloat(320)),
+        ("motion-ring-reduced-narrow-dark", NSAppearance.Name.darkAqua, 2, false, narrowDocked.previewWidth, CGFloat(320)),
+        ("motion-ring-reduced-quarters-narrow-light", NSAppearance.Name.aqua, 3, false, narrowDocked.previewWidth, CGFloat(320)),
+        ("motion-ring-reduced-drawer-light", NSAppearance.Name.aqua, 2, true, CGFloat(380), CGFloat(200)),
+    ] {
+        let padding: CGFloat = compact ? 10 : 16
+        let view = MotionDemo(settings: .defaults, entry: nil, direction: direction, compact: compact,
+                              playbackEnabled: false, reduceMotionOverride: true)
+            .padding(padding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(nsColor: .controlBackgroundColor))
+        let window = FixtureWindow.holding(view, size: CGSize(width: width, height: height), appearance: appearance)
+        defer { window.close() }
+        let bitmap = try window.bitmap(after: 0.12, includingChrome: false)
+        try writeBitmap(bitmap, named: name, in: output)
+    }
+    print("PASS miniature Ring captions fit without truncation at narrow and default Reduce Motion widths")
+}
+
+private func fitsWithoutTruncation(_ text: String, font: NSFont, width: CGFloat, maxLines: Int) -> Bool {
+    let storage = NSTextStorage(string: text, attributes: [.font: font])
+    let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    container.maximumNumberOfLines = maxLines
+    container.lineBreakMode = .byTruncatingTail
+    let manager = NSLayoutManager()
+    manager.addTextContainer(container)
+    storage.addLayoutManager(manager)
+    manager.ensureLayout(for: container)
+    let glyphs = manager.glyphRange(for: container)
+    guard glyphs.location == 0, glyphs.length == manager.numberOfGlyphs else { return false }
+    guard glyphs.length > 0 else { return true }
+    return manager.truncatedGlyphRange(inLineFragmentForGlyphAt: glyphs.length - 1).location == NSNotFound
 }
