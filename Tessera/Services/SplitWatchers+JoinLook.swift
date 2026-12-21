@@ -58,8 +58,11 @@ extension SplitWatchers {
                 && request.admits($0.window.windowID, on: key) }
             // A window still awaiting an AX ID (or belonging to an older event) cannot be moved as
             // a peer when an explicit creation starts a new group.
-            if group.isEmpty, request.admittedNewcomers != nil,
-               found.contains(where: { $0.window.pid == pid && !request.admits($0.window.windowID, on: key) }) {
+            if group.isEmpty, found.contains(where: { entry in
+                guard entry.window.pid == pid else { return false }
+                if let id = entry.window.windowID, request.supersededNewcomers[id]?.contains(key) == true { return true }
+                return request.admittedNewcomers != nil && !request.admits(entry.window.windowID, on: key)
+            }) {
                 reason = "unrelatedForegroundWindow"
                 continue
             }

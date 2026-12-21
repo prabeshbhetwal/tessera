@@ -41,6 +41,8 @@ final class SplitWatchers {
     var pendingJoinIDs: [pid_t: UUID] = [:]
     /// Pending new windows awaiting off-main display-key pruning after a layout epoch change, keyed to the moved displays.
     var pendingStaleNewWindows: [pid_t: [CGWindowID: Set<String>]] = [:]
+    /// Preserve display restrictions across replacement requests after CG resolves where to look.
+    var supersededNewWindows: [pid_t: [CGWindowID: Set<String>]] = [:]
     /// Off-main display-key lookup for stale newcomer pruning; overridable in isolated reliability checks.
     var locateDisplayKeys: @Sendable (Set<CGWindowID>, WindowTopology) async -> [CGWindowID: String] = { ids, topology in
         await SplitWatchers.displayKeys(of: ids, in: topology)
@@ -195,6 +197,7 @@ final class SplitWatchers {
         pendingJoins = [:]
         pendingJoinIDs = [:]
         pendingStaleNewWindows = [:]
+        supersededNewWindows = [:]
         firstWindowLooks = []
         launchLooks = []
         lookOrigins = [:]

@@ -108,6 +108,7 @@ extension SplitWatchers {
             pendingJoinIDs[pid] = token
             // Protect this async check from being cancelled and downgraded by an immediate AX focus-changed callback.
             firstWindowLooks.insert(pid)
+            let reopenOrigin = windows.mutationContext.capture()
             pendingJoins[pid] = Task { [weak self] in
                 guard let self else { return }
                 let hasMinimised = await self.windows.hasMinimisedWindow(pid: pid)
@@ -119,7 +120,7 @@ extension SplitWatchers {
                 let currentVisible = reopened ? nil : self.currentOnScreenWindows(of: pid)
                 self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: reopened,
                                activatedOrFocused: activatedOrFocused, nowOnScreen: currentVisible,
-                               windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin,
+                               windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin ?? reopenOrigin,
                                restoring: restoring, contexts: contexts, restored: restored)
             }
             return
@@ -188,6 +189,7 @@ extension SplitWatchers {
         if let createdWindowID {
             pendingNewWindows[pid, default: []].insert(createdWindowID)
             staleByID.removeValue(forKey: createdWindowID)
+            supersededNewWindows[pid]?[createdWindowID] = nil
         }
         pendingStaleNewWindows[pid] = staleByID.isEmpty ? nil : staleByID
         pendingJoins[pid]?.cancel()
@@ -216,6 +218,7 @@ extension SplitWatchers {
                     self?.lookOrigins[pid] = nil
                     self?.pendingNewWindows[pid] = nil
                     self?.pendingStaleNewWindows[pid] = nil
+                    self?.supersededNewWindows[pid] = nil
                 }
             }
             if let staleLookup {
@@ -232,8 +235,11 @@ extension SplitWatchers {
                     return
                 }
                 self.pendingStaleNewWindows[pid] = nil
-                let dropped = Set(staleLookup.byID.compactMap { id, movedDisplays in
-                    located[id].map { movedDisplays.contains($0) } == true ? id : nil
+                let dropped = Set(staleLookup.byID.compactMap { id, movedDisplays -> CGWindowID? in
+                    self.supersededNewWindows[pid, default: [:]][id, default: []].formUnion(movedDisplays)
+                    // Without a verified location, an earlier receipt cannot borrow a newer layout's authority.
+                    guard let display = located[id], !movedDisplays.contains(display) else { return id }
+                    return nil
                 })
                 if !dropped.isEmpty, var pending = self.pendingNewWindows[pid] {
                     pending.subtract(dropped)
@@ -244,14 +250,16 @@ extension SplitWatchers {
                 guard let self else { return nil }
                 let pending = self.pendingNewWindows[pid] ?? []
                 let existing = asLaunch ? [] : self.lifecycle.windowIDs(pid).subtracting(pending)
-                let admitted = createdWindowID == nil ? nil : pending
+                // A real launch or reopen retains its original display versions and may discover a document
+                // that opened before AX observation. An explicit creation in a running app only admits its IDs.
+                let admitted = createdWindowID == nil || asLaunch ? nil : pending
                 // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock or tray reopen does.
                 let freshApp = asLaunch || (preAwaitFrontmost
                     && preAwaitOnScreen.subtracting(self.pendingNewWindows[pid] ?? []).isEmpty)
                 return JoinRequest(pid: pid, trigger: trigger, origin: origin, known: tiled, groups: tiled,
                                    startsGroups: startsGroups, restored: restored, existing: existing,
                                    restoringMinimised: restoring != nil, freshApp: freshApp,
-                                   admittedNewcomers: admitted, supersededNewcomers: staleLookup?.byID ?? [:])
+                                   admittedNewcomers: admitted, supersededNewcomers: self.supersededNewWindows[pid] ?? [:])
             }() else { return }
             // An activated app's window can show late too (an Electron window shown from the Dock), so every look
             // retries. A cold launch can take several seconds to show its first window (WhatsApp, Wispr Flow, Dia), so

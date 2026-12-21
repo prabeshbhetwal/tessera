@@ -528,7 +528,22 @@ enum VerifySplitLifecycle {
         guard watchers.pendingNewWindows[joinPID] == nil, watchers.pendingJoins[joinPID] == nil else {
             throw Failure.staleNewcomerPruningFailed
         }
-        print("PASS: Off-main displayKeys prunes only stale newcomers on moved displays and honours cancellation")
+        // A failed location read must not let ID 92505 through the next replacement after the same layout bump.
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92505)
+        context.supersedeLayouts(on: [keyA])
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92506)
+        for _ in 0..<80 where !gate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        guard gate.entered else { throw Failure.staleNewcomerPruningFailed }
+        gate.resume([:])
+        for _ in 0..<80 where watchers.pendingStaleNewWindows[joinPID] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92507)
+        guard watchers.pendingNewWindows[joinPID] == [92506, 92507],
+              watchers.supersededNewWindows[joinPID]?[92505] == [keyA] else {
+            throw Failure.staleNewcomerPruningFailed
+        }
+        print("PASS: Off-main displayKeys prunes stale newcomers after a missing lookup and honours cancellation")
     }
 
     @MainActor private static func verifyJoinAdmitsOnlyAnnouncedWindow() async throws {
@@ -598,6 +613,26 @@ enum VerifySplitLifecycle {
             throw Failure.staleNewcomerPruningFailed
         }
         print("PASS: A newer explicit join moves only its announced window even while an older ID is unresolved")
+
+        watchers.stop()
+        // A launch can discover its document before an AX observer registers. A later AX callback for a
+        // panel must keep the original launch scope, even though that panel does not appear in the tile scan.
+        fixture.state.withLock { state in
+            state.visible = [group[2].window, group[3].window, group[5].window]
+            for index in [2, 3, 5] {
+                state.frames[group[index].window.windowID!] = CoordinateSpace.toAX(frames[index], primaryHeight: 1000)
+            }
+        }
+        watchers.watch(Array(group[2..<4]), display: screens[1])
+        watchers.joinSoon(pid: pid, launched: true)
+        watchers.lifecycle.created(pid, windowID: 930_009, origin: context.capture())
+        for _ in 0..<150 where fixture.read(group[5].window) == CoordinateSpace.toAX(frames[5], primaryHeight: 1000) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard fixture.visible().contains(where: { $0.window == group[5].window && $0.frame != frames[5] }) else {
+            throw Failure.staleNewcomerPruningFailed
+        }
+        print("PASS: A later AX notification preserves a true launch's discovery of its first window")
     }
 
     private enum Failure: Error {

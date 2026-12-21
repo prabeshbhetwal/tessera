@@ -70,6 +70,7 @@ extension SplitWatchers {
                 pendingJoins[pid] = nil
                 pendingJoinIDs[pid] = nil
                 pendingStaleNewWindows[pid] = nil
+                supersededNewWindows[pid] = nil
                 firstWindowLooks.remove(pid)
                 launchLooks.remove(pid)
                 lookOrigins[pid] = nil
