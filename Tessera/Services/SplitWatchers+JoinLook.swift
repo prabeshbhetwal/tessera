@@ -101,7 +101,9 @@ extension SplitWatchers {
             }
             let present = members.filter { window in found.contains { $0.window == window } }
             let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
-            let learned = settings.learnedFrames(for: ordered, display: display)
+            let learned = settings.learnedFrames(for: ordered, display: display).flatMap { frames in
+                GroupTiling.acceptsLearnedFrames(frames, on: display) ? frames : nil
+            }
             let capacity = GroupTiling.capacity(on: display)
             let facts = JoinFacts(
                 scope: settings.splitNewWindowScope, startsGroups: request.startsGroups, watched: members.count,
@@ -225,7 +227,7 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
+            minimumTileSize: usedSplit || planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
             fallbackGoals: fallbackPlan?.frames,
             publish: { [weak self] verified, commit in
@@ -235,6 +237,7 @@ extension SplitWatchers {
                               guard let id = entry.window.windowID else { return false }
                               return self.supersededNewWindows[entry.window.pid]?[id]?.contains(key) == true
                           }),
+                          !usedSplit || GroupTiling.acceptsLearnedFrames(verified, on: display),
                           (planned == nil && !usesOpenCorner) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,

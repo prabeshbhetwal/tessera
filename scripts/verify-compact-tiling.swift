@@ -34,6 +34,11 @@ enum VerifyCompactTiling {
         print("PASS: Arrange in a grid falls back to 3x2 when a 6-column row hits app minimum widths, with one Undo")
         try await verifyJoinOverflow(action: .arrangeInGrid, minimums: [0, 1500, 0, 0, 738, 0], expectsTiled: false)
         print("PASS: Arrange in a grid rolls back once and stops retrying when even the grid cannot fit")
+        try await verifyJoinOverflow(action: .arrangeInGrid, minimums: [0, 1138, 0, 0, 738, 0],
+                                     expectsTiled: true, learnedOldRow: true)
+        try await verifyJoinOverflow(action: .arrangeInGrid, minimums: [0, 1500, 0, 0, 738, 0],
+                                     expectsTiled: false, learnedOldRow: true)
+        print("PASS: A learned six-column row falls back to today's 3x2 limit and a constrained fallback rolls back")
         try await verifyRollbackSpeed()
         print("PASS: Instant rollback snaps windows back in one write while glide rollback eases back")
     }
@@ -128,12 +133,19 @@ enum VerifyCompactTiling {
 
     @MainActor
     private static func verifyJoinOverflow(action: SplitJoinOverflowAction, minimums: [CGFloat],
-                                           expectsTiled: Bool) async throws {
+                                           expectsTiled: Bool, learnedOldRow: Bool = false) async throws {
         let bounds = CGRect(x: 0, y: 0, width: 3840, height: 1080)
+        var profile = DisplayProfile(columns: 6, gap: 0, padding: 0)
+        if learnedOldRow {
+            var limits = GroupLayoutSettings.defaults
+            limits.maximumColumns = 3
+            limits.maximumRows = 2
+            profile.groupLayout = limits
+        }
         let display = DisplayContext(
             id: DisplayID(vendor: 77, model: 88, serial: 99, uuid: nil), visibleFrame: bounds,
             range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 5, maxRows: 2, isPortrait: false),
-            profile: DisplayProfile(columns: 6, gap: 0, padding: 0))
+            profile: profile)
         // Five tiled incumbents plus a sixth newcomer (System Settings at x=3102, w=738) matching the ultrawide scenario.
         let wide = max(CGFloat(1138), minimums[1])
         let rest = (3840 - wide) / 4
@@ -176,6 +188,13 @@ enum VerifyCompactTiling {
         let model = SettingsModel()
         model.settings.snapSeconds = 0
         model.settings.splitJoinOverflowAction = action
+        if learnedOldRow {
+            let key = SplitKey(Array(zip(windows, before)), on: display)
+            let slots = windows.enumerated().map { index, window in
+                Slot(bundleID: window.bundleID!, rect: UnitRect(x: Double(index) / 6, y: 0, width: 1.0 / 6, height: 1))
+            }
+            model.settings.learnedSplits = [LearnedSplit(key: key, slots: slots, updated: Date())]
+        }
         let displays = DisplayService(settings: { model.settings }, displays: [display])
         let watchers = SplitWatchers(windows: service, displays: displays, model: model)
         defer { watchers.stop() }
@@ -202,7 +221,8 @@ enum VerifyCompactTiling {
                   case .nothing = await service.undoLast() else { throw Failure.undo }
         } else {
             guard look == .stopped, reason == "wontFit", state.withLock({ $0.frames }) == axBefore,
-                  case .nothing = await service.undoLast() else { throw Failure.retryLoopNotStopped }
+                  watchers.workspaceStore.records.isEmpty, case .nothing = await service.undoLast()
+            else { throw Failure.retryLoopNotStopped }
         }
     }
 

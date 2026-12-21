@@ -11,9 +11,15 @@ private final class ContextFixture: Sendable {
         var frame = CGRect(x: 0, y: 0, width: 500, height: 800)
         var writes: [CGWindowID] = []
         var changeBOnWrite = false
+        var topologyReads = 0
     }
     let state = OSAllocatedUnfairLock(initialState: State())
-    func topology() -> WindowTopology { state.withLock { $0.topology } }
+    func topology() -> WindowTopology {
+        state.withLock { state in
+            state.topologyReads += 1
+            return state.topology
+        }
+    }
     func spaces() -> [String: UInt64]? { state.withLock { $0.spaces } }
     func read(_ window: WindowRef) -> CGRect? { state.withLock { $0.frame } }
     func write(_ frame: CGRect, _ window: WindowRef, _ crossing: Bool) -> Bool {
@@ -28,6 +34,7 @@ private final class ContextFixture: Sendable {
 
 enum VerifyWindowContext {
     @MainActor static func run() async throws {
+        try await verifyInvalidationDuringSampling()
         let fixture = ContextFixture()
         let context = WindowMutationContext(topology: fixture.topology, workspaces: fixture.spaces)
         let pid = ProcessInfo.processInfo.processIdentifier
@@ -46,13 +53,14 @@ enum VerifyWindowContext {
                 .init(number: 1, key: "a", bounds: CGRect(x: -1000, y: 0, width: 1000, height: 800)),
                 .init(number: 2, key: "b", bounds: CGRect(x: 0, y: 0, width: 600, height: 900))])
         }
+        context.invalidateTopology()
         let writesAtChange = fixture.state.withLock { $0.writes.count }
         let result = await moving.value
         // A synchronous AX request already in flight cannot be recalled; subsequent requests must stop.
         guard case .failed = result, fixture.state.withLock({ $0.writes.count }) <= writesAtChange + 1 else {
             throw Failure.staleGlideWrote
         }
-        print("PASS: Primary-display change stops subsequent glide writes without waiting for AppKit notification")
+        print("PASS: Display invalidation stops subsequent glide writes")
         let undone = await service.undoLast()
         guard undone.restored, fixture.read(window) == CGRect(x: -1000, y: 0, width: 500, height: 800) else {
             throw Failure.undoUsedWrongDisplay
@@ -61,6 +69,7 @@ enum VerifyWindowContext {
 
         let original = context.capture()
         fixture.state.withLock { $0.spaces?["b"] = 22 }
+        context.invalidateTopology(spaceNotification: true)
         guard context.isCurrent(original, on: ["a"], refreshSpaces: true),
               !context.isCurrent(original, on: ["b"]) else { throw Failure.unrelatedSpaceInvalidated }
         let change = context.consumeChanges(spaceNotification: true)
@@ -103,6 +112,7 @@ enum VerifyWindowContext {
         let second = WindowRef(element: window.element, pid: pid, windowID: 123581, bundleID: "test.context")
         let batchTicket = batchContext.capture()
         batchFixture.state.withLock { $0.spaces?["b"] = 22 }
+        batchContext.invalidateTopology(spaceNotification: true)
         _ = await WindowMutationScope.$ticket.withValue(batchTicket) {
             await batchService.moveTogether([(window, CGRect(x: 0, y: 0, width: 500, height: 800)),
                                               (second, CGRect(x: 1000, y: 0, width: 600, height: 800))],
@@ -154,6 +164,55 @@ enum VerifyWindowContext {
             throw Failure.spaceNotificationMissedWhenLearnSplitsOff
         }
         print("PASS: Space notification invalidates movement tickets even when learnSplits is disabled")
+    }
+
+    private static func verifyInvalidationDuringSampling() async throws {
+        let fixture = ContextFixture()
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        let pauseReader = OSAllocatedUnfairLock(initialState: false)
+        let released = DispatchSemaphore(value: 0)
+        let context = WindowMutationContext(topology: {
+            let value = fixture.topology()
+            if pauseReader.withLock({ $0 }) {
+                entered.withLock { $0 = true }
+                _ = released.wait(timeout: .now() + 3)
+            }
+            return value
+        }, workspaces: fixture.spaces, fallbackInterval: .seconds(30))
+        let ticket = context.capture()
+        let before = fixture.state.withLock { $0.topologyReads }
+        for _ in 0..<100 {
+            precondition(context.isCurrent(ticket, on: ["b"], refreshSpaces: true))
+        }
+        precondition(fixture.state.withLock { $0.topologyReads } == before)
+        print("PASS: 100 cached ticket validations requested zero additional topology samples")
+
+        pauseReader.withLock { $0 = true }
+        context.invalidateTopology()
+        let sample = Task.detached { context.capture() }
+        for _ in 0..<200 where !entered.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        precondition(entered.withLock { $0 }, "The isolated sampler did not start")
+        fixture.state.withLock { $0.spaces?["b"] = 22 }
+        precondition(!context.consumeChanges(spaceNotification: true).ready)
+        precondition(!context.isCurrent(ticket, on: ["b"]))
+        pauseReader.withLock { $0 = false }
+        released.signal()
+        _ = await sample.value
+        let change = context.consumeChanges(spaceNotification: false)
+        precondition(change.ready && change.displays == ["b"])
+        precondition(context.isCurrent(ticket, on: ["a"]) && !context.isCurrent(ticket, on: ["b"]))
+        print("PASS: A Space event during sampling survives the old result and invalidates only the affected display")
+
+        let fallback = WindowMutationContext(topology: fixture.topology, workspaces: fixture.spaces,
+                                             fallbackInterval: .milliseconds(20))
+        let old = fallback.capture()
+        fixture.state.withLock { $0.spaces?["a"] = 12 }
+        try await Task.sleep(for: .milliseconds(30))
+        precondition(!fallback.isCurrent(old, on: ["a"], refreshSpaces: true))
+        precondition(fallback.isCurrent(old, on: ["b"]))
+        print("PASS: The on-demand fallback detects a missed Space notification on its next due check")
     }
 
     private enum Failure: Error {

@@ -97,6 +97,9 @@ final class SplitWatchers {
     var pendingObserveIDs: [pid_t: UUID] = [:]
     var notificationTokens: [NSObjectProtocol] = []
     var reconciliation: Task<Void, Never>?
+    var pendingContextRefresh: Task<Void, Never>?
+    var pendingContextSpaceChange = false
+    var onSpaceChange: (() -> Void)?
     private var arming = 0
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
 
@@ -109,7 +112,6 @@ final class SplitWatchers {
         self.displays = displays
         self.model = model
         self.lastLayoutSettings = model.settings
-        ensureLifecycleTimer()
         lifecycle.captureCreationContext = { [windows] in windows.mutationContext.snapshot() }
         lifecycle.onCreated = { [weak self] pid, id, origin in
             guard let self, self.model.settings.learnSplits else { return }
@@ -272,7 +274,13 @@ final class SplitWatchers {
             }
             return true
         }.map { ($0, $0.watched, $0.revision) }
-        guard !groups.isEmpty || model.settings.splitTilesNewWindow else { return }
+        let needsPresence = model.settings.splitTilesNewWindow
+            && (lifecycle.needsPresenceFallback || NSWorkspace.shared.runningApplications.contains { app in
+                app.activationPolicy == .regular && !app.isHidden && app.bundleIdentifier != "com.apple.finder"
+                    && app.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    && !model.settings.tilingExcludedBundleIDs.contains(app.bundleIdentifier ?? "")
+            })
+        guard !groups.isEmpty || needsPresence else { return }
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         // An empty list is the window server not answering (fast user switching), not every window closing.
         guard !rows.isEmpty else { return }

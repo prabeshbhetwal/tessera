@@ -75,6 +75,7 @@ extension WindowService {
         for (key, move) in stopping.sorted(by: { $0.value.generation < $1.value.generation }) {
             moves.append((key, move.window, move.before, move.placement))
             // Dropping its generation makes its glide or re-check stop (see `glide` and `apply`).
+            writePermits.removeValue(forKey: key)?.revoke()
             generations[key] = nil
             glideStart[key] = nil
             inFlight[key] = nil
@@ -94,6 +95,7 @@ extension WindowService {
         for move in moves {
             if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
             invalidateGroupCommits(for: move.key)
+            writePermits.removeValue(forKey: move.key)?.revoke()
             generations[move.key] = nil
             glideStart[move.key] = nil
             inFlight[move.key] = nil
@@ -101,7 +103,12 @@ extension WindowService {
             // A former display may have moved or disconnected. Undo uses the current physical display if identifiable,
             // or brings the old title bar within reach on a remaining screen.
             let goal = move.placement?.resolved(in: displays) ?? WindowRecovery.frame(move.frame, displays: displays.map(\.bounds))
-            let leaving = readFrame(move.ref)
+            // If a revoked request was already in Mach IPC, read after it leaves this PID's lane.
+            let leaving = if writeOverride == nil {
+                FrameWriteLane.queue(for: move.ref.pid).sync { readFrame(move.ref) }
+            } else {
+                readFrame(move.ref)
+            }
             let touched = Set([leaving, goal].compactMap { $0 }.compactMap { topology.key(containing: $0) })
             let valid = { [mutationContext] in
                 !Task.isCancelled && mutationContext.isCurrent(ticket, on: touched)

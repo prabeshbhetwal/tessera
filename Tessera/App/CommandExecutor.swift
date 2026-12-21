@@ -225,25 +225,20 @@ final class CommandExecutor: CommandExecuting {
         return Target.span(columns: (span.columns.lowerBound + 1)...(span.columns.upperBound + 1), band: span.band).summary
     }
 
-    func frontmost() async throws(Failure) -> (window: WindowRef, frame: CGRect) {
+    func frontmost(describeFailure: Bool = true) async throws(Failure) -> (window: WindowRef, frame: CGRect) {
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
         }
         let window = await windows.frontmostWindow()
         guard let window, let frame = await windows.frame(of: window) else {
             // Failure path only: a full-screen, minimised or sheet window says so instead of "No window to move".
-            throw Failure(message: await windows.whyNoWindow(window) ?? Self.noWindowMessage)
+            let detail = describeFailure ? await windows.whyNoWindow(window) : nil
+            throw Failure(message: detail ?? Self.noWindowMessage)
         }
         if let bundle = window.bundleID, model.settings.excludedBundleIDs.contains(bundle) {
             throw Failure(message: "This app is excluded in Tessera settings")
         }
         return (window, frame)
-    }
-
-    /// The display a `.current` command would act on right now, or nil when no window qualifies.
-    func currentDisplay() async -> DisplayContext? {
-        guard let frame = try? await frontmost().frame else { return nil }
-        return try? resolve(.current, windowFrame: frame)
     }
 
     func resolve(_ selector: DisplaySelector, windowFrame: CGRect?) throws(Failure) -> DisplayContext {

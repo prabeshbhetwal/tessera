@@ -114,15 +114,34 @@ extension SplitWatchers {
         }
     }
 
-    func contextsChanged(spaceNotification: Bool) {
+    func contextsChanged(spaceNotification: Bool, retry: Bool = false) {
+        if !retry {
+            windows.mutationContext.invalidateTopology(spaceNotification: spaceNotification)
+            pendingContextSpaceChange = pendingContextSpaceChange || spaceNotification
+        }
+        let change = windows.mutationContext.consumeChanges(spaceNotification: false)
+        guard change.ready else {
+            guard pendingContextRefresh == nil else { return }
+            pendingContextRefresh = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                pendingContextRefresh = nil
+                contextsChanged(spaceNotification: pendingContextSpaceChange, retry: true)
+            }
+            return
+        }
+        pendingContextRefresh?.cancel()
+        pendingContextRefresh = nil
+        let spaceNotification = pendingContextSpaceChange
+        pendingContextSpaceChange = false
+        if spaceNotification { onSpaceChange?() }
         if model.settings.learnSplits {
             presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
             snapshotActiveWorkspaces()
         }
-        displays.refresh()
-        let change = windows.mutationContext.consumeChanges(spaceNotification: spaceNotification)
+        let ticket = windows.mutationContext.snapshot()
+        displays.refresh(using: ticket.topology)
         guard model.settings.learnSplits else { return }
-        let ticket = windows.mutationContext.capture()
         // Two identical monitors without a UUID share a key: keep the first rather than trap.
         let current = Dictionary(displays.displays.map { ($0.id.storageKey, $0) }, uniquingKeysWith: { first, _ in first })
         var affected = Set(watchedDisplays.keys.filter { watchedDisplays[$0] != current[$0] })

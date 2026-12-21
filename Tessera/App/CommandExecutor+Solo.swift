@@ -32,21 +32,37 @@ struct SoloMenuSnapshot {
     }
 }
 
+struct MenuFrontContext: Sendable {
+    let window: WindowRef
+    let frame: CGRect
+    let display: DisplayContext
+    let ticket: WindowMutationContext.Ticket
+}
+
 extension CommandExecutor {
-    func soloMenu() async -> SoloMenuSnapshot? {
+    func menuFrontContext() async -> MenuFrontContext? {
+        let ticket = windows.mutationContext.capture()
+        guard let front = try? await frontmost(describeFailure: false), !Task.isCancelled,
+              let display = try? resolve(.current, windowFrame: front.frame),
+              windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey]) else { return nil }
+        return MenuFrontContext(window: front.window, frame: front.frame, display: display, ticket: ticket)
+    }
+
+    func soloMenu(front: MenuFrontContext) async -> SoloMenuSnapshot? {
         soloMenuSnapshot = nil
-        guard let snapshot = await readSoloWindow(), !Task.isCancelled else { return nil }
+        guard let snapshot = await readSoloWindow(front: front), !Task.isCancelled else { return nil }
         soloMenuSnapshot = snapshot
         return snapshot
     }
 
-    private func readSoloWindow() async -> SoloMenuSnapshot? {
-        let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        guard let front = try? await frontmost(), let app = front.window.bundleID, SoloLayout.isValidKey(app),
-              let display = try? resolve(.current, windowFrame: front.frame) else { return nil }
+    private func readSoloWindow(front: MenuFrontContext, allowsFastPath: Bool = true) async -> SoloMenuSnapshot? {
+        let ticket = front.ticket
+        let display = front.display
+        let exclusions = model.settings.tilingExcludedBundleIDs
+        guard let app = front.window.bundleID, SoloLayout.isValidKey(app), !exclusions.contains(app) else { return nil }
         let key = display.id.storageKey
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                       excluding: model.settings.tilingExcludedBundleIDs, includeCovered: true)
+                                                       excluding: exclusions, includeCovered: true, soloCandidate: allowsFastPath ? front.window : nil)
         let latest = await windows.latestUndoMarker
         guard !Task.isCancelled, read.skipped == 0, read.found.count == 1, let entry = read.found.first,
               front.window == entry.window, !model.settings.tilingExcludedBundleIDs.contains(app),
@@ -69,7 +85,7 @@ extension CommandExecutor {
         guard let previous = soloMenuSnapshot, previous.token == token else { throw changed }
         soloMenuSnapshot = nil
         let key = previous.display.id.storageKey
-        guard let live = await readSoloWindow(), previous.window == live.window, live.display == previous.display,
+        guard let front = await menuFrontContext(), let live = await readSoloWindow(front: front, allowsFastPath: false), previous.window == live.window, live.display == previous.display,
               Self.sameFrame(previous.frame, live.frame), let app = live.window.bundleID,
               windows.mutationContext.isCurrent(previous.ticket, on: [key], refreshSpaces: true) else { throw changed }
 

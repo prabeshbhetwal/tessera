@@ -25,6 +25,14 @@ struct VerifyRingRendering {
             ("KEYBOARD", .span(display: display, span: ColumnSpan(columns: 1...2, band: .top)), true),
         ]
         var checked = 0
+        let aqua = NSAppearance(named: .aqua)!
+        let darkAqua = NSAppearance(named: .darkAqua)!
+        let lightHUD = OverlayController.hudColours(in: aqua, reduceTransparency: true, increaseContrast: true)
+        let darkHUD = OverlayController.hudColours(in: darkAqua, reduceTransparency: true, increaseContrast: true)
+        precondition(lightHUD.background != nil && darkHUD.background != nil && lightHUD.background != darkHUD.background)
+        precondition(lightHUD.border != darkHUD.border)
+        precondition(OverlayController.hudColours(in: darkAqua, reduceTransparency: false, increaseContrast: false).background == nil)
+        checked += 3
         for (row, theme) in [Theme.default, light].enumerated() {
             for (column, state) in states.enumerated() {
                 let cell = CALayer()

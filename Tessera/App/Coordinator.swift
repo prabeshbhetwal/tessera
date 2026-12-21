@@ -12,13 +12,18 @@ final class Coordinator {
     let store: SettingsStore
     private let windows: WindowService
     private let thumbnails = ThumbnailService()
+    private struct IconKey: Hashable {
+        let pid: pid_t
+        let launch: Date
+    }
+    private var appIcons: [IconKey: CGImage] = [:]
     private let overlay = OverlayController()
     private let shortcutReceipt = ShortcutReceipt()
     private var hotkeyFeedbackGeneration = 0
     private var input: InputService?
     private var inputTask: Task<Void, Never>?
     private var postStartTask: Task<Void, Never>?
-    private var inputContinuation: AsyncStream<TriggerOutput>.Continuation?
+    private var inputContinuation: AsyncStream<Void>.Continuation?
     private var inputGeneration = 0
     private var engine: SelectionEngine
     private var session: Session?
@@ -99,6 +104,7 @@ final class Coordinator {
         self.windows = windows
         self.executor = CommandExecutor(model: model, displays: displays, windows: windows,
                                         presenter: presenter, store: store)
+        displays.onWillChange = { [weak windows] in windows?.mutationContext.invalidateTopology() }
         displays.onChange = { [weak self] in self?.displaysChanged() }
         model.onChange = { [weak self] in self?.settingsChanged($0) }
         configureSettingsIO()
@@ -117,10 +123,14 @@ final class Coordinator {
                 self?.executor.splitWatcher.armSoon()  // catches windows the person lined up by hand
             }
         }
-        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        executor.splitWatcher.onSpaceChange = { [weak self] in self?.workspaceChanged() }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.workspaceChanged() }
+            MainActor.assumeIsolated {
+                self?.input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
+                self?.cancelSession(markHint: false)
+            }
         }
         previewObserver = NotificationCenter.default.addObserver(
             forName: .tesseraPreviewOverlay, object: nil, queue: .main
@@ -133,7 +143,7 @@ final class Coordinator {
 
     private var recorderObserver: NSObjectProtocol?
     private var activationObserver: NSObjectProtocol?
-    private var spaceObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
     private var previewObserver: NSObjectProtocol?
     private var isRecording = false
     private var sampleTask: Task<Void, Never>?
@@ -154,7 +164,7 @@ final class Coordinator {
         guard let display = all.display(at: NSEvent.mouseLocation) ?? all.first else { return }
         let origin = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
         let settings = model.settings
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = OverlayAccessibility.shared.reduceMotion
         overlay.show(origin: origin, displays: all, ring: settings.ring, theme: settings.activeTheme,
                      reduceMotion: reduceMotion)
         let action = settings.ring.sampleAction
@@ -224,7 +234,8 @@ final class Coordinator {
     func start() -> Bool {
         guard input == nil else { return true }
         guard Permissions.isAccessibilityTrusted else { return false }
-        let (stream, continuation) = AsyncStream.makeStream(of: TriggerOutput.self)
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let pendingOutputs = OSAllocatedUnfairLock(initialState: [TriggerOutput]())
         let settings = model.settings
         let chord = isRecording ? TriggerChord(keyCodes: []) : settings.trigger
         let generation = inputGeneration
@@ -233,7 +244,13 @@ final class Coordinator {
                 guard let self, self.inputGeneration == generation else { return }
                 self.onPermissionLost?()
             }
-        }) { continuation.yield($0) }
+        }) { output in
+            let shouldWake = pendingOutputs.withLock { pending in
+                pending.append(output)
+                return pending.count == 1
+            }
+            if shouldWake { continuation.yield(()) }
+        }
         service.updatePrimaryHeight(DisplayService.primaryHeight)
         service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
                               ringKeyNavigation: settings.ringKeyNavigation)
@@ -248,9 +265,16 @@ final class Coordinator {
         updateFrontmostExcluded()
         // One consumer keeps outputs strictly ordered even across awaits.
         inputTask = Task { [weak self] in
-            for await output in stream {
-                guard let self, !Task.isCancelled, self.inputGeneration == generation else { break }
-                await self.handle(output, inputGeneration: generation)
+            for await _ in stream {
+                let batch = pendingOutputs.withLock { pending in
+                    let batch = pending
+                    pending = []
+                    return batch
+                }
+                for (index, output) in batch.enumerated() {
+                    guard let self, !Task.isCancelled, self.inputGeneration == generation else { return }
+                    await self.handle(output, inputGeneration: generation, present: batch.presentsOutput(at: index))
+                }
             }
         }
         // Defer background split monitoring and restoration until after the event tap is live and startup finishes.
@@ -258,6 +282,8 @@ final class Coordinator {
         postStartTask = Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, !Task.isCancelled, self.inputGeneration == generation, self.input != nil else { return }
+            self.overlay.prewarm(displays: self.displays.displays)
+            self.shortcutReceipt.prewarm()
             self.executor.splitWatcher.startPostLaunchMonitoring()
             self.executor.splitWatcher.armSoon()  // reflow works from launch, not only after a Tile
             self.executor.splitWatcher.scheduleRestoration()  // restore groups remembered for each display and Space
@@ -315,7 +341,7 @@ final class Coordinator {
 
     // MARK: - Trigger outputs
 
-    private func handle(_ output: TriggerOutput, inputGeneration generation: Int) async {
+    private func handle(_ output: TriggerOutput, inputGeneration generation: Int, present: Bool) async {
         switch output {
         case let .open(origin): open(at: origin, inputGeneration: generation)
         case let .move(point):
@@ -329,7 +355,7 @@ final class Coordinator {
                 s.navCursor = nil
             }
             session = s
-            refreshSelection()
+            refreshSelection(present: present)
         case let .anchor(point):
             // The tap still swallows the click while the ring is open, so a disabled gesture clicks nothing.
             guard model.settings.ring.clickToSpan, model.settings.ring.pointing, var s = session,
@@ -390,7 +416,7 @@ final class Coordinator {
         guard !all.isEmpty, all.allSatisfy({ mutationTicket.topology.contains($0) }) else {
             lookup.cancel(); input?.abortSession(); showHUD("Displays are changing; try again"); return
         }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = OverlayAccessibility.shared.reduceMotion
         session = Session(id: id, mutationTicket: mutationTicket, origin: origin, lookup: lookup,
                           reduceMotion: reduceMotion,
                           displays: all, cursor: origin, hint: model.settings.ring.pointingHintDue)
@@ -440,10 +466,7 @@ final class Coordinator {
         case .tint:
             break
         case .appIcon:
-            // A nil rect picks the 32 pt representation, which blurs at preview size.
-            var rect = CGRect(x: 0, y: 0, width: 256, height: 256)
-            session?.image = NSRunningApplication(processIdentifier: target.pid)?.icon?
-                .cgImage(forProposedRect: &rect, context: nil, hints: nil)
+            session?.image = appIcon(for: target.pid)
             refreshSelection()
         case .snapshot:
             guard Permissions.isScreenCaptureAllowed, let windowID = target.windowID else { break }
@@ -458,6 +481,20 @@ final class Coordinator {
             }
             session?.contextTasks.append(task)
         }
+    }
+
+    private func appIcon(for pid: pid_t) -> CGImage? {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+        let key = app.launchDate.map { IconKey(pid: pid, launch: $0) }
+        if let key, let image = appIcons[key] { return image }
+        // A nil rect picks the 32 pt representation, which blurs at preview size.
+        var rect = CGRect(x: 0, y: 0, width: 256, height: 256)
+        guard let image = app.icon?.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        if let key {
+            if appIcons.count >= 32 { appIcons.removeAll(keepingCapacity: true) }
+            appIcons[key] = image
+        }
+        return image
     }
 
     private func allowsPreview(for id: Int, target: WindowRef) -> Bool {
@@ -498,7 +535,7 @@ final class Coordinator {
         refreshSelection()
     }
 
-    private func refreshSelection() {
+    private func refreshSelection(present: Bool = true) {
         guard var s = session else { return }
         let settings = model.settings  // one copy per mouse move, not one per field
         let selection: Selection
@@ -528,13 +565,15 @@ final class Coordinator {
             cancelForNoFrontWindow()
             return
         }
+        session = s
+        guard present else { return }
         var pointMode = false
         if case .span = selection { pointMode = true }
         let cancelling = s.nav == nil
             && hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) < settings.ring.cancelRadius
         let tapToTile = !s.leftDeadZone && settings.ring.tapTilesWindows
         // Announcing is an accessibility round trip; only do it when someone can hear it.
-        if settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled {
+        if settings.announceSelection {
             let announcement: String? = if let frame {
                 PreviewModel.label(for: selection, frame: frame, portrait: portrait)
             } else {
@@ -544,7 +583,7 @@ final class Coordinator {
             }
             if let announcement, announcement != s.announced {
                 s.announced = announcement
-                VoiceOverAnnouncement.post(announcement)
+                if NSWorkspace.shared.isVoiceOverEnabled { VoiceOverAnnouncement.post(announcement) }
             }
         }
         session = s

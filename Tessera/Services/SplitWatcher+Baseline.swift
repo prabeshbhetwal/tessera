@@ -60,17 +60,18 @@ extension SplitWatcher {
 
     /// When the person has changed exactly one window since `baseline`, moves the windows beside it to follow its new
     /// edges (`SplitReflow`) as one undo step, and makes where they landed the baseline: the next pass then sees no
-    /// change (so it learns, even if an app refused its size) unless the person adjusts again. True when it moved them,
-    /// or when a mouse button is still down (a drag held still); either way the caller tries again later.
-    func reflow(_ visible: [(window: WindowRef, frame: CGRect)], display: DisplayContext) async -> Bool {
+    /// change unless the person adjusts again. Verified landings can be learned immediately. A held drag
+    /// or a refused follower needs another observation before learning.
+    func reflow(_ visible: [(window: WindowRef, frame: CGRect)], display: DisplayContext) async -> (frames: ManagedWindowGroup, verified: Bool)? {
         let before = visible.compactMap { entry in baseline.first { $0.window == entry.window }?.frame }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         guard let watchContext, model.settings.splitReflowsNeighbours, baseline.count == visible.count, before.count == visible.count,
               let goals = SplitReflow.frames(before: before, after: visible.map(\.frame), usable: usable,
-                                             gap: display.profile.gap) else { return false }
+                                             gap: display.profile.gap) else { return nil }
         // Mid-drag: following a still-moving edge would leave the neighbours behind; the adjustment still waits.
-        guard !mouseButtonsPressed() else { adjusting = true; return true }
+        guard !mouseButtonsPressed() else { adjusting = true; return (visible, false) }
         let moves = visible.indices.filter { visible[$0].frame != goals[$0] }.map { (index: $0, window: visible[$0].window) }
+        guard !moves.isEmpty else { return nil }
         let generation = self.generation
         onReflowBegan?()
         defer { onReflowEnded?() }
@@ -79,8 +80,8 @@ extension SplitWatcher {
             duration: model.glideSeconds)
         var landed: [Int: CGRect] = [:]
         for (move, frame) in zip(moves, results) { landed[move.index] = frame }
+        let finals = visible.indices.map { (window: visible[$0].window, frame: landed[$0] ?? visible[$0].frame) }
         if generation == self.generation {
-            let finals = visible.indices.map { (window: visible[$0].window, frame: landed[$0] ?? visible[$0].frame) }
             baseline = finals
             let moved = Set(moves.map(\.index))
             let changedIndex = visible.indices.first {
@@ -96,6 +97,6 @@ extension SplitWatcher {
                                    split: nil, previous: nil, undoMarker: undoMarker))
             }
         }
-        return true
+        return (finals, results.allSatisfy { $0 != nil })
     }
 }
