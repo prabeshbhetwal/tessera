@@ -280,6 +280,18 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(afterFresh.isEmpty, "Fresh on-screen scan failed to clear older orderedOut marks")
         print("PASS: Stale off-actor window scans never clear newer orderedOut close evidence")
 
+        let shrunk = CGRect(x: 0, y: 400, width: 500, height: 600)
+        let right = CGRect(x: 500, y: 0, width: 500, height: 1000)
+        let background = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let hiddenOutsider = CGRect(x: 20, y: 20, width: 200, height: 200)
+        let watchedStack = [(frame: shrunk, z: 0), (frame: right, z: 1)]
+        precondition(!WindowService.watchedTilesFullyCover(background, at: 2, watched: watchedStack))
+        precondition(!WindowService.watchedTilesFullyCover(hiddenOutsider, at: 3, watched: watchedStack))
+        precondition(WindowService.watchedTilesFullyCover(hiddenOutsider, at: 3,
+                                                            watched: watchedStack + [(background, 2)]))
+        precondition(WindowVisibility.exposedIndices([shrunk, right, background, hiddenOutsider]) == [0, 1, 2])
+        print("PASS: Watched-window scans retain a partially exposed background window as an occluder")
+
         let model = SettingsModel()
         let displays = DisplayService(settings: { model.settings })
         let display = DisplayContext(

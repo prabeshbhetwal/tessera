@@ -321,11 +321,7 @@ final class SplitWatchers {
                           self.windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { continue }
                     if watcher.revision == revision, watcher.watched == observed {
                         if !protectedMinimised.isEmpty {
-                            let origin = self.workspaceKey(displayKey, ticket: ticket)
-                            let unreserved = protectedMinimised.filter { ref in
-                                self.workspaceStore[origin]?.restores.contains { $0.window == ref } != true
-                            }
-                            if !unreserved.isEmpty { await self.reserveMembers(unreserved, on: displayKey, minimised: true) }
+                            await self.reserveMembers(protectedMinimised, on: displayKey, minimised: true)
                         }
                         guard !Task.isCancelled, self.ownMoves == 0,
                               watcher.revision == revision, watcher.watched == observed,

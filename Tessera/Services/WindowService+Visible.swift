@@ -433,21 +433,16 @@ extension WindowService {
                     }
 
                     watchedScanned.sort { depth[$0.window.windowID ?? 0, default: .max] < depth[$1.window.windowID ?? 0, default: .max] }
-                    let watchedDepths = watchedScanned.map { depth[$0.window.windowID ?? 0, default: .max] }
+                    let watchedStack = watchedScanned.map { entry in
+                        (frame: entry.frame, z: depth[entry.window.windowID ?? 0, default: .max])
+                    }
 
-                    // Only inspect outsider PIDs via AX if CG shows a regular-app window that is not buried behind watched tiles.
+                    // Fully buried windows cannot change exposure. Partially exposed background windows can still
+                    // occlude other outsiders, so include them in the exact AX visibility check.
                     var suspectIDsByPID: [pid_t: Set<CGWindowID>] = [:]
                     for outsider in cgOutsiders {
-                        guard appState(outsider.pid).eligible else { continue }
-                        let aheadFrames = watchedScanned.indices.compactMap { watchedDepths[$0] < outsider.z ? watchedScanned[$0].frame : nil }
-                        if !aheadFrames.isEmpty,
-                           !WindowVisibility.exposedIndices(aheadFrames + [outsider.frame]).contains(aheadFrames.count) {
-                            continue
-                        }
-                        let overlapping = watchedScanned.indices.filter { Self.rectsOverlap(watchedScanned[$0].frame, outsider.frame) }
-                        if !overlapping.isEmpty, overlapping.allSatisfy({ watchedDepths[$0] < outsider.z }) {
-                            continue
-                        }
+                        guard appState(outsider.pid).eligible,
+                              !Self.watchedTilesFullyCover(outsider.frame, at: outsider.z, watched: watchedStack) else { continue }
                         suspectIDsByPID[outsider.pid, default: []].insert(outsider.id)
                     }
 
@@ -494,6 +489,11 @@ extension WindowService {
         } onCancel: {
             cancellation.cancel()
         }
+    }
+
+    static func watchedTilesFullyCover(_ frame: CGRect, at depth: Int, watched: [(frame: CGRect, z: Int)]) -> Bool {
+        let ahead = watched.filter { $0.z < depth }.map(\.frame)
+        return !ahead.isEmpty && !WindowVisibility.exposedIndices(ahead + [frame]).contains(ahead.count)
     }
 
     private static func rectsOverlap(_ a: CGRect, _ b: CGRect) -> Bool {

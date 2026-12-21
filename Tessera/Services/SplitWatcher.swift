@@ -58,7 +58,6 @@ final class SplitWatcher {
     /// Bumped only by `stop()`, so adjustment cancellations never abort an in-flight leave-space reservation.
     private var watchGeneration = 0
     private var pendingMinimised: [WindowRef] = []
-    private var committedMinimised: [WindowRef] = []
     private var minimiseReservationTask: Task<Void, Never>?
     private var minimiseReservationID: UUID?
     var isReservingMinimised: Bool { minimiseReservationTask != nil || !pendingMinimised.isEmpty }
@@ -160,7 +159,6 @@ final class SplitWatcher {
         minimiseReservationTask = nil
         minimiseReservationID = nil
         pendingMinimised = []
-        committedMinimised = []
         cancelAdjustment()
         let registrations = activeRegistrations.withLock { state -> [AXObserverRegistration] in
             let values = state
@@ -227,7 +225,7 @@ final class SplitWatcher {
     /// Accumulates consecutive minimisations under Leave Space and commits the full set before stopping the watch,
     /// keeping reservation work separate from the adjustment debounce task (`pending`).
     private func enqueueMinimisedReservation(_ window: WindowRef, display: String) {
-        guard !pendingMinimised.contains(window), !committedMinimised.contains(window) else { return }
+        guard !pendingMinimised.contains(window) else { return }
         pendingMinimised.append(window)
         cancelAdjustment()
         guard minimiseReservationTask == nil else { return }
@@ -247,7 +245,6 @@ final class SplitWatcher {
                 while !Task.isCancelled, self.watchGeneration == watchGen, !self.pendingMinimised.isEmpty {
                     let batch = self.pendingMinimised
                     self.pendingMinimised.removeAll()
-                    self.committedMinimised.append(contentsOf: batch)
                     await self.onReserveMinimised?(batch, display)
                 }
                 guard !Task.isCancelled, self.watchGeneration == watchGen else { return }

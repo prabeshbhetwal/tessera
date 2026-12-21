@@ -379,6 +379,11 @@ enum VerifySplitLifecycle {
         guard !watcher.isReservingMinimised, watcher.watched.contains(miniRefs[1]) else {
             throw Failure.consecutiveMinimiseLostSlot
         }
+        // Restore and minimise the first window again before re-arm. Its second event needs a fresh reservation.
+        watchers.restoredWindow(miniRefs[0])
+        guard watchers.workspaceStore[origin]?.restores.contains(where: { $0.window == miniRefs[0] }) == false
+        else { throw Failure.consecutiveMinimiseLostSlot }
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[0].element)
         fixture.state.withLock { $0.visible = [miniRefs[2]]; $0.removed[923_401] = true }
         watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[1].element)
         for _ in 0..<80 where watcher.isReservingMinimised { try await Task.sleep(for: .milliseconds(10)) }
@@ -485,7 +490,15 @@ enum VerifySplitLifecycle {
         watchers.lifecycle.created(joinPID, windowID: 92500, origin: creationOrigin)
         guard watchers.pendingJoins[joinPID] == nil else { throw Failure.staleNewcomerPruningFailed }
         print("PASS: Delayed AX window creation cannot rebase on a newer explicit layout")
-        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92501)
+        let olderReceipt = context.capture()
+        context.supersedeLayouts(on: [keyA])
+        let newerReceipt = context.capture()
+        watchers.lifecycle.created(joinPID, windowID: 92501, origin: newerReceipt)
+        let currentJoinID = watchers.pendingJoinIDs[joinPID]
+        watchers.lifecycle.created(joinPID, windowID: 92509, origin: olderReceipt)
+        guard currentJoinID != nil, watchers.pendingJoinIDs[joinPID] == currentJoinID,
+              watchers.pendingNewWindows[joinPID] == [92501] else { throw Failure.staleNewcomerPruningFailed }
+        print("PASS: An older AX lookup cannot replace the newer same-app join on another display")
         watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92502)
         // Bump layout epoch on display A only, then trigger a third creation.
         context.supersedeLayouts(on: [keyA])

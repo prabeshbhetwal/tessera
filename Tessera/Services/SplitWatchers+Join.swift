@@ -139,6 +139,13 @@ extension SplitWatchers {
                   now.topology.keys.contains(where: {
                       creationOrigin.workspaceVersions[$0, default: 0] == now.workspaceVersions[$0, default: 0]
                   }) else { return }
+            // An older AX lookup can complete after a newer event for this PID. Keep the newer look's
+            // authority rather than coalescing a stale newcomer into it or cancelling it.
+            if pendingJoins[pid] != nil, let pendingOrigin = lookOrigins[pid],
+               pendingOrigin.topologyVersion == now.topologyVersion,
+               now.topology.keys.contains(where: {
+                   pendingOrigin.workspaceVersions[$0, default: 0] > creationOrigin.workspaceVersions[$0, default: 0]
+               }) { return }
         }
         // A restarted launch look still belongs to the Space and layout the launch began on. Any other event is a new
         // one with its own origin; a look whose origin a Tile or snap has since overtaken gives up its new windows.

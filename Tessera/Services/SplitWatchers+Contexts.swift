@@ -195,6 +195,10 @@ extension SplitWatchers {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
         guard let record = workspaceStore[key] else { return }
+        let refs = refs.filter { ref in
+            !minimised || !record.restores.contains { $0.window == ref }
+        }
+        guard !refs.isEmpty else { return }
         var entries = record.frames(in: ticket.topology).filter { refs.contains($0.window) }
         for index in entries.indices {
             if let frame = await windows.placement(of: entries[index].window, after: record.baselineAt,
