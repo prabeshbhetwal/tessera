@@ -74,6 +74,18 @@ extension SplitWatchers {
             .mapValues { $0.filter { NSRunningApplication(processIdentifier: $0.pid)?.isTerminated == false } }
             .filter { !$0.value.isEmpty }
         let restored = restoring != nil || !contexts.isEmpty
+        // AX can announce a panel while the initial Dock/tray reopen is checking for minimised windows.
+        // Keep the original event's authority and carry announced IDs into its ordinary-activation fallback.
+        if pendingReopenChecks[pid] != nil, windowCreated, restoring == nil {
+            if let createdWindowID {
+                let now = windows.mutationContext.snapshot()
+                if let creationOrigin {
+                    rememberExpiredCreation(createdWindowID, pid: pid, origin: creationOrigin, now: now)
+                }
+                pendingNewWindows[pid, default: []].insert(createdWindowID)
+            }
+            return
+        }
         // A just-launched or restored app activates too: keep that look (its retries, groups and scope).
         if !launched, restoring == nil, !windowCreated, firstWindowLooks.contains(pid) { return }
         // Brought to the front with no window on screen (Dock click) or showing an ordered-out window from the menu bar
@@ -106,21 +118,26 @@ extension SplitWatchers {
             pendingJoins[pid]?.cancel()
             let token = UUID()
             pendingJoinIDs[pid] = token
+            pendingReopenChecks[pid] = token
             // Protect this async check from being cancelled and downgraded by an immediate AX focus-changed callback.
             firstWindowLooks.insert(pid)
             let reopenOrigin = windows.mutationContext.capture()
             pendingJoins[pid] = Task { [weak self] in
                 guard let self else { return }
+                defer { if self.pendingReopenChecks[pid] == token { self.pendingReopenChecks[pid] = nil } }
                 let hasMinimised = await self.windows.hasMinimisedWindow(pid: pid)
                 guard !Task.isCancelled, self.pendingJoinIDs[pid] == token else { return }
                 self.pendingJoins[pid] = nil
                 self.pendingJoinIDs[pid] = nil
                 self.firstWindowLooks.remove(pid)
+                let buffered = self.pendingNewWindows[pid] ?? []
                 let reopened = !hasMinimised
                 let currentVisible = reopened ? nil : self.currentOnScreenWindows(of: pid)
                 self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: reopened,
                                activatedOrFocused: activatedOrFocused, nowOnScreen: currentVisible,
-                               windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin ?? reopenOrigin,
+                               windowCreated: windowCreated || (!reopened && !buffered.isEmpty),
+                               createdWindowID: createdWindowID ?? (reopened ? nil : buffered.min()),
+                               creationOrigin: creationOrigin ?? reopenOrigin,
                                restoring: restoring, contexts: contexts, restored: restored)
             }
             return
@@ -129,6 +146,17 @@ extension SplitWatchers {
                   activatedOrFocused: activatedOrFocused, nowOnScreen: nowOnScreen,
                   windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin,
                   restoring: restoring, contexts: contexts, restored: restored)
+    }
+
+    private func rememberExpiredCreation(_ id: CGWindowID, pid: pid_t,
+                                         origin: WindowMutationContext.Ticket, now: WindowMutationContext.Ticket) {
+        let invalidated = now.topology.keys.filter { key in
+            origin.topologyVersion != now.topologyVersion
+                || origin.workspaceVersions[key, default: 0] != now.workspaceVersions[key, default: 0]
+        }
+        if !invalidated.isEmpty {
+            supersededNewWindows[pid, default: [:]][id, default: []].formUnion(invalidated)
+        }
     }
 
     private func startJoin(pid: pid_t, bundleID: String?, launched: Bool, reopened: Bool,
@@ -151,6 +179,9 @@ extension SplitWatchers {
         let asLaunch = launched || reopened || (windowCreated && restoring == nil && launchLooks.contains(pid))
         let now = windows.mutationContext.capture()
         if let creationOrigin {
+            if let createdWindowID, pendingJoins[pid] != nil {
+                rememberExpiredCreation(createdWindowID, pid: pid, origin: creationOrigin, now: now)
+            }
             guard creationOrigin.topologyVersion == now.topologyVersion,
                   now.topology.keys.contains(where: {
                       creationOrigin.workspaceVersions[$0, default: 0] == now.workspaceVersions[$0, default: 0]
@@ -189,7 +220,7 @@ extension SplitWatchers {
         if let createdWindowID {
             pendingNewWindows[pid, default: []].insert(createdWindowID)
             staleByID.removeValue(forKey: createdWindowID)
-            supersededNewWindows[pid]?[createdWindowID] = nil
+            if creationOrigin == nil { supersededNewWindows[pid]?[createdWindowID] = nil }
         }
         pendingStaleNewWindows[pid] = staleByID.isEmpty ? nil : staleByID
         pendingJoins[pid]?.cancel()

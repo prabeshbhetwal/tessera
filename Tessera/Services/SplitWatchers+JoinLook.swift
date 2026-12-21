@@ -10,6 +10,7 @@ extension SplitWatchers {
     /// the app opened since (not in `allowed`), answering `.held` with those so they wait their own turn. The string
     /// says why nothing was tiled, for the decision log.
     func join(_ request: JoinRequest) async -> (JoinLook, String) {
+        var request = request
         let settings = model.settings, pid = request.pid
         guard settings.learnSplits, settings.splitTilesNewWindow || request.restoringMinimised else { return (.stopped, "settingOff") }
         guard Permissions.isAccessibilityTrusted else { return (.stopped, "noAccessibility") }
@@ -52,6 +53,9 @@ extension SplitWatchers {
             if read.skipped > 0, group.isEmpty, read.found.contains(where: { entry in read.unread.contains { $0.intersects(entry.frame) } }) {
                 reason = "appNotAnswering"; continue
             }
+            for (id, keys) in supersededNewWindows[pid] ?? [:] {
+                request.supersededNewcomers[id, default: []].formUnion(keys)
+            }
             var found = read.found
             let known = request.known[key] ?? []
             var joined = found.filter { $0.window.pid == pid && !known.contains($0.window)
@@ -60,8 +64,9 @@ extension SplitWatchers {
             // a peer when an explicit creation starts a new group.
             if group.isEmpty, found.contains(where: { entry in
                 guard entry.window.pid == pid else { return false }
-                if let id = entry.window.windowID, request.supersededNewcomers[id]?.contains(key) == true { return true }
-                return request.admittedNewcomers != nil && !request.admits(entry.window.windowID, on: key)
+                guard let id = entry.window.windowID else { return request.admittedNewcomers != nil }
+                if request.supersededNewcomers[id]?.contains(key) == true { return true }
+                return request.admittedNewcomers != nil && !request.admits(id, on: key)
             }) {
                 reason = "unrelatedForegroundWindow"
                 continue
@@ -226,6 +231,10 @@ extension SplitWatchers {
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
+                          !ordered.contains(where: { entry in
+                              guard let id = entry.window.windowID else { return false }
+                              return self.supersededNewWindows[entry.window.pid]?[id]?.contains(key) == true
+                          }),
                           (planned == nil && !usesOpenCorner) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,

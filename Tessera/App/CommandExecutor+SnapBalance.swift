@@ -162,9 +162,11 @@ extension CommandExecutor {
             }
             if !survivors.isEmpty {
                 let srcUsable = GridGeometry.usableFrame(sourceDisplay.visibleFrame, profile: sourceDisplay.profile)
+                let floor = GroupTiling.minimumTileSize(on: sourceDisplay)
                 if let srcPlan = SplitBalancer.rebalanceAfterClose(
                     survivors: survivors.map(\.frame), closed: [current], usable: srcUsable,
-                    gap: sourceDisplay.profile.gap, portrait: sourceDisplay.range.isPortrait) {
+                    gap: sourceDisplay.profile.gap, portrait: sourceDisplay.range.isPortrait),
+                   srcPlan.frames.allSatisfy({ $0.width + 2 >= floor.width && $0.height + 2 >= floor.height }) {
                     sourceInfo = (sourceDisplay, survivors, srcPlan.frames)
                 }
             }

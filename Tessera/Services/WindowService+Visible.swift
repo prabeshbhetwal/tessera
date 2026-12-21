@@ -212,6 +212,10 @@ extension WindowService {
                     let depthMap = depth
                     let onScreen = onScreenIDs
                     let finish: @Sendable () -> Void = {
+                        guard !cancellation.isCancelled else {
+                            continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                            return
+                        }
                         let collected = shared.withLock { ($0.windows, $0.skipped, $0.unread) }
                         let found = Self.selectVisible(
                             collected.0, depth: depthMap, retaining: retaining, joiningPID: joiningPID,
@@ -467,6 +471,10 @@ extension WindowService {
                                 combined.append(scanned)
                             }
                         }
+                    }
+                    guard !cancellation.isCancelled else {
+                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        return
                     }
                     let visible = Self.selectVisible(
                         combined, depth: depth, retaining: [], joiningPID: nil, existingWindowIDs: [],

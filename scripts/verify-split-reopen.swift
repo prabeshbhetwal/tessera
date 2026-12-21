@@ -97,6 +97,11 @@ enum VerifySplitReopen {
         probeState.frontPID = unisync.pid
 
         watchers.joinSoon(pid: unisync.pid, launched: false, activated: true)
+        let reopenToken = watchers.pendingJoinIDs[unisync.pid]
+        lifecycle.created(unisync.pid, windowID: 980_001, origin: watchers.windows.mutationContext.capture())
+        guard reopenToken != nil, watchers.pendingJoinIDs[unisync.pid] == reopenToken else {
+            throw Failure.trayReopenNotTiled
+        }
         // Simulate an immediate AX focus-changed notification racing the async `hasMinimisedWindow` check.
         watchers.joinSoon(pid: unisync.pid, launched: false, focusChanged: true)
 
@@ -107,7 +112,7 @@ enum VerifySplitReopen {
             return WindowService.matches(t3Frame, CGRect(x: 0, y: 0, width: 1920, height: 1050))
                 && WindowService.matches(uniFrame, CGRect(x: 1920, y: 0, width: 1920, height: 1050))
         }
-        print("PASS: Re-showing an ordered-out tray window tiles it with a lone window despite a reused window ID and racing focus callback")
+        print("PASS: A tray reopen keeps its reused window ID and survives racing AX creation and focus notifications")
     }
 
     /// Activating an app whose window was already visible on screen does not unexpectedly auto-tile untiled windows.

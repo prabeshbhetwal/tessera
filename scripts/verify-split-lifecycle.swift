@@ -304,9 +304,10 @@ enum VerifySplitLifecycle {
             (miniRefs[2], CGRect(x: 2000, y: 0, width: 1000, height: 1000)),
         ]
         let fixture = LifecycleFixture(miniGroup, primaryHeight: 1000)
+        let space = OSAllocatedUnfairLock(initialState: UInt64(1))
         let context = WindowMutationContext(topology: {
             WindowTopology(primary: 1, displays: [.init(number: 1, key: displayKey, bounds: display.frame)])
-        }, workspaces: { [displayKey: 1] })
+        }, workspaces: { [displayKey: space.withLock { $0 }] })
         let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
                                     visibleWindows: { _, _, _, _ in fixture.queryVisible() },
                                     removalKind: fixture.removal, mutationContext: context)
@@ -396,6 +397,12 @@ enum VerifySplitLifecycle {
             throw Failure.consecutiveMinimiseLostSlot
         }
         print("PASS: Consecutive minimisations preserve both slots before, during and after the first reservation")
+        // Capture the old watch when switching to a new Space. Its baseline still includes both minimised tiles.
+        space.withLock { $0 = 2 }
+        guard watchers.rememberWorkspace(Array(miniGroup.suffix(1)), display: display),
+              Set(watchers.workspaceStore[origin]?.reserved.compactMap(\.window.windowID) ?? []) == [923_400, 923_401]
+        else { throw Failure.consecutiveMinimiseLostSlot }
+        print("PASS: Changing Space preserves the old workspace's minimisation reservations")
 
         watchers.stop()
         model.settings.splitTilesNewWindow = false

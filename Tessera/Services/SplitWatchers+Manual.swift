@@ -69,6 +69,7 @@ extension SplitWatchers {
                 task.cancel()
                 pendingJoins[pid] = nil
                 pendingJoinIDs[pid] = nil
+                pendingReopenChecks[pid] = nil
                 pendingStaleNewWindows[pid] = nil
                 supersededNewWindows[pid] = nil
                 firstWindowLooks.remove(pid)

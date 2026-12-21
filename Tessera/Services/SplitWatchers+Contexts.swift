@@ -86,7 +86,8 @@ extension SplitWatchers {
         if let old = activeWorkspaceKeys[displayKey], old != next,
            let snapshot = watchers[displayKey]?.settledGroup, !snapshot.group.isEmpty,
            let record = workspaceStore[old] {
-            workspaceStore.remember(snapshot.group, at: old, topology: record.topology, baselineAt: snapshot.at)
+            workspaceStore.remember(snapshot.group, at: old, topology: record.topology, baselineAt: snapshot.at,
+                                    retainingReservations: true)
         }
         activeWorkspaceKeys[displayKey] = next
         watchedDisplays[displayKey] = display
