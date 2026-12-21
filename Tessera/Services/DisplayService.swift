@@ -29,12 +29,13 @@ final class DisplayService {
     private var observer: NSObjectProtocol?
 
     init(settings: @escaping @MainActor () -> TesseraSettings, displays: [DisplayContext]? = nil,
-         snapshotProvider: (@MainActor () -> [DisplayContext])? = nil) {
+         snapshotProvider: (@MainActor () -> [DisplayContext])? = nil, initialTopology: WindowTopology? = nil) {
         self.settings = settings
         if let snapshotProvider { suppliedSnapshots = snapshotProvider }
         else if let displays { suppliedSnapshots = { displays } }
         else { suppliedSnapshots = nil }
-        refresh()
+        if let initialTopology { refresh(GridSettings(settings()), topology: initialTopology) }
+        else { refresh() }
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -65,10 +66,10 @@ final class DisplayService {
         refresh(current)
     }
 
-    private func refresh(_ current: GridSettings) {
+    private func refresh(_ current: GridSettings, topology: WindowTopology? = nil) {
         lastGridSettings = current
         if let suppliedSnapshots { displays = suppliedSnapshots(); return }
-        displays = Self.connectedScreens(using: current).map(\.context)
+        displays = Self.connectedScreens(using: current, topology: topology).map(\.context)
     }
 
     func display(containing p: CGPoint) -> DisplayContext? {
@@ -79,10 +80,11 @@ final class DisplayService {
         connectedScreens(using: GridSettings(settings))
     }
 
-    private static func connectedScreens(using current: GridSettings) -> [(screen: NSScreen, context: DisplayContext)] {
+    private static func connectedScreens(using current: GridSettings, topology initial: WindowTopology? = nil)
+        -> [(screen: NSScreen, context: DisplayContext)] {
         let screens = NSScreen.screens
         // Use one Core Graphics topology for all screens, with the same key assignment as mutation tickets.
-        let topology = WindowTopology.system()
+        let topology = initial ?? WindowTopology.system()
         let identities = Dictionary(uniqueKeysWithValues: topology.displays.compactMap { display in
             display.identity.map { (display.number, $0) }
         })

@@ -216,24 +216,35 @@ extension SplitBalancer {
         guard !weights.isEmpty else { return [] }
         let floor = max(0, min(minimum, budget / Double(weights.count)))
         var sizes = [Double](repeating: 0, count: weights.count)
-        var free = Set(weights.indices)
+        var isFree = [Bool](repeating: true, count: weights.count)
+        var freeCount = weights.count
         var remaining = budget
 
-        while !free.isEmpty {
-            let totalWeight = free.reduce(0.0) { $0 + max(weights[$1], 1) }
+        while freeCount > 0 {
+            let passRemaining = remaining
+            let passFreeCount = freeCount
+            var totalWeight = 0.0
+            for i in weights.indices where isFree[i] {
+                totalWeight += max(weights[i], 1)
+            }
             var clampedAny = false
-            for i in free {
-                let share = totalWeight > 0 ? remaining * (max(weights[i], 1) / totalWeight) : remaining / Double(free.count)
+            for i in weights.indices where isFree[i] {
+                let share = totalWeight > 0
+                    ? passRemaining * (max(weights[i], 1) / totalWeight)
+                    : passRemaining / Double(passFreeCount)
                 if share < floor - 0.001 {
                     sizes[i] = floor
                     remaining -= floor
-                    free.remove(i)
+                    isFree[i] = false
+                    freeCount -= 1
                     clampedAny = true
                 }
             }
             if !clampedAny {
-                for i in free {
-                    sizes[i] = totalWeight > 0 ? remaining * (max(weights[i], 1) / totalWeight) : remaining / Double(free.count)
+                for i in weights.indices where isFree[i] {
+                    sizes[i] = totalWeight > 0
+                        ? passRemaining * (max(weights[i], 1) / totalWeight)
+                        : passRemaining / Double(passFreeCount)
                 }
                 break
             }

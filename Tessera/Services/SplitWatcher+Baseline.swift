@@ -30,6 +30,9 @@ extension SplitWatcher {
         generation += 1
         pending?.cancel()
         pending = nil
+        baselineTask?.cancel()
+        baselineTask = nil
+        baselineTaskID = nil
         adjusting = false
         handWindow = nil
         resizedByHand = nil
@@ -41,11 +44,17 @@ extension SplitWatcher {
         guard let key, let ticket = watchContext,
               windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true),
               let display = displays.displays.first(where: { $0.id.storageKey == key.display }), ticket.topology.contains(display) else { return nil }
-        let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                   excluding: model.settings.tilingExcludedBundleIDs)
+        let group: [(window: WindowRef, frame: CGRect)]?
+        if windows.hasVisibleOverride {
+            let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                                       excluding: model.settings.tilingExcludedBundleIDs)
+            group = SplitWatchers.managedJoinWindows(in: visible, cohort: watched)
+        } else {
+            group = await windows.watchedGroup(watched, on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                               excluding: model.settings.tilingExcludedBundleIDs)
+        }
         guard windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return nil }
-        guard let group = SplitWatchers.managedJoinWindows(in: visible, cohort: watched),
-              SplitKey(group, on: display) == key, watches(group) else { return nil }
+        guard let group, SplitKey(group, on: display) == key, watches(group) else { return nil }
         return (display: display, visible: group)
     }
 

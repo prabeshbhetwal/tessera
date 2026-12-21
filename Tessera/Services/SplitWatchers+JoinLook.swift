@@ -10,6 +10,7 @@ extension SplitWatchers {
     /// the app opened since (not in `allowed`), answering `.held` with those so they wait their own turn. The string
     /// says why nothing was tiled, for the decision log.
     func join(_ request: JoinRequest) async -> (JoinLook, String) {
+        var request = request
         let settings = model.settings, pid = request.pid
         guard settings.learnSplits, settings.splitTilesNewWindow || request.restoringMinimised else { return (.stopped, "settingOff") }
         guard Permissions.isAccessibilityTrusted else { return (.stopped, "noAccessibility") }
@@ -23,7 +24,9 @@ extension SplitWatchers {
             if let only = request.displaysOnly, !only.contains(key) { continue }
             // The event's own Space: a look never follows the user to another one.
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
-                  request.origin.workspaces[key] == ticket.workspaces[key] else { reason = "spaceChanged"; continue }
+                  request.origin.workspaces[key] == ticket.workspaces[key],
+                  request.origin.workspaceVersions[key, default: 0] == ticket.workspaceVersions[key, default: 0]
+            else { reason = "spaceChanged"; continue }
             // A Tile, a placement or a hand change since the event is the newer word on this display.
             guard request.origin.layoutEpochs[key, default: 0] == ticket.layoutEpochs[key, default: 0] else {
                 reason = "newerLayout"; continue
@@ -34,10 +37,11 @@ extension SplitWatchers {
             let restoreSingle = request.startsGroups && settings.soloLayout(on: display)?.restoreOnOpen == true
             guard !group.isEmpty || startsHere || restoreSingle else { continue }
             // With no group here the newcomer often opens over the only other window: keep covered windows in the read.
+            // Zoom-button filtering runs off `@MainActor` inside `visibleWindowsCounted` (`requireZoomable: true`).
             let read = await windows.visibleWindowsCounted(
                 on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: settings.tilingExcludedBundleIDs,
-                retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing,
-                keepingCoveredByNewcomer: group.isEmpty, patient: true)
+                retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing(on: key),
+                admittedNewcomerIDs: request.admittedNewcomers, keepingCoveredByNewcomer: group.isEmpty, patient: true, requireZoomable: true)
             guard !Task.isCancelled, ownMoves == 0 else { return (.notFound, "tesseraMoving") }
             guard windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { reason = "spaceChanged"; continue }
@@ -49,13 +53,24 @@ extension SplitWatchers {
             if read.skipped > 0, group.isEmpty, read.found.contains(where: { entry in read.unread.contains { $0.intersects(entry.frame) } }) {
                 reason = "appNotAnswering"; continue
             }
+            for (id, keys) in supersededNewWindows[pid] ?? [:] {
+                request.supersededNewcomers[id, default: []].formUnion(keys)
+            }
             var found = read.found
-            // A window that can't zoom (Finder's Copy progress) can't take a column's height and is usually gone in
-            // seconds: tiling it in would only squeeze the group, then leave a gap when it closes. System Settings zooms.
-            found.removeAll { AX.element($0.window.element, kAXZoomButtonAttribute).flatMap { AX.bool($0, kAXEnabledAttribute) } == false }
             let known = request.known[key] ?? []
             var joined = found.filter { $0.window.pid == pid && !known.contains($0.window)
-                && !($0.window.windowID.map { request.existing.contains($0) } ?? false) }
+                && request.admits($0.window.windowID, on: key) }
+            // A window still awaiting an AX ID (or belonging to an older event) cannot be moved as
+            // a peer when an explicit creation starts a new group.
+            if group.isEmpty, found.contains(where: { entry in
+                guard entry.window.pid == pid else { return false }
+                guard let id = entry.window.windowID else { return request.admittedNewcomers != nil }
+                if request.supersededNewcomers[id]?.contains(key) == true { return true }
+                return request.admittedNewcomers != nil && !request.admits(id, on: key)
+            }) {
+                reason = "unrelatedForegroundWindow"
+                continue
+            }
             if let waiting = request.waiting, !joined.isEmpty {
                 let newcomers = joined.map(\.window).filter { !waiting.allowed.contains($0) }
                 held += newcomers
@@ -105,8 +120,12 @@ extension SplitWatchers {
                 if learned == nil, members.count == 2, joined.count == 1 {
                     let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
                     let existingFrames = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map(\.frame)
-                    if let slot = SplitBalancer.openCornerSlot(in: existingFrames, usable: usable,
-                                                               gap: display.profile.gap, portrait: display.range.isPortrait) {
+                    let limits = GroupTiling.limits(on: display)
+                    let preference = display.profile.groupLayout?.preference ?? .automatic
+                    if preference != .sideBySide, limits.effectiveRows >= 2, limits.effectiveColumns >= 2,
+                       let slot = SplitBalancer.openCornerSlot(in: existingFrames, usable: usable,
+                                                              gap: display.profile.gap, portrait: display.range.isPortrait),
+                       GroupTiling.preservesMinimumTileSize(existingFrames + [slot], on: display) {
                         cornerGoals = ordered.map { entry in
                             joined.contains { $0.window == entry.window } ? slot : entry.frame
                         }
@@ -116,7 +135,7 @@ extension SplitWatchers {
                     ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
                 switch await tileIn(ordered, learned: learned ?? cornerGoals, plan: plan, joined: joined,
                                     display: display, restored: request.restored, settings: settings,
-                                    usedLearnedSplit: learned != nil) {
+                                    usedLearnedSplit: learned != nil, usesOpenCorner: cornerGoals != nil) {
                 case .tiled: done = true
                 case .unfitted: stoppedReason = "wontFit"
                 case .retryable(let why): reason = why
@@ -144,7 +163,8 @@ extension SplitWatchers {
 
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
-                        restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false) async -> TileInOutcome {
+                        restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false,
+                        usesOpenCorner: Bool = false) async -> TileInOutcome {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return .retryable("spaceChanged") }
@@ -197,7 +217,7 @@ extension SplitWatchers {
         // A window still loading can refuse its first move: it is asked again in the same undo step rather than left
         // floating over the group that just made room for it.
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
-        let exact = hasReservations || groupGrid != nil
+        let exact = hasReservations || groupGrid != nil || usesOpenCorner
         let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
             && settings.splitJoinOverflowAction == .arrangeInGrid
             ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
@@ -205,13 +225,17 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: planned.map { _ in GroupTiling.minimumTileSize(on: display) },
+            minimumTileSize: planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
             fallbackGoals: fallbackPlan?.frames,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
-                          planned == nil || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
+                          !ordered.contains(where: { entry in
+                              guard let id = entry.window.windowID else { return false }
+                              return self.supersededNewWindows[entry.window.pid]?[id]?.contains(key) == true
+                          }),
+                          (planned == nil && !usesOpenCorner) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
                                                    display: display, ticket: ticket, revision: revision, claim: claim)

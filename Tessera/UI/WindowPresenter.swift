@@ -11,6 +11,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     private var displays: [DisplayContext]
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var onboardingStartStep: Int?
 
     init(model: SettingsModel, displays: [DisplayContext] = []) {
         self.model = model
@@ -45,18 +46,25 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     var isSettingsVisible: Bool { settingsWindow?.isVisible == true }
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
-    func showOnboarding(startStep: Int = 0) {
-        let view = OnboardingView(startStep: startStep, chord: model.settings.trigger) { [weak self] in
+    func showOnboarding(startStep: Int = 0, activate: Bool = true) {
+        let clampedStep = min(max(startStep, 0), OnboardingView.stepCount - 1)
+        if let window = onboardingWindow, window.isVisible,
+           (OnboardingView.savedStep ?? onboardingStartStep) == clampedStep {
+            if activate { present(window, activate: true) }
+            return
+        }
+        onboardingStartStep = clampedStep
+        let view = OnboardingView(startStep: clampedStep, chord: model.settings.trigger) { [weak self] in
             self?.onboardingWindow?.close()
         }
         let controller = NSHostingController(rootView: view)
         if let window = onboardingWindow {
             window.contentViewController = controller
-            present(window)
+            present(window, activate: activate)
         } else {
             let window = makeWindow(title: "Welcome to Tessera", controller: controller)
             onboardingWindow = window
-            present(window)
+            present(window, activate: activate)
         }
     }
 
@@ -117,20 +125,29 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         return window
     }
 
-    private func present(_ window: NSWindow) {
-        NSApp.setActivationPolicy(.regular)
+    private func present(_ window: NSWindow, activate: Bool = true) {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         // Autosaved windows reopen where the user left them.
         if !window.isVisible, window.frameAutosaveName.isEmpty { window.center() }
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
-        NSApp.activate()
+        if activate {
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            NSApp.activate()
+        } else if !window.isVisible {
+            window.orderFront(nil)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
         // Closing setup (Done, Esc or the close button) ends it; quitting the app does not close windows,
         // so a "Quit & Reopen" keeps the saved step and setup resumes there.
-        if closing === onboardingWindow { OnboardingView.saveStep(nil) }
+        if closing === onboardingWindow {
+            OnboardingView.saveStep(nil)
+            onboardingStartStep = nil
+        }
         let stillOpen = [settingsWindow, onboardingWindow].contains { $0 !== closing && $0?.isVisible == true }
         if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         // A menu-bar app spends most of its life with these closed: let the window and its SwiftUI tree go once

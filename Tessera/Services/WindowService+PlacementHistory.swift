@@ -7,10 +7,10 @@ extension WindowService {
     func removalKind(of window: WindowRef) -> Bool? {
         if let removalOverride { return removalOverride(window) }
         guard let app = NSRunningApplication(processIdentifier: window.pid), !app.isTerminated else {
-            if let id = window.windowID { orderedOut.remove(id) }
+            if let id = window.windowID { orderedOut.removeValue(forKey: id) }
             return false
         }
-        if let id = window.windowID, orderedOut.contains(id) { return false }
+        if let id = window.windowID, orderedOut[id] != nil { return false }
         guard !app.isHidden else { return nil }
         AXUIElementSetMessagingTimeout(window.element, 0.3)
         if AX.bool(window.element, kAXMinimizedAttribute) == true { return true }
@@ -31,8 +31,13 @@ extension WindowService {
         return !ids.contains(nil) && !ids.contains(id)
     }
 
-    /// `removalKind` answers closed for these until they are seen on screen again or their app quits.
-    func markOrderedOut(_ ids: [CGWindowID]) { orderedOut.formUnion(ids) }
+    /// `removalKind` answers closed for these until a scan started after this mark sees them on screen again or their app quits.
+    func markOrderedOut(_ ids: [CGWindowID]) {
+        guard !ids.isEmpty else { return }
+        orderedOutGeneration += 1
+        let generation = orderedOutGeneration
+        for id in ids { orderedOut[id] = generation }
+    }
 
     /// A close can arrive before a watch's delayed baseline refresh. Keep verified writes available for that gap.
     func rememberPlacement(_ frame: CGRect, of window: WindowRef) {

@@ -37,6 +37,19 @@ extension SplitWatchers {
         var lastAttempt = false
         /// A look after a hold stays on the displays the newcomers were held on.
         var displaysOnly: Set<String>?
+        /// An explicit AX creation can admit only IDs announced for this look.
+        var admittedNewcomers: Set<CGWindowID>?
+        var supersededNewcomers: [CGWindowID: Set<String>] = [:]
+
+        func existing(on display: String) -> Set<CGWindowID> {
+            existing.union(supersededNewcomers.compactMap { id, keys in keys.contains(display) ? id : nil })
+        }
+
+        func admits(_ id: CGWindowID?, on display: String) -> Bool {
+            guard let id else { return admittedNewcomers == nil }
+            return !existing.contains(id) && supersededNewcomers[id]?.contains(display) != true
+                && (admittedNewcomers?.contains(id) ?? true)
+        }
     }
 
     /// The groups are read now, before anything awaits: the activation also re-arms the watchers (`Coordinator`), which
@@ -45,7 +58,10 @@ extension SplitWatchers {
     /// space (`MinimisedWindows`): it joins the windows it left, even when only one of them is left there.
     func joinSoon(pid: pid_t, launched: Bool, activated: Bool = false, focusChanged: Bool = false,
                   windowCreated: Bool = false, createdWindowID: CGWindowID? = nil,
+                  creationOrigin: WindowMutationContext.Ticket? = nil,
                   restoring: (others: [WindowRef], displayKey: String)? = nil) {
+        // An AX creation with an unresolved ID provides no authority to move another window of that app.
+        if windowCreated, creationOrigin != nil, createdWindowID == nil { return }
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
         else { return }
@@ -58,6 +74,18 @@ extension SplitWatchers {
             .mapValues { $0.filter { NSRunningApplication(processIdentifier: $0.pid)?.isTerminated == false } }
             .filter { !$0.value.isEmpty }
         let restored = restoring != nil || !contexts.isEmpty
+        // AX can announce a panel while the initial Dock/tray reopen is checking for minimised windows.
+        // Keep the original event's authority and carry announced IDs into its ordinary-activation fallback.
+        if pendingReopenChecks[pid] != nil, windowCreated, restoring == nil {
+            if let createdWindowID {
+                let now = windows.mutationContext.snapshot()
+                if let creationOrigin {
+                    rememberExpiredCreation(createdWindowID, pid: pid, origin: creationOrigin, now: now)
+                }
+                pendingReopenChecks[pid]?.announced.insert(createdWindowID)
+            }
+            return
+        }
         // A just-launched or restored app activates too: keep that look (its retries, groups and scope).
         if !launched, restoring == nil, !windowCreated, firstWindowLooks.contains(pid) { return }
         // Brought to the front with no window on screen (Dock click) or showing an ordered-out window from the menu bar
@@ -85,45 +113,114 @@ extension SplitWatchers {
                     topologyVersion: nowTicket.topologyVersion, workspaces: nowTicket.workspaces)
             }
         }
+        let activatedOrFocused = activated || focusChanged
         if reopenedCandidate {
+            let reopenOrigin = windows.mutationContext.capture()
+            var restrictions = supersededNewWindows[pid] ?? [:]
+            for (id, keys) in pendingStaleNewWindows[pid] ?? [:] { restrictions[id, default: []].formUnion(keys) }
+            let expired = lookOrigins[pid].map { expiredDisplays(from: $0, to: reopenOrigin) }
+                ?? reopenOrigin.topology.keys
+            for id in pendingNewWindows[pid] ?? [] where !expired.isEmpty {
+                restrictions[id, default: []].formUnion(expired)
+            }
             pendingJoins[pid]?.cancel()
+            clearJoinLook(for: pid)
+            if !restrictions.isEmpty { supersededNewWindows[pid] = restrictions }
+            let token = UUID()
+            pendingJoinIDs[pid] = token
+            pendingReopenChecks[pid] = ReopenCheck(id: token)
             // Protect this async check from being cancelled and downgraded by an immediate AX focus-changed callback.
             firstWindowLooks.insert(pid)
             pendingJoins[pid] = Task { [weak self] in
                 guard let self else { return }
+                defer { if self.pendingReopenChecks[pid]?.id == token { self.pendingReopenChecks[pid] = nil } }
                 let hasMinimised = await self.windows.hasMinimisedWindow(pid: pid)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.pendingJoinIDs[pid] == token else { return }
                 self.pendingJoins[pid] = nil
+                self.pendingJoinIDs[pid] = nil
                 self.firstWindowLooks.remove(pid)
-                self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: !hasMinimised,
-                               windowCreated: windowCreated, createdWindowID: createdWindowID,
-                               restoring: restoring, contexts: contexts, restored: restored)
+                let buffered = self.pendingReopenChecks.removeValue(forKey: pid)?.announced ?? []
+                let reopened = !hasMinimised
+                let currentVisible = reopened ? nil : self.currentOnScreenWindows(of: pid)
+                self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: reopened,
+                               activatedOrFocused: activatedOrFocused, nowOnScreen: currentVisible,
+                               windowCreated: windowCreated || (!reopened && !buffered.isEmpty),
+                               createdWindowID: createdWindowID, creationOrigin: creationOrigin ?? reopenOrigin,
+                               restoring: restoring, contexts: contexts, restored: restored, bufferedCreations: buffered)
+                // A newer manual layout can reject the probe before it installs a join.
+                // A later look must not inherit the IDs buffered under that expired ticket.
+                if self.pendingJoinIDs[pid] == nil { self.clearJoinLook(for: pid) }
             }
             return
         }
         startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: false,
-                  windowCreated: windowCreated, createdWindowID: createdWindowID,
+                  activatedOrFocused: activatedOrFocused, nowOnScreen: nowOnScreen,
+                  windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin,
                   restoring: restoring, contexts: contexts, restored: restored)
     }
 
-    private func startJoin(pid: pid_t, bundleID: String?, launched: Bool, reopened: Bool, windowCreated: Bool,
-                           createdWindowID: CGWindowID?, restoring: (others: [WindowRef], displayKey: String)?,
-                           contexts: [String: [WindowRef]], restored: Bool) {
+    private func rememberExpiredCreation(_ id: CGWindowID, pid: pid_t,
+                                         origin: WindowMutationContext.Ticket, now: WindowMutationContext.Ticket) {
+        let invalidated = expiredDisplays(from: origin, to: now)
+        if !invalidated.isEmpty {
+            supersededNewWindows[pid, default: [:]][id, default: []].formUnion(invalidated)
+        }
+    }
+
+    private func expiredDisplays(from origin: WindowMutationContext.Ticket, to now: WindowMutationContext.Ticket) -> Set<String> {
+        now.topology.keys.filter { key in
+            origin.topologyVersion != now.topologyVersion
+                || origin.workspaceVersions[key, default: 0] != now.workspaceVersions[key, default: 0]
+        }
+    }
+
+    private func startJoin(pid: pid_t, bundleID: String?, launched: Bool, reopened: Bool,
+                           activatedOrFocused: Bool, nowOnScreen: Set<CGWindowID>?, windowCreated: Bool,
+                           createdWindowID: CGWindowID?, creationOrigin: WindowMutationContext.Ticket?,
+                           restoring: (others: [WindowRef], displayKey: String)?,
+                           contexts: [String: [WindowRef]], restored: Bool, bufferedCreations: Set<CGWindowID> = []) {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil else { return }
         if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
+        // Normal Cmd-Tab / clicks between already-known windows have no unknown on-screen windows: skip 3 s polling.
+        if !launched, !reopened, !windowCreated, restoring == nil, activatedOrFocused, let nowOnScreen {
+            let knownIDs = lifecycle.windowIDs(pid).subtracting(pendingNewWindows[pid] ?? [])
+            if nowOnScreen.isSubset(of: knownIDs) {
+                decisionLog.debug("join skipped: no unknown window on screen; pid \(pid)")
+                return
+            }
+        }
         // A window announced during a launch look restarts it as a launch look: the app's first window stays new.
         let asLaunch = launched || reopened || (windowCreated && restoring == nil && launchLooks.contains(pid))
         let now = windows.mutationContext.capture()
+        if let creationOrigin {
+            if let createdWindowID, pendingJoins[pid] != nil {
+                rememberExpiredCreation(createdWindowID, pid: pid, origin: creationOrigin, now: now)
+            }
+            guard creationOrigin.topologyVersion == now.topologyVersion,
+                  now.topology.keys.contains(where: {
+                      creationOrigin.workspaceVersions[$0, default: 0] == now.workspaceVersions[$0, default: 0]
+                  }) else { return }
+            // An older AX lookup can complete after a newer event for this PID. Keep the newer look's
+            // authority rather than coalescing a stale newcomer into it or cancelling it.
+            if pendingJoins[pid] != nil, let pendingOrigin = lookOrigins[pid],
+               pendingOrigin.topologyVersion == now.topologyVersion,
+               now.topology.keys.contains(where: {
+                   pendingOrigin.workspaceVersions[$0, default: 0] > creationOrigin.workspaceVersions[$0, default: 0]
+               }) { return }
+        }
         // A restarted launch look still belongs to the Space and layout the launch began on. Any other event is a new
         // one with its own origin; a look whose origin a Tile or snap has since overtaken gives up its new windows.
         let restartsLaunch = asLaunch && !launched && !reopened && pendingJoins[pid] != nil
-        if !restartsLaunch, let old = lookOrigins[pid], old.layoutEpochs != now.layoutEpochs, let ids = pendingNewWindows[pid] {
+        var staleByID = restartsLaunch ? [:] : (pendingStaleNewWindows[pid] ?? [:])
+        if !restartsLaunch, let old = lookOrigins[pid], old.layoutEpochs != now.layoutEpochs,
+           let ids = pendingNewWindows[pid], !ids.isEmpty {
             let moved = Set(now.topology.keys.filter { old.layoutEpochs[$0, default: 0] != now.layoutEpochs[$0, default: 0] })
-            let located = Self.displayKeys(of: ids, in: now.topology)
-            pendingNewWindows[pid] = ids.filter { id in located[id].map { !moved.contains($0) } ?? true }
+            if !moved.isEmpty {
+                for id in ids { staleByID[id, default: []].formUnion(moved) }
+            }
         }
-        let origin = (restartsLaunch ? lookOrigins[pid] : nil) ?? now
+        let origin = (restartsLaunch ? lookOrigins[pid] : nil) ?? creationOrigin ?? now
         var tiled = watchers.filter { !$0.value.watched.isEmpty }.mapValues(\.watched)
         for (display, others) in contexts where tiled[display] == nil { tiled[display] = others }
         if let restoring, tiled[restoring.displayKey] == nil { tiled[restoring.displayKey] = restoring.others }
@@ -135,32 +232,77 @@ extension SplitWatchers {
             decisionLog.debug("join skipped: no group; pid \(pid)")
             return
         }
-        if let createdWindowID { pendingNewWindows[pid, default: []].insert(createdWindowID) }
-        let existing = asLaunch ? [] : lifecycle.windowIDs(pid).subtracting(pendingNewWindows[pid] ?? [])
+        if let createdWindowID {
+            pendingNewWindows[pid, default: []].insert(createdWindowID)
+            staleByID.removeValue(forKey: createdWindowID)
+            if creationOrigin == nil { supersededNewWindows[pid]?[createdWindowID] = nil }
+        }
+        if !bufferedCreations.isEmpty { pendingNewWindows[pid, default: []].formUnion(bufferedCreations) }
+        pendingStaleNewWindows[pid] = staleByID.isEmpty ? nil : staleByID
         pendingJoins[pid]?.cancel()
+        pendingReopenChecks[pid] = nil
+        let joinToken = UUID()
+        pendingJoinIDs[pid] = joinToken
         if launched || reopened || restored || windowCreated { firstWindowLooks.insert(pid) } else { firstWindowLooks.remove(pid) }
         if asLaunch { launchLooks.insert(pid) } else { launchLooks.remove(pid) }
         lookOrigins[pid] = origin
-        // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock or tray reopen does.
-        let freshApp = asLaunch || (windowCreated && probe.appInfo(pid)?.isFrontmost == true
-            && (currentOnScreenWindows(of: pid) ?? []).subtracting(pendingNewWindows[pid] ?? []).isEmpty)
+        // Capture current-moment visibility before any off-main hop for stale window pruning.
+        let preAwaitFrontmost = windowCreated && probe.appInfo(pid)?.isFrontmost == true
+        let preAwaitOnScreen = preAwaitFrontmost ? (currentOnScreenWindows(of: pid) ?? []) : []
         let trigger = restoring != nil ? "restore" : launched ? "launch" : reopened ? "reopen" : windowCreated ? "created" : "activate"
-        let request = JoinRequest(pid: pid, trigger: trigger, origin: origin, known: tiled, groups: tiled,
-                                  startsGroups: startsGroups, restored: restored, existing: existing,
-                                  restoringMinimised: restoring != nil, freshApp: freshApp)
         let delays = startsGroups ? [500, 1000, 1500, 2000, 2000, 2000, 3000] : [500, 1000, 1500]
         let wait = restored ? 0 : settings.splitNewWindowWaitSeconds
+        let staleLookup: (byID: [CGWindowID: Set<String>], topology: WindowTopology)? = staleByID.isEmpty
+            ? nil : (byID: staleByID, topology: now.topology)
+        let locate = locateDisplayKeys
         pendingJoins[pid] = Task { [weak self] in
             // A replaced look leaves the bookkeeping to the look that replaced it.
             defer {
-                if !Task.isCancelled {
-                    self?.pendingJoins[pid] = nil
-                    self?.firstWindowLooks.remove(pid)
-                    self?.launchLooks.remove(pid)
-                    self?.lookOrigins[pid] = nil
-                    self?.pendingNewWindows[pid] = nil
+                if !Task.isCancelled, self?.pendingJoinIDs[pid] == joinToken {
+                    self?.clearJoinLook(for: pid)
                 }
             }
+            if let staleLookup {
+                let located = await locate(Set(staleLookup.byID.keys), staleLookup.topology)
+                guard let self, !Task.isCancelled, self.pendingJoinIDs[pid] == joinToken else { return }
+                let currentSettings = self.model.settings
+                guard currentSettings.learnSplits,
+                      currentSettings.splitTilesNewWindow || restoring != nil else { return }
+                if let bundleID, currentSettings.tilingExcludedBundleIDs.contains(bundleID) { return }
+                guard NSRunningApplication(processIdentifier: pid)?.isTerminated != true else { return }
+                let currentTicket = self.windows.mutationContext.capture()
+                guard currentTicket.topologyVersion == origin.topologyVersion else {
+                    self.decisionLog.debug("join stopped after displayKeys: topology changed; pid \(pid)")
+                    return
+                }
+                self.pendingStaleNewWindows[pid] = nil
+                let dropped = Set(staleLookup.byID.compactMap { id, movedDisplays -> CGWindowID? in
+                    self.supersededNewWindows[pid, default: [:]][id, default: []].formUnion(movedDisplays)
+                    // Without a verified location, an earlier receipt cannot borrow a newer layout's authority.
+                    guard let display = located[id], !movedDisplays.contains(display) else { return id }
+                    return nil
+                })
+                if !dropped.isEmpty, var pending = self.pendingNewWindows[pid] {
+                    pending.subtract(dropped)
+                    self.pendingNewWindows[pid] = pending
+                }
+            }
+            guard let request: JoinRequest = {
+                guard let self else { return nil }
+                let pending = self.pendingNewWindows[pid] ?? []
+                let existing = asLaunch ? [] : self.lifecycle.windowIDs(pid).subtracting(pending)
+                // A real launch or reopen retains its original display versions and may discover a document
+                // that opened before AX observation. An explicit creation in a running app only admits its IDs.
+                let hasExplicitIDs = createdWindowID != nil || !bufferedCreations.isEmpty
+                let admitted = hasExplicitIDs && !asLaunch ? pending : nil
+                // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock or tray reopen does.
+                let freshApp = asLaunch || (preAwaitFrontmost
+                    && preAwaitOnScreen.subtracting(self.pendingNewWindows[pid] ?? []).isEmpty)
+                return JoinRequest(pid: pid, trigger: trigger, origin: origin, known: tiled, groups: tiled,
+                                   startsGroups: startsGroups, restored: restored, existing: existing,
+                                   restoringMinimised: restoring != nil, freshApp: freshApp,
+                                   admittedNewcomers: admitted, supersededNewcomers: self.supersededNewWindows[pid] ?? [:])
+            }() else { return }
             // An activated app's window can show late too (an Electron window shown from the Dock), so every look
             // retries. A cold launch can take several seconds to show its first window (WhatsApp, Wispr Flow, Dia), so
             // a launch looks for 12 s.
@@ -203,6 +345,18 @@ extension SplitWatchers {
             }
             if !Task.isCancelled { self?.logJoin(request, bundleID: bundleID, outcome: "notTiled", reason: reason) }
         }
+    }
+
+    private func clearJoinLook(for pid: pid_t) {
+        pendingJoins[pid] = nil
+        pendingJoinIDs[pid] = nil
+        pendingReopenChecks[pid] = nil
+        firstWindowLooks.remove(pid)
+        launchLooks.remove(pid)
+        lookOrigins[pid] = nil
+        pendingNewWindows[pid] = nil
+        pendingStaleNewWindows[pid] = nil
+        supersededNewWindows[pid] = nil
     }
 
     /// `stopped`: the setting went off, Accessibility went away, or the user's own layout or Space took over.
@@ -254,7 +408,8 @@ extension SplitWatchers {
                     let peers = await windows.visibleWindowsCounted(
                         on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                         excluding: model.settings.tilingExcludedBundleIDs, includingNewWindowsOf: request.pid,
-                        keepingCoveredByNewcomer: true).found
+                        existingWindowIDs: request.existing(on: display.id.storageKey),
+                        admittedNewcomerIDs: request.admittedNewcomers, keepingCoveredByNewcomer: true).found
                     baseline += peers.filter { !waiting.allowed.contains($0.window) }.map { ($0.window, $0.frame) }
                 }
             }
@@ -286,17 +441,27 @@ extension SplitWatchers {
         }
     }
 
+    private nonisolated static let joinCGQueue = DispatchQueue(
+        label: "com.prabeshbhetwal.Tessera.join-cg", qos: .utility
+    )
+
     /// The display each of `ids` is on, from the window server's bounds (any layer, on or off screen).
-    private static func displayKeys(of ids: Set<CGWindowID>, in topology: WindowTopology) -> [CGWindowID: String] {
-        let rows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-        var keys: [CGWindowID: String] = [:]
-        for row in rows {
-            guard let id = row[kCGWindowNumber as String] as? CGWindowID, ids.contains(id),
-                  let bounds = (row[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
-            else { continue }
-            keys[id] = topology.key(containing: bounds)
+    /// Runs off `@MainActor` so `.optionAll` IPC never blocks the UI thread.
+    nonisolated static func displayKeys(of ids: Set<CGWindowID>, in topology: WindowTopology) async -> [CGWindowID: String] {
+        guard !ids.isEmpty else { return [:] }
+        return await withCheckedContinuation { continuation in
+            joinCGQueue.async {
+                let rows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+                var keys: [CGWindowID: String] = [:]
+                for row in rows {
+                    guard let id = row[kCGWindowNumber as String] as? CGWindowID, ids.contains(id),
+                          let bounds = (row[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
+                    else { continue }
+                    keys[id] = topology.key(containing: bounds)
+                }
+                continuation.resume(returning: keys)
+            }
         }
-        return keys
     }
 
     /// An app unhidden in the last few seconds brings back windows it already had; none of them is joining.

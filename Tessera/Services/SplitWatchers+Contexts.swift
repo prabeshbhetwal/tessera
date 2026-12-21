@@ -86,7 +86,8 @@ extension SplitWatchers {
         if let old = activeWorkspaceKeys[displayKey], old != next,
            let snapshot = watchers[displayKey]?.settledGroup, !snapshot.group.isEmpty,
            let record = workspaceStore[old] {
-            workspaceStore.remember(snapshot.group, at: old, topology: record.topology, baselineAt: snapshot.at)
+            workspaceStore.remember(snapshot.group, at: old, topology: record.topology, baselineAt: snapshot.at,
+                                    retainingReservations: true)
         }
         activeWorkspaceKeys[displayKey] = next
         watchedDisplays[displayKey] = display
@@ -107,16 +108,20 @@ extension SplitWatchers {
                                         retainingReservations: true)
                 workspaceStore[key]?.recoveryPending = true
             } else if let snapshot = watchers[display]?.settledGroup, !snapshot.group.isEmpty {
-                workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at)
+                workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at,
+                                        retainingReservations: true)
             }
         }
     }
 
     func contextsChanged(spaceNotification: Bool) {
-        presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
-        snapshotActiveWorkspaces()
+        if model.settings.learnSplits {
+            presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
+            snapshotActiveWorkspaces()
+        }
         displays.refresh()
         let change = windows.mutationContext.consumeChanges(spaceNotification: spaceNotification)
+        guard model.settings.learnSplits else { return }
         let ticket = windows.mutationContext.capture()
         // Two identical monitors without a UUID share a key: keep the first rather than trap.
         let current = Dictionary(displays.displays.map { ($0.id.storageKey, $0) }, uniquingKeysWith: { first, _ in first })
@@ -192,6 +197,11 @@ extension SplitWatchers {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
         guard let record = workspaceStore[key] else { return }
+        let refs = refs.filter { ref in
+            !minimised || !record.restores.contains { $0.window == ref }
+                || !record.reserved.contains { $0.window == ref }
+        }
+        guard !refs.isEmpty else { return }
         var entries = record.frames(in: ticket.topology).filter { refs.contains($0.window) }
         for index in entries.indices {
             if let frame = await windows.placement(of: entries[index].window, after: record.baselineAt,

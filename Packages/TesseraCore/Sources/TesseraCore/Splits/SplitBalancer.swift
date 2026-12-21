@@ -80,7 +80,9 @@ public enum SplitBalancer {
         gap: Double, minimumTileSize: CGSize, maxColumns: Int, maxRows: Int, axis: BalancerAxis
     ) -> [Int: CGRect]? {
         let slack = gap + SplitReflow.slack
-        guard let partnerCross = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
+        guard axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows) >= 2,
+              pBounds.length >= axis.minPrimary(minimumTileSize) - 0.5,
+              let partnerCross = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
               partnerCross.length >= axis.minCross(minimumTileSize) - 0.5 else { return nil }
         if others.count == 1 {
             return [others[0].index: axis.rect(primary: pBounds, cross: partnerCross)]
@@ -102,18 +104,22 @@ public enum SplitBalancer {
         allowsOverflowStacking: Bool, assumeLoose: Bool, axis: BalancerAxis
     ) -> [Int: CGRect]? {
         let slack = gap + SplitReflow.slack
+        let minCross = axis.minCross(minimumTileSize)
+        let maxCross = axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows)
         guard let partnerC = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
-              partnerC.length >= SplitReflow.minimumSide else { return nil }
+              partnerC.length >= minCross - 0.5 else { return nil }
         let partnerSlot = axis.rect(primary: goalP, cross: partnerC)
 
         // Case 3c: Only 1 other window — fill the larger primary strip full-height, leaving partnerSlot open.
         if others.count == 1 {
             let strips = freePrimaryStrips(around: goalP, within: pBounds, gap: gap, slack: slack)
-            guard let best = strips.max(by: { $0.length < $1.length }),
+            guard axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) >= 2,
+                  let best = strips.max(by: { $0.length < $1.length }),
                   best.length >= axis.minPrimary(minimumTileSize) - 0.5 else { return nil }
             return [others[0].index: axis.rect(primary: best, cross: cBounds)]
         }
 
+        guard goalP.length >= axis.minPrimary(minimumTileSize) - 0.5 else { return nil }
         // Case 3a: Check for existing complementary partner already occupying `partnerSlot` without overlapping `goal`.
         let existingPartners = others.filter { item in
             let p = axis.primary(item.frame)
@@ -126,8 +132,11 @@ public enum SplitBalancer {
             var placed: [Int: CGRect] = [:]
             let orderedPartners = existingPartners.sorted { axis.cross($0.frame).lo < axis.cross($1.frame).lo }
             let crossBudget = partnerC.length - gap * Double(orderedPartners.count - 1)
+            guard orderedPartners.count + 1 <= maxCross,
+                  crossBudget >= minCross * Double(orderedPartners.count) - 0.5 else { return nil }
             let heights = allocateProportionally(weights: orderedPartners.map { max(axis.cross($0.frame).length, 1) },
-                                                 budget: crossBudget, minimum: SplitReflow.minimumSide)
+                                                 budget: crossBudget,
+                                                 minimum: min(minCross, crossBudget / Double(orderedPartners.count)))
             var yCursor = partnerC.lo
             for (i, item) in orderedPartners.enumerated() {
                 placed[item.index] = axis.rect(primary: goalP, cross: Interval(lo: yCursor, hi: yCursor + heights[i]))
@@ -144,6 +153,7 @@ public enum SplitBalancer {
         }
 
         // Case 3b: Pick one partner window from `others` to pair into `partnerSlot`.
+        guard maxCross >= 2 else { return nil }
         guard let partnerIndex = pickCornerPartner(others: others, goal: goal, partnerSlot: partnerSlot,
                                                    goalP: goalP, pBounds: pBounds, gap: gap, slack: slack,
                                                    mruRank: mruRank, assumeLoose: assumeLoose, axis: axis) else { return nil }
@@ -233,7 +243,8 @@ public enum SplitBalancer {
         guard !strips.isEmpty else { return nil }
         let minP = axis.minPrimary(minimumTileSize)
         let minC = axis.minCross(minimumTileSize)
-        let maxP = max(1, axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) - 1)
+        let maxP = axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) - 1
+        guard maxP > 0 else { return nil }
         let maxC = axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows)
 
         if strips.count == 1 {

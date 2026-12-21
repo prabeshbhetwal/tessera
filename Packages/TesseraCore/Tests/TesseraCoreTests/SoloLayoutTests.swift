@@ -106,4 +106,104 @@ import TesseraCore
         layout.custom = UnitRect(x: 0, y: 0, width: 1.nextUp, height: 1)
         #expect(layout.target(for: nil, current: current, usable: usable) == usable)
     }
+
+    @Test func rememberAndSetSoloLayoutCapEntriesAtCapacity() {
+        var layout = SoloLayout()
+        for i in 0..<(SoloLayout.capacity + 25) {
+            let id = String(format: "example.app.%04d", i)
+            #expect(layout.remember(current, for: id, usable: usable) == true)
+        }
+        #expect(layout.apps.count == SoloLayout.capacity)
+        // A newly remembered app that sorts first is preserved while an older entry is evicted.
+        #expect(layout.remember(current, for: "aaa.newest", usable: usable) == true)
+        #expect(layout.apps.count == SoloLayout.capacity)
+        #expect(layout.apps["aaa.newest"] == centre)
+
+        var oversized = SoloLayout()
+        for i in 0..<(SoloLayout.capacity + 15) {
+            let id = String(format: "example.bulk.%04d", i)
+            oversized.apps[id] = centre
+            oversized.keepApps.insert(id)
+        }
+        let display = DisplayContext(
+            id: DisplayID(vendor: 1, model: 2, serial: 3, uuid: nil),
+            visibleFrame: usable,
+            range: ColumnRange(minCols: 1, maxCols: 2, defaultCols: 2, maxRows: 1, isPortrait: false),
+            profile: DisplayProfile(columns: 2))
+        var settings = TesseraSettings.defaults
+        settings.setSoloLayout(oversized, on: display)
+        let stored = settings.soloLayout(on: display)
+        #expect(stored?.apps.count == SoloLayout.capacity)
+        #expect(stored?.keepApps.count == SoloLayout.capacity)
+    }
+
+    @Test func settingExplicitPreferenceAtCapacityPreservesEditedAppForAppsAndKeepApps() throws {
+        let display = DisplayContext(
+            id: DisplayID(vendor: 1, model: 2, serial: 3, uuid: nil),
+            visibleFrame: usable,
+            range: ColumnRange(minCols: 1, maxCols: 2, defaultCols: 2, maxRows: 1, isPortrait: false),
+            profile: DisplayProfile(columns: 2))
+
+        var full = SoloLayout()
+        for i in 0..<SoloLayout.capacity {
+            let id = String(format: "com.example.app.%04d", i)
+            full.apps[id] = centre
+            full.keepApps.insert(String(format: "com.example.keep.%04d", i))
+        }
+        var settings = TesseraSettings.defaults
+        settings.setSoloLayout(full, on: display)
+
+        // 1. Inserting a lexicographically-early or lexicographically-late app via setSoloLayout
+        //    (matching CommandExecutor+Solo direct mutation) preserves the newly added entry.
+        var editedApps = try #require(settings.soloLayout(on: display))
+        let earlyApp = "aaa.explicit.saved"
+        editedApps.apps[earlyApp] = UnitRect(x: 0, y: 0, width: 0.5, height: 1)
+        settings.setSoloLayout(editedApps, on: display)
+        let afterEarlyApp = try #require(settings.soloLayout(on: display))
+        #expect(afterEarlyApp.apps.count == SoloLayout.capacity)
+        #expect(afterEarlyApp.apps[earlyApp] == UnitRect(x: 0, y: 0, width: 0.5, height: 1))
+
+        var editedLateApp = afterEarlyApp
+        let lateApp = "zzz.explicit.saved"
+        editedLateApp.apps[lateApp] = UnitRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        settings.setSoloLayout(editedLateApp, on: display)
+        let afterLateApp = try #require(settings.soloLayout(on: display))
+        #expect(afterLateApp.apps.count == SoloLayout.capacity)
+        #expect(afterLateApp.apps[lateApp] == UnitRect(x: 0.5, y: 0, width: 0.5, height: 1))
+
+        // 2. Same for keepApps (both lexicographically-early and lexicographically-late inserts).
+        var editedEarlyKeep = afterLateApp
+        let earlyKeep = "aaa.explicit.keep"
+        editedEarlyKeep.keepApps.insert(earlyKeep)
+        settings.setSoloLayout(editedEarlyKeep, on: display)
+        let afterEarlyKeep = try #require(settings.soloLayout(on: display))
+        #expect(afterEarlyKeep.keepApps.count == SoloLayout.capacity)
+        #expect(afterEarlyKeep.keepApps.contains(earlyKeep))
+
+        var editedLateKeep = afterEarlyKeep
+        let lateKeep = "zzz.explicit.keep"
+        editedLateKeep.keepApps.insert(lateKeep)
+        settings.setSoloLayout(editedLateKeep, on: display)
+        let afterLateKeep = try #require(settings.soloLayout(on: display))
+        #expect(afterLateKeep.keepApps.count == SoloLayout.capacity)
+        #expect(afterLateKeep.keepApps.contains(lateKeep))
+
+        // 3. Explicit preserving: parameter on setSoloLayout protects the target even with no prior layout.
+        var freshSettings = TesseraSettings.defaults
+        var freshOver = full
+        freshOver.apps["aaa.brand.new"] = centre
+        freshOver.keepApps.insert("aaa.brand.new")
+        freshSettings.setSoloLayout(freshOver, on: display, preserving: "aaa.brand.new")
+        let freshStored = try #require(freshSettings.soloLayout(on: display))
+        #expect(freshStored.apps.count == SoloLayout.capacity)
+        #expect(freshStored.apps["aaa.brand.new"] == centre)
+        #expect(freshStored.keepApps.count == SoloLayout.capacity)
+        #expect(freshStored.keepApps.contains("aaa.brand.new"))
+
+        // 4. SoloLayout.keep(_:) preserves the newly kept bundle ID at capacity and clears any saved frame.
+        var keptLayout = full
+        #expect(keptLayout.keep("aaa.direct.keep") == true)
+        #expect(keptLayout.keepApps.count == SoloLayout.capacity)
+        #expect(keptLayout.keepApps.contains("aaa.direct.keep"))
+    }
 }

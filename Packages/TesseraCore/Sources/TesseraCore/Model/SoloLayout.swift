@@ -7,6 +7,9 @@ public enum SoloMode: String, Codable, CaseIterable, Sendable {
 
 /// Single-window defaults and app-specific choices for one display.
 public struct SoloLayout: Codable, Equatable, Sendable {
+    /// Maximum entries kept in `apps` and `keepApps` each, keeping persisted settings bounded like `SplitMemory`.
+    public static let capacity = 200
+
     public var mode: SoloMode = .fill
     public var learn = false
     public var restoreOnOpen = false
@@ -60,9 +63,63 @@ public struct SoloLayout: Codable, Equatable, Sendable {
         guard rect.isValidSoloRect else { return false }
 
         let cleared = keepApps.remove(bundleID) != nil
-        if let old = apps[bundleID], old.isValidSoloRect, old.matchesSoloRect(rect) { return cleared }
+        if let old = apps[bundleID], old.isValidSoloRect, old.matchesSoloRect(rect) {
+            enforceCapacity(preserving: bundleID)
+            return cleared
+        }
         apps[bundleID] = rect
+        enforceCapacity(preserving: bundleID)
         return true
+    }
+
+    /// Marks `bundleID` as kept in place on this display, clearing any saved frame and preserving it at capacity.
+    @discardableResult
+    public mutating func keep(_ bundleID: String) -> Bool {
+        guard Self.isValidKey(bundleID) else { return false }
+        let removedSaved = apps.removeValue(forKey: bundleID) != nil
+        let inserted = keepApps.insert(bundleID).inserted
+        enforceCapacity(preserving: bundleID)
+        return removedSaved || inserted
+    }
+
+    /// Caps `apps` and `keepApps` deterministically to `capacity` entries each.
+    public mutating func enforceCapacity(preserving keptKey: String? = nil) {
+        let preserved: Set<String> = keptKey.map { [$0] } ?? []
+        enforceCapacity(preservingApps: preserved, preservingKeepApps: preserved)
+    }
+
+    /// Caps `apps` and `keepApps` deterministically to `capacity` entries each, evicting non-preserved entries first.
+    mutating func enforceCapacity(preservingApps: Set<String>, preservingKeepApps: Set<String>, priorityKey: String? = nil) {
+        Self.trim(&apps, limit: Self.capacity, preserving: preservingApps, priorityKey: priorityKey)
+        Self.trim(&keepApps, limit: Self.capacity, preserving: preservingKeepApps, priorityKey: priorityKey)
+    }
+
+    private static func trim(_ apps: inout [String: UnitRect], limit: Int,
+                             preserving preferred: Set<String>, priorityKey: String?) {
+        guard apps.count > limit else { return }
+        var protected = preferred
+        if let priorityKey { protected.insert(priorityKey) }
+        for victim in apps.keys.filter({ !protected.contains($0) }).sorted().prefix(apps.count - limit) {
+            apps.removeValue(forKey: victim)
+        }
+        guard apps.count > limit else { return }
+        for victim in apps.keys.filter({ $0 != priorityKey }).sorted().prefix(apps.count - limit) {
+            apps.removeValue(forKey: victim)
+        }
+    }
+
+    private static func trim(_ keepApps: inout Set<String>, limit: Int,
+                             preserving preferred: Set<String>, priorityKey: String?) {
+        guard keepApps.count > limit else { return }
+        var protected = preferred
+        if let priorityKey { protected.insert(priorityKey) }
+        for victim in keepApps.filter({ !protected.contains($0) }).sorted().prefix(keepApps.count - limit) {
+            keepApps.remove(victim)
+        }
+        guard keepApps.count > limit else { return }
+        for victim in keepApps.filter({ $0 != priorityKey }).sorted().prefix(keepApps.count - limit) {
+            keepApps.remove(victim)
+        }
     }
 
     public static func isValidKey(_ key: String) -> Bool {

@@ -5,7 +5,7 @@ import TesseraCore
 enum VerifySnapBalancing {
     private enum Failure: Error {
         case cornerExpand, cornerRestore, staleGappedRestore, screenshotRecovery
-        case neverAutoTile, openCornerJoin, pinnedRollback, focusPause
+        case neverAutoTile, openCornerJoin, pinnedRollback, focusPause, preflightVsCancel
     }
 
     @MainActor static func run() async throws {
@@ -14,6 +14,8 @@ enum VerifySnapBalancing {
         try await verifyNeverAutoTile()
         try await verifyOpenCornerAutoJoin()
         try await verifyPinnedNeighbourRollback()
+        try await verifyConstrainedSnapPreservesPeerMinimum()
+        try await verifyPreflightRefusalVsUndoCancellation()
         try await verifyFocusPause()
     }
 
@@ -234,6 +236,75 @@ enum VerifySnapBalancing {
         let restoredA = fixture.read(fixture.windows[0]).map { CoordinateSpace.fromAX($0, primaryHeight: usable.height) }
         guard undone.restored, restoredA.map({ WindowService.matches($0, beforeA) }) == true else { throw Failure.pinnedRollback }
         print("PASS: Pinned neighbour rollback keeps the snapped target in place and remains undoable")
+    }
+
+    @MainActor private static func verifyConstrainedSnapPreservesPeerMinimum() async throws {
+        let usable = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let beforeA = CGRect(x: 0, y: 50, width: 1100, height: 900)
+        let beforeB = CGRect(x: 700, y: 0, width: 900, height: 900)
+        let goalA = CGRect(x: 0, y: 0, width: 800, height: 1000)
+        let goalB = CGRect(x: 800, y: 0, width: 800, height: 1000)
+        let fixture = ClosePriorityFixture([("fixture.a", beforeA), ("fixture.b", beforeB)],
+                                           frontToBack: [0, 1], minimumWidths: [0: 1100], usable: usable)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: "pin", bounds: usable)])
+        }, workspaces: { ["pin": 1] })
+        let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        let result = await service.moveTogetherDetailed(
+            [(fixture.windows[0], goalA), (fixture.windows[1], goalB)], primaryHeight: 1000,
+            duration: 0, rollbackDuration: 0, gap: 0, undoingIfRefused: [beforeA, beforeB],
+            pinnedIndices: [0], rollbackNeighboursOnly: true,
+            minimumTileSizes: [1: CGSize(width: 640, height: 400)])
+        let actualB = fixture.read(fixture.windows[1]).map { CoordinateSpace.fromAX($0, primaryHeight: 1000) }
+        guard result.outcome == .unfitted, result.landed[0]?.width == 1100, result.landed[1] == nil,
+              actualB == beforeB, result.undoMarker != nil else { throw Failure.pinnedRollback }
+        print("PASS: A constrained snap preserves the pinned target and rolls back a peer below its configured minimum")
+    }
+
+    /// Preflight refusal (shifted or in-flight peer) returns `.preflightRefused`, whereas Undo cancelling an active
+    /// batch returns `.cancelled` so balanced-snap fallback never reverses an explicit Undo.
+    @MainActor private static func verifyPreflightRefusalVsUndoCancellation() async throws {
+        let usable = CGRect(x: 0, y: 0, width: 2000, height: 1000)
+        let beforeA = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let beforeB = CGRect(x: 1000, y: 0, width: 1000, height: 1000)
+        let goalA = CGRect(x: 0, y: 0, width: 600, height: 1000)
+        let goalB = CGRect(x: 600, y: 0, width: 1400, height: 1000)
+
+        let preflightFixture = ClosePriorityFixture([("fixture.a", beforeA), ("fixture.b", beforeB)],
+                                                    frontToBack: [0, 1], usable: usable)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: "preflight", bounds: usable)])
+        }, workspaces: { ["preflight": 1] })
+        let service = WindowService(readFrame: preflightFixture.read, writeFrame: preflightFixture.write, mutationContext: context)
+
+        // 1. Shifted neighbour fails preflight before any batch starts.
+        let staleBeforeB = CGRect(x: 900, y: 0, width: 1100, height: 1000)
+        let shifted = await service.moveTogetherDetailed(
+            [(preflightFixture.windows[0], goalA), (preflightFixture.windows[1], goalB)],
+            primaryHeight: usable.height, duration: 0, rollbackDuration: 0, gap: 0,
+            undoingIfRefused: [beforeA, staleBeforeB], pinnedIndices: [0], rollbackNeighboursOnly: true)
+        guard shifted.outcome == .preflightRefused, shifted.landed == [nil, nil], shifted.undoMarker == nil,
+              preflightFixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.preflightVsCancel }
+
+        // 2. Undo cancelling an in-flight batch returns `.cancelled`, never `.preflightRefused`.
+        let undoFixture = ClosePriorityFixture([("fixture.a", beforeA), ("fixture.b", beforeB)],
+                                               frontToBack: [0, 1], usable: usable)
+        let undoService = WindowService(readFrame: undoFixture.read, writeFrame: undoFixture.write, mutationContext: context)
+        let moving = Task {
+            await undoService.moveTogetherDetailed(
+                [(undoFixture.windows[0], goalA), (undoFixture.windows[1], goalB)],
+                primaryHeight: usable.height, duration: 0.45, rollbackDuration: 0, gap: 0,
+                undoingIfRefused: [beforeA, beforeB], pinnedIndices: [0], rollbackNeighboursOnly: true)
+        }
+        try await wait(for: .preflightVsCancel) { undoFixture.state.withLock { !$0.writes.isEmpty } }
+        let undone = await undoService.undoLast()
+        let result = await moving.value
+        let restoredA = undoFixture.read(undoFixture.windows[0]).map { CoordinateSpace.fromAX($0, primaryHeight: usable.height) }
+        let restoredB = undoFixture.read(undoFixture.windows[1]).map { CoordinateSpace.fromAX($0, primaryHeight: usable.height) }
+        guard undone.restored, result.outcome == .cancelled, result.landed == [nil, nil], result.undoMarker == nil,
+              restoredA.map({ WindowService.matches($0, beforeA) }) == true,
+              restoredB.map({ WindowService.matches($0, beforeB) }) == true else { throw Failure.preflightVsCancel }
+        print("PASS: Group move distinguishes preflight refusal (.preflightRefused) from Undo cancellation (.cancelled)")
     }
 
     /// Focus moves (`Maximize` / `Center`) pause auto-recovery without losing the watched cohort.

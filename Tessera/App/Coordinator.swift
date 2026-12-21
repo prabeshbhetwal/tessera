@@ -17,6 +17,7 @@ final class Coordinator {
     private var hotkeyFeedbackGeneration = 0
     private var input: InputService?
     private var inputTask: Task<Void, Never>?
+    private var postStartTask: Task<Void, Never>?
     private var inputContinuation: AsyncStream<TriggerOutput>.Continuation?
     private var inputGeneration = 0
     private var engine: SelectionEngine
@@ -88,11 +89,13 @@ final class Coordinator {
         self.model = model
         self.store = store
         self.engine = SelectionEngine(ring: model.settings.ring)
-        let displays = DisplayService(settings: { [unowned model] in model.settings })
+        WindowTopology.registerQualifiedFamilies(in: model.settings)
+        let topology = WindowTopology.system()
+        let displays = DisplayService(settings: { [unowned model] in model.settings }, initialTopology: topology)
         self.displays = displays
         let presenter = WindowPresenter(model: model, displays: displays.displays)
         self.presenter = presenter
-        let windows = WindowService()
+        let windows = WindowService(mutationContext: WindowMutationContext(initialTopology: topology))
         self.windows = windows
         self.executor = CommandExecutor(model: model, displays: displays, windows: windows,
                                         presenter: presenter, store: store)
@@ -224,8 +227,12 @@ final class Coordinator {
         let (stream, continuation) = AsyncStream.makeStream(of: TriggerOutput.self)
         let settings = model.settings
         let chord = isRecording ? TriggerChord(keyCodes: []) : settings.trigger
+        let generation = inputGeneration
         let service = InputService(chord: chord, onPermissionLost: { [weak self] in
-            Task { @MainActor in self?.onPermissionLost?() }
+            Task { @MainActor in
+                guard let self, self.inputGeneration == generation else { return }
+                self.onPermissionLost?()
+            }
         }) { continuation.yield($0) }
         service.updatePrimaryHeight(DisplayService.primaryHeight)
         service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
@@ -238,10 +245,7 @@ final class Coordinator {
         }
         input = service
         inputContinuation = continuation
-        let generation = inputGeneration
         updateFrontmostExcluded()
-        executor.splitWatcher.armSoon()  // reflow works from launch, not only after a Tile
-        executor.splitWatcher.scheduleRestoration()  // restore groups remembered for each display and Space
         // One consumer keeps outputs strictly ordered even across awaits.
         inputTask = Task { [weak self] in
             for await output in stream {
@@ -249,11 +253,22 @@ final class Coordinator {
                 await self.handle(output, inputGeneration: generation)
             }
         }
+        // Defer background split monitoring and restoration until after the event tap is live and startup finishes.
+        postStartTask?.cancel()
+        postStartTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled, self.inputGeneration == generation, self.input != nil else { return }
+            self.executor.splitWatcher.startPostLaunchMonitoring()
+            self.executor.splitWatcher.armSoon()  // reflow works from launch, not only after a Tile
+            self.executor.splitWatcher.scheduleRestoration()  // restore groups remembered for each display and Space
+        }
         return true
     }
 
     func stop() {
         inputGeneration += 1
+        postStartTask?.cancel()
+        postStartTask = nil
         inputContinuation?.finish()
         inputContinuation = nil
         inputTask?.cancel()

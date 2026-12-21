@@ -4,14 +4,26 @@ import CoreGraphics
 public enum WindowVisibility {
     public static func exposedIndices(_ frames: [CGRect]) -> [Int] {
         var covering: [CGRect] = []
+        covering.reserveCapacity(frames.count)
         var exposed: [Int] = []
+        var pieces: [CGRect] = []
+        var nextPieces: [CGRect] = []
+
         for (index, frame) in frames.enumerated() {
-            var pieces = [frame]
-            for cover in covering {
-                pieces = pieces.flatMap { subtract(cover, from: $0) }
-                if pieces.isEmpty { break }
+            if frame.width > 1 && frame.height > 1 {
+                pieces.removeAll(keepingCapacity: true)
+                pieces.append(frame)
+                for cover in covering {
+                    guard cover.intersects(frame) else { continue }
+                    nextPieces.removeAll(keepingCapacity: true)
+                    for piece in pieces {
+                        subtract(cover, from: piece, into: &nextPieces)
+                    }
+                    swap(&pieces, &nextPieces)
+                    if pieces.isEmpty { break }
+                }
+                if !pieces.isEmpty { exposed.append(index) }
             }
-            if pieces.contains(where: { $0.width > 1 && $0.height > 1 }) { exposed.append(index) }
             covering.append(frame)
         }
         return exposed
@@ -26,14 +38,27 @@ public enum WindowVisibility {
         return frames.indices.filter { resizable[$0] && (exposed.contains($0) || forced[$0]) }
     }
 
-    private static func subtract(_ cover: CGRect, from rect: CGRect) -> [CGRect] {
+    private static func subtract(_ cover: CGRect, from rect: CGRect, into output: inout [CGRect]) {
         let intersection = rect.intersection(cover)
-        guard !intersection.isNull, !intersection.isEmpty else { return [rect] }
-        return [
-            CGRect(x: rect.minX, y: rect.minY, width: intersection.minX - rect.minX, height: rect.height),
-            CGRect(x: intersection.maxX, y: rect.minY, width: rect.maxX - intersection.maxX, height: rect.height),
-            CGRect(x: intersection.minX, y: rect.minY, width: intersection.width, height: intersection.minY - rect.minY),
-            CGRect(x: intersection.minX, y: intersection.maxY, width: intersection.width, height: rect.maxY - intersection.maxY),
-        ].filter { !$0.isEmpty }
+        guard !intersection.isNull, !intersection.isEmpty else {
+            output.append(rect)
+            return
+        }
+        let leftWidth = intersection.minX - rect.minX
+        if leftWidth > 1 && rect.height > 1 {
+            output.append(CGRect(x: rect.minX, y: rect.minY, width: leftWidth, height: rect.height))
+        }
+        let rightWidth = rect.maxX - intersection.maxX
+        if rightWidth > 1 && rect.height > 1 {
+            output.append(CGRect(x: intersection.maxX, y: rect.minY, width: rightWidth, height: rect.height))
+        }
+        let bottomHeight = intersection.minY - rect.minY
+        if intersection.width > 1 && bottomHeight > 1 {
+            output.append(CGRect(x: intersection.minX, y: rect.minY, width: intersection.width, height: bottomHeight))
+        }
+        let topHeight = rect.maxY - intersection.maxY
+        if intersection.width > 1 && topHeight > 1 {
+            output.append(CGRect(x: intersection.minX, y: intersection.maxY, width: intersection.width, height: topHeight))
+        }
     }
 }

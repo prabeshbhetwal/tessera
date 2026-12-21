@@ -9,7 +9,28 @@ protocol CommandExecuting: AnyObject {
 /// Single entry point every automation surface uses (hotkeys, URL, CLI socket, AppleScript, App Intents).
 @MainActor
 enum CommandBridge {
-    static var executor: (any CommandExecuting)?
+    private enum WaitOutcome: Sendable {
+        case ready
+        case timedOut
+        case cancelled
+    }
+
+    private struct Waiter {
+        let continuation: CheckedContinuation<WaitOutcome, Never>
+        let timeout: Task<Void, Never>
+    }
+
+    private static let startupTimeout: Duration = .seconds(3)
+    private static var nextWaiterID: UInt64 = 0
+    private static var waiters: [UInt64: Waiter] = [:]
+
+    static var executor: (any CommandExecuting)? {
+        didSet {
+            guard executor != nil else { return }
+            resumeAllWaiters()
+        }
+    }
+
     /// Live cycle names for App Intents dynamic options; defaults to built-in cycles before startup finishes.
     static var cycleNames: () -> [String] = { Cycle.defaults.map(\.name) }
     struct CoachRequest: Sendable {
@@ -27,14 +48,71 @@ enum CommandBridge {
             default: break
             }
         }
-        let deadline = ContinuousClock.now + .seconds(3)
-        while executor == nil, ContinuousClock.now < deadline {
-            do { try await Task.sleep(for: .milliseconds(20)) }
-            catch { return .failure("Command cancelled while Tessera was starting up.") }
+        let target: any CommandExecuting
+        if let executor {
+            guard !Task.isCancelled else {
+                return .failure("Command cancelled.")
+            }
+            target = executor
+        } else {
+            switch await waitForExecutor() {
+            case .ready:
+                guard !Task.isCancelled else {
+                    return .failure("Command cancelled while Tessera was starting up.")
+                }
+                guard let executor else { return .failure("Tessera is still starting up.") }
+                target = executor
+            case .timedOut:
+                return .failure("Tessera is still starting up.")
+            case .cancelled:
+                return .failure("Command cancelled while Tessera was starting up.")
+            }
         }
-        guard let executor else { return .failure("Tessera is still starting up.") }
         return await $coachRequest.withValue(source == .coach ? request : nil) {
-            await executor.execute(command, source: source)
+            await target.execute(command, source: source)
         }
+    }
+
+    private static func waitForExecutor() async -> WaitOutcome {
+        if Task.isCancelled { return .cancelled }
+        if executor != nil { return .ready }
+        nextWaiterID &+= 1
+        let id = nextWaiterID
+        let outcome: WaitOutcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: .cancelled)
+                    return
+                }
+                if executor != nil {
+                    continuation.resume(returning: .ready)
+                    return
+                }
+                let timeout = Task { @MainActor in
+                    do { try await Task.sleep(for: startupTimeout) } catch { return }
+                    finishWaiter(id, outcome: .timedOut)
+                }
+                waiters[id] = Waiter(continuation: continuation, timeout: timeout)
+            }
+        } onCancel: {
+            Task { @MainActor in finishWaiter(id, outcome: .cancelled) }
+        }
+        return Task.isCancelled ? .cancelled : outcome
+    }
+
+    private static func resumeAllWaiters() {
+        let pending = waiters
+        waiters.removeAll()
+        for id in pending.keys.sorted() {
+            guard let waiter = pending[id] else { continue }
+            waiter.timeout.cancel()
+            waiter.continuation.resume(returning: .ready)
+        }
+    }
+
+    private static func finishWaiter(_ id: UInt64, outcome: WaitOutcome) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        waiter.timeout.cancel()
+        waiter.continuation.resume(returning: outcome)
     }
 }

@@ -24,7 +24,7 @@ final class WindowGroupCommit: Sendable {
 }
 
 /// Why a grouped move succeeded or rolled back.
-enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, cancelled }
+enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, cancelled, preflightRefused }
 
 struct GroupMoveResult: Sendable {
     let landed: [CGRect?], undoMarker: Int?, outcome: GroupMoveOutcome, usedFallback: Bool
@@ -35,6 +35,15 @@ extension WindowService {
 
     func invalidateGroupCommits(for key: UndoKey) {
         for pending in pendingGroupCommits.values where pending.keys.contains(key) { pending.commit.invalidate() }
+    }
+
+    /// Pre-flight check matching `moveTogetherScoped`'s expected-frame guard without mutating actor state,
+    /// so callers can fall back cleanly before bumping layout epochs when any participant is busy or shifted.
+    func canBeginGroupMove(_ checks: [(window: WindowRef, expected: CGRect)]) -> Bool {
+        checks.allSatisfy { check in
+            guard inFlight[Self.key(for: check.window)] == nil else { return false }
+            return frame(of: check.window).map { Self.matches($0, check.expected) } ?? true
+        }
     }
 
     /// Moves every window to its goal at once, so with a snap speed set they glide together, as one undo step: one
@@ -63,7 +72,7 @@ extension WindowService {
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
-                              publish: GroupPublisher? = nil) async -> GroupMoveResult {
+                              minimumTileSizes: [Int: CGSize] = [:], publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
@@ -71,7 +80,7 @@ extension WindowService {
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
-                                     publish: publish)
+                                     minimumTileSizes: minimumTileSizes, publish: publish)
         }
     }
 
@@ -79,7 +88,7 @@ extension WindowService {
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
-                                    publish: GroupPublisher?) async -> GroupMoveResult {
+                                    minimumTileSizes: [Int: CGSize], publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -87,7 +96,7 @@ extension WindowService {
             guard expectedFrames.count == moves.count, zip(moves, expectedFrames).allSatisfy({ move, expected in
                 guard inFlight[Self.key(for: move.window)] == nil else { return false }
                 return frame(of: move.window).map { Self.matches($0, expected) } ?? true
-            }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .cancelled, usedFallback: false) }
+            }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false) }
         }
         let batch = newBatch()
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
@@ -117,8 +126,10 @@ extension WindowService {
         }
         func fits(_ frames: [CGRect?], goals: [CGRect], exact: Bool) -> Bool {
             guard Self.unfittedIndices(goals: goals, landed: frames, exact: exact).isEmpty else { return false }
-            guard moves.count > 1, let floor = minimumTileSize else { return true }
-            return frames.allSatisfy { $0.map { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height } ?? false }
+            return frames.indices.allSatisfy { index in
+                guard let floor = minimumTileSizes[index] ?? (moves.count > 1 ? minimumTileSize : nil) else { return true }
+                return frames[index].map { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height } ?? false
+            }
         }
         var usedFallback = false, unfitted = false, accepted = true
         if let before = undoingIfRefused {

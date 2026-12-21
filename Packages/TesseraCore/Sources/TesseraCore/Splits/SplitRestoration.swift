@@ -139,10 +139,10 @@ public enum SplitRestoration {
                     }
                 }
                 for sample in resizeHistory[app] ?? [] {
-                    let count = min(sample.count, SplitResizePreference.maximumCount)
-                    appCounts[app, default: 0] += count
                     guard let slot = LearnedSplit.closestSlot(to: sample.slot.rect, among: appSlots),
                           let index = matches[slot] else { continue }
+                    let count = min(sample.count, SplitResizePreference.maximumCount)
+                    appCounts[app, default: 0] += count
                     let size = axis.along(sample.slot.rect.absolute(in: usable)).length
                     manual[index].append(Observation(size: size, count: count, updated: sample.updated))
                 }

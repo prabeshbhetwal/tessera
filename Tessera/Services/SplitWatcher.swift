@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 import TesseraCore
 
 /// Watches one display's tiled windows (see `SplitWatchers`) for hand adjustments. About a second after the person stops
@@ -7,8 +8,8 @@ import TesseraCore
 /// edges (`splitReflowsNeighbours`), and the arrangement is then remembered as a learned split. Tessera's own moves are
 /// ignored (see `beginOwnMove`); they never end the watch.
 ///
-/// Observers hold `self` unretained (see `watch`). That is safe because the watcher lives for the app's lifetime
-/// (SplitWatchers keeps one per display) and `stop()` removes every registration before a new watch begins.
+/// Observers hold a weak refcon box (`AXWeakBox`) and `deinit` tears down any remaining run-loop sources so callbacks
+/// can never UAF even if a watcher is dropped without `stop()`.
 @MainActor
 final class SplitWatcher {
     /// Quiet time after the last move or resize before the arrangement is learned.
@@ -28,6 +29,8 @@ final class SplitWatcher {
     /// A watched window closed or was minimised (see `closed`): the group as it last settled, its display's storage
     /// key, and whether a minimise rather than a close ended the watch.
     var onWindowClosed: ((_ group: [(window: WindowRef, frame: CGRect)], _ displayKey: String, _ minimised: Bool, _ baselineAt: ContinuousClock.Instant) -> Void)?
+    /// Watched windows minimised under `splitOnMinimise == .leaveSpace`: reserve their slots before ending the watch.
+    var onReserveMinimised: (@MainActor (_ windows: [WindowRef], _ displayKey: String) async -> Void)?
 
     private static let notifications = [kAXMovedNotification, kAXResizedNotification, kAXUIElementDestroyedNotification,
                                         kAXWindowMiniaturizedNotification]
@@ -37,8 +40,8 @@ final class SplitWatcher {
     let displays: DisplayService
     let model: SettingsModel
     let mouseButtonsPressed: () -> Bool
-    /// One observer per app, with the window elements registered on it.
-    private var observers: [(observer: AXObserver, elements: [AXUIElement])] = []
+    /// Active observer registrations mirrored under a lock so `deinit` can invalidate run-loop sources safely.
+    private let activeRegistrations = OSAllocatedUnfairLock<[AXObserverRegistration]>(initialState: [])
     private(set) var key: SplitKey?
     /// The windows themselves: another Space can hold the same apps (the same `key`) in different windows.
     private(set) var watched: [WindowRef] = []
@@ -48,8 +51,16 @@ final class SplitWatcher {
     private var ownMoves = 0
     private var ignoreUntil: ContinuousClock.Instant = .now
     var pending: Task<Void, Never>?
-    /// Bumped by every `stop()`, so a debounce or learn begun under an earlier watch never writes.
+    var baselineTask: Task<Void, Never>?
+    var baselineTaskID: UUID?
+    /// Bumped by every `stop()` and `cancelAdjustment()`, so a debounce or learn begun earlier never writes.
     var generation = 0
+    /// Bumped only by `stop()`, so adjustment cancellations never abort an in-flight leave-space reservation.
+    private var watchGeneration = 0
+    private var pendingMinimised: [WindowRef] = []
+    private var minimiseReservationTask: Task<Void, Never>?
+    private var minimiseReservationID: UUID?
+    var isReservingMinimised: Bool { minimiseReservationTask != nil || !pendingMinimised.isEmpty }
     var watchContext: WindowMutationContext.Ticket?
     var revision: Int { generation }
     var settledGroup: (group: ManagedWindowGroup, at: ContinuousClock.Instant) { (baseline, baselineAt) }
@@ -73,6 +84,15 @@ final class SplitWatcher {
         self.mouseButtonsPressed = mouseButtonsPressed
     }
 
+    deinit {
+        let remaining = activeRegistrations.withLock { state -> [AXObserverRegistration] in
+            let values = state
+            state.removeAll()
+            return values
+        }
+        AXObserverCleanup.invalidateFromDeinit(remaining)
+    }
+
     /// Starts watching `group`, the windows on `display`. Replaces any earlier watch.
     func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) {
         stop()
@@ -82,7 +102,9 @@ final class SplitWatcher {
         watched = group.map(\.window)
         watchContext = WindowMutationScope.ticket ?? windows.mutationContext.capture()
 
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        let box = AXWeakBox(self)
+        let refcon = Unmanaged.passUnretained(box).toOpaque()
+        var registered: [AXObserverRegistration] = []
         for (pid, refs) in Dictionary(grouping: group.map(\.window), by: \.pid) {
             var created: AXObserver?
             guard AXObserverCreate(pid, splitWatcherCallback, &created) == .success, let observer = created else { continue }
@@ -94,8 +116,11 @@ final class SplitWatcher {
                 }
             }
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-            observers.append((observer, elements))
+            registered.append(AXObserverRegistration(
+                observer: observer, elements: elements, notifications: Self.notifications, refconBox: box))
         }
+        let registrations = registered
+        activeRegistrations.withLock { $0 = registrations }
         baseline = group  // the frames now, so a window closed before the refresh below lands leaves its tiled gap to fill
         refreshBaseline()  // the frames Tile just set
     }
@@ -103,33 +128,44 @@ final class SplitWatcher {
     /// Re-reads the group once Tessera's moves have settled, so the next hand adjustment is compared with where the
     /// windows are now. Skipped while a hand adjustment waits to be learned: that pass compares with the old baseline.
     func refreshBaseline() {
-        guard key != nil else { return }
+        baselineTask?.cancel()
+        baselineTask = nil
+        baselineTaskID = nil
+        guard key != nil, !isReservingMinimised else { return }
         let generation = self.generation
-        Task { [weak self] in
+        let token = UUID()
+        baselineTaskID = token
+        baselineTask = Task { [weak self] in
+            defer {
+                if self?.baselineTaskID == token {
+                    self?.baselineTask = nil
+                    self?.baselineTaskID = nil
+                }
+            }
             repeat {
                 do { try await Task.sleep(for: Self.settle) } catch { return }
             } while self?.quiet == false
-            guard let self, generation == self.generation, !self.adjusting else { return }
+            guard let self, !Task.isCancelled, generation == self.generation, !self.adjusting else { return }
             let group = await self.currentGroup()
-            guard generation == self.generation, !self.adjusting, self.quiet, let group else { return }
+            guard !Task.isCancelled, generation == self.generation, !self.adjusting, self.quiet, let group else { return }
             self.baseline = group.visible
         }
     }
 
     /// Stops watching: removes every notification and run-loop source and drops any pending learn.
     func stop() {
+        watchGeneration += 1
+        minimiseReservationTask?.cancel()
+        minimiseReservationTask = nil
+        minimiseReservationID = nil
+        pendingMinimised = []
         cancelAdjustment()
-        for (observer, elements) in observers {
-            for element in elements {
-                for name in Self.notifications {
-                    AXObserverRemoveNotification(observer, element, name as CFString)
-                }
-            }
-            let source = AXObserverGetRunLoopSource(observer)
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            CFRunLoopSourceInvalidate(source)
+        let registrations = activeRegistrations.withLock { state -> [AXObserverRegistration] in
+            let values = state
+            state.removeAll()
+            return values
         }
-        observers = []
+        for registration in registrations { AXObserverCleanup.invalidate(registration) }
         key = nil
         watchContext = nil
         watched = []
@@ -168,9 +204,13 @@ final class SplitWatcher {
         case kAXUIElementDestroyedNotification:
             closed()
         case kAXWindowMiniaturizedNotification:
-            // Leaving the space empty: nothing moves, and the watch ends at its next check, as before.
-            if model.settings.minimiseFillsGap { closed(minimised: true) }
+            if model.settings.minimiseFillsGap {
+                closed(minimised: true)
+            } else if let display = key?.display, onReserveMinimised != nil {
+                enqueueMinimisedReservation(window, display: display)
+            }
         default:
+            guard !isReservingMinimised else { return }
             if quiet {
                 adjusting = true
                 if mouseButtonsPressed(), handWindow == nil {
@@ -178,6 +218,39 @@ final class SplitWatcher {
                     onHandBegan?()
                 }
                 schedule()
+            }
+        }
+    }
+
+    /// Accumulates consecutive minimisations under Leave Space and commits the full set before stopping the watch,
+    /// keeping reservation work separate from the adjustment debounce task (`pending`).
+    private func enqueueMinimisedReservation(_ window: WindowRef, display: String) {
+        guard !pendingMinimised.contains(window) else { return }
+        pendingMinimised.append(window)
+        cancelAdjustment()
+        guard minimiseReservationTask == nil else { return }
+        let ticket = watchContext
+        let watchGen = watchGeneration
+        let token = UUID()
+        minimiseReservationID = token
+        minimiseReservationTask = Task { [weak self] in
+            await WindowMutationScope.$ticket.withValue(ticket) {
+                guard let self else { return }
+                defer {
+                    if self.minimiseReservationID == token {
+                        self.minimiseReservationTask = nil
+                        self.minimiseReservationID = nil
+                    }
+                }
+                while !Task.isCancelled, self.watchGeneration == watchGen, !self.pendingMinimised.isEmpty {
+                    let batch = self.pendingMinimised
+                    self.pendingMinimised.removeAll()
+                    await self.onReserveMinimised?(batch, display)
+                }
+                guard !Task.isCancelled, self.watchGeneration == watchGen else { return }
+                // Keep the old observers alive until the next read has accounted for every missing member.
+                // Another minimise can arrive after this reservation finishes and before re-arm runs.
+                self.onEnded?()
             }
         }
     }
@@ -197,9 +270,9 @@ final class SplitWatcher {
         onWindowClosed?(group, display, minimised, observedAt)
     }
 
-    /// A hand adjustment waits to be handled, or a move (Tessera's or this watcher's reflow) is settling: re-arming now
-    /// would drop it.
-    var isBusy: Bool { adjusting || !quiet }
+    /// A hand adjustment waits to be handled, a leave-space reservation is committing, or a move (Tessera's or this
+    /// watcher's reflow) is settling: re-arming now would drop it.
+    var isBusy: Bool { adjusting || !quiet || isReservingMinimised }
 
     /// No Tessera move is in flight or still settling.
     private var quiet: Bool { ownMoves == 0 && ContinuousClock.now >= ignoreUntil }
@@ -244,11 +317,20 @@ final class SplitWatcher {
         // arrangement that was tiled.
         guard let group else {
             var removed: [Bool] = []
+            var protectedMinimised: [WindowRef] = []
             for window in watched {
-                if let kind = await windows.removalKind(of: window) { removed.append(kind) }
+                if let kind = await windows.removalKind(of: window) {
+                    if kind, !model.settings.minimiseFillsGap { protectedMinimised.append(window) }
+                    else { removed.append(kind) }
+                }
             }
             guard generation == self.generation, !Task.isCancelled else { return }
+            if !protectedMinimised.isEmpty {
+                await onReserveMinimised?(protectedMinimised, key.display)
+                guard generation == self.generation, !Task.isCancelled else { return }
+            }
             if !removed.isEmpty { closed(minimised: removed.allSatisfy { $0 }) }
+            else if !protectedMinimised.isEmpty { onEnded?() }
             else {
                 if handWindow != nil, let ticket = watchContext,
                    windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) {
@@ -297,13 +379,13 @@ final class SplitWatcher {
     }
 }
 
-/// AX calls this on the main run loop, where `watch` adds every observer's source; `refcon` is the watcher.
+/// AX calls this on the main run loop, where `watch` adds every observer's source; `refcon` is the weak box.
 private func splitWatcherCallback(_: AXObserver, _ element: AXUIElement, _ notification: CFString, _ refcon: UnsafeMutableRawPointer?) {
     guard let refcon else { return }
-    let watcher = Unmanaged<SplitWatcher>.fromOpaque(refcon)
+    let box = Unmanaged<AXWeakBox<SplitWatcher>>.fromOpaque(refcon).takeUnretainedValue()
     let name = notification as String
     nonisolated(unsafe) let element = element
     MainActor.assumeIsolated {
-        watcher.takeUnretainedValue().handle(name, element: element)
+        box.owner?.handle(name, element: element)
     }
 }

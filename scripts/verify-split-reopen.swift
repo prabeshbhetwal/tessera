@@ -97,6 +97,11 @@ enum VerifySplitReopen {
         probeState.frontPID = unisync.pid
 
         watchers.joinSoon(pid: unisync.pid, launched: false, activated: true)
+        let reopenToken = watchers.pendingJoinIDs[unisync.pid]
+        lifecycle.created(unisync.pid, windowID: 980_001, origin: watchers.windows.mutationContext.capture())
+        guard reopenToken != nil, watchers.pendingJoinIDs[unisync.pid] == reopenToken else {
+            throw Failure.trayReopenNotTiled
+        }
         // Simulate an immediate AX focus-changed notification racing the async `hasMinimisedWindow` check.
         watchers.joinSoon(pid: unisync.pid, launched: false, focusChanged: true)
 
@@ -107,7 +112,30 @@ enum VerifySplitReopen {
             return WindowService.matches(t3Frame, CGRect(x: 0, y: 0, width: 1920, height: 1050))
                 && WindowService.matches(uniFrame, CGRect(x: 1920, y: 0, width: 1920, height: 1050))
         }
-        print("PASS: Re-showing an ordered-out tray window tiles it with a lone window despite a reused window ID and racing focus callback")
+        print("PASS: A tray reopen keeps its reused window ID and survives racing AX creation and focus notifications")
+
+        // Supersede the probe before it returns. Its buffered AX ID cannot survive without a join origin.
+        watchers.stop()
+        fixture.state.withLock { $0.frontToBack = [t3] }
+        probeState.onScreen[unisync.pid] = []
+        probeState.frontPID = t3.pid
+        watchers.recordOnScreenPresence()
+        fixture.state.withLock { $0.frontToBack = [unisync, t3] }
+        probeState.onScreen[unisync.pid] = [unisync.windowID!]
+        probeState.frontPID = unisync.pid
+        watchers.pendingNewWindows[unisync.pid] = [980_000]
+        watchers.joinSoon(pid: unisync.pid, launched: false, activated: true)
+        lifecycle.created(unisync.pid, windowID: 980_002, origin: watchers.windows.mutationContext.capture())
+        guard watchers.pendingNewWindows[unisync.pid] == nil,
+              watchers.pendingReopenChecks[unisync.pid]?.announced == [980_002],
+              watchers.supersededNewWindows[unisync.pid]?[980_000] == [key] else { throw Failure.trayReopenNotTiled }
+        watchers.windows.mutationContext.supersedeLayouts(on: [key])
+        try await wait(for: .trayReopenNotTiled) { watchers.pendingReopenChecks[unisync.pid] == nil }
+        guard watchers.pendingNewWindows[unisync.pid] == nil, watchers.lookOrigins[unisync.pid] == nil,
+              watchers.supersededNewWindows[unisync.pid] == nil else {
+            throw Failure.trayReopenNotTiled
+        }
+        print("PASS: A superseded tray reopen discards buffered window IDs before the next join")
     }
 
     /// Activating an app whose window was already visible on screen does not unexpectedly auto-tile untiled windows.
