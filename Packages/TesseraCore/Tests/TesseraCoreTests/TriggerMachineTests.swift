@@ -165,6 +165,33 @@ private func opened() -> TriggerMachine {
         #expect(m.handle(.scroll(deltaY: 30)).outputs == [.step(1)])  // 30 + 30 → 60
     }
 
+    @Test func testTrackpadBurstKeepsAllStepsInOneBoundedOutput() {
+        var m = opened()
+        #expect(m.handle(.scroll(deltaY: 190)).outputs == [.step(3)])
+        #expect(m.handle(.scroll(deltaY: 0)) == TriggerResult(outputs: [], suppress: true))
+        #expect(m.handle(.scroll(deltaY: 50)).outputs == [.step(1)])
+        #expect(m.handle(.scroll(deltaY: -10_000)).outputs == [.step(-TriggerMachine.maximumScrollSteps)])
+        #expect(m.handle(.scroll(deltaY: .infinity)).outputs.isEmpty)
+    }
+
+    @Test func testIndependentTapResetsKeepUnaffectedReleasePairs() {
+        var m = opened()
+        _ = m.handle(.leftMouseDown(here))
+        _ = m.handle(.keyDown(keyCode: 124, modifiers: [], location: here))
+        #expect(m.reset(lostPointer: false) == [.cancel])
+        #expect(m.needsPointerEvents)
+        #expect(!m.handle(.keyUp(keyCode: 124)).suppress)
+        #expect(m.handle(.leftMouseUp(here)).suppress)
+        #expect(!m.needsPointerEvents)
+
+        m = opened()
+        _ = m.handle(.keyDown(keyCode: 124, modifiers: [], location: here))
+        _ = m.handle(.rightMouseDown)
+        _ = m.reset(lostKeyboard: false)
+        #expect(!m.handle(.rightMouseUp).suppress)
+        #expect(m.handle(.keyUp(keyCode: 124)).suppress)
+    }
+
     @Test func testMouseUpAfterAnchorSwallowed() {
         var m = opened()
         _ = m.handle(.leftMouseDown(here))

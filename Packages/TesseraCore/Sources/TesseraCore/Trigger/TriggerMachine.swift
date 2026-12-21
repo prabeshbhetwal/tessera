@@ -33,6 +33,14 @@ public enum TriggerOutput: Sendable, Equatable {
     case command(Command)
 }
 
+extension Array where Element == TriggerOutput {
+    /// Gesture state must process every sample. Only presentation of consecutive moves can be skipped.
+    public func presentsOutput(at index: Index) -> Bool {
+        if case .move = self[index], index + 1 < endIndex, case .move = self[index + 1] { return false }
+        return true
+    }
+}
+
 public struct TriggerResult: Equatable, Sendable {
     public let outputs: [TriggerOutput]
     /// True when the event tap must swallow the event.
@@ -52,7 +60,10 @@ public struct TriggerMachine: Sendable {
     /// Accumulated scroll distance that changes the column count by one.
     public static let scrollStepPoints: Double = 60
 
+    public static let maximumScrollSteps = 12
+
     private var chord: Set<UInt16>
+    private var chordMask: UInt16
     private var hotkeys: HotkeyTable
     private var ringKeyNavigation: Bool
     private var armed = true
@@ -60,6 +71,7 @@ public struct TriggerMachine: Sendable {
     private var scrollAccumulator: Double = 0
     private var swallowNextMouseUp = false
     private var swallowNextRightMouseUp = false
+    public var needsPointerEvents: Bool { isOpen || swallowNextMouseUp || swallowNextRightMouseUp }
     /// Key codes whose key-down was swallowed and whose key-up hasn't arrived yet.
     private var swallowedKeys: Set<UInt16> = []
     /// Set by the owner (event tap) while the frontmost app is excluded: no ring, no hotkeys.
@@ -68,6 +80,7 @@ public struct TriggerMachine: Sendable {
     /// When ring navigation is off, Escape and configured hotkeys still work. Other keys cancel and pass through.
     public init(chord: TriggerChord, hotkeys: [HotkeyBinding] = [], ringKeyNavigation: Bool = true) {
         self.chord = chord.keyCodes
+        self.chordMask = chord.keyCodes.reduce(0) { $0 | Self.modifierBit($1) }
         self.hotkeys = HotkeyTable(hotkeys)
         self.ringKeyNavigation = ringKeyNavigation
     }
@@ -76,6 +89,7 @@ public struct TriggerMachine: Sendable {
     public mutating func updateConfiguration(chord: TriggerChord, hotkeys: [HotkeyBinding], ringKeyNavigation: Bool) {
         guard !isOpen else { return }
         self.chord = chord.keyCodes
+        self.chordMask = chord.keyCodes.reduce(0) { $0 | Self.modifierBit($1) }
         self.hotkeys = HotkeyTable(hotkeys)
         self.ringKeyNavigation = ringKeyNavigation
     }
@@ -134,9 +148,12 @@ public struct TriggerMachine: Sendable {
             if deltaY != 0, (scrollAccumulator > 0 && deltaY < 0) || (scrollAccumulator < 0 && deltaY > 0) {
                 scrollAccumulator = 0
             }
+            guard deltaY.isFinite else { return TriggerResult(outputs: [], suppress: true) }
             scrollAccumulator += deltaY
             guard abs(scrollAccumulator) >= Self.scrollStepPoints else { return TriggerResult(outputs: [], suppress: true) }
-            let step = scrollAccumulator > 0 ? 1 : -1
+            let fullSteps = (scrollAccumulator / Self.scrollStepPoints).rounded(.towardZero)
+            let bound = Double(Self.maximumScrollSteps)
+            let step = Int(min(bound, max(-bound, fullSteps)))
             scrollAccumulator = scrollAccumulator.truncatingRemainder(dividingBy: Self.scrollStepPoints)
             return TriggerResult(outputs: [.step(step)], suppress: true)
         }
@@ -144,15 +161,18 @@ public struct TriggerMachine: Sendable {
 
     /// Called when the system disabled the tap: key-ups may have been lost, so close without applying.
     /// Pending swallows are dropped too, or a stale entry would eat the next key-up of that key.
-    public mutating func reset() -> [TriggerOutput] {
+    public mutating func reset(lostKeyboard: Bool = true, lostPointer: Bool = true) -> [TriggerOutput] {
         let wasOpen = isOpen
         isOpen = false
-        armed = true
         scrollAccumulator = 0
-        swallowedKeys = []
-        swallowNextMouseUp = false
-        // The matching right-up may have been lost; never swallow an unrelated one later.
-        swallowNextRightMouseUp = false
+        if lostKeyboard {
+            armed = true
+            swallowedKeys.removeAll()
+        }
+        if lostPointer {
+            swallowNextMouseUp = false
+            swallowNextRightMouseUp = false
+        }
         return wasOpen ? [.cancel] : []
     }
 
@@ -209,23 +229,35 @@ public struct TriggerMachine: Sendable {
     }
 
     private mutating func flagsChanged(_ pressed: Set<UInt16>, _ location: CGPoint) -> TriggerResult {
-        var outputs: [TriggerOutput] = []
-        let held = chord.intersection(pressed)
+        let count = chord.reduce(0) { $0 + (pressed.contains($1) ? 1 : 0) }
+        return flagsChanged(heldCount: count, location)
+    }
 
-        if isOpen {
-            if held.count < chord.count {
-                isOpen = false
-                outputs.append(.apply)
-            }
-        } else if armed, !frontmostExcluded, !chord.isEmpty, held.count == chord.count {
+    public static func modifierBit(_ keyCode: UInt16) -> UInt16 {
+        guard (54...63).contains(keyCode) else { return 0 }
+        return 1 << (keyCode - 54)
+    }
+
+    /// Native modifier events use a value mask to avoid building a set for each change.
+    public mutating func handleModifierMask(_ pressed: UInt16, location: CGPoint) -> TriggerResult {
+        let excludedOpen = isOpen && frontmostExcluded
+        if excludedOpen { cancelOpenGesture() }
+        let result = flagsChanged(heldCount: (chordMask & pressed).nonzeroBitCount, location)
+        return excludedOpen ? TriggerResult(outputs: [.cancel], suppress: false) : result
+    }
+
+    private mutating func flagsChanged(heldCount: Int, _ location: CGPoint) -> TriggerResult {
+        if heldCount == 0 { armed = true }
+        if isOpen, heldCount < chord.count {
+            isOpen = false
+            return TriggerResult(outputs: [.apply], suppress: false)
+        }
+        if !isOpen, armed, !frontmostExcluded, !chord.isEmpty, heldCount == chord.count {
             isOpen = true
             armed = false
             scrollAccumulator = 0
-            outputs.append(.open(origin: location))
+            return TriggerResult(outputs: [.open(origin: location)], suppress: false)
         }
-
-        // Re-arm only once every chord key is up (also covers apply + full release in one event).
-        if held.isEmpty { armed = true }
-        return TriggerResult(outputs: outputs, suppress: false)
+        return .ignored
     }
 }

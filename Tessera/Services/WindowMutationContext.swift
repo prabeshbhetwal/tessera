@@ -13,6 +13,7 @@ final class WindowMutationContext: @unchecked Sendable {
         var layoutEpochs: [String: UInt64] = [:]
     }
     struct Change {
+        let ready: Bool
         let topology: Bool
         let displays: Set<String>
         let workspaces: [String: UInt64]
@@ -23,6 +24,10 @@ final class WindowMutationContext: @unchecked Sendable {
         var workspaceVersions: [String: UInt64] = [:]
         var workspaces: [String: UInt64]
         var trustworthySpaces: Bool
+        var requestedSample: UInt64 = 0
+        var completedSample: UInt64 = 0
+        var pendingSpaceNotification = false
+        var lastSample: ContinuousClock.Instant = .now
         var pendingTopology = false
         /// The topology the last `consumeChanges` saw: a sample that strays and comes back (display sleep) is no change.
         var consumedTopology: WindowTopology
@@ -33,12 +38,14 @@ final class WindowMutationContext: @unchecked Sendable {
     }
     private let state: OSAllocatedUnfairLock<State>
     private let sampling = OSAllocatedUnfairLock(initialState: ())
+    private let fallbackInterval: Duration
     private let topologyReader: @Sendable () -> WindowTopology
     private let workspaceReader: @Sendable (WindowTopology) -> [String: UInt64]?
 
     init(topology: @escaping @Sendable () -> WindowTopology = WindowTopology.system,
          workspaces: (@Sendable () -> [String: UInt64]?)? = nil,
-         initialTopology: WindowTopology? = nil) {
+         initialTopology: WindowTopology? = nil, fallbackInterval: Duration = .milliseconds(250)) {
+        self.fallbackInterval = fallbackInterval
         topologyReader = topology
         let readSpaces: @Sendable (WindowTopology) -> [String: UInt64]?
         if let workspaces { readSpaces = { _ in workspaces() } }
@@ -50,7 +57,7 @@ final class WindowMutationContext: @unchecked Sendable {
     }
 
     func capture() -> Ticket {
-        refresh(spaces: true)
+        refresh()
         return snapshot()
     }
 
@@ -62,26 +69,30 @@ final class WindowMutationContext: @unchecked Sendable {
     }
 
     func isCurrent(_ ticket: Ticket, on displays: Set<String>, refreshSpaces: Bool = false) -> Bool {
-        refresh(spaces: refreshSpaces)
+        if refreshSpaces { refresh() }
         return state.withLock { state in
-            ticket.topologyVersion == state.topologyVersion
+            state.requestedSample == state.completedSample && ticket.topologyVersion == state.topologyVersion
                 && displays.allSatisfy { state.topology.keys.contains($0)
                     && ticket.workspaceVersions[$0, default: 0] == state.workspaceVersions[$0, default: 0] }
         }
     }
 
-    /// A real notification invalidates work conservatively when Space identity is unavailable.
+    func invalidateTopology(spaceNotification: Bool = false) {
+        state.withLock {
+            $0.requestedSample &+= 1
+            $0.pendingSpaceNotification = $0.pendingSpaceNotification || spaceNotification
+        }
+    }
+
+    /// A busy reader cannot consume an invalidation. The caller retries once the in-flight read has left.
     func consumeChanges(spaceNotification: Bool) -> Change {
-        refresh(spaces: true)
+        if spaceNotification { invalidateTopology(spaceNotification: true) }
+        refresh()
         return state.withLock { state in
-            if spaceNotification, !state.trustworthySpaces {
-                for key in state.topology.keys {
-                    state.workspaceVersions[key, default: 0] += 1
-                    state.layoutEpochs[key, default: 0] += 1
-                }
-                state.pendingDisplays.formUnion(state.topology.keys)
+            guard state.requestedSample == state.completedSample else {
+                return Change(ready: false, topology: false, displays: [], workspaces: state.workspaces)
             }
-            let change = Change(topology: state.pendingTopology, displays: state.pendingDisplays,
+            let change = Change(ready: true, topology: state.pendingTopology, displays: state.pendingDisplays,
                                 workspaces: state.workspaces)
             state.pendingTopology = false
             state.consumedTopology = state.topology
@@ -110,10 +121,10 @@ final class WindowMutationContext: @unchecked Sendable {
 
     /// An explicit layout command supersedes older automatic work on those displays only.
     func overridingLayouts(_ ticket: Ticket, on displays: Set<String>, validating relevant: Set<String>? = nil) -> Ticket? {
-        refresh(spaces: true)
+        refresh()
         return state.withLock { state in
             let keys = relevant ?? displays
-            guard ticket.topologyVersion == state.topologyVersion,
+            guard state.requestedSample == state.completedSample, ticket.topologyVersion == state.topologyVersion,
                   keys.allSatisfy({ state.topology.keys.contains($0)
                     && ticket.workspaceVersions[$0, default: 0] == state.workspaceVersions[$0, default: 0] }) else { return nil }
             var versions = ticket.workspaceVersions
@@ -129,10 +140,11 @@ final class WindowMutationContext: @unchecked Sendable {
 
     /// A column change made inside the current gesture accepts its new layout version, not a new Space/topology.
     func acceptingLayoutChange(_ ticket: Ticket, on displays: Set<String>) -> Ticket? {
-        refresh(spaces: true)
+        refresh()
         return state.withLock { state in
-            guard ticket.topologyVersion == state.topologyVersion,
-                  displays.allSatisfy({ ticket.workspaces[$0] == state.workspaces[$0] }) else { return nil }
+            guard state.requestedSample == state.completedSample, ticket.topologyVersion == state.topologyVersion,
+                  displays.allSatisfy({ ticket.workspaces[$0] == state.workspaces[$0]
+                      && ticket.layoutEpochs[$0, default: 0] == state.layoutEpochs[$0, default: 0] }) else { return nil }
             var versions = ticket.workspaceVersions
             for key in displays { versions[key] = state.workspaceVersions[key, default: 0] }
             return Ticket(topology: ticket.topology, topologyVersion: ticket.topologyVersion,
@@ -140,14 +152,27 @@ final class WindowMutationContext: @unchecked Sendable {
         }
     }
 
-    private func refresh(spaces: Bool) {
-        // Serial sampling prevents an older concurrent sample from replacing a newer one. A caller that finds a sample
-        // already under way uses its result instead of queueing behind it: the readers call into WindowServer
-        // (SkyLight), which is slow exactly during display and Space changes, and the main thread must not wait on them.
+    private func refresh() {
+        // Turns without a notification use an inexpensive snapshot until the fallback expires.
+        // This runs on demand, so there is no sampling timer when Tessera is idle.
+        let needsSample = state.withLock {
+            $0.completedSample != $0.requestedSample || .now - $0.lastSample >= fallbackInterval
+        }
+        guard needsSample else { return }
         sampling.withLockIfAvailable { _ in
+            let request = state.withLock { state -> UInt64? in
+                guard state.completedSample != state.requestedSample
+                    || .now - state.lastSample >= fallbackInterval else { return nil }
+                return state.requestedSample
+            }
+            guard let request else { return }
             let topology = topologyReader()
-            let workspaceIDs = spaces ? workspaceReader(topology) : nil
+            let workspaceIDs = workspaceReader(topology)
             state.withLock { state in
+                // This sample may have started before a Space/display event. Leave that event pending.
+                guard state.requestedSample == request else { return }
+                state.completedSample = request
+                state.lastSample = .now
                 if topology != state.topology {
                     let touched = state.topology.keys.union(topology.keys)
                     if topology == state.consumedTopology {
@@ -165,16 +190,24 @@ final class WindowMutationContext: @unchecked Sendable {
                 // A failed Space read (common mid-transition) keeps the last map: treating it as "no Spaces" would
                 // invalidate every display now and again on the next good read. Notifications still invalidate
                 // conservatively while it is untrustworthy (`consumeChanges`).
-                if spaces, let next = workspaceIDs {
+                if let next = workspaceIDs {
                     for key in Set(state.workspaces.keys).union(next.keys) where state.workspaces[key] != next[key] {
                         state.workspaceVersions[key, default: 0] += 1
                         state.pendingDisplays.insert(key)
                     }
                     state.workspaces = next
                     state.trustworthySpaces = topology.keys.isSubset(of: Set(next.keys))
-                } else if spaces {
+                } else {
                     state.trustworthySpaces = false
                 }
+                if state.pendingSpaceNotification, !state.trustworthySpaces {
+                    for key in state.topology.keys {
+                        state.workspaceVersions[key, default: 0] += 1
+                        state.layoutEpochs[key, default: 0] += 1
+                    }
+                    state.pendingDisplays.formUnion(state.topology.keys)
+                }
+                state.pendingSpaceNotification = false
             }
         }
     }

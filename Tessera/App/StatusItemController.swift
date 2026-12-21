@@ -36,9 +36,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let presenter: () -> WindowPresenter?
     private let run: (Command) -> Void
     /// The display the Columns items act on: the front window's, looked up each time the menu opens.
-    private let currentDisplay: () async -> DisplayContext?
+    private let menuFrontContext: () async -> MenuFrontContext?
+    private var frontLookup: Task<MenuFrontContext?, Never>?
     private let autoTileAction: () async -> LastAutoTileAction?
-    private let soloMenu: () async -> SoloMenuSnapshot?
+    private let soloMenu: (MenuFrontContext) async -> SoloMenuSnapshot?
     private var soloLookup: Task<Void, Never>?
     private let soloItem = NSMenuItem(title: "Last Window", action: nil, keyEquivalent: "")
     private let canUndo: () async -> Bool
@@ -76,9 +77,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
          accessibilityGranted: Bool = Permissions.isAccessibilityTrusted,
          tapFailed: Bool = false,
          presenter: @escaping () -> WindowPresenter?,
-         run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?,
+         run: @escaping (Command) -> Void, menuFrontContext: @escaping () async -> MenuFrontContext?,
          autoTileAction: @escaping () async -> LastAutoTileAction? = { nil },
-         soloMenu: @escaping () async -> SoloMenuSnapshot? = { nil },
+         soloMenu: @escaping (MenuFrontContext) async -> SoloMenuSnapshot? = { _ in nil },
          canUndo: @escaping () async -> Bool = { true }) {
         self.model = model
         self.accessibilityGranted = accessibilityGranted
@@ -87,7 +88,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.icon = model.settings.menuBarIcon
         self.presenter = presenter
         self.run = run
-        self.currentDisplay = currentDisplay
+        self.menuFrontContext = menuFrontContext
         self.autoTileAction = autoTileAction
         self.soloMenu = soloMenu
         self.canUndo = canUndo
@@ -158,7 +159,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         actionsSeparator.isHidden = snapItem.isHidden && columnsItem.isHidden
         setupItem.isHidden = granted && !tapFailed
         shortcutsItem.isHidden = !items.shortcuts
-        updateSoloMenu(enabled: granted && !secureInput, items: items)
+        frontLookup?.cancel()
+        let showsSolo = granted && !secureInput && (items.snapSubmenu || items.undo)
+        let lookup: Task<MenuFrontContext?, Never>? = if showsSolo || (granted && items.columnsSubmenu) {
+            Task { [menuFrontContext] in await menuFrontContext() }
+        } else { nil }
+        frontLookup = lookup
+        updateSoloMenu(lookup: showsSolo ? lookup : nil, items: items)
         undoItem.isHidden = !items.undo
         undoSkipAutoTileItem.isHidden = true
         undoSkipAutoTileItem.representedObject = nil
@@ -199,20 +206,21 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         guard granted, items.columnsSubmenu else { return }
         showColumnsNote("Finding Front Window…")
         columnsLookup = Task { [weak self] in
-            let display = await self?.currentDisplay()
+            let front = await lookup?.value
             guard !Task.isCancelled else { return }
-            self?.showColumns(for: display)
+            self?.showColumns(for: front?.display)
         }
     }
 
-    private func updateSoloMenu(enabled: Bool, items: MenuBarItems) {
+    private func updateSoloMenu(lookup: Task<MenuFrontContext?, Never>?, items: MenuBarItems) {
         soloLookup?.cancel()
         soloItem.isHidden = true
         undoItem.title = "Undo Last Move"
         undoItem.representedObject = nil
-        guard enabled, items.snapSubmenu || items.undo else { return }
+        guard let lookup else { return }
         soloLookup = Task { [weak self] in
-            guard let self, let snapshot = await soloMenu(), !Task.isCancelled else { return }
+            guard let self, let front = await lookup.value, !Task.isCancelled,
+                  let snapshot = await soloMenu(front), !Task.isCancelled else { return }
             if items.undo, snapshot.marker != nil {
                 undoItem.title = snapshot.undoTitle
                 undoItem.representedObject = CommandBox(.soloWindow(.undo, token: snapshot.token))
@@ -226,6 +234,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        frontLookup?.cancel()
+        frontLookup = nil
         soloLookup?.cancel()
         soloLookup = nil
         columnsLookup?.cancel()

@@ -97,16 +97,24 @@ final class OverlayController {
 
     init() {}
 
+    /// Build reusable panels while hidden, after the event tap and startup are ready.
+    func prewarm(displays: [DisplayContext]) {
+        for display in displays where scenes[display.id] == nil {
+            scenes[display.id] = Scene(frame: Self.screen(for: display)?.frame ?? display.visibleFrame)
+        }
+        if hudPanel == nil { hudPanel = makeHUDPanel(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
+    }
+
     // MARK: Session
 
     /// `origin` is the cursor at open time, in global AppKit coordinates. `theme.preview` supplies
     /// preview styling, so pass the user's current `PreviewSettings` inside the theme.
     func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme,
-              reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+              reduceMotion: Bool = OverlayAccessibility.shared.reduceMotion) {
         self.theme = theme
         self.ring = ring
-        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let reduceTransparency = OverlayAccessibility.shared.reduceTransparency
+        let increaseContrast = OverlayAccessibility.shared.increaseContrast
         sessionReduceTransparency = reduceTransparency
         sessionIncreaseContrast = increaseContrast
         let live = Set(displays.map(\.id))
@@ -269,11 +277,13 @@ final class OverlayController {
         hudMaterial.appearance = resolvedAppearance
         hudMaterial.frame = CGRect(origin: .zero, size: panelSize)
         hudMaterial.layer?.cornerRadius = panelSize.height / 2
-        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        hudMaterial.layer?.backgroundColor = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+        let reduceTransparency = OverlayAccessibility.shared.reduceTransparency
+        let increaseContrast = OverlayAccessibility.shared.increaseContrast
+        let colours = Self.hudColours(in: hudMaterial.effectiveAppearance, reduceTransparency: reduceTransparency,
+                                      increaseContrast: increaseContrast)
+        hudMaterial.layer?.backgroundColor = colours.background
+        hudMaterial.layer?.borderColor = colours.border
         hudMaterial.layer?.borderWidth = increaseContrast ? 1 : 0.5
-        hudMaterial.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.6 : 0.25).cgColor
         hudText.frame = CGRect(x: padding.width, y: padding.height,
                                width: max(1, panelSize.width - padding.width * 2), height: ceil(rawSize.height))
         // Cancel any fade-out animation still running from a previous HUD so the new message stays visible.
@@ -287,7 +297,7 @@ final class OverlayController {
         hudTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let panel = self?.hudPanel else { return }
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if OverlayAccessibility.shared.reduceMotion {
                 panel.orderOut(nil)
                 return
             }
@@ -298,6 +308,17 @@ final class OverlayController {
             guard !Task.isCancelled else { return }
             panel.orderOut(nil)
         }
+    }
+
+    static func hudColours(in appearance: NSAppearance, reduceTransparency: Bool, increaseContrast: Bool)
+        -> (background: CGColor?, border: CGColor) {
+        var background: CGColor?
+        var border = CGColor(gray: 0, alpha: 0)
+        appearance.performAsCurrentDrawingAppearance {
+            background = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+            border = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.6 : 0.25).cgColor
+        }
+        return (background, border)
     }
 
     func hideHUD() {

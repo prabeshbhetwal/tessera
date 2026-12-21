@@ -129,6 +129,7 @@ enum VerifyWorkspaceRecovery {
         print("PASS: Unknown workspace identities discard unsafe suspended ownership")
 
         try await verifyStartup(pid: pid)
+        try await verifyStackedStartup(pid: pid)
         verifyCache(group: groupA, topology: fixture.topology())
     }
 
@@ -159,6 +160,37 @@ enum VerifyWorkspaceRecovery {
         await restoration?.value
         guard fixture.state.withLock({ $0.writes.isEmpty && $0.oldStartupQueries == 0 }) else { throw Failure.startupCrossedWorkspace }
         print("PASS: Startup restoration cannot query or resize a later workspace after its initial delay")
+    }
+
+    @MainActor private static func verifyStackedStartup(pid: pid_t) async throws {
+        let fixture = WorkspaceFixture(elementPID: pid), model = SettingsModel()
+        model.settings.snapSeconds = 0
+        let context = WindowMutationContext(topology: fixture.topology, workspaces: fixture.spaces)
+        let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
+            visibleWindows: { frame, _, _, _ in Array(fixture.visible(frame).prefix(1)) },
+            coveredWindows: { frame, _, _, _ in fixture.visible(frame) },
+            mutationContext: context, fullscreen: { _ in false })
+        let seed = fixture.displays()[0]
+        var profile = seed.profile
+        profile.groupLayout = .init(minimumTileWidth: 480)
+        let display = DisplayContext(id: seed.id, visibleFrame: seed.visibleFrame, range: seed.range, profile: profile)
+        let displays = DisplayService(settings: { model.settings }, displays: [display])
+        let watchers = SplitWatchers(windows: service, displays: displays, model: model)
+        defer { watchers.stop() }
+        let refs = Array(fixture.refs.prefix(2))
+        model.settings.learnedSplits = [LearnedSplit(key: SplitKey(fixture.visible(display.frame), on: display), slots: [
+            Slot(bundleID: refs[0].bundleID!, rect: UnitRect(x: 0, y: 0, width: 0.5, height: 1)),
+            Slot(bundleID: refs[1].bundleID!, rect: UnitRect(x: 0.5, y: 0, width: 0.5, height: 1))], updated: Date())]
+        fixture.state.withLock { state in
+            state.frames[520001] = CGRect(x: 0, y: 0, width: 1000, height: 800)
+            state.frames[520002] = state.frames[520001]
+        }
+        await watchers.restoreKnownGroups()
+        guard fixture.read(refs[0]) == CGRect(x: 0, y: 0, width: 500, height: 800),
+              fixture.read(refs[1]) == CGRect(x: 500, y: 0, width: 500, height: 800) else {
+            throw Failure.startupCrossedWorkspace
+        }
+        print("PASS: A saved startup split restores both fully stacked windows even when only one is exposed")
     }
 
     @MainActor private static func verifyCache(group: ManagedWindowGroup, topology: WindowTopology) {

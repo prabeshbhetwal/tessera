@@ -18,11 +18,11 @@ private struct InputFixture {
         | 0x0001 | 0x0020)
     static let undo = HotkeyBinding(id: "undo", hotkey: Hotkey(keyCode: 6, modifiers: [.control, .option]), command: .undo)
 
-    init(height: CGFloat) {
+    init(height: CGFloat, displayBounds: [CGRect]? = nil) {
         let outputs = InputOutputs()
         self.outputs = outputs
         let service = InputService(chord: .default) { outputs.append($0) }
-        service.updatePrimaryHeight(height)
+        service.updatePrimaryHeight(height, bounds: displayBounds)
         let (config, generation) = service.currentConfig()
         self.tap = TapSession(service: service, config: config, generation: generation)
         self.service = service
@@ -54,6 +54,15 @@ private struct InputFixture {
         event.setDoubleValueField(.mouseEventDeltaY, value: delta.height)
         return tap.handle(type, event)
     }
+    @discardableResult
+    func scroll(_ points: Int32, momentum: Bool = false) -> Bool {
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0)!
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: Double(points))
+        event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum ? 1 : 0)
+        return tap.handle(.scrollWheel, event, keyboard: false)
+    }
+
 }
 
 @main private struct VerifyInputReliability {
@@ -63,10 +72,91 @@ private struct InputFixture {
         verifyExclusions(on: bounds)
         verifyEdges(on: bounds)
         verifyAbortAndTopology(on: bounds)
+        verifyConfigAndPairing(on: bounds)
+        verifyScrollingAndPresentation(on: bounds)
+        verifyAdjacentDisplays()
+        verifyNativeDisplayCache(on: bounds)
+
+    }
+
+    private static func verifyConfigAndPairing(on bounds: CGRect) {
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(middle, primaryHeight: bounds.height)
+        fixture.modifiers(InputFixture.chordFlags, at: middle)
+        fixture.service.updateChord(TriggerChord(keyCodes: [56]))
+        fixture.service.updateHotkeys([InputFixture.undo], ringKeyNavigation: false)
+        precondition(fixture.key(124))
+        precondition(fixture.mouse(.rightMouseDown, at: middle))
+        fixture.verify([.open(origin: origin), .nav(.right), .cancel], "The open Ring retains its old bindings")
+        precondition(fixture.key(124, down: false))
+        precondition(fixture.mouse(.rightMouseUp, at: middle))
+        precondition(!fixture.mouse(.rightMouseUp, at: middle))
+        fixture.modifiers([], at: middle)
+        precondition(fixture.key(6, flags: InputFixture.hotkeyFlags))
+        precondition(fixture.key(6, down: false))
+        fixture.verify([.command(.undo)], "A configuration queued while open was applied after cancellation")
+        fixture.modifiers(InputFixture.chordFlags, at: middle)
+        fixture.verify([], "The former chord was replaced")
+        fixture.modifiers(.maskShift, at: middle)
+        fixture.modifiers([], at: middle)
+        fixture.verify([.open(origin: origin), .apply], "The new chord releases normally")
+        print("PASS deferred input settings and right-button pairing across a cancelled Ring")
+    }
+
+    private static func verifyScrollingAndPresentation(on bounds: CGRect) {
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(middle, primaryHeight: bounds.height)
+        fixture.modifiers(InputFixture.chordFlags, at: middle)
+        precondition(fixture.scroll(190))
+        precondition(fixture.scroll(240, momentum: true))
+        precondition(fixture.scroll(50))
+        fixture.modifiers([], at: middle)
+        fixture.verify([.open(origin: origin), .step(3), .step(1), .apply], "A swipe burst emits every step and ignores momentum")
+        precondition(!fixture.scroll(120))
+        var events: [TriggerOutput] = [.open(origin: origin)]
+        events += (0..<240).map { .move(CGPoint(x: origin.x + Double($0), y: origin.y)) }
+        events += [.anchor(origin), .move(origin), .move(middle), .apply]
+        events += [.open(origin: origin), .move(middle), .move(origin), .cancel]
+        let presented = events.indices.filter { events.presentsOutput(at: $0) }.map { events[$0] }
+        precondition(presented == [.open(origin: origin), events[240], .anchor(origin), .move(middle), .apply,
+                                   .open(origin: origin), .move(origin), .cancel])
+        print("PASS multi-step scrolling and ordered render boundaries, 244 movement samples with 3 presentations")
+    }
+
+    private static func verifyNativeDisplayCache(on bounds: CGRect) {
+        let cached = InputService.cachedDisplayBounds()
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        precondition(cached.contains { $0.contains(middle) }, "Quartz has a main display but the production cache omitted it")
+        if cached.count == 1 {
+            let fixture = InputFixture(height: bounds.height)
+            let left = CGPoint(x: bounds.minX, y: bounds.midY)
+            let origin = CoordinateSpace.pointFromCG(left, primaryHeight: bounds.height)
+            fixture.modifiers(InputFixture.chordFlags, at: left)
+            fixture.mouse(.mouseMoved, at: left, delta: CGSize(width: -50, height: 0))
+            fixture.verify([.open(origin: origin), .move(CGPoint(x: origin.x - 50, y: origin.y))],
+                           "Production display enumeration preserves the native left boundary")
+        }
+        print("PASS the production display cache includes the primary display and clips motion at its single-display boundary")
+    }
+
+    private static func verifyAdjacentDisplays() {
+        let left = CGRect(x: -900, y: -100, width: 900, height: 700)
+        let right = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let fixture = InputFixture(height: right.height, displayBounds: [right, left])
+        let origin = CGPoint(x: -10, y: 250)
+        fixture.modifiers(InputFixture.chordFlags, at: origin)
+        _ = fixture.mouse(.mouseMoved, at: CGPoint(x: 0, y: 250), delta: CGSize(width: 10, height: 0))
+        _ = fixture.mouse(.mouseMoved, at: CGPoint(x: 20, y: 250), delta: CGSize(width: 20, height: 0))
+        fixture.modifiers([], at: CGPoint(x: 20, y: 250))
+        fixture.verify([.open(origin: CGPoint(x: -10, y: 550)), .move(CGPoint(x: 0, y: 550)),
+                        .move(CGPoint(x: 20, y: 550)), .apply], "Crossing a shared display edge retains native coordinates")
+        print("PASS cached display geometry at a shared edge with a negative-offset secondary display")
     }
 
     private static func verifyExclusions(on bounds: CGRect) {
-        let fixture = InputFixture(height: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
         let middle = CGPoint(x: bounds.midX, y: bounds.midY)
         fixture.service.setFrontmostExcluded(true)
         fixture.service.updateHotkeys([InputFixture.undo], ringKeyNavigation: true)
@@ -106,7 +196,7 @@ private struct InputFixture {
     }
 
     private static func verifyEdges(on bounds: CGRect) {
-        let fixture = InputFixture(height: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
         let left = CGPoint(x: bounds.minX, y: bounds.midY)
         let leftOrigin = CoordinateSpace.pointFromCG(left, primaryHeight: bounds.height)
         fixture.modifiers(InputFixture.chordFlags, at: left)
@@ -136,7 +226,7 @@ private struct InputFixture {
     }
 
     private static func verifyAbortAndTopology(on bounds: CGRect) {
-        let fixture = InputFixture(height: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
         let middle = CGPoint(x: bounds.midX, y: bounds.midY)
         let origin = CoordinateSpace.pointFromCG(middle, primaryHeight: bounds.height)
         fixture.modifiers(InputFixture.chordFlags, at: middle)
@@ -154,7 +244,7 @@ private struct InputFixture {
         fixture.verify([.open(origin: origin)], "Fully releasing the chord rearms the Ring")
 
         let height = bounds.height + 100
-        fixture.service.updatePrimaryHeight(height, cancelSelection: true)
+        fixture.service.updatePrimaryHeight(height, cancelSelection: true, bounds: [bounds])
         _ = fixture.mouse(.mouseMoved, at: middle, delta: CGSize(width: 18, height: 0))
         fixture.modifiers([], at: middle)
         fixture.verify([], "Display updates abort an old Ring without committing")

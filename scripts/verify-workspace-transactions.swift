@@ -101,6 +101,7 @@ enum VerifyWorkspaceTransactions {
         context.invalidateLayouts(on: [key.display])
         guard let accepted = context.acceptingLayoutChange(gesture, on: [key.display]), context.isCurrent(accepted, on: [key.display]) else { throw Failure.columnChangeRejected }
         fixture.state.withLock { $0.spaces?[key.display] = 12 }
+        context.invalidateTopology(spaceNotification: true)
         guard context.acceptingLayoutChange(gesture, on: [key.display]) == nil else { throw Failure.columnChangedSpace }
         print("PASS: Ring column changes accept their layout version while retaining the original Space boundary")
 

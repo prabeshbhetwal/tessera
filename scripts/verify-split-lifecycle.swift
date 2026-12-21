@@ -399,6 +399,7 @@ enum VerifySplitLifecycle {
         print("PASS: Consecutive minimisations preserve both slots before, during and after the first reservation")
         // Capture the old watch when switching to a new Space. Its baseline still includes both minimised tiles.
         space.withLock { $0 = 2 }
+        context.invalidateTopology(spaceNotification: true)
         guard watchers.rememberWorkspace(Array(miniGroup.suffix(1)), display: display),
               Set(watchers.workspaceStore[origin]?.reserved.compactMap(\.window.windowID) ?? []) == [923_400, 923_401]
         else { throw Failure.consecutiveMinimiseLostSlot }
@@ -504,12 +505,13 @@ enum VerifySplitLifecycle {
         let olderReceipt = context.capture()
         context.supersedeLayouts(on: [keyA])
         let newerReceipt = context.capture()
+        precondition(!context.isCurrent(olderReceipt, on: [keyA]) && context.isCurrent(olderReceipt, on: [keyB]))
         watchers.lifecycle.created(joinPID, windowID: 92501, origin: newerReceipt)
         let currentJoinID = watchers.pendingJoinIDs[joinPID]
         watchers.lifecycle.created(joinPID, windowID: 92509, origin: olderReceipt)
         guard currentJoinID != nil, watchers.pendingJoinIDs[joinPID] == currentJoinID,
               watchers.pendingNewWindows[joinPID] == [92501] else { throw Failure.staleNewcomerPruningFailed }
-        print("PASS: An older AX lookup cannot replace the newer same-app join on another display")
+        print("PASS: An older unscoped AX receipt preserves the newer join even when another display's ticket remains current")
         watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92502)
         // Bump layout epoch on display A only, then trigger a third creation.
         context.supersedeLayouts(on: [keyA])

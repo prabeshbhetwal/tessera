@@ -44,6 +44,7 @@ final class RingLayer {
     private let hub = RingHubLayer()
     private let glyphs = (0..<RingMotion.count).map(GlyphLayers.init)
     private var settings = RingSettings.default
+    private var glyphGeometry: RingSettings?
     private var animate = false
     private var cancelling = false
     private var pointMode = false
@@ -80,7 +81,7 @@ final class RingLayer {
 
     /// `center` is in this layer's local coordinates (AppKit orientation, y up).
     func configure(bounds: CGRect, center: CGPoint, ring: RingSettings, theme: Theme, scale: CGFloat,
-                   reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                   reduceMotion: Bool = OverlayAccessibility.shared.reduceMotion,
                    reduceTransparency: Bool = false, increaseContrast: Bool = false) {
         settings = ring
         animate = ring.selectionMotionEnabled && !reduceMotion && ring.showRing
@@ -105,21 +106,29 @@ final class RingLayer {
             glyph.centre = glyph.root.position
             let theta = .pi / 2 - CGFloat(index) * .pi / 4
             glyph.outward = CGVector(dx: cos(theta), dy: sin(theta))
-            var offset = CGAffineTransform(translationX: -canvas.minX, y: -canvas.minY)
-            let paths = Self.glyphPaths(ring: ring, center: center, aspect: 1.6, only: index)
             for layer in [glyph.tint, glyph.outline, glyph.fill] {
                 layer.frame = glyph.root.bounds
                 layer.contentsScale = scale
             }
-            glyph.tint.path = ring.iconStyle == .layouts
-                ? RingGeometry.tilePath(index: index, center: center, ring: ring).copy(using: &offset) : nil
+            if glyphGeometry != ring {
+                let localCanvas = RingGeometry.glyphRect(index: index, center: .zero, ring: ring, aspect: 1.6)
+                    .insetBy(dx: -6, dy: -6)
+                var offset = CGAffineTransform(translationX: -localCanvas.minX, y: -localCanvas.minY)
+                let paths = Self.glyphPaths(ring: ring, center: .zero, aspect: 1.6, only: index)
+                glyph.tint.path = ring.iconStyle == .layouts
+                    ? RingGeometry.tilePath(index: index, center: .zero, ring: ring).copy(using: &offset) : nil
+                glyph.tint.shadowPath = glyph.tint.path
+                glyph.outline.path = paths?.outlines.copy(using: &offset)
+                // A filled silhouette would change the shadow beneath an outline-only glyph.
+                glyph.outline.shadowPath = glyph.outline.path?.copy(strokingWithWidth: 2.4, lineCap: .round,
+                                                                    lineJoin: .round, miterLimit: 0)
+                glyph.fill.path = paths?.fills.copy(using: &offset)
+            }
             glyph.tint.fillColor = tint
             glyph.tint.shadowColor = CGColor(gray: 0, alpha: 1)
-            glyph.tint.shadowPath = glyph.tint.path
-            glyph.outline.path = paths?.outlines.copy(using: &offset)
             glyph.outline.shadowColor = shadow
-            glyph.fill.path = paths?.fills.copy(using: &offset)
         }
+        glyphGeometry = ring
         let orbitRadius = RingGeometry.orbitRadius(ring)
         configureArc(orbitMarker, center: center, radius: orbitRadius, span: 0.205, scale: scale)
         configureArc(orbitTail, center: center, radius: orbitRadius, span: 0.115, scale: scale)

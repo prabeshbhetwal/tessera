@@ -15,6 +15,10 @@ final class ShortcutReceipt {
     private let symbol = NSImageView()
     private var task: Task<Void, Never>?
 
+    func prewarm() {
+        if panel == nil { panel = makePanel(frame: CGRect(x: 0, y: 0, width: 1, height: 1)) }
+    }
+
     func show(title text: String, action: WindowAction?, settings: TesseraSettings) {
         task?.cancel()
         let theme = settings.activeTheme
@@ -36,8 +40,8 @@ final class ShortcutReceipt {
         panel.setFrame(frame, display: false)
         let bounds = CGRect(origin: .zero, size: size)
         material.frame = bounds
-        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let reduceTransparency = OverlayAccessibility.shared.reduceTransparency
+        let increaseContrast = OverlayAccessibility.shared.increaseContrast
         material.appearance = NSAppearance(named: HexColor.isLight(theme.ring.fillHex) ? .aqua : .darkAqua)
         material.layer?.backgroundColor = HexColor.cgColor(theme.ring.fillHex,
             alpha: reduceTransparency ? 1 : 0.65)
@@ -81,7 +85,7 @@ final class ShortcutReceipt {
         }
         panel.orderFrontRegardless()
         VoiceOverAnnouncement.post(text)
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = OverlayAccessibility.shared.reduceMotion
         if !reduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
@@ -92,7 +96,7 @@ final class ShortcutReceipt {
         task = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(settings.hudSeconds))
             guard !Task.isCancelled, let panel = self?.panel else { return }
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if OverlayAccessibility.shared.reduceMotion {
                 panel.orderOut(nil)
                 return
             }

@@ -6,6 +6,7 @@ import TesseraCore
 @MainActor
 final class DisplayService {
     private(set) var displays: [DisplayContext] = []
+    var onWillChange: (@MainActor () -> Void)?
     var onChange: (@MainActor () -> Void)?
 
     private struct GridSettings: Equatable {
@@ -42,6 +43,7 @@ final class DisplayService {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.onWillChange?()
                 self?.refresh()
                 self?.onChange?()
             }
@@ -51,10 +53,10 @@ final class DisplayService {
     /// Height of the primary (menu-bar) screen, used for AX ↔ AppKit conversion. 0 when headless.
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
-    func refresh() {
+    func refresh(using topology: WindowTopology? = nil) {
         let settings = settings()
         WindowTopology.registerQualifiedFamilies(in: settings)
-        refresh(GridSettings(settings))
+        refresh(GridSettings(settings), topology: topology)
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
