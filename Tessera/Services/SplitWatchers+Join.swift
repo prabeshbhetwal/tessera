@@ -139,6 +139,9 @@ extension SplitWatchers {
                                createdWindowID: createdWindowID ?? (reopened ? nil : buffered.min()),
                                creationOrigin: creationOrigin ?? reopenOrigin,
                                restoring: restoring, contexts: contexts, restored: restored)
+                // A newer manual layout can reject the probe before it installs a join.
+                // A later look must not inherit the IDs buffered under that expired ticket.
+                if self.pendingJoinIDs[pid] == nil { self.clearJoinLook(for: pid) }
             }
             return
         }
@@ -242,14 +245,7 @@ extension SplitWatchers {
             // A replaced look leaves the bookkeeping to the look that replaced it.
             defer {
                 if !Task.isCancelled, self?.pendingJoinIDs[pid] == joinToken {
-                    self?.pendingJoins[pid] = nil
-                    self?.pendingJoinIDs[pid] = nil
-                    self?.firstWindowLooks.remove(pid)
-                    self?.launchLooks.remove(pid)
-                    self?.lookOrigins[pid] = nil
-                    self?.pendingNewWindows[pid] = nil
-                    self?.pendingStaleNewWindows[pid] = nil
-                    self?.supersededNewWindows[pid] = nil
+                    self?.clearJoinLook(for: pid)
                 }
             }
             if let staleLookup {
@@ -334,6 +330,17 @@ extension SplitWatchers {
             }
             if !Task.isCancelled { self?.logJoin(request, bundleID: bundleID, outcome: "notTiled", reason: reason) }
         }
+    }
+
+    private func clearJoinLook(for pid: pid_t) {
+        pendingJoins[pid] = nil
+        pendingJoinIDs[pid] = nil
+        firstWindowLooks.remove(pid)
+        launchLooks.remove(pid)
+        lookOrigins[pid] = nil
+        pendingNewWindows[pid] = nil
+        pendingStaleNewWindows[pid] = nil
+        supersededNewWindows[pid] = nil
     }
 
     /// `stopped`: the setting went off, Accessibility went away, or the user's own layout or Space took over.
