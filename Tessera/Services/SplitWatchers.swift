@@ -39,7 +39,11 @@ final class SplitWatchers {
     /// look short.
     var pendingJoins: [pid_t: Task<Void, Never>] = [:]
     var pendingJoinIDs: [pid_t: UUID] = [:]
-    var pendingReopenChecks: [pid_t: UUID] = [:]
+    struct ReopenCheck {
+        let id: UUID
+        var announced: Set<CGWindowID> = []
+    }
+    var pendingReopenChecks: [pid_t: ReopenCheck] = [:]
     /// Pending new windows awaiting off-main display-key pruning after a layout epoch change, keyed to the moved displays.
     var pendingStaleNewWindows: [pid_t: [CGWindowID: Set<String>]] = [:]
     /// Preserve display restrictions across replacement requests after CG resolves where to look.

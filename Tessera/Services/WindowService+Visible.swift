@@ -99,6 +99,7 @@ extension WindowService {
                 includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
             return (result, result.onScreenIDs)
         }
+        guard !Task.isCancelled else { return ([], 0, []) }
         return (scan.found, scan.skipped, scan.unread)
     }
 
@@ -108,10 +109,11 @@ extension WindowService {
                       excluding: Set<String>) async -> [(window: WindowRef, frame: CGRect)]? {
         guard !watched.isEmpty,
               !watched.contains(where: { excluding.contains($0.bundleID ?? "") }) else { return nil }
-        return await withOrderedOutScan {
+        let group = await withOrderedOutScan {
             let result = await Self.scanWatchedGroup(watched, on: display, primaryHeight: primaryHeight, excluding: excluding)
             return (result.group, result.onScreenIDs)
         }
+        return Task.isCancelled ? nil : group
     }
 
     /// Runs an off-actor on-screen window scan and clears only `orderedOut` marks recorded at or before the scan began,

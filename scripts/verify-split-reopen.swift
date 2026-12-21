@@ -123,12 +123,16 @@ enum VerifySplitReopen {
         fixture.state.withLock { $0.frontToBack = [unisync, t3] }
         probeState.onScreen[unisync.pid] = [unisync.windowID!]
         probeState.frontPID = unisync.pid
+        watchers.pendingNewWindows[unisync.pid] = [980_000]
         watchers.joinSoon(pid: unisync.pid, launched: false, activated: true)
         lifecycle.created(unisync.pid, windowID: 980_002, origin: watchers.windows.mutationContext.capture())
-        guard watchers.pendingNewWindows[unisync.pid] == [980_002] else { throw Failure.trayReopenNotTiled }
+        guard watchers.pendingNewWindows[unisync.pid] == nil,
+              watchers.pendingReopenChecks[unisync.pid]?.announced == [980_002],
+              watchers.supersededNewWindows[unisync.pid]?[980_000] == [key] else { throw Failure.trayReopenNotTiled }
         watchers.windows.mutationContext.supersedeLayouts(on: [key])
         try await wait(for: .trayReopenNotTiled) { watchers.pendingReopenChecks[unisync.pid] == nil }
-        guard watchers.pendingNewWindows[unisync.pid] == nil, watchers.lookOrigins[unisync.pid] == nil else {
+        guard watchers.pendingNewWindows[unisync.pid] == nil, watchers.lookOrigins[unisync.pid] == nil,
+              watchers.supersededNewWindows[unisync.pid] == nil else {
             throw Failure.trayReopenNotTiled
         }
         print("PASS: A superseded tray reopen discards buffered window IDs before the next join")
