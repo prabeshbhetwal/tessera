@@ -34,10 +34,11 @@ extension SplitWatchers {
             let restoreSingle = request.startsGroups && settings.soloLayout(on: display)?.restoreOnOpen == true
             guard !group.isEmpty || startsHere || restoreSingle else { continue }
             // With no group here the newcomer often opens over the only other window: keep covered windows in the read.
+            // Zoom-button filtering runs off `@MainActor` inside `visibleWindowsCounted` (`requireZoomable: true`).
             let read = await windows.visibleWindowsCounted(
                 on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: settings.tilingExcludedBundleIDs,
                 retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing,
-                keepingCoveredByNewcomer: group.isEmpty, patient: true)
+                keepingCoveredByNewcomer: group.isEmpty, patient: true, requireZoomable: true)
             guard !Task.isCancelled, ownMoves == 0 else { return (.notFound, "tesseraMoving") }
             guard windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { reason = "spaceChanged"; continue }
@@ -50,9 +51,6 @@ extension SplitWatchers {
                 reason = "appNotAnswering"; continue
             }
             var found = read.found
-            // A window that can't zoom (Finder's Copy progress) can't take a column's height and is usually gone in
-            // seconds: tiling it in would only squeeze the group, then leave a gap when it closes. System Settings zooms.
-            found.removeAll { AX.element($0.window.element, kAXZoomButtonAttribute).flatMap { AX.bool($0, kAXEnabledAttribute) } == false }
             let known = request.known[key] ?? []
             var joined = found.filter { $0.window.pid == pid && !known.contains($0.window)
                 && !($0.window.windowID.map { request.existing.contains($0) } ?? false) }

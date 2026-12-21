@@ -50,8 +50,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         return menu
     }()
-    private let updates: UpdateService
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var updates: UpdateService?
+    private let item: NSStatusItem = {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.isVisible = false
+        return item
+    }()
     private var icon: MenuBarIcon = .tiles
     private let aboutItem = NSMenuItem(title: "About Tessera", action: #selector(openAbout), keyEquivalent: "")
     private let status = NSMenuItem()
@@ -68,13 +72,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let undoSkipAutoTileItem = NSMenuItem(title: "", action: #selector(runCommand(_:)), keyEquivalent: "")
     private let checkItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
 
-    init(model: SettingsModel, updates: UpdateService, presenter: @escaping () -> WindowPresenter?,
+    init(model: SettingsModel, updates: UpdateService? = nil,
+         accessibilityGranted: Bool = Permissions.isAccessibilityTrusted,
+         tapFailed: Bool = false,
+         presenter: @escaping () -> WindowPresenter?,
          run: @escaping (Command) -> Void, currentDisplay: @escaping () async -> DisplayContext?,
          autoTileAction: @escaping () async -> LastAutoTileAction? = { nil },
          soloMenu: @escaping () async -> SoloMenuSnapshot? = { nil },
          canUndo: @escaping () async -> Bool = { true }) {
         self.model = model
-        self.updates = updates
+        self.accessibilityGranted = accessibilityGranted
+        self.tapFailed = tapFailed
+        self.hotkeysOn = model.settings.hotkeysEnabled
+        self.icon = model.settings.menuBarIcon
         self.presenter = presenter
         self.run = run
         self.currentDisplay = currentDisplay
@@ -104,6 +114,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         item.menu = menu
         item.autosaveName = "TesseraStatusItem"
         updateIcon()
+        item.isVisible = model.settings.showMenuBarIcon
+        if let updates { attachUpdates(updates) }
+    }
+
+    /// Attaches `UpdateService` once post-start deferred initialisation creates it.
+    func attachUpdates(_ updates: UpdateService) {
+        guard self.updates !== updates else { return }
+        self.updates = updates
         // `@Published` emits before the property changes, so take the emitted value rather than reading it back.
         waitingSubscription = updates.$updateWaiting.sink { [weak self] in self?.updateWaiting = $0 }
     }
@@ -167,7 +185,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         checkItem.title = updateWaiting ? "Update Available…" : "Check for Updates…"
         checkItem.isHidden = !items.checkForUpdates && !updateWaiting
         // Not gated on Accessibility: updating is how a broken build gets fixed. Greyed only while a check runs.
-        checkItem.isEnabled = updates.canCheckForUpdates
+        checkItem.isEnabled = updates?.canCheckForUpdates ?? false
         // Read each time the menu opens, so a hotkey changed in Settings › Shortcuts shows straight away.
         // Global hotkeys off: the menu doesn't show them either, or they'd seem to work only while the menu is open.
         let keys = s.showsMenuShortcuts
@@ -296,7 +314,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func undoLastMove() {
         run((undoItem.representedObject as? CommandBox)?.command ?? .undo)
     }
-    @objc private func checkForUpdates() { updates.checkForUpdates() }
+    @objc private func checkForUpdates() { updates?.checkForUpdates() }
 }
 
 /// `Command` is a Swift enum; menu items carry objects.

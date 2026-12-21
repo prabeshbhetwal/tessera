@@ -170,17 +170,23 @@ extension CommandExecutor {
             }
         }
 
+        let destMoves = zip(candidates, destGoals).map { (window: $0.window, goal: $1) }
+        let srcMoves = sourceInfo.map { zip($0.survivors, $0.goals).map { (window: $0.window, goal: $1) } } ?? []
+        let allMoves = destMoves + srcMoves
+        let beforeFrames = candidates.map(\.frame) + (sourceInfo?.survivors.map(\.frame) ?? [])
+
+        // Pre-verify every participant is idle and unshifted BEFORE bumping the layout epoch, so a busy/shifted
+        // neighbour or rapid double-snap cleanly falls back to standard single-window placement in `CommandExecutor+Placing`.
+        guard await windows.canBeginGroupMove(Array(zip(allMoves.map(\.window), beforeFrames))) else {
+            return nil
+        }
+
         var relevant: Set<String> = [destKey]
         if let srcKey = sourceInfo?.display.id.storageKey { relevant.insert(srcKey) }
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
             return .failed(WindowService.changedMessage)
         }
         splitWatcher.explicitLayout(on: relevant, ticket: next)
-
-        let destMoves = zip(candidates, destGoals).map { (window: $0.window, goal: $1) }
-        let srcMoves = sourceInfo.map { zip($0.survivors, $0.goals).map { (window: $0.window, goal: $1) } } ?? []
-        let allMoves = destMoves + srcMoves
-        let beforeFrames = candidates.map(\.frame) + (sourceInfo?.survivors.map(\.frame) ?? [])
 
         let result: GroupMoveResult = await WindowMutationScope.$ticket.withValue(next) {
             splitWatcher.beginOwnMove()
@@ -189,6 +195,35 @@ extension CommandExecutor {
                 allMoves, primaryHeight: next.topology.primaryHeight, duration: model.glideSeconds,
                 rollbackDuration: model.rollbackSeconds, gap: sourceInfo == nil ? destDisplay.profile.gap : nil,
                 undoingIfRefused: beforeFrames, pinnedIndices: [0], rollbackNeighboursOnly: true)
+        }
+
+        if result.outcome == .preflightRefused {
+            // If a neighbour shifted in the narrow window after `canBeginGroupMove` while `next` is still current,
+            // fall back cleanly to single-window placement under `next` instead of hard-failing or stranding the epoch.
+            guard !Task.isCancelled, windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else {
+                return .superseded
+            }
+            let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: next)
+            let extra = overrides.subtracting(relevant)
+            var fallbackTicket = next
+            if !extra.isEmpty {
+                guard let expanded = windows.mutationContext.overridingLayouts(next, on: extra) else {
+                    return .failed(WindowService.changedMessage)
+                }
+                fallbackTicket = expanded
+                splitWatcher.explicitLayout(on: extra, ticket: expanded)
+            }
+            if !overrides.isEmpty { splitWatcher.relinquish(overrides, windows: [window]) }
+            return await WindowMutationScope.$ticket.withValue(fallbackTicket) {
+                splitWatcher.beginOwnMove()
+                defer { splitWatcher.endOwnMove() }
+                return await windows.apply(goal, to: window, primaryHeight: fallbackTicket.topology.primaryHeight,
+                                           crossingDisplays: false, duration: model.glideSeconds, batch: nil,
+                                           destinationKey: destinationKey)
+            }
+        }
+        if result.outcome == .cancelled {
+            return .superseded
         }
 
         guard let targetLanded = result.landed.first ?? nil else {

@@ -24,7 +24,7 @@ final class WindowGroupCommit: Sendable {
 }
 
 /// Why a grouped move succeeded or rolled back.
-enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, cancelled }
+enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, cancelled, preflightRefused }
 
 struct GroupMoveResult: Sendable {
     let landed: [CGRect?], undoMarker: Int?, outcome: GroupMoveOutcome, usedFallback: Bool
@@ -35,6 +35,15 @@ extension WindowService {
 
     func invalidateGroupCommits(for key: UndoKey) {
         for pending in pendingGroupCommits.values where pending.keys.contains(key) { pending.commit.invalidate() }
+    }
+
+    /// Pre-flight check matching `moveTogetherScoped`'s expected-frame guard without mutating actor state,
+    /// so callers can fall back cleanly before bumping layout epochs when any participant is busy or shifted.
+    func canBeginGroupMove(_ checks: [(window: WindowRef, expected: CGRect)]) -> Bool {
+        checks.allSatisfy { check in
+            guard inFlight[Self.key(for: check.window)] == nil else { return false }
+            return frame(of: check.window).map { Self.matches($0, check.expected) } ?? true
+        }
     }
 
     /// Moves every window to its goal at once, so with a snap speed set they glide together, as one undo step: one
@@ -87,7 +96,7 @@ extension WindowService {
             guard expectedFrames.count == moves.count, zip(moves, expectedFrames).allSatisfy({ move, expected in
                 guard inFlight[Self.key(for: move.window)] == nil else { return false }
                 return frame(of: move.window).map { Self.matches($0, expected) } ?? true
-            }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .cancelled, usedFallback: false) }
+            }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false) }
         }
         let batch = newBatch()
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,

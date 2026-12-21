@@ -171,6 +171,23 @@ import Testing
         #expect(recovered == [usable])
     }
 
+    @Test func unmatchedSlotsDoNotSkewResizeFrequencyPriority() throws {
+        var browser = split(["browser", "browser", "other"], widths: [1400, 1200, 1240], updated: 1)
+        browser.recordResize(browser.slots[0], usable: usable)
+        for _ in 0..<10 { browser.recordResize(browser.slots[1], usable: usable) }
+
+        var workbench = split(["workbench", "other2"], widths: [1800, 2040], updated: 2)
+        for _ in 0..<3 { workbench.recordResize(workbench.slots[0], usable: usable) }
+
+        // Only the left browser window survives (matched to slots[0], 1 resize); slots[1]'s 10 resizes are unmatched
+        // and must not let browser outrank workbench (3 resizes) for the 960 pt spare width.
+        let result = try #require(restore([
+            ("browser", rect(0, 960)), ("workbench", rect(1920, 960)), ("utility", rect(2880, 960))
+        ], history: [browser, workbench]))
+
+        #expect(result == [rect(0, 1080), rect(1080, 1800), rect(2880, 960)])
+    }
+
     private func restore(_ windows: [(String?, CGRect)], history: [LearnedSplit]) -> [CGRect]? {
         SplitRestoration.frames(windows: windows, usable: usable, gap: 0, portrait: false, display: display, splits: history)
     }

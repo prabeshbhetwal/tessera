@@ -275,6 +275,196 @@ enum VerifySplitLifecycle {
         try await Task.sleep(for: .milliseconds(400))
         guard !pairRecovered() else { throw Failure.excludedQuitMoved }
         print("PASS: Excluding an old member retires it without a later quit moving the remaining group")
+
+        // Consecutive minimisations under Leave Space must accumulate and commit every minimised member before stopping.
+        try await verifyConsecutiveLeaveSpaceMinimisations()
+        // Off-main displayKeys pruning drops only stale newcomers on moved displays and ignores superseded/cancelled looks.
+        try await verifyOffMainStaleNewcomerPruning()
+    }
+
+    @MainActor private static func verifyConsecutiveLeaveSpaceMinimisations() async throws {
+        let model = SettingsModel()
+        model.settings.snapSeconds = 0
+        model.settings.splitOnMinimise = .leaveSpace
+        let display = DisplayContext(
+            id: DisplayID(vendor: 94, model: 95, serial: 96, uuid: nil),
+            visibleFrame: CGRect(x: 0, y: 0, width: 3000, height: 1000),
+            range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 3, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 3, gap: 0, padding: 0))
+        let displayKey = display.id.storageKey
+        let miniRefs: [WindowRef] = (0..<3).map { index in
+            let pid = pid_t(982_000 + index)
+            return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+                             windowID: CGWindowID(923_400 + index), bundleID: "test.mini.\(index)")
+        }
+        let miniGroup: Group = [
+            (miniRefs[0], CGRect(x: 0, y: 0, width: 1000, height: 1000)),
+            (miniRefs[1], CGRect(x: 1000, y: 0, width: 1000, height: 1000)),
+            (miniRefs[2], CGRect(x: 2000, y: 0, width: 1000, height: 1000)),
+        ]
+        let fixture = LifecycleFixture(miniGroup, primaryHeight: 1000)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: displayKey, bounds: display.frame)])
+        }, workspaces: { [displayKey: 1] })
+        let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
+                                    visibleWindows: { _, _, _, _ in fixture.queryVisible() },
+                                    removalKind: fixture.removal, mutationContext: context)
+        let displays = DisplayService(settings: { model.settings }, displays: [display])
+        let watchers = SplitWatchers(windows: windows, displays: displays, model: model)
+        defer { watchers.stop() }
+        let origin = watchers.workspaceKey(displayKey)
+
+        // 1. Synchronous consecutive minimisations coalesce and reserve both members.
+        watchers.watch(miniGroup, display: display)
+        let watcher = watchers.watchers[displayKey]!
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[0].element)
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[1].element)
+        for _ in 0..<80 {
+            if watcher.watched.isEmpty && !watcher.isReservingMinimised { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let syncReserved = watchers.workspaceStore[origin]?.reserved.map(\.window) ?? []
+        let syncRestores = watchers.workspaceStore[origin]?.restores.map(\.window) ?? []
+        guard watcher.watched.isEmpty, !watcher.isReservingMinimised,
+              syncReserved.contains(miniRefs[0]), syncReserved.contains(miniRefs[1]),
+              syncRestores.contains(miniRefs[0]), syncRestores.contains(miniRefs[1]) else {
+            throw Failure.consecutiveMinimiseLostSlot
+        }
+
+        // 2. A second minimisation arriving while the first reservation is in flight (plus an adjustment cancel)
+        //    must still commit both slots before the watcher stops.
+        watchers.workspaceStore.removeAll()
+        watchers.watch(miniGroup, display: display)
+        let originalReserve = watcher.onReserveMinimised
+        var firstEntered = false
+        var releaseFirst: CheckedContinuation<Void, Never>?
+        var callCount = 0
+        watcher.onReserveMinimised = { refs, key in
+            callCount += 1
+            if callCount == 1 {
+                firstEntered = true
+                await withCheckedContinuation { continuation in
+                    releaseFirst = continuation
+                }
+            }
+            await originalReserve?(refs, key)
+        }
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[0].element)
+        for _ in 0..<80 where !firstEntered {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard firstEntered else { throw Failure.consecutiveMinimiseLostSlot }
+        watcher.cancelAdjustment()
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[1].element)
+        releaseFirst?.resume()
+        for _ in 0..<80 {
+            if watcher.watched.isEmpty && !watcher.isReservingMinimised { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        watcher.onReserveMinimised = originalReserve
+        let asyncReserved = watchers.workspaceStore[origin]?.reserved.map(\.window) ?? []
+        let asyncRestores = watchers.workspaceStore[origin]?.restores.map(\.window) ?? []
+        guard watcher.watched.isEmpty, !watcher.isReservingMinimised,
+              asyncReserved.contains(miniRefs[0]), asyncReserved.contains(miniRefs[1]),
+              asyncRestores.contains(miniRefs[0]), asyncRestores.contains(miniRefs[1]) else {
+            throw Failure.consecutiveMinimiseLostSlot
+        }
+        print("PASS: Consecutive minimisations with Leave Space accumulate and preserve every reserved slot")
+    }
+
+    @MainActor private static func verifyOffMainStaleNewcomerPruning() async throws {
+        let model = SettingsModel()
+        model.settings.snapSeconds = 0
+        let displayA = DisplayContext(
+            id: DisplayID(vendor: 97, model: 98, serial: 99, uuid: nil),
+            visibleFrame: CGRect(x: 0, y: 0, width: 2000, height: 1000),
+            range: ColumnRange(minCols: 2, maxCols: 4, defaultCols: 2, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 2, gap: 0, padding: 0))
+        let displayB = DisplayContext(
+            id: DisplayID(vendor: 97, model: 98, serial: 100, uuid: nil),
+            visibleFrame: CGRect(x: 2000, y: 0, width: 2000, height: 1000),
+            range: ColumnRange(minCols: 2, maxCols: 4, defaultCols: 2, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 2, gap: 0, padding: 0))
+        let keyA = displayA.id.storageKey, keyB = displayB.id.storageKey
+        let watchedRefs: [WindowRef] = (0..<2).map { index in
+            let pid = pid_t(983_000 + index)
+            return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+                             windowID: CGWindowID(924_000 + index), bundleID: "test.watch.\(index)")
+        }
+        let groupA: Group = [
+            (watchedRefs[0], CGRect(x: 0, y: 0, width: 1000, height: 1000)),
+            (watchedRefs[1], CGRect(x: 1000, y: 0, width: 1000, height: 1000)),
+        ]
+        let fixture = LifecycleFixture(groupA, primaryHeight: 1000)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [
+                .init(number: 1, key: keyA, bounds: displayA.frame),
+                .init(number: 2, key: keyB, bounds: displayB.frame),
+            ])
+        }, workspaces: { [keyA: 1, keyB: 2] })
+        let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
+                                    visibleWindows: { _, _, _, _ in fixture.queryVisible() },
+                                    removalKind: fixture.removal, mutationContext: context)
+        let displays = DisplayService(settings: { model.settings }, displays: [displayA, displayB])
+        let watchers = SplitWatchers(windows: windows, displays: displays, model: model)
+        defer { watchers.stop() }
+        watchers.watch(groupA, display: displayA)
+
+        final class Gate: Sendable {
+            private let state = OSAllocatedUnfairLock(initialState: (
+                entered: false,
+                continuation: Optional<CheckedContinuation<[CGWindowID: String], Never>>.none
+            ))
+            var entered: Bool { state.withLock { $0.entered } }
+            func wait() async -> [CGWindowID: String] {
+                await withCheckedContinuation { continuation in
+                    state.withLock {
+                        $0.entered = true
+                        $0.continuation = continuation
+                    }
+                }
+            }
+            func resume(_ map: [CGWindowID: String]) {
+                let continuation = state.withLock { state -> CheckedContinuation<[CGWindowID: String], Never>? in
+                    let value = state.continuation
+                    state.continuation = nil
+                    state.entered = false
+                    return value
+                }
+                continuation?.resume(returning: map)
+            }
+        }
+
+        let gate = Gate()
+        watchers.locateDisplayKeys = { _, _ in await gate.wait() }
+        let joinPID: pid_t = -983
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92501)
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92502)
+        // Bump layout epoch on display A only, then trigger a third creation.
+        context.supersedeLayouts(on: [keyA])
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92503)
+        for _ in 0..<80 where !gate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        guard gate.entered else { throw Failure.staleNewcomerPruningFailed }
+        gate.resume([92501: keyA, 92502: keyB])
+        for _ in 0..<80 where watchers.pendingStaleNewWindows[joinPID] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard watchers.pendingNewWindows[joinPID] == [92502, 92503] else {
+            throw Failure.staleNewcomerPruningFailed
+        }
+
+        // Cancel while another off-main lookup is in flight: late completion must not mutate cleared state.
+        context.supersedeLayouts(on: [keyB])
+        watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92504)
+        for _ in 0..<80 where !gate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        guard gate.entered else { throw Failure.staleNewcomerPruningFailed }
+        watchers.cancelPendingWork(includingLooks: true)
+        gate.resume([92502: keyB, 92503: keyB])
+        try await Task.sleep(for: .milliseconds(40))
+        guard watchers.pendingNewWindows[joinPID] == nil, watchers.pendingJoins[joinPID] == nil else {
+            throw Failure.staleNewcomerPruningFailed
+        }
+        print("PASS: Off-main displayKeys prunes only stale newcomers on moved displays and honours cancellation")
     }
 
     private enum Failure: Error {
@@ -285,5 +475,6 @@ enum VerifySplitLifecycle {
         case staleClosePolicySkipped, disabledMinimiseMoved
         case earlyTerminationContextLost
         case exclusionRetainedOldMember, excludedQuitMoved
+        case consecutiveMinimiseLostSlot, staleNewcomerPruningFailed
     }
 }

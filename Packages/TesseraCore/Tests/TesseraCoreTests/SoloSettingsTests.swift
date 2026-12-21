@@ -121,6 +121,27 @@ import TesseraCore
         #expect(broken.repairs.count == 1)
     }
 
+    @Test func excessSoloAppsAndKeepAppsAreRejectedOnSaveAndTrimmedOnRepair() throws {
+        var layout = SoloLayout()
+        for i in 0..<(SoloLayout.capacity + 10) {
+            layout.apps[String(format: "example.app.%04d", i)] = left
+        }
+        for i in 0..<(SoloLayout.capacity + 5) {
+            layout.keepApps.insert(String(format: "example.keep.%04d", i))
+        }
+        var settings = TesseraSettings.defaults
+        settings.soloLayouts = [display: layout]
+
+        #expect(throws: SettingsError.self) { try SettingsValidation.validate(settings) }
+        let decoded = try SettingsStore.decode(JSONEncoder().encode(settings))
+        let repaired = try #require(decoded.settings.soloLayouts?[display])
+        #expect(repaired.apps.count == SoloLayout.capacity)
+        #expect(repaired.keepApps.count == SoloLayout.capacity)
+        #expect(decoded.repairs.count == 2)
+        try SettingsValidation.validate(decoded.settings)
+        #expect(SettingsValidation.repair(decoded.settings).repairs.isEmpty)
+    }
+
     private func settingsData(_ layouts: Any) throws -> Data {
         let data = try JSONEncoder().encode(TesseraSettings.defaults)
         var root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

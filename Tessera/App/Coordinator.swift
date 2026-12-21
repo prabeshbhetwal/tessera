@@ -17,6 +17,7 @@ final class Coordinator {
     private var hotkeyFeedbackGeneration = 0
     private var input: InputService?
     private var inputTask: Task<Void, Never>?
+    private var postStartTask: Task<Void, Never>?
     private var inputContinuation: AsyncStream<TriggerOutput>.Continuation?
     private var inputGeneration = 0
     private var engine: SelectionEngine
@@ -240,8 +241,6 @@ final class Coordinator {
         inputContinuation = continuation
         let generation = inputGeneration
         updateFrontmostExcluded()
-        executor.splitWatcher.armSoon()  // reflow works from launch, not only after a Tile
-        executor.splitWatcher.scheduleRestoration()  // restore groups remembered for each display and Space
         // One consumer keeps outputs strictly ordered even across awaits.
         inputTask = Task { [weak self] in
             for await output in stream {
@@ -249,11 +248,22 @@ final class Coordinator {
                 await self.handle(output, inputGeneration: generation)
             }
         }
+        // Defer background split monitoring and restoration until after the event tap is live and startup finishes.
+        postStartTask?.cancel()
+        postStartTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled, self.inputGeneration == generation, self.input != nil else { return }
+            self.executor.splitWatcher.startPostLaunchMonitoring()
+            self.executor.splitWatcher.armSoon()  // reflow works from launch, not only after a Tile
+            self.executor.splitWatcher.scheduleRestoration()  // restore groups remembered for each display and Space
+        }
         return true
     }
 
     func stop() {
         inputGeneration += 1
+        postStartTask?.cancel()
+        postStartTask = nil
         inputContinuation?.finish()
         inputContinuation = nil
         inputTask?.cancel()

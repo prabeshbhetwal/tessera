@@ -68,6 +68,8 @@ extension SplitWatchers {
             if NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == bundleID {
                 task.cancel()
                 pendingJoins[pid] = nil
+                pendingJoinIDs[pid] = nil
+                pendingStaleNewWindows[pid] = nil
                 firstWindowLooks.remove(pid)
                 launchLooks.remove(pid)
                 lookOrigins[pid] = nil

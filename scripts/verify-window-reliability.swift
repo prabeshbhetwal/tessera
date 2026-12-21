@@ -172,6 +172,114 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(created == [42], "A genuine new window was dropped or duplicated")
         print("PASS: Existing-window announcements are ignored; genuine new windows still join")
 
+        // Finding #12: bounded off-main reconciliation prunes stale IDs without wiping newly discovered windows.
+        final class SnapshotGate: Sendable {
+            private let state = OSAllocatedUnfairLock(initialState: (
+                calls: 0, entered: false,
+                continuation: Optional<CheckedContinuation<[pid_t: Set<CGWindowID>]?, Never>>.none
+            ))
+            var calls: Int { state.withLock { $0.calls } }
+            var entered: Bool { state.withLock { $0.entered } }
+            func awaitSnapshot() async -> [pid_t: Set<CGWindowID>]? {
+                await withCheckedContinuation { continuation in
+                    state.withLock {
+                        $0.calls += 1
+                        $0.entered = true
+                        $0.continuation = continuation
+                    }
+                }
+            }
+            func resume(_ snapshot: [pid_t: Set<CGWindowID>]?) {
+                let continuation = state.withLock { state -> CheckedContinuation<[pid_t: Set<CGWindowID>]?, Never>? in
+                    let value = state.continuation
+                    state.continuation = nil
+                    state.entered = false
+                    return value
+                }
+                continuation?.resume(returning: snapshot)
+            }
+        }
+        let snapshotGate = SnapshotGate()
+        let reconciledMonitor = WindowLifecycleMonitor(
+            existingWindows: [42: [10, 11, 12]],
+            windowSnapshot: { _ in await snapshotGate.awaitSnapshot() },
+            reconcileInterval: .zero, minReconcileInterval: .zero, reconcileSizeThreshold: 2)
+        var createdDuringReconcile: [CGWindowID] = []
+        reconciledMonitor.onCreated = { _, id in if let id { createdDuringReconcile.append(id) } }
+        reconciledMonitor.reconcileKnownWindowsIfNeeded()
+        for _ in 0..<80 where !snapshotGate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(snapshotGate.entered, "Off-main lifecycle reconciliation never began")
+        reconciledMonitor.created(42, windowID: 13)
+        reconciledMonitor.remember([WindowRef(element: window.element, pid: 42, windowID: 14, bundleID: "test.life")])
+        snapshotGate.resume([42: [11]])
+        for _ in 0..<80 where reconciledMonitor.isReconciling { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(createdDuringReconcile == [13] && reconciledMonitor.windowIDs(42) == [11, 13, 14],
+                     "Off-main reconciliation either failed to prune stale IDs or wiped in-flight discoveries")
+        // A nil/empty WindowServer snapshot must never wipe known windows.
+        reconciledMonitor.reconcileKnownWindowsIfNeeded()
+        for _ in 0..<80 where !snapshotGate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        snapshotGate.resume(nil)
+        for _ in 0..<80 where reconciledMonitor.isReconciling { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(reconciledMonitor.windowIDs(42) == [11, 13, 14], "Empty WindowServer snapshot wiped knownWindows")
+        let throttledGate = SnapshotGate()
+        let throttledMonitor = WindowLifecycleMonitor(
+            existingWindows: [42: [10, 11]],
+            windowSnapshot: { _ in await throttledGate.awaitSnapshot() },
+            reconcileInterval: .seconds(300), minReconcileInterval: .seconds(30), reconcileSizeThreshold: 256)
+        throttledMonitor.reconcileKnownWindowsIfNeeded()
+        precondition(throttledGate.calls == 0 && !throttledMonitor.isReconciling,
+                     "Lifecycle reconciliation ignored interval/size throttling")
+        print("PASS: WindowLifecycleMonitor reconciles stale IDs off-main while preserving in-flight discoveries and throttling")
+
+        // Finding #4: a stale off-actor on-screen scan must never clear newer `orderedOut` close evidence.
+        final class ScanGate: Sendable {
+            private let state = OSAllocatedUnfairLock(initialState: (
+                entered: false, continuation: Optional<CheckedContinuation<[CGWindowID], Never>>.none
+            ))
+            var entered: Bool { state.withLock { $0.entered } }
+            func wait() async -> [CGWindowID] {
+                await withCheckedContinuation { continuation in
+                    state.withLock {
+                        $0.entered = true
+                        $0.continuation = continuation
+                    }
+                }
+            }
+            func resume(_ ids: [CGWindowID]) {
+                let continuation = state.withLock { state -> CheckedContinuation<[CGWindowID], Never>? in
+                    let value = state.continuation
+                    state.continuation = nil
+                    state.entered = false
+                    return value
+                }
+                continuation?.resume(returning: ids)
+            }
+        }
+        let orderedOutService = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context())
+        let idOld: CGWindowID = 990_001, idNew: CGWindowID = 990_002, idRemarked: CGWindowID = 990_003
+        await orderedOutService.markOrderedOut([idOld, idRemarked])
+        let scanGate = ScanGate()
+        let staleScan = Task {
+            await orderedOutService.withOrderedOutScan {
+                let ids = await scanGate.wait()
+                return ((), ids)
+            }
+        }
+        for _ in 0..<80 where !scanGate.entered { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(scanGate.entered, "Off-actor orderedOut scan never began")
+        // Mark `idNew` and re-mark `idRemarked` AFTER the scan started capturing its generation.
+        await orderedOutService.markOrderedOut([idNew, idRemarked])
+        scanGate.resume([idOld, idNew, idRemarked])
+        await staleScan.value
+        let afterStale = await orderedOutService.orderedOut
+        precondition(afterStale[idOld] == nil && afterStale[idNew] != nil && afterStale[idRemarked] != nil,
+                     "Stale off-actor scan cleared newer orderedOut close evidence")
+        // A fresh scan started after the newer marks clears them once observed back on screen.
+        await orderedOutService.withOrderedOutScan { ((), [idNew, idRemarked]) }
+        let afterFresh = await orderedOutService.orderedOut
+        precondition(afterFresh.isEmpty, "Fresh on-screen scan failed to clear older orderedOut marks")
+        print("PASS: Stale off-actor window scans never clear newer orderedOut close evidence")
+
         let model = SettingsModel()
         let displays = DisplayService(settings: { model.settings })
         let display = DisplayContext(

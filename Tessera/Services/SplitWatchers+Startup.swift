@@ -2,6 +2,15 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
+    /// Runs deferred post-launch monitoring (lifecycle observer registration and initial on-screen presence)
+    /// after `CGEventTap` has started so cold launch never stalls on WindowServer or AX IPC.
+    func startPostLaunchMonitoring() {
+        ensureLifecycleTimer()
+        guard model.settings.learnSplits else { return }
+        if Permissions.isAccessibilityTrusted { lifecycle.refresh() }
+        recordOnScreenPresence()
+    }
+
     func scheduleRestoration() {
         startupRestore?.cancel()
         let ticket = windows.mutationContext.capture()

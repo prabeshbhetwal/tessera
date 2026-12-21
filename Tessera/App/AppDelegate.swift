@@ -7,23 +7,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated static let urlAutomationEnabledKey = "urlAutomationEnabled"
     private static let maxPendingURLs = 8
     let model = SettingsModel()
-    /// Sparkle starts once the loaded settings are first applied to it.
-    let updates = UpdateService.shared
+    /// Initialised only after the single-instance check and after the event tap has started.
+    private var updates: UpdateService?
     private(set) var coordinator: Coordinator?
     private var statusItem: StatusItemController?
     private var helpCenter: HelpCenter?
     private var permissionObserver: NSObjectProtocol?
+    private var postStartTask: Task<Void, Never>?
     /// Links delivered during startup or while an earlier link runs.
     private var pendingURLs: [URL] = []
     private var drainingURLs = false
     private var readyForURLs = false
-    /// CLI endpoint; answers "still starting up" until the executor exists.
-    private let socketServer = SocketServer()
+    /// CLI endpoint; started only after the single-instance and settings-directory guards succeed.
+    private var socketServer: SocketServer?
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
     /// Quit is held for the settings flush (see `applicationShouldTerminate`).
     private var awaitingSave = false
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
     private var tapFailing = false
+    /// Last Accessibility state handled by `permissionChanged`, avoiding repeated untrusted prompts.
+    private var lastAccessibilityGranted: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -33,26 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        // After the single-instance guard, whose short startup window the socket also handles.
-        socketServer.start()
-        switch CLIInstaller.repairIfStale() {
-        case .success(let link)?: log.info("repointed \(link.path, privacy: .public) at this build")
-        case .failure(let error)?: log.error("CLI link repair failed: \(error.localizedDescription, privacy: .public)")
-        case nil: break
-        }
-        statusItem = StatusItemController(
-            model: model,
-            updates: updates,
-            presenter: { [weak self] in self?.coordinator?.presenter },
-            run: { [weak self] command in
-                guard let coordinator = self?.coordinator else { return }
-                Task { await coordinator.run(command, source: .menu) }
-            },
-            currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
-            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
-            soloMenu: { [weak self] in await self?.coordinator?.executor.soloMenu() },
-            canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
-        )
         guard let fileURL = Self.settingsURL() else {
             // Without it every command would answer "still starting up" for good: say so and quit instead.
             log.fault("no Application Support directory")
@@ -65,42 +48,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        // After the single-instance guard, whose short startup window the socket also handles.
+        let socketServer = SocketServer()
+        self.socketServer = socketServer
+        socketServer.start()
         let store = SettingsStore(fileURL: fileURL)
-        // Sparkle's alert can change "install automatically"; the write saves like a Settings edit, and the
-        // re-apply that follows matches what Sparkle already holds, so it never echoes back.
-        updates.onInstallAutomaticallyChange = { [weak self] in self?.model.settings.updates.installAutomatically = $0 }
         // Weak here too, or the strong capture makes every `[weak self]` stored below meaningless.
         Task { [weak self] in
             guard let self else { return }
             let loaded = await store.load()
+            let initialLaunchAtLogin = loaded.settings.launchAtLogin
             model.settings = loaded.settings
-            model.settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: loaded.settings.launchAtLogin)
-            applyAppSettings(model.settings)
+            applyAppearance(model.settings.appearance)
+
             let coordinator = Coordinator(model: model, store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
             coordinator.onPermissionLost = { [weak self] in self?.permissionChanged(false) }
             self.coordinator = coordinator
             wireHelp(coordinator)
-            CommandBridge.executor = coordinator.executor
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
                 model.saveError = loaded.notice?.message ?? refusal.localizedDescription
                 model.retrySave = nil
             }
-            permissionObserver = Permissions.observeAccessibility { [weak self] granted in
+
+            // Start the event tap before menu bar, Sparkle, Login Items XPC, or CLI link repair.
+            let trusted = Permissions.isAccessibilityTrusted
+            let tapStarted = trusted && coordinator.start()
+            CommandBridge.executor = coordinator.executor
+
+            statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
+            let observer = Permissions.observeAccessibility { [weak self] granted in
                 self?.permissionChanged(granted)
             }
+            permissionObserver = observer
+            Permissions.syncAccessibilityTrust(trusted, for: observer)
+
             // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
             // picks up at the step it was on.
             let resumeStep = OnboardingView.savedStep
-            if Permissions.isAccessibilityTrusted, coordinator.start() {
+            if tapStarted {
+                lastAccessibilityGranted = true
                 tapRecovered()
-                statusItem?.accessibilityGranted = true
                 if let resumeStep { coordinator.presenter.showOnboarding(startStep: resumeStep) }
-            } else if Permissions.isAccessibilityTrusted {
+            } else if trusted {
+                lastAccessibilityGranted = true
                 tapFailed()
             } else {
-                statusItem?.accessibilityGranted = false
+                lastAccessibilityGranted = false
                 coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
             readyForURLs = true
@@ -110,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let notice = loaded.notice {
                 Task { @MainActor [weak self] in self?.showSettingsNotice(notice) }
             }
+            schedulePostStartTasks(initialLaunchAtLogin: initialLaunchAtLogin)
         }
     }
 
@@ -144,7 +140,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         readyForURLs = false
         pendingURLs.removeAll()
-        socketServer.stop()
+        postStartTask?.cancel()
+        postStartTask = nil
+        if let permissionObserver {
+            Permissions.syncAccessibilityTrust(nil, for: permissionObserver)
+            DistributedNotificationCenter.default().removeObserver(permissionObserver)
+            self.permissionObserver = nil
+        }
+        socketServer?.stop()
         coordinator?.stop()
     }
 
@@ -205,11 +208,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.executor.onExplain = { [weak help] in help?.explainLatest() }
     }
 
+    private func makeStatusItem(accessibilityGranted: Bool, tapFailed: Bool) -> StatusItemController {
+        StatusItemController(
+            model: model,
+            accessibilityGranted: accessibilityGranted,
+            tapFailed: tapFailed,
+            presenter: { [weak self] in self?.coordinator?.presenter },
+            run: { [weak self] command in
+                guard let coordinator = self?.coordinator else { return }
+                Task { await coordinator.run(command, source: .menu) }
+            },
+            currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
+            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
+            soloMenu: { [weak self] in await self?.coordinator?.executor.soloMenu() },
+            canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
+        )
+    }
+
+    /// Startup work deferred past event-tap registration: Sparkle, CLI symlink repair and Login Items XPC.
+    private func schedulePostStartTasks(initialLaunchAtLogin: Bool) {
+        postStartTask?.cancel()
+        postStartTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+
+            let updates = UpdateService.shared
+            // Sparkle's alert can change "install automatically"; the write saves like a Settings edit, and the
+            // re-apply that follows matches what Sparkle already holds, so it never echoes back.
+            updates.onInstallAutomaticallyChange = { [weak self] in self?.model.settings.updates.installAutomatically = $0 }
+            self.updates = updates
+            statusItem?.attachUpdates(updates)
+            updates.apply(model.settings.updates)
+
+            switch CLIInstaller.repairIfStale() {
+            case .success(let link)?: log.info("repointed \(link.path, privacy: .public) at this build")
+            case .failure(let error)?: log.error("CLI link repair failed: \(error.localizedDescription, privacy: .public)")
+            case nil: break
+            }
+
+            let status = await Task.detached(priority: .utility) {
+                SettingsModel.readLoginItemStatus()
+            }.value
+            guard !Task.isCancelled else { return }
+            model.syncLaunchAtLogin(status: status, expectedInitial: initialLaunchAtLogin)
+        }
+    }
+
     /// App-level settings that live outside the coordinator: the menu bar item, the windows' appearance and updates.
     private func applyAppSettings(_ settings: TesseraSettings) {
         statusItem?.apply(settings)
-        updates.apply(settings.updates)
-        let appearance: NSAppearance? = switch settings.appearance {
+        updates?.apply(settings.updates)
+        applyAppearance(settings.appearance)
+    }
+
+    private func applyAppearance(_ mode: AppearanceMode) {
+        let appearance: NSAppearance? = switch mode {
         case .system: nil
         case .light: NSAppearance(named: .aqua)
         case .dark: NSAppearance(named: .darkAqua)
@@ -218,6 +271,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func permissionChanged(_ granted: Bool) {
+        if let permissionObserver {
+            Permissions.syncAccessibilityTrust(granted, for: permissionObserver)
+        }
+        if !granted, lastAccessibilityGranted == false { return }
+        lastAccessibilityGranted = granted
         statusItem?.accessibilityGranted = granted
         if granted {
             if coordinator?.start() == false { tapFailed() } else { tapRecovered() }
@@ -225,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tapRecovered()
             coordinator?.stop()
             if let presenter = coordinator?.presenter, !presenter.isSettingsVisible {
-                presenter.showOnboarding(startStep: OnboardingView.accessibilityStep)
+                presenter.showOnboarding(startStep: OnboardingView.accessibilityStep, activate: false)
             }
         }
     }
@@ -234,20 +292,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// from an older (differently signed) build, which onboarding can't detect because it shows the grant as done.
     private func tapFailed() {
         log.error("Accessibility is granted but the event tap could not be created; stale permission entry?")
+        if let permissionObserver {
+            Permissions.syncAccessibilityTrust(nil, for: permissionObserver)
+        }
         statusItem?.accessibilityGranted = false
         statusItem?.tapFailed = true
         OnboardingView.tapFailed = true
         // Every Accessibility change notification lands here while the failure lasts: alert once per streak.
         guard !tapFailing else { return }
         tapFailing = true
-        let alert = NSAlert()
-        alert.messageText = "Tessera can’t read the trigger"
-        alert.informativeText = "Accessibility is allowed, but macOS won’t let Tessera watch the keyboard and mouse. "
-            + "macOS may need this permission refreshed after an update. Open System Settings, remove Tessera from "
-            + "Accessibility, then allow it again."
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Not Now")
-        if alert.runModal() == .alertFirstButtonReturn { Permissions.openPrivacyPane("Privacy_Accessibility") }
+        Task { @MainActor [weak self] in
+            guard let self, self.tapFailing else { return }
+            let alert = NSAlert()
+            alert.messageText = "Tessera can’t read the trigger"
+            alert.informativeText = "Accessibility is allowed, but macOS won’t let Tessera watch the keyboard and mouse. "
+                + "macOS may need this permission refreshed after an update. Open System Settings, remove Tessera from "
+                + "Accessibility, then allow it again."
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Not Now")
+            if alert.runModal() == .alertFirstButtonReturn { Permissions.openPrivacyPane("Privacy_Accessibility") }
+        }
     }
 
     /// The tap works again (or the grant is gone, which setup handles): clear the tap-failed state.

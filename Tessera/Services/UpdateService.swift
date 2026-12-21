@@ -23,26 +23,31 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     @Published private(set) var replacedSinceLaunch = false
 
     /// Pass-through: Sparkle documents no KVO for it, so views re-render when `canCheckForUpdates` flips
-    /// at the end of a check.
-    var lastUpdateCheckDate: Date? { controller.updater.lastUpdateCheckDate }
+    /// at the end of a check. Does not instantiate Sparkle before `apply(_:)` starts it.
+    var lastUpdateCheckDate: Date? { controller?.updater.lastUpdateCheckDate }
 
     /// Called when the person changes "install automatically" in Sparkle's own update alert, so the
     /// settings stay the one source of truth. Set by the app delegate.
     var onInstallAutomaticallyChange: ((Bool) -> Void)?
 
-    /// What `apply(_:)` last wrote; nil until the first call, which also starts Sparkle.
+    /// What `apply(_:)` last wrote; nil until the first call, which also creates and starts Sparkle.
     private var lastApplied: UpdateSettings?
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "updates")
     private var channels: Set<String> = []
     private var subscriptions: Set<AnyCancellable> = []
-    // Lazy: the delegates (self) can only be passed once `super.init()` has run.
-    private lazy var controller = SPUStandardUpdaterController(
-        startingUpdater: false, updaterDelegate: self, userDriverDelegate: self
-    )
+    /// Created lazily on the first `apply(_:)` so touching `UpdateService.shared` never blocks startup.
+    private var controller: SPUStandardUpdaterController?
 
     private override init() {
         super.init()
-        refreshReplacedStatus()
+    }
+
+    private func ensureController() -> SPUStandardUpdaterController {
+        if let controller { return controller }
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: self, userDriverDelegate: self
+        )
+        self.controller = controller
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheckForUpdates)
         // The alert's checkbox writes Sparkle's own preference. Delivered on main, then read live, so a value
@@ -51,14 +56,17 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.installAutomaticallyChanged() }
             .store(in: &subscriptions)
+        return controller
     }
 
     func apply(_ settings: UpdateSettings) {
         // Unrelated settings edits must not make Sparkle rewrite its preferences and reschedule its check.
         guard settings != lastApplied else { return }
         let starting = lastApplied == nil
+        if starting { refreshReplacedStatus() }
         // Before the setters: their own change notifications are echoes of this value.
         lastApplied = settings
+        let controller = ensureController()
         let updater = controller.updater
         updater.automaticallyChecksForUpdates = settings.checkAutomatically
         updater.updateCheckInterval = settings.interval.seconds
@@ -69,11 +77,11 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     }
 
     func checkForUpdates() {
-        controller.updater.checkForUpdates()
+        controller?.updater.checkForUpdates()
     }
 
     private func installAutomaticallyChanged() {
-        let updater = controller.updater
+        guard let updater = controller?.updater else { return }
         // Sparkle forces the value off while checks are off; that is not the person's choice.
         guard updater.automaticallyChecksForUpdates, let applied = lastApplied,
               updater.automaticallyDownloadsUpdates != applied.installAutomatically else { return }

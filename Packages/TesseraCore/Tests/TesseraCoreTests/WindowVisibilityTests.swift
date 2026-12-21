@@ -40,4 +40,38 @@ import Testing
     @Test func gapBetweenForegroundWindowsRemainsVisible() {
         #expect(WindowVisibility.exposedIndices([CGRect(x: 0,y: 0,width: 400,height: 800),CGRect(x: 600,y: 0,width: 400,height: 800),CGRect(x: 0,y: 0,width: 1000,height: 800)]) == [0,1,2])
     }
+
+    @Test func subPointSliversAreIgnoredAndDisjointCoversSkipCleanly() {
+        // 1 pt gap between two foreground windows does not expose the window behind them.
+        let onePointGap = [
+            CGRect(x: 0, y: 0, width: 500, height: 800),
+            CGRect(x: 501, y: 0, width: 499, height: 800),
+            CGRect(x: 0, y: 0, width: 1000, height: 800),
+        ]
+        #expect(WindowVisibility.exposedIndices(onePointGap) == [0, 1])
+
+        // 2 pt gap exposes the background window.
+        let twoPointGap = [
+            CGRect(x: 0, y: 0, width: 500, height: 800),
+            CGRect(x: 502, y: 0, width: 498, height: 800),
+            CGRect(x: 0, y: 0, width: 1000, height: 800),
+        ]
+        #expect(WindowVisibility.exposedIndices(twoPointGap) == [0, 1, 2])
+
+        // Disjoint foreground windows do not hide a window on another part of the desktop,
+        // while four quadrants jointly covering a window still hide it completely.
+        let disjoint = (0..<20).map { i in CGRect(x: CGFloat(i * 100), y: 2000, width: 80, height: 80) }
+        let quadrants = [
+            CGRect(x: 0, y: 0, width: 500, height: 400),
+            CGRect(x: 500, y: 0, width: 500, height: 400),
+            CGRect(x: 0, y: 400, width: 500, height: 400),
+            CGRect(x: 500, y: 400, width: 500, height: 400),
+        ]
+        let hidden = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let exposedSide = CGRect(x: 1200, y: 0, width: 400, height: 800)
+        let all = disjoint + quadrants + [hidden, exposedSide]
+        let indices = WindowVisibility.exposedIndices(all)
+        #expect(!indices.contains(disjoint.count + quadrants.count))
+        #expect(indices.contains(disjoint.count + quadrants.count + 1))
+    }
 }

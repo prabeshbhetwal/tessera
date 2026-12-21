@@ -61,8 +61,12 @@ extension GroupTiling {
                               limit: GroupLayoutSettings.columnsRange.upperBound)
         let rawRows = fitting(in: usable.height, gap: gap, minimum: minHeight,
                               limit: GroupLayoutSettings.rowsRange.upperBound)
-        let maxCols = max(1, rawCols)
-        let maxRows = max(1, rawRows)
+        guard rawCols > 0, rawRows > 0 else {
+            return DisplayTilingLimits(maxColumns: 1, maxRows: 1, effectiveColumns: 1, effectiveRows: 1,
+                                       sideBySideCapacity: 1, gridCapacity: 1, isPortrait: portrait)
+        }
+        let maxCols = rawCols
+        let maxRows = rawRows
         let configuredCols = min(max(settings.maximumColumns, 1), GroupLayoutSettings.columnsRange.upperBound)
         let configuredRows = min(max(settings.maximumRows, 1), GroupLayoutSettings.rowsRange.upperBound)
         let effectiveCols = min(configuredCols, maxCols)

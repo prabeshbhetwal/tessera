@@ -40,18 +40,65 @@ enum Permissions {
         NSWorkspace.shared.open(url)
     }
 
-    /// Calls `onChange` with the fresh trust value whenever the system reports an Accessibility change.
+    @MainActor
+    private final class AccessibilityObservationState {
+        var lastTrusted: Bool?
+        var pending: Task<Void, Never>?
+
+        init(lastTrusted: Bool?) {
+            self.lastTrusted = lastTrusted
+        }
+
+        func sync(trusted: Bool?) {
+            pending?.cancel()
+            pending = nil
+            lastTrusted = trusted
+        }
+    }
+
+    private struct WeakObservation {
+        let tokenID: ObjectIdentifier
+        weak var state: AccessibilityObservationState?
+    }
+
+    private static var accessibilityObservations: [WeakObservation] = []
+
+    /// Calls `onChange` when the fresh trust value changes after the system reports an Accessibility change.
     /// The value lags the notification, so it is re-read 250 ms later. Keep the token to stay subscribed.
     static func observeAccessibility(_ onChange: @escaping @MainActor (Bool) -> Void) -> NSObjectProtocol {
-        DistributedNotificationCenter.default().addObserver(
+        accessibilityObservations.removeAll { $0.state == nil }
+        let state = AccessibilityObservationState(lastTrusted: isAccessibilityTrusted)
+        let token = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.accessibility.api"),
             object: nil,
             queue: .main
-        ) { _ in
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(250))
-                onChange(isAccessibilityTrusted)
+        ) { [state] _ in
+            MainActor.assumeIsolated {
+                state.pending?.cancel()
+                state.pending = Task { @MainActor [weak state] in
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    guard let state, !Task.isCancelled else { return }
+                    state.pending = nil
+                    let trusted = isAccessibilityTrusted
+                    guard trusted != state.lastTrusted else { return }
+                    state.lastTrusted = trusted
+                    onChange(trusted)
+                }
             }
+        }
+        accessibilityObservations.append(WeakObservation(tokenID: ObjectIdentifier(token), state: state))
+        return token
+    }
+
+    /// Synchronizes an observer's deduplication baseline after an out-of-band trust transition (such as live
+    /// event-tap revocation or failure) and cancels any stale pending debounce task. Pass `nil` for `trusted`
+    /// to force the next Accessibility notification check to fire regardless of the previous value.
+    static func syncAccessibilityTrust(_ trusted: Bool?, for observer: NSObjectProtocol? = nil) {
+        accessibilityObservations.removeAll { $0.state == nil }
+        let targetID = observer.map { ObjectIdentifier($0) }
+        for entry in accessibilityObservations {
+            if let targetID, entry.tokenID != targetID { continue }
+            entry.state?.sync(trusted: trusted)
         }
     }
 

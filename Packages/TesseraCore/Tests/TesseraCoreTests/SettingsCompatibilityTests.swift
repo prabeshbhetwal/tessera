@@ -52,6 +52,72 @@ import Testing
         #expect(decoded.repairs.contains { $0.contains("snapping back immediately when a layout won’t fit") })
     }
 
+    @Test func unreadableOptionalFieldsRepairWithoutWipingSettings() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("settings.json")
+
+        var base = TesseraSettings.defaults
+        base.defaultGap = 17
+        base.themeName = "Glass"
+        base.excludedBundleIDs = ["com.apple.Terminal"]
+        var customTheme = Theme.glass
+        customTheme.name = "Mine"
+        customTheme.ring.fillHex = "#123456"
+        base.customThemes = [customTheme]
+
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(base)) as? [String: Any])
+        var ring = try #require(object["ring"] as? [String: Any])
+        ring["boundary"] = "future-boundary"
+        ring["columnNumbers"] = 99
+        ring["pointingHint"] = ["yes"]
+        ring["pointingHintsSeen"] = "many"
+        object["ring"] = ring
+
+        var preview = try #require(object["preview"] as? [String: Any])
+        preview["previewStyle"] = "future-liquid"
+        preview["outlineCurrent"] = "thick"
+        object["preview"] = preview
+
+        var themes = try #require(object["customThemes"] as? [[String: Any]])
+        var themePreview = try #require(themes[0]["preview"] as? [String: Any])
+        themePreview["previewStyle"] = "future-hologram"
+        themePreview["outlineCurrent"] = 123
+        themes[0]["preview"] = themePreview
+        object["customThemes"] = themes
+        object["launchAtLogin"] = 0
+
+        let bytes = try JSONSerialization.data(withJSONObject: object)
+        try bytes.write(to: file)
+
+        let loaded = await SettingsStore(fileURL: file).load()
+        #expect(loaded.recoveredFrom == nil)
+        #expect(loaded.saveRefusal == nil)
+        #expect(loaded.repairBackup != nil)
+        #expect(loaded.settings == base)
+        #expect(loaded.settings.defaultGap == 17)
+        #expect(loaded.settings.themeName == "Glass")
+        #expect(loaded.settings.excludedBundleIDs == ["com.apple.Terminal"])
+        #expect(!loaded.settings.ring.showBoundary && loaded.settings.ring.boundary == nil)
+        #expect(loaded.settings.ring.showColumnNumbers && loaded.settings.ring.columnNumbers == nil)
+        #expect(loaded.settings.ring.showPointingHint && loaded.settings.ring.pointingHint == nil)
+        #expect(loaded.settings.ring.pointingHintsSeen == nil && loaded.settings.ring.pointingHintDue)
+        #expect(loaded.settings.preview.style == .tint && loaded.settings.preview.previewStyle == nil)
+        #expect(!loaded.settings.preview.showCurrentOutline && loaded.settings.preview.outlineCurrent == nil)
+        #expect(loaded.settings.customThemes.count == 1)
+        #expect(loaded.settings.customThemes[0].name == "Mine")
+        #expect(loaded.settings.customThemes[0].ring.fillHex == "#123456")
+        #expect(loaded.settings.customThemes[0].preview.style == .tint)
+        #expect(!loaded.settings.customThemes[0].preview.showCurrentOutline)
+        #expect(!loaded.settings.launchAtLogin)
+        #expect(loaded.repairs.count == 9)
+
+        let secondLoad = await SettingsStore(fileURL: file).load()
+        #expect(secondLoad.settings == base)
+        #expect(secondLoad.repairs.isEmpty && secondLoad.repairBackup == nil)
+    }
+
     @Test func oversizedLegacyGeometryIsRepairedAndBackedUp() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

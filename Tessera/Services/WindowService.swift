@@ -34,6 +34,7 @@ actor WindowService {
     let readFrame: @Sendable (WindowRef) -> CGRect?
     let writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?
     let visibleOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
+    nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
     private let fullscreen: @Sendable (WindowRef) -> Bool
 
@@ -53,8 +54,10 @@ actor WindowService {
 
     var undo = WindowUndoHistory()
     /// Verified landings, so a close that arrives before a watch refreshes its baseline still knows where a window was.
-    /// Windows confirmed closed by ordering out (`confirmOrderedOut`), until they show again.
-    var orderedOut: Set<CGWindowID> = []
+    /// Windows confirmed closed by ordering out (`markOrderedOut`), keyed to the monotonic generation when marked,
+    /// until a scan started after that mark sees them back on screen (or their app quits).
+    var orderedOut: [CGWindowID: UInt64] = [:]
+    var orderedOutGeneration: UInt64 = 0
     /// Where the last ⌃⌥Z put windows back (AppKit frames), so only those displays' automatic work is superseded.
     var lastUndoneFrames: [CGRect] = []
     var placements: [UndoKey: (placement: WindowPlacementSnapshot, at: ContinuousClock.Instant)] = [:]

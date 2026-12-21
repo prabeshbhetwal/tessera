@@ -7,6 +7,22 @@ import Foundation
 /// New settings in the shared structure load with their defaults without a schema bump. Values inside
 /// user-keyed maps such as display overrides supply their own decoding defaults.
 public enum SettingsMigration {
+    private struct CachedDefaults: @unchecked Sendable {
+        let root: [String: Any]
+        let elementTemplates: [String: [String: Any]]
+    }
+
+    /// Missing keys inside the root object come from `TesseraSettings.defaults`; missing keys inside each
+    /// custom theme come from the Default theme (its `name` is never missing).
+    private static let cachedDefaults: CachedDefaults = {
+        let encoder = JSONEncoder()
+        let root = ((try? encoder.encode(TesseraSettings.defaults))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        let theme = ((try? encoder.encode(Theme.default))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
+        return CachedDefaults(root: root, elementTemplates: ["customThemes": theme])
+    }()
+
     /// Any file whose `schemaVersion` this build can read (1...current) comes back complete. `migratedFrom`
     /// is the old version when it changed, nil when only missing keys were filled or nothing was done.
     /// A missing, non-integer or newer version comes back untouched with `migratedFrom == nil`; the
@@ -15,16 +31,20 @@ public enum SettingsMigration {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw SettingsError.invalid("Settings file is not a JSON object.")
         }
+        return try migrate(object: object, originalData: data)
+    }
+
+    static func migrate(object: [String: Any], originalData: Data) throws -> (data: Data, migratedFrom: Int?) {
         let current = SettingsValidation.currentSchemaVersion
-        guard let version = object["schemaVersion"] as? Int, (1...current).contains(version) else { return (data, nil) }
+        guard let version = object["schemaVersion"] as? Int, (1...current).contains(version) else {
+            return (originalData, nil)
+        }
 
-        let defaults = try JSONEncoder().encode(TesseraSettings.defaults)
-        let defaultObject = (try JSONSerialization.jsonObject(with: defaults) as? [String: Any]) ?? [:]
-
+        let defaults = cachedDefaults
         var filled = object
-        var added = fill(&filled, from: defaultObject)
+        var added = fill(&filled, from: defaults.root)
         // Arrays of objects have no default element to copy from, so name a template for each.
-        for (key, template) in try elementTemplates() {
+        for (key, template) in defaults.elementTemplates {
             guard var elements = filled[key] as? [[String: Any]] else { continue }
             for i in elements.indices {
                 // A theme saved before the preview had its own colour kept using its accent; keep that look.
@@ -36,16 +56,10 @@ public enum SettingsMigration {
             }
             filled[key] = elements
         }
-        guard added || version < current else { return (data, nil) }
+        guard added || version < current else { return (originalData, nil) }
         filled["schemaVersion"] = current
         let bytes = try JSONSerialization.data(withJSONObject: filled, options: [.prettyPrinted, .sortedKeys])
         return (bytes, version < current ? version : nil)
-    }
-
-    /// Missing keys inside each custom theme come from the Default theme (its `name` is never missing).
-    private static func elementTemplates() throws -> [String: [String: Any]] {
-        let theme = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Theme.default)) as? [String: Any]
-        return ["customThemes": theme ?? [:]]
     }
 
     /// Adds every key of `defaults` that `object` lacks and recurses into nested objects. Arrays and

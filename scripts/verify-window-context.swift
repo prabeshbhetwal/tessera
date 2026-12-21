@@ -110,10 +110,54 @@ enum VerifyWindowContext {
         }
         guard !batchFixture.state.withLock({ $0.writes.contains(second.windowID!) }) else { throw Failure.batchLostScope }
         print("PASS: Multi-window movement propagates its original workspace token to child tasks")
+
+        // Space notifications must still invalidate movement tickets when `learnSplits` is off (and after toggling off).
+        let spaceOffFixture = ContextFixture()
+        spaceOffFixture.state.withLock { $0.spaces = nil }
+        let spaceOffContext = WindowMutationContext(topology: spaceOffFixture.topology, workspaces: spaceOffFixture.spaces)
+        let spaceOffService = WindowService(readFrame: spaceOffFixture.read, writeFrame: spaceOffFixture.write,
+                                            mutationContext: spaceOffContext)
+        let spaceOffModel = SettingsModel()
+        spaceOffModel.settings.learnSplits = false
+        let displayA = DisplayContext(
+            id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: nil),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+            range: ColumnRange(minCols: 2, maxCols: 4, defaultCols: 2, maxRows: 2, isPortrait: false),
+            profile: DisplayProfile(columns: 2, gap: 0, padding: 0))
+        let spaceOffDisplays = DisplayService(settings: { spaceOffModel.settings }, displays: [displayA])
+        let spaceOffWatchers = SplitWatchers(windows: spaceOffService, displays: spaceOffDisplays, model: spaceOffModel)
+        defer { spaceOffWatchers.stop() }
+        let offTicket = spaceOffContext.capture()
+        guard spaceOffContext.isCurrent(offTicket, on: ["a"]) else { throw Failure.spaceNotificationMissedWhenLearnSplitsOff }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        for _ in 0..<20 where spaceOffContext.isCurrent(offTicket, on: ["a"]) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard !spaceOffContext.isCurrent(offTicket, on: ["a"]),
+              spaceOffWatchers.watchers.isEmpty, spaceOffWatchers.pendingArm == nil,
+              spaceOffWatchers.reconciliation == nil else {
+            throw Failure.spaceNotificationMissedWhenLearnSplitsOff
+        }
+        // Toggling `learnSplits` on then off (`stop()`) must retain the Space notification subscription.
+        spaceOffModel.settings.learnSplits = true
+        spaceOffWatchers.configurationChanged(spaceOffModel.settings)
+        spaceOffModel.settings.learnSplits = false
+        spaceOffWatchers.configurationChanged(spaceOffModel.settings)
+        let afterToggleOff = spaceOffContext.capture()
+        guard spaceOffContext.isCurrent(afterToggleOff, on: ["a"]) else { throw Failure.spaceNotificationMissedWhenLearnSplitsOff }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        for _ in 0..<20 where spaceOffContext.isCurrent(afterToggleOff, on: ["a"]) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard !spaceOffContext.isCurrent(afterToggleOff, on: ["a"]),
+              spaceOffWatchers.pendingArm == nil else {
+            throw Failure.spaceNotificationMissedWhenLearnSplitsOff
+        }
+        print("PASS: Space notification invalidates movement tickets even when learnSplits is disabled")
     }
 
     private enum Failure: Error {
         case staleGlideWrote, undoUsedWrongDisplay, unrelatedSpaceInvalidated, badChangeSet, staleProducerWrote
-        case unknownSpaceAccepted, fullscreenMoved, batchLostScope
+        case unknownSpaceAccepted, fullscreenMoved, batchLostScope, spaceNotificationMissedWhenLearnSplitsOff
     }
 }

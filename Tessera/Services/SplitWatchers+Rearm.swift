@@ -8,6 +8,7 @@ extension SplitWatchers {
         guard ticket.topology.contains(display) else { return }
         let origin = workspaceKey(display.id.storageKey, ticket: ticket)
         let current = watchers[display.id.storageKey]
+        if current?.isReservingMinimised == true { return }
         let revision = current?.revision
         // A pending recovery's own windows count even when covered: only their absence gives the display away.
         let recovering = pendingFills[origin.display] == nil && workspaceStore[origin]?.recoveryPending == true
@@ -43,6 +44,7 @@ extension SplitWatchers {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { return }
         let current = watchers[display.id.storageKey]
+        if current?.isReservingMinimised == true { return }
         let revision = current?.revision
         if !completeRead || found.count != 1 { stopSolo(on: display.id.storageKey) }
         let key = SplitKey(found, on: display)

@@ -41,6 +41,19 @@ final class SettingsModel {
         }
     }
 
+    /// Reads `SMAppService.mainApp.status` off the main actor so startup never blocks on Login Items XPC.
+    nonisolated static func readLoginItemStatus() -> SMAppService.Status {
+        SMAppService.mainApp.status
+    }
+
+    /// Refreshes `launchAtLogin` from an asynchronous `SMAppService` status check without triggering a disk save.
+    func syncLaunchAtLogin(status: SMAppService.Status, expectedInitial: Bool) {
+        guard !isReplacingSettings, storage.launchAtLogin == expectedInitial else { return }
+        let resolved = Self.currentLoginItemPreference(fallback: expectedInitial, status: status)
+        guard resolved != storage.launchAtLogin else { return }
+        withMutation(keyPath: \.settings) { storage.launchAtLogin = resolved }
+    }
+
     func applyImportedSettings(_ settings: TesseraSettings) {
         update(settings)
     }

@@ -20,9 +20,10 @@ final class CoachController {
     var onDontShow: (() -> Void)?
     private(set) var isShowing = false
 
-    private let dimView = CoachDimView(frame: .zero)
-    private let dimPanel: NSPanel
-    private let cardPanel = CoachCardPanel()
+    /// Panels and views are allocated lazily on first presentation so startup `wireHelp` creates zero AppKit windows.
+    private var dimView: CoachDimView?
+    private var dimPanel: NSPanel?
+    private var cardPanel: CoachCardPanel?
     private var hosting: CoachHostingView?
     private var keyable = false
     /// The app that was front before an on-request card took key; given the keyboard back on dismiss.
@@ -32,22 +33,40 @@ final class CoachController {
         var activationObserver: NSObjectProtocol?
         var autoClose: Task<Void, Never>?
     }
+    /// Transfers exclusive ownership of AppKit observer tokens to the main actor during `nonisolated deinit`.
+    private final class TeardownBox: @unchecked Sendable {
+        let keyMonitor: Any?
+        let activationObserver: NSObjectProtocol?
+
+        init(keyMonitor: Any?, activationObserver: NSObjectProtocol?) {
+            self.keyMonitor = keyMonitor
+            self.activationObserver = activationObserver
+        }
+
+        @MainActor func release() {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        }
+    }
     private let watchTokens = OSAllocatedUnfairLock<WatchTokens>(uncheckedState: WatchTokens())
     /// Bumped by every present and dismiss, so a late fade-out or watcher never acts on a newer presentation.
     private var generation = 0
 
-    init() {
-        dimPanel = OverlayController.makePanel(frame: .zero)
-        dimPanel.level = .statusBar
-        dimPanel.contentView = dimView
-        cardPanel.onCancel = { [weak self] in self?.onClose?() }
-        cardPanel.onHover = { [weak self] in
-            self?.cancelAutoClose()
-        }
-    }
+    init() {}
 
     deinit {
-        Self.releaseTokens(watchTokens)
+        let tokens = watchTokens.withLockUnchecked { state -> WatchTokens in
+            defer { state = WatchTokens() }
+            return state
+        }
+        tokens.autoClose?.cancel()
+        guard tokens.keyMonitor != nil || tokens.activationObserver != nil else { return }
+        let box = TeardownBox(keyMonitor: tokens.keyMonitor, activationObserver: tokens.activationObserver)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { box.release() }
+        } else {
+            Task { @MainActor in box.release() }
+        }
     }
 
     func present(step: CoachStep, index: Int, count: Int, event: HelpEvent, display: DisplayContext,
@@ -59,7 +78,7 @@ final class CoachController {
         generation += 1
         if isShowing, self.keyable, !keyable {
             // On request → on its own: drop key and give the keyboard back before the card stops being keyable.
-            cardPanel.orderOut(nil)
+            cardPanel?.orderOut(nil)
             restoreFocus()
         }
         if keyable, let front = NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -79,7 +98,7 @@ final class CoachController {
             showDim(holes: holes, seam: seam, display: display, theme: theme, apps: event.apps)
         } else {
             target = Self.union(event.frames) ?? display.visibleFrame
-            dimPanel.orderOut(nil)
+            dimPanel?.orderOut(nil)
         }
         showCard(step: step, index: index, count: count, target: target, display: display, appearance: appearance,
                  canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
@@ -98,8 +117,8 @@ final class CoachController {
         generation += 1
         let current = generation
         if keyable { restoreFocus() }
-        cardPanel.ignoresMouseEvents = true  // a fading card takes no clicks
-        let panels: [NSWindow] = [dimPanel, cardPanel].filter { $0.isVisible }
+        cardPanel?.ignoresMouseEvents = true  // a fading card takes no clicks
+        let panels: [NSWindow] = [dimPanel, cardPanel].compactMap { $0 }.filter { $0.isVisible }
         Task { [weak self] in
             await NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.2
@@ -115,7 +134,28 @@ final class CoachController {
 
     // MARK: Panels
 
+    private func ensureDimPanel() -> (panel: NSPanel, view: CoachDimView) {
+        if let dimPanel, let dimView { return (dimPanel, dimView) }
+        let view = CoachDimView(frame: .zero)
+        let panel = OverlayController.makePanel(frame: .zero)
+        panel.level = .statusBar
+        panel.contentView = view
+        dimView = view
+        dimPanel = panel
+        return (panel, view)
+    }
+
+    private func ensureCardPanel() -> CoachCardPanel {
+        if let cardPanel { return cardPanel }
+        let panel = CoachCardPanel()
+        panel.onCancel = { [weak self] in self?.onClose?() }
+        panel.onHover = { [weak self] in self?.cancelAutoClose() }
+        cardPanel = panel
+        return panel
+    }
+
     private func showDim(holes: [CGRect], seam: CGRect?, display: DisplayContext, theme: Theme, apps: [String]) {
+        let (dimPanel, dimView) = ensureDimPanel()
         let frame = display.frame
         dimPanel.setFrame(frame, display: false)
         dimView.update(
@@ -129,6 +169,7 @@ final class CoachController {
     private func showCard(step: CoachStep, index: Int, count: Int, target: CGRect, display: DisplayContext,
                           appearance: AppearanceMode, canBrowseEarlier: Bool, canBrowseLater: Bool,
                           showsJournalControls: Bool, showsDontShow: Bool) {
+        let cardPanel = ensureCardPanel()
         let card = CoachCardView(
             step: step, index: index, count: count, keyable: keyable,
             canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
@@ -161,7 +202,7 @@ final class CoachController {
     /// Orders the panel front (making the card key when opened on request) and fades it in unless already shown.
     private func fadeIn(_ panel: NSWindow) {
         if !panel.isVisible { panel.alphaValue = 0 }
-        if panel === cardPanel, keyable {
+        if let cardPanel, panel === cardPanel, keyable {
             panel.makeKeyAndOrderFront(nil)
         } else {
             panel.orderFrontRegardless()
@@ -239,17 +280,13 @@ final class CoachController {
     }
 
     private func stopWatching() {
-        Self.releaseTokens(watchTokens)
-    }
-
-    private nonisolated static func releaseTokens(_ lock: OSAllocatedUnfairLock<WatchTokens>) {
-        let tokens = lock.withLockUnchecked { state -> WatchTokens in
+        let tokens = watchTokens.withLockUnchecked { state -> WatchTokens in
             defer { state = WatchTokens() }
             return state
         }
+        tokens.autoClose?.cancel()
         if let monitor = tokens.keyMonitor { NSEvent.removeMonitor(monitor) }
         if let observer = tokens.activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        tokens.autoClose?.cancel()
     }
 
     private static func union(_ rects: [CGRect]) -> CGRect? {

@@ -102,8 +102,10 @@ public enum SplitBalancer {
         allowsOverflowStacking: Bool, assumeLoose: Bool, axis: BalancerAxis
     ) -> [Int: CGRect]? {
         let slack = gap + SplitReflow.slack
+        let minCross = axis.minCross(minimumTileSize)
+        let maxCross = axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows)
         guard let partnerC = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
-              partnerC.length >= SplitReflow.minimumSide else { return nil }
+              partnerC.length >= minCross - 0.5 else { return nil }
         let partnerSlot = axis.rect(primary: goalP, cross: partnerC)
 
         // Case 3c: Only 1 other window — fill the larger primary strip full-height, leaving partnerSlot open.
@@ -126,8 +128,11 @@ public enum SplitBalancer {
             var placed: [Int: CGRect] = [:]
             let orderedPartners = existingPartners.sorted { axis.cross($0.frame).lo < axis.cross($1.frame).lo }
             let crossBudget = partnerC.length - gap * Double(orderedPartners.count - 1)
+            guard orderedPartners.count + 1 <= maxCross,
+                  crossBudget >= minCross * Double(orderedPartners.count) - 0.5 else { return nil }
             let heights = allocateProportionally(weights: orderedPartners.map { max(axis.cross($0.frame).length, 1) },
-                                                 budget: crossBudget, minimum: SplitReflow.minimumSide)
+                                                 budget: crossBudget,
+                                                 minimum: min(minCross, crossBudget / Double(orderedPartners.count)))
             var yCursor = partnerC.lo
             for (i, item) in orderedPartners.enumerated() {
                 placed[item.index] = axis.rect(primary: goalP, cross: Interval(lo: yCursor, hi: yCursor + heights[i]))
@@ -144,6 +149,7 @@ public enum SplitBalancer {
         }
 
         // Case 3b: Pick one partner window from `others` to pair into `partnerSlot`.
+        guard maxCross >= 2 else { return nil }
         guard let partnerIndex = pickCornerPartner(others: others, goal: goal, partnerSlot: partnerSlot,
                                                    goalP: goalP, pBounds: pBounds, gap: gap, slack: slack,
                                                    mruRank: mruRank, assumeLoose: assumeLoose, axis: axis) else { return nil }

@@ -21,7 +21,9 @@ public actor SettingsStore {
 
     /// Missing file gives defaults. A v1 file is migrated (M2 spec §7): the original bytes are copied to
     /// `settings.v1-backup.json` (never overwriting an existing backup; a numbered name is used instead),
-    /// then v2 is saved. Keys a file lacks take their default values (see `SettingsMigration`).
+    /// then v2 is saved. A pre-help v2 file (missing `"help"`) is similarly backed up to
+    /// `settings.pre-help-backup.json` before persisting the once-only help/explain upgrade with unknown
+    /// keys preserved. Keys a file lacks take their default values (see `SettingsMigration`).
     ///
     /// A value this build can't read or that is out of range is repaired on its own (see `decode`); the original
     /// bytes are first copied to `settings.pre-repair-<yyyyMMdd-HHmmss>.json` (UTC), then the repaired settings are
@@ -40,12 +42,11 @@ public actor SettingsStore {
         } catch {
             return refuse(.unreadable)
         }
-        if let version = Self.schemaVersion(of: original), version > SettingsValidation.currentSchemaVersion {
-            return refuse(.newerSchema(version))
-        }
-        let decoded: (settings: TesseraSettings, migratedFrom: Int?, repairs: [String])
+        let decoded: DecodedPayload
         do {
-            decoded = try Self.decode(original)
+            decoded = try Self.decodeInternal(original)
+        } catch let DecodeFailure.newerSchema(version) {
+            return refuse(.newerSchema(version))
         } catch {
             let moved = setAside()
             if moved == nil { saveRefusal = .notSetAside }
@@ -67,6 +68,19 @@ public actor SettingsStore {
             } catch {
                 saveRefusal = .couldNotWriteUpgrade
             }
+        } else if saveRefusal == nil, let upgrade = decoded.preHelpUpgrade {
+            // Persist the once-only help/explain upgrade after backing up the original bytes,
+            // patching the migrated raw JSON so unknown keys are preserved.
+            if copyOriginal(original, as: "settings.pre-help-backup") == nil {
+                saveRefusal = .noMigrationBackup
+            } else {
+                do {
+                    let upgraded = try Self.preHelpUpgradeData(from: upgrade)
+                    try Self.writeData(upgraded, to: fileURL, createFolder: false)
+                } catch {
+                    saveRefusal = .couldNotWriteUpgrade
+                }
+            }
         }
         return LoadResult(settings: decoded.settings, recoveredFrom: nil, repairs: decoded.repairs,
                           repairBackup: repairBackup, saveRefusal: saveRefusal)
@@ -76,26 +90,75 @@ public actor SettingsStore {
     /// value reset or item dropped on the way (see `LenientSettingsDecoder` and `SettingsValidation.repair`).
     /// Throws `SettingsError.invalid` with a message safe to show. Used by `load`, `importSettings` and the UI.
     public static func decode(_ data: Data) throws -> (settings: TesseraSettings, migratedFrom: Int?, repairs: [String]) {
-        try checkSize(Int64(data.count))
-        // A file with no "help" key predates help settings: offer it the ⌃⌥/ default once.
-        let predatesHelp = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["help"] == nil
-        // Without a version this build reads there is nothing to repair towards: the file is not usable.
-        let version = schemaVersion(of: data) ?? 0
-        if version > SettingsValidation.currentSchemaVersion {
+        do {
+            let decoded = try decodeInternal(data)
+            return (decoded.settings, decoded.migratedFrom, decoded.repairs)
+        } catch DecodeFailure.newerSchema {
             throw SettingsError.invalid("These settings were saved by a newer version of Tessera.")
         }
+    }
+
+    private enum DecodeFailure: Error {
+        case newerSchema(Int)
+    }
+
+    private struct PreHelpUpgrade {
+        let migratedData: Data
+        let addedExplainHotkey: HotkeyBinding?
+    }
+
+    private struct DecodedPayload {
+        let settings: TesseraSettings
+        let migratedFrom: Int?
+        let repairs: [String]
+        let preHelpUpgrade: PreHelpUpgrade?
+    }
+
+    private static func decodeInternal(_ data: Data) throws -> DecodedPayload {
+        try checkSize(Int64(data.count))
+        let current = SettingsValidation.currentSchemaVersion
+        // Fast path: a complete, well-typed v2 file decodes in a single JSONDecoder pass.
+        // Because `TesseraSettings.help` is non-optional, a successful decode guarantees `"help"` is present.
+        if let direct = try? JSONDecoder().decode(TesseraSettings.self, from: data) {
+            if direct.schemaVersion > current {
+                throw DecodeFailure.newerSchema(direct.schemaVersion)
+            }
+            if direct.schemaVersion == current {
+                let repaired = SettingsValidation.repair(direct)
+                try SettingsValidation.validate(repaired.settings)
+                return DecodedPayload(settings: repaired.settings, migratedFrom: nil,
+                                      repairs: repaired.repairs, preHelpUpgrade: nil)
+            }
+            guard direct.schemaVersion >= 1 else {
+                throw SettingsError.invalid("Not a valid Tessera settings file.")
+            }
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SettingsError.invalid("Not a valid Tessera settings file.")
+        }
+        // Without a version this build reads there is nothing to repair towards: the file is not usable.
+        let version = object["schemaVersion"] as? Int ?? 0
+        if version > current {
+            throw DecodeFailure.newerSchema(version)
+        }
         guard version >= 1 else { throw SettingsError.invalid("Not a valid Tessera settings file.") }
-        let migration = try SettingsMigration.migrate(data)
+        // A file with no "help" key predates help settings: offer it the ⌃⌥/ default once.
+        let predatesHelp = object["help"] == nil
+        let migration = try SettingsMigration.migrate(object: object, originalData: data)
         let decoded = try LenientSettingsDecoder.decode(migration.data)
         let repaired = SettingsValidation.repair(decoded.settings)
         try SettingsValidation.validate(repaired.settings)
         let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
-        return (settings, migration.migratedFrom, decoded.repairs + repaired.repairs)
-    }
-
-    /// The file's `schemaVersion`, or nil when it is not a JSON object with an integer version.
-    static func schemaVersion(of data: Data) -> Int? {
-        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["schemaVersion"] as? Int
+        let allRepairs = decoded.repairs + repaired.repairs
+        let preHelpUpgrade: PreHelpUpgrade?
+        if predatesHelp, migration.migratedFrom == nil, allRepairs.isEmpty {
+            let addedExplain = settings.hotkeys.count > repaired.settings.hotkeys.count ? settings.hotkeys.last : nil
+            preHelpUpgrade = PreHelpUpgrade(migratedData: migration.data, addedExplainHotkey: addedExplain)
+        } else {
+            preHelpUpgrade = nil
+        }
+        return DecodedPayload(settings: settings, migratedFrom: migration.migratedFrom,
+                              repairs: allRepairs, preHelpUpgrade: preHelpUpgrade)
     }
 
     /// Atomic write; creates the folder if needed. Invalid settings are refused so a bad value can
@@ -190,6 +253,9 @@ public actor SettingsStore {
         guard status.st_mode & S_IFMT == S_IFREG else { throw SettingsError.invalid("Choose a regular settings file.") }
         try checkSize(status.st_size)
         var data = Data()
+        if status.st_size > 0 {
+            data.reserveCapacity(Int(status.st_size))
+        }
         while let chunk = try file.read(upToCount: min(64 * 1024, maxFileBytes + 1 - data.count)), !chunk.isEmpty {
             data.append(chunk)
             try checkSize(Int64(data.count))
@@ -209,8 +275,31 @@ public actor SettingsStore {
         return data
     }
 
+    private static func preHelpUpgradeData(from upgrade: PreHelpUpgrade) throws -> Data {
+        let data: Data
+        if let added = upgrade.addedExplainHotkey {
+            guard var root = try JSONSerialization.jsonObject(with: upgrade.migratedData) as? [String: Any],
+                  var hotkeys = root["hotkeys"] as? [Any] else {
+                throw SettingsError.invalid("Couldn’t prepare upgraded settings file.")
+            }
+            let encoded = try JSONEncoder().encode(added)
+            let bindingObject = try JSONSerialization.jsonObject(with: encoded)
+            hotkeys.append(bindingObject)
+            root["hotkeys"] = hotkeys
+            data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        } else {
+            data = upgrade.migratedData
+        }
+        try checkSize(Int64(data.count))
+        return data
+    }
+
     private static func write(_ s: TesseraSettings, to url: URL, createFolder: Bool) throws {
-        let data = try encode(s)
+        try writeData(encode(s), to: url, createFolder: createFolder)
+    }
+
+    private static func writeData(_ data: Data, to url: URL, createFolder: Bool) throws {
+        try checkSize(Int64(data.count))
         if createFolder {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -267,14 +356,16 @@ public actor SettingsStore {
                                                      options: [.skipsHiddenFiles]) else { return }
         let matching = urls.filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "json" }
         guard matching.count > maxRollingBackups else { return }
-        let ordered = matching.sorted { a, b in
-            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            if da != db { return da > db }
-            return a.lastPathComponent > b.lastPathComponent
+        let stamped = matching.map { url -> (url: URL, modified: Date) in
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return (url, modified)
+        }
+        let ordered = stamped.sorted { a, b in
+            if a.modified != b.modified { return a.modified > b.modified }
+            return a.url.lastPathComponent > b.url.lastPathComponent
         }
         for stale in ordered.dropFirst(maxRollingBackups) {
-            try? fm.removeItem(at: stale)
+            try? fm.removeItem(at: stale.url)
         }
     }
 

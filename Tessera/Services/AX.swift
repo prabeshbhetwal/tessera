@@ -1,9 +1,69 @@
 import ApplicationServices
+import Foundation
+
+/// Weak refcon wrapper for C `AXObserverCallback`s. Keep the box strongly retained until after the observer's
+/// notifications and run-loop source are invalidated on the main thread so callbacks can never UAF.
+final class AXWeakBox<Owner: AnyObject>: @unchecked Sendable {
+    weak var owner: Owner?
+    init(_ owner: Owner) { self.owner = owner }
+}
+
+/// Snapshot of an active `AXObserver` registration so `deinit` can invalidate run-loop sources and retain the
+/// weak refcon box until teardown finishes on the main thread.
+struct AXObserverRegistration: @unchecked Sendable {
+    let observer: AXObserver
+    let elements: [AXUIElement]
+    let notifications: [String]
+    let refconBox: AnyObject
+}
+
+enum AXObserverCleanup {
+    static func invalidate(_ registration: AXObserverRegistration) {
+        for element in registration.elements {
+            for name in registration.notifications {
+                AXObserverRemoveNotification(registration.observer, element, name as CFString)
+            }
+        }
+        let source = AXObserverGetRunLoopSource(registration.observer)
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        CFRunLoopSourceInvalidate(source)
+        withExtendedLifetime(registration.refconBox) {}
+    }
+
+    static func invalidateFromDeinit(_ registrations: [AXObserverRegistration]) {
+        guard !registrations.isEmpty else { return }
+        if Thread.isMainThread {
+            for registration in registrations { invalidate(registration) }
+        } else {
+            DispatchQueue.main.async {
+                for registration in registrations { invalidate(registration) }
+            }
+        }
+    }
+}
 
 /// Thin typed wrappers over the AX C API. No force casts: CF types are checked by type ID.
 /// Moved out of `WindowService.swift` to keep that file under 300 lines. Setters return the `AXError` so a failure
 /// can say why (`WindowService.failureReason`).
 enum AX {
+    /// Common window attributes fetched in a single batched `AXUIElementCopyMultipleAttributeValues` IPC.
+    struct WindowSnapshot: @unchecked Sendable {
+        let minimized: Bool
+        let fullScreen: Bool
+        let subrole: String?
+        let frame: CGRect?
+        let zoomButton: AXUIElement?
+    }
+
+    private static let windowSnapshotAttributes = [
+        kAXMinimizedAttribute,
+        "AXFullScreen",
+        kAXSubroleAttribute,
+        kAXPositionAttribute,
+        kAXSizeAttribute,
+        kAXZoomButtonAttribute,
+    ]
+
     /// False once the element's window or app is gone.
     static func isValid(_ element: AXUIElement) -> Bool {
         var value: CFTypeRef?
@@ -16,14 +76,77 @@ enum AX {
         return value
     }
 
-    static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        guard let v = value(element, attribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
-        return unsafeDowncast(v, to: AXUIElement.self)
+    /// Reads multiple attributes in one IPC via `AXUIElementCopyMultipleAttributeValues`, omitting missing attributes
+    /// and `kAXValueAXErrorType` / `CFNull` placeholders so error wrappers are never mistaken for valid values.
+    static func values(_ element: AXUIElement, _ attributes: [String]) -> [String: Any] {
+        guard !attributes.isEmpty else { return [:] }
+        var rawValues: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(
+            element,
+            attributes as CFArray,
+            AXCopyMultipleAttributeOptions(rawValue: 0),
+            &rawValues
+        )
+        if error == .notImplemented {
+            var fallback: [String: Any] = [:]
+            fallback.reserveCapacity(attributes.count)
+            for attribute in attributes {
+                if let v = value(element, attribute), !isPlaceholder(v) {
+                    fallback[attribute] = v
+                }
+            }
+            return fallback
+        }
+        guard error == .success, let array = rawValues else { return [:] }
+        let count = min(attributes.count, CFArrayGetCount(array))
+        var result: [String: Any] = [:]
+        result.reserveCapacity(count)
+        for index in 0..<count {
+            guard let ptr = CFArrayGetValueAtIndex(array, index) else { continue }
+            let raw: CFTypeRef = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue()
+            guard !isPlaceholder(raw) else { continue }
+            result[attributes[index]] = raw
+        }
+        return result
     }
 
+    static func windowSnapshot(_ element: AXUIElement) -> WindowSnapshot? {
+        let attrs = values(element, windowSnapshotAttributes)
+        guard !attrs.isEmpty else { return nil }
+        let frame: CGRect? = if let origin = axValue(from: attrs[kAXPositionAttribute], type: .cgPoint, initial: CGPoint.zero),
+                                let size = axValue(from: attrs[kAXSizeAttribute], type: .cgSize, initial: CGSize.zero) {
+            {
+                let rect = CGRect(origin: origin, size: size)
+                return isUsableFrame(rect) ? rect : nil
+            }()
+        } else {
+            nil
+        }
+        return WindowSnapshot(
+            minimized: bool(from: attrs[kAXMinimizedAttribute]) == true,
+            fullScreen: bool(from: attrs["AXFullScreen"]) == true,
+            subrole: attrs[kAXSubroleAttribute] as? String,
+            frame: frame,
+            zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute])
+        )
+    }
+
+    /// True unless the window exposes a zoom button whose `AXEnabled` attribute explicitly answers `false`.
+    static func canZoom(button: AXUIElement?, timeout: Float) -> Bool {
+        guard let button else { return true }
+        AXUIElementSetMessagingTimeout(button, timeout)
+        return bool(button, kAXEnabledAttribute) != false
+    }
+
+    static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+        Self.element(from: value(element, attribute))
+    }
+
+    /// Reads position and size in a single batched AX IPC.
     static func frame(_ element: AXUIElement) -> CGRect? {
-        guard let origin = axValue(element, kAXPositionAttribute, .cgPoint, CGPoint.zero),
-              let size = axValue(element, kAXSizeAttribute, .cgSize, CGSize.zero) else { return nil }
+        let attrs = values(element, [kAXPositionAttribute, kAXSizeAttribute])
+        guard let origin = axValue(from: attrs[kAXPositionAttribute], type: .cgPoint, initial: CGPoint.zero),
+              let size = axValue(from: attrs[kAXSizeAttribute], type: .cgSize, initial: CGSize.zero) else { return nil }
         let frame = CGRect(origin: origin, size: size)
         return isUsableFrame(frame) ? frame : nil
     }
@@ -54,17 +177,43 @@ enum AX {
     }
 
     static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
-        guard let v = value(element, attribute), CFGetTypeID(v) == CFBooleanGetTypeID() else { return nil }
-        return CFBooleanGetValue(unsafeDowncast(v, to: CFBoolean.self))
+        bool(from: value(element, attribute))
     }
 
     static func setBool(_ element: AXUIElement, _ attribute: String, _ on: Bool) {
         _ = AXUIElementSetAttributeValue(element, attribute as CFString, NSNumber(value: on))
     }
 
-    private static func axValue<T: BitwiseCopyable>(_ element: AXUIElement, _ attribute: String, _ type: AXValueType, _ initial: T) -> T? {
-        guard let v = value(element, attribute), CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+    private static func isPlaceholder(_ value: CFTypeRef) -> Bool {
+        let typeID = CFGetTypeID(value)
+        if typeID == CFNullGetTypeID() { return true }
+        if typeID == AXValueGetTypeID() {
+            return AXValueGetType(unsafeDowncast(value, to: AXValue.self)) == .axError
+        }
+        return false
+    }
+
+    private static func element(from raw: Any?) -> AXUIElement? {
+        guard let raw else { return nil }
+        let obj = raw as AnyObject
+        guard CFGetTypeID(obj) == AXUIElementGetTypeID() else { return nil }
+        return unsafeDowncast(obj, to: AXUIElement.self)
+    }
+
+    private static func bool(from raw: Any?) -> Bool? {
+        guard let raw else { return nil }
+        let obj = raw as AnyObject
+        guard CFGetTypeID(obj) == CFBooleanGetTypeID() else { return nil }
+        return CFBooleanGetValue(unsafeDowncast(obj, to: CFBoolean.self))
+    }
+
+    private static func axValue<T: BitwiseCopyable>(from raw: Any?, type: AXValueType, initial: T) -> T? {
+        guard let raw else { return nil }
+        let obj = raw as AnyObject
+        guard CFGetTypeID(obj) == AXValueGetTypeID() else { return nil }
+        let axVal = unsafeDowncast(obj, to: AXValue.self)
+        guard AXValueGetType(axVal) == type else { return nil }
         var out = initial
-        return AXValueGetValue(unsafeDowncast(v, to: AXValue.self), type, &out) ? out : nil
+        return AXValueGetValue(axVal, type, &out) ? out : nil
     }
 }

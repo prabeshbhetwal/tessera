@@ -113,10 +113,13 @@ extension SplitWatchers {
     }
 
     func contextsChanged(spaceNotification: Bool) {
-        presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
-        snapshotActiveWorkspaces()
+        if model.settings.learnSplits {
+            presenceTracker.invalidateForContextChange(spaceChanged: spaceNotification)
+            snapshotActiveWorkspaces()
+        }
         displays.refresh()
         let change = windows.mutationContext.consumeChanges(spaceNotification: spaceNotification)
+        guard model.settings.learnSplits else { return }
         let ticket = windows.mutationContext.capture()
         // Two identical monitors without a UUID share a key: keep the first rather than trap.
         let current = Dictionary(displays.displays.map { ($0.id.storageKey, $0) }, uniquingKeysWith: { first, _ in first })

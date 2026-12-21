@@ -243,6 +243,21 @@ import Testing
         // Clamped user preference never exceeds physical display capacity.
         let clamped = GroupTiling.limits(on: macbook14, layout: .init(maximumColumns: 16, maximumRows: 4))
         #expect(clamped.effectiveColumns == 2 && clamped.effectiveRows == 2)
+
+        // When either dimension cannot fit even one minimum tile, limits align with Space.capacity == 1.
+        let wideShort = Self.display(CGRect(x: 0, y: 0, width: 2000, height: 300),
+                                     profile: .init(columns: 4, gap: 0, padding: 0))
+        let limWideShort = GroupTiling.limits(on: wideShort)
+        #expect(GroupTiling.capacity(on: wideShort) == 1)
+        #expect(limWideShort.maxColumns == 1 && limWideShort.maxRows == 1)
+        #expect(limWideShort.sideBySideCapacity == 1 && limWideShort.gridCapacity == 1)
+
+        let tallNarrow = Self.display(CGRect(x: 0, y: 0, width: 500, height: 1600),
+                                      profile: .init(columns: 4, gap: 0, padding: 0))
+        let limTallNarrow = GroupTiling.limits(on: tallNarrow)
+        #expect(GroupTiling.capacity(on: tallNarrow) == 1)
+        #expect(limTallNarrow.maxColumns == 1 && limTallNarrow.maxRows == 1)
+        #expect(limTallNarrow.sideBySideCapacity == 1 && limTallNarrow.gridCapacity == 1 && limTallNarrow.isPortrait)
     }
 
     @Test func partiallyFilledTwoRowGridsEliminateEmptyCornersOnUltrawides() throws {

@@ -38,6 +38,13 @@ final class SplitWatchers {
     /// Tiling a newly opened window in (see `joinSoon`), one look per app, so another app's activation never cuts a
     /// look short.
     var pendingJoins: [pid_t: Task<Void, Never>] = [:]
+    var pendingJoinIDs: [pid_t: UUID] = [:]
+    /// Pending new windows awaiting off-main display-key pruning after a layout epoch change, keyed to the moved displays.
+    var pendingStaleNewWindows: [pid_t: [CGWindowID: Set<String>]] = [:]
+    /// Off-main display-key lookup for stale newcomer pruning; overridable in isolated reliability checks.
+    var locateDisplayKeys: @Sendable (Set<CGWindowID>, WindowTopology) async -> [CGWindowID: String] = { ids, topology in
+        await SplitWatchers.displayKeys(of: ids, in: topology)
+    }
     /// Apps whose launch or restored window a look in `pendingJoins` is still waiting for, so their own activation
     /// doesn't replace that look.
     var firstWindowLooks: Set<pid_t> = []
@@ -80,6 +87,7 @@ final class SplitWatchers {
     var missingAttempts: [String: Int] = [:]
     private var lifecycleTimer: Timer?
     var pendingObserves: [pid_t: Task<Void, Never>] = [:]
+    var pendingObserveIDs: [pid_t: UUID] = [:]
     var notificationTokens: [NSObjectProtocol] = []
     var reconciliation: Task<Void, Never>?
     private var arming = 0
@@ -96,14 +104,15 @@ final class SplitWatchers {
         self.lastLayoutSettings = model.settings
         ensureLifecycleTimer()
         lifecycle.onCreated = { [weak self] pid, id in
-            self?.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id)
+            guard let self, self.model.settings.learnSplits else { return }
+            self.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id)
         }
         lifecycle.onFocusChanged = { [weak self] pid in
-            self?.joinSoon(pid: pid, launched: false, focusChanged: true)
-            self?.armSoon()
+            guard let self, self.model.settings.learnSplits else { return }
+            self.joinSoon(pid: pid, launched: false, focusChanged: true)
+            self.armSoon()
         }
         connectNotifications()
-        recordOnScreenPresence()
     }
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
@@ -138,6 +147,7 @@ final class SplitWatchers {
         lifecycleTimer = nil
         for task in pendingObserves.values { task.cancel() }
         pendingObserves = [:]
+        pendingObserveIDs = [:]
         lifecycle.stop()
         presenceTracker.reset()
         workspaceStore.removeAll()
@@ -182,6 +192,8 @@ final class SplitWatchers {
         guard includingLooks else { return }
         for task in pendingJoins.values { task.cancel() }
         pendingJoins = [:]
+        pendingJoinIDs = [:]
+        pendingStaleNewWindows = [:]
         firstWindowLooks = []
         launchLooks = []
         lookOrigins = [:]
@@ -211,6 +223,8 @@ final class SplitWatchers {
     /// Re-reads every display after `delay` and watches the ones whose windows sit side by side.
     func armSoon(after delay: Duration = SplitWatcher.settle) {
         pendingArm?.cancel()
+        pendingArm = nil
+        guard model.settings.learnSplits else { return }
         pendingArm = Task { [weak self] in
             await WindowMutationScope.$ticket.withValue(nil) {
                 do { try await Task.sleep(for: delay) } catch { return }
@@ -236,6 +250,7 @@ final class SplitWatchers {
         retryPendingRecoveries()
         let groups = watchers.values.filter { watcher in
             guard !watcher.watched.isEmpty,
+                  !watcher.isReservingMinimised,
                   !watcher.watched.contains(where: { model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }),
                   (watcher.key.flatMap { nextReconciliation[$0.display] } ?? .now) <= .now else { return false }
             if let display = watcher.key?.display,
@@ -265,16 +280,26 @@ final class SplitWatchers {
                 guard let self else { return }
                 for (watcher, observed, revision) in groups {
                     var removed: [Bool] = []
+                    var protectedMinimised: [WindowRef] = []
                     var orderedOut: [CGWindowID] = []
+                    var awaitingSecondCheck = false
                     for window in observed where window.windowID.map({ !visible.contains($0) }) == true {
-                        if let kind = await self.windows.removalKind(of: window) { removed.append(kind) }
-                        else if let id = window.windowID, NSRunningApplication(processIdentifier: window.pid)?.isHidden == false {
+                        if let kind = await self.windows.removalKind(of: window) {
+                            if kind, !self.model.settings.minimiseFillsGap {
+                                protectedMinimised.append(window)
+                            } else {
+                                removed.append(kind)
+                            }
+                        } else if let id = window.windowID, NSRunningApplication(processIdentifier: window.pid)?.isHidden == false {
                             // Neither destroyed nor minimised, its app not hidden, and still off screen on a second
                             // check: closed by ordering out (Slack, WhatsApp). It left the group like any closed window.
-                            self.offScreenChecks[id, default: 0] += 1
-                            // Its app must no longer list it either: Stage Manager and Mission Control take windows
-                            // off screen without closing them.
-                            if self.offScreenChecks[id, default: 0] >= 2, await self.windows.isOrderedOut(window) {
+                            let checks = self.offScreenChecks[id, default: 0] + 1
+                            self.offScreenChecks[id] = checks
+                            if checks == 1 {
+                                awaitingSecondCheck = true
+                            } else if await self.windows.isOrderedOut(window) {
+                                // Its app must no longer list it either: Stage Manager and Mission Control take windows
+                                // off screen without closing them.
                                 removed.append(false)
                                 orderedOut.append(id)
                                 self.offScreenChecks[id] = nil
@@ -291,13 +316,23 @@ final class SplitWatchers {
                     guard !observed.contains(where: { self.model.settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }) else { continue }
                     guard let displayKey = watcher.key?.display,
                           self.windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { continue }
-                    if watcher.revision == revision, watcher.watched == observed, !removed.isEmpty {
-                        self.lifecycleLog.notice("Reconciled window removal from WindowServer state")
-                        watcher.closed(minimised: removed.allSatisfy { $0 })
-                    } else if watcher.revision == revision, let key = watcher.key {
-                        // Unknown/hung windows retain membership without repeated AX traffic every second.
-                        // Authoritative AX and Workspace events still act immediately.
-                        self.nextReconciliation[key.display] = .now + .seconds(5)
+                    if watcher.revision == revision, watcher.watched == observed {
+                        if !protectedMinimised.isEmpty {
+                            await self.reserveMembers(protectedMinimised, on: displayKey, minimised: true)
+                        }
+                        guard !Task.isCancelled, self.ownMoves == 0,
+                              watcher.revision == revision, watcher.watched == observed,
+                              self.windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { continue }
+                        if !removed.isEmpty {
+                            self.lifecycleLog.notice("Reconciled window removal from WindowServer state")
+                            watcher.closed(minimised: removed.allSatisfy { $0 })
+                        } else if !protectedMinimised.isEmpty {
+                            watcher.closed(minimised: true)
+                        } else if let key = watcher.key, !awaitingSecondCheck {
+                            // Unknown/hung windows retain membership without repeated AX traffic every second.
+                            // Authoritative AX and Workspace events still act immediately.
+                            self.nextReconciliation[key.display] = .now + .seconds(5)
+                        }
                     }
                 }
             }
@@ -323,6 +358,9 @@ final class SplitWatchers {
         watcher.onReflowEnded = { [weak self] in self?.endOwnMove() }
         watcher.onWindowClosed = { [weak self] group, displayKey, minimised, baselineAt in
             self?.fillSoon(group, displayKey: displayKey, minimised: minimised, baselineAt: baselineAt)
+        }
+        watcher.onReserveMinimised = { [weak self] refs, displayKey in
+            await self?.reserveMembers(refs, on: displayKey, minimised: true)
         }
         watcher.onHandBegan = { [weak self] in self?.handAdjusted(display.id.storageKey) }
         watcher.onManualDeparture = { [weak self] in self?.relinquish([display.id.storageKey], windows: []) }

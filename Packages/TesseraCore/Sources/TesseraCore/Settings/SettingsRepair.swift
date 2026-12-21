@@ -113,10 +113,20 @@ extension SettingsValidation {
                 repairs.append(count(layout.apps.count - apps.count, "invalid single-window app frame") + " removed.")
                 layout.apps = apps
             }
+            if layout.apps.count > SoloLayout.capacity {
+                let extra = layout.apps.count - SoloLayout.capacity
+                for victim in layout.apps.keys.sorted().prefix(extra) { layout.apps.removeValue(forKey: victim) }
+                repairs.append(count(extra, "single-window app frame") + " removed to stay within \(SoloLayout.capacity).")
+            }
             let keepApps = layout.keepApps.filter(SoloLayout.isValidKey)
             if keepApps.count != layout.keepApps.count {
                 repairs.append(count(layout.keepApps.count - keepApps.count, "invalid single-window exception") + " removed.")
                 layout.keepApps = keepApps
+            }
+            if layout.keepApps.count > SoloLayout.capacity {
+                let extra = layout.keepApps.count - SoloLayout.capacity
+                for victim in layout.keepApps.sorted().prefix(extra) { layout.keepApps.remove(victim) }
+                repairs.append(count(extra, "single-window exception") + " removed to stay within \(SoloLayout.capacity).")
             }
             s.soloLayouts?[key] = layout
         }

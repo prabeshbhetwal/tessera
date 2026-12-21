@@ -41,6 +41,44 @@ import TesseraCore
         executor.calls = 0
         print("PASS: Cold-start commands wait for the executor")
 
+        // Regression (#5): a cancelled startup command must not execute even if cancellation races with executor readiness.
+        CommandBridge.executor = nil
+        let cancelledRace = Task { @MainActor in
+            await CommandBridge.execute(.listDisplays)
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        cancelledRace.cancel()
+        // Set executor synchronously before onCancel's MainActor task runs so resumeAllWaiters() wakes the waiter.
+        CommandBridge.executor = executor
+        let cancelledRaceResult = await cancelledRace.value
+        guard !cancelledRaceResult.ok, executor.calls == 0 else {
+            throw Failure(message: "Cancelled startup command executed after racing with executor readiness")
+        }
+
+        CommandBridge.executor = nil
+        let cancelledWait = Task { @MainActor in
+            await CommandBridge.execute(.listDisplays)
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        cancelledWait.cancel()
+        let cancelledWaitResult = await cancelledWait.value
+        CommandBridge.executor = executor
+        guard !cancelledWaitResult.ok, executor.calls == 0 else {
+            throw Failure(message: "Cancelled startup command did not abort cleanly before executor became ready")
+        }
+
+        CommandBridge.executor = nil
+        let preCancelled = Task { @MainActor in
+            await CommandBridge.execute(.listDisplays)
+        }
+        preCancelled.cancel()
+        CommandBridge.executor = executor
+        let preCancelledResult = await preCancelled.value
+        guard !preCancelledResult.ok, executor.calls == 0 else {
+            throw Failure(message: "Pre-cancelled startup command executed once executor became ready")
+        }
+        print("PASS: Cancelled startup commands do not execute after executor becomes ready")
+
         let fileCommands: [Command] = [.importSettings(path: "/unused.json"), .exportSettings(path: "/unused.json")]
         for command in fileCommands {
             let shortcut = await CommandBridge.execute(command, source: .hotkey)
