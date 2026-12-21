@@ -50,8 +50,6 @@ enum Permissions {
         }
 
         func sync(trusted: Bool?) {
-            pending?.cancel()
-            pending = nil
             lastTrusted = trusted
         }
     }
@@ -91,8 +89,8 @@ enum Permissions {
     }
 
     /// Synchronizes an observer's deduplication baseline after an out-of-band trust transition (such as live
-    /// event-tap revocation or failure) and cancels any stale pending debounce task. Pass `nil` for `trusted`
-    /// to force the next Accessibility notification check to fire regardless of the previous value.
+    /// event-tap revocation or failure). Keep a scheduled notification check so a delayed tap-loss callback
+    /// cannot discard a restoration notification. Pass `nil` to force the next check to deliver live trust.
     static func syncAccessibilityTrust(_ trusted: Bool?, for observer: NSObjectProtocol? = nil) {
         accessibilityObservations.removeAll { $0.state == nil }
         let targetID = observer.map { ObjectIdentifier($0) }

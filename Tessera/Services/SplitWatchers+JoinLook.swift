@@ -23,7 +23,9 @@ extension SplitWatchers {
             if let only = request.displaysOnly, !only.contains(key) { continue }
             // The event's own Space: a look never follows the user to another one.
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
-                  request.origin.workspaces[key] == ticket.workspaces[key] else { reason = "spaceChanged"; continue }
+                  request.origin.workspaces[key] == ticket.workspaces[key],
+                  request.origin.workspaceVersions[key, default: 0] == ticket.workspaceVersions[key, default: 0]
+            else { reason = "spaceChanged"; continue }
             // A Tile, a placement or a hand change since the event is the newer word on this display.
             guard request.origin.layoutEpochs[key, default: 0] == ticket.layoutEpochs[key, default: 0] else {
                 reason = "newerLayout"; continue
@@ -103,8 +105,12 @@ extension SplitWatchers {
                 if learned == nil, members.count == 2, joined.count == 1 {
                     let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
                     let existingFrames = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map(\.frame)
-                    if let slot = SplitBalancer.openCornerSlot(in: existingFrames, usable: usable,
-                                                               gap: display.profile.gap, portrait: display.range.isPortrait) {
+                    let limits = GroupTiling.limits(on: display)
+                    let preference = display.profile.groupLayout?.preference ?? .automatic
+                    if preference != .sideBySide, limits.effectiveRows >= 2, limits.effectiveColumns >= 2,
+                       let slot = SplitBalancer.openCornerSlot(in: existingFrames, usable: usable,
+                                                              gap: display.profile.gap, portrait: display.range.isPortrait),
+                       GroupTiling.preservesMinimumTileSize(existingFrames + [slot], on: display) {
                         cornerGoals = ordered.map { entry in
                             joined.contains { $0.window == entry.window } ? slot : entry.frame
                         }
@@ -114,7 +120,7 @@ extension SplitWatchers {
                     ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
                 switch await tileIn(ordered, learned: learned ?? cornerGoals, plan: plan, joined: joined,
                                     display: display, restored: request.restored, settings: settings,
-                                    usedLearnedSplit: learned != nil) {
+                                    usedLearnedSplit: learned != nil, usesOpenCorner: cornerGoals != nil) {
                 case .tiled: done = true
                 case .unfitted: stoppedReason = "wontFit"
                 case .retryable(let why): reason = why
@@ -142,7 +148,8 @@ extension SplitWatchers {
 
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
-                        restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false) async -> TileInOutcome {
+                        restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false,
+                        usesOpenCorner: Bool = false) async -> TileInOutcome {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return .retryable("spaceChanged") }
@@ -195,7 +202,7 @@ extension SplitWatchers {
         // A window still loading can refuse its first move: it is asked again in the same undo step rather than left
         // floating over the group that just made room for it.
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
-        let exact = hasReservations || groupGrid != nil
+        let exact = hasReservations || groupGrid != nil || usesOpenCorner
         let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
             && settings.splitJoinOverflowAction == .arrangeInGrid
             ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
@@ -203,13 +210,13 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: planned.map { _ in GroupTiling.minimumTileSize(on: display) },
+            minimumTileSize: planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
             fallbackGoals: fallbackPlan?.frames,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
-                          planned == nil || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
+                          (planned == nil && !usesOpenCorner) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
                                                    display: display, ticket: ticket, revision: revision, claim: claim)

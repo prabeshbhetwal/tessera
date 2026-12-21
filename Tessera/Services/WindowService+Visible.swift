@@ -13,6 +13,20 @@ extension WindowService {
         attributes: .concurrent
     )
     private static let maxConcurrentScans = 6
+    // A single limit across invocations, including watched-group reads and abandoned scans.
+    private static let axWorkers: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.prabeshbhetwal.Tessera.ax-workers"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = maxConcurrentScans
+        return queue
+    }()
+
+    private final class ScanCancellation: Sendable {
+        private let cancelled = OSAllocatedUnfairLock(initialState: false)
+        var isCancelled: Bool { cancelled.withLock { $0 } }
+        func cancel() { cancelled.withLock { $0 = true } }
+    }
 
     private struct PIDScanTarget: Sendable {
         let pid: pid_t
@@ -106,7 +120,9 @@ extension WindowService {
     ) async -> T {
         let scanStartGeneration = orderedOutGeneration
         let result = await scan()
-        clearOrderedOut(result.onScreenIDs, scanStartGeneration: scanStartGeneration)
+        if !Task.isCancelled {
+            clearOrderedOut(result.onScreenIDs, scanStartGeneration: scanStartGeneration)
+        }
         return result.value
     }
 
@@ -126,109 +142,112 @@ extension WindowService {
         joiningPID: pid_t?, existingWindowIDs: Set<CGWindowID>, keepingCoveredByNewcomer: Bool,
         patient: Bool, includeCovered: Bool, ignoredWindow: WindowRef?, requireZoomable: Bool
     ) async -> VisibleScanResult {
-        await withCheckedContinuation { continuation in
-            axScanQueue.async {
-                let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-                guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-                    continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
-                    return
-                }
-                let ownPID = ProcessInfo.processInfo.processIdentifier
-                var windowsByPID: [pid_t: Set<CGWindowID>] = [:]
-                var pidsHere: Set<pid_t> = []
-                var unknownDisplayPIDs: Set<pid_t> = []
-                var framesHere: [pid_t: [CGRect]] = [:]
-                var depth: [CGWindowID: Int] = [:]
-                var onScreenIDs: [CGWindowID] = []
-                onScreenIDs.reserveCapacity(list.count)
+        let cancellation = ScanCancellation()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                axScanQueue.async {
+                    guard !cancellation.isCancelled else {
+                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                        return
+                    }
+                    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+                    guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                        return
+                    }
+                    let ownPID = ProcessInfo.processInfo.processIdentifier
+                    var windowsByPID: [pid_t: Set<CGWindowID>] = [:]
+                    var pidsHere: Set<pid_t> = []
+                    var unknownDisplayPIDs: Set<pid_t> = []
+                    var framesHere: [pid_t: [CGRect]] = [:]
+                    var depth: [CGWindowID: Int] = [:]
+                    var onScreenIDs: [CGWindowID] = []
+                    onScreenIDs.reserveCapacity(list.count)
 
-                for (z, info) in list.enumerated() {
-                    guard (info[kCGWindowLayer as String] as? Int) == 0,
-                          let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
-                          let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
-                    windowsByPID[pid, default: []].insert(id)
-                    onScreenIDs.append(id)
-                    if let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) {
-                        let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
-                        if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-                            pidsHere.insert(pid)
-                            framesHere[pid, default: []].append(frame)
+                    for (z, info) in list.enumerated() {
+                        guard (info[kCGWindowLayer as String] as? Int) == 0,
+                              let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                              let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
+                        windowsByPID[pid, default: []].insert(id)
+                        onScreenIDs.append(id)
+                        if let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) {
+                            let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
+                            if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                                pidsHere.insert(pid)
+                                framesHere[pid, default: []].append(frame)
+                            }
+                        } else {
+                            unknownDisplayPIDs.insert(pid)
                         }
-                    } else {
-                        unknownDisplayPIDs.insert(pid)
+                        depth[id] = z
                     }
-                    depth[id] = z
-                }
 
-                // Restrict AX scans to apps with windows on this display plus any retained/joining/ignored PIDs.
-                var targetPIDs = pidsHere.union(unknownDisplayPIDs)
-                for ref in retaining { targetPIDs.insert(ref.pid) }
-                if let joiningPID { targetPIDs.insert(joiningPID) }
-                if let ignoredWindow { targetPIDs.insert(ignoredWindow.pid) }
+                    // Restrict AX scans to apps with windows on this display plus any retained/joining/ignored PIDs.
+                    var targetPIDs = pidsHere.union(unknownDisplayPIDs)
+                    for ref in retaining { targetPIDs.insert(ref.pid) }
+                    if let joiningPID { targetPIDs.insert(joiningPID) }
+                    if let ignoredWindow { targetPIDs.insert(ignoredWindow.pid) }
 
-                var targets: [PIDScanTarget] = []
-                targets.reserveCapacity(targetPIDs.count)
-                for pid in targetPIDs {
-                    guard let ids = windowsByPID[pid],
-                          let app = NSRunningApplication(processIdentifier: pid),
-                          app.activationPolicy == .regular, !app.isHidden,
-                          !excluding.contains(app.bundleIdentifier ?? "") else { continue }
-                    targets.append(PIDScanTarget(
-                        pid: pid, bundleID: app.bundleIdentifier, ids: ids,
-                        isHere: pidsHere.contains(pid), framesHere: framesHere[pid] ?? []
-                    ))
-                }
-
-                if targets.isEmpty {
-                    continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: onScreenIDs))
-                    return
-                }
-
-                let shared = OSAllocatedUnfairLock(initialState: ScanSharedState(patientAvailable: patient))
-                let depthMap = depth
-                let onScreen = onScreenIDs
-                let finish: @Sendable () -> Void = {
-                    let collected = shared.withLock { ($0.windows, $0.skipped, $0.unread) }
-                    let found = Self.selectVisible(
-                        collected.0, depth: depthMap, retaining: retaining, joiningPID: joiningPID,
-                        existingWindowIDs: existingWindowIDs, keepingCoveredByNewcomer: keepingCoveredByNewcomer,
-                        includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
-                    continuation.resume(returning: VisibleScanResult(
-                        found: found, skipped: collected.1, unread: collected.2, onScreenIDs: onScreen))
-                }
-
-                let scanTargets = targets
-                let workerCount = min(scanTargets.count, maxConcurrentScans)
-                if workerCount == 1 {
-                    Self.runScanWorker(targets: scanTargets, shared: shared, display: display,
-                                       primaryHeight: primaryHeight, requireZoomable: requireZoomable)
-                    finish()
-                    return
-                }
-
-                let group = DispatchGroup()
-                for _ in 0..<workerCount {
-                    group.enter()
-                    axScanQueue.async {
-                        Self.runScanWorker(targets: scanTargets, shared: shared, display: display,
-                                           primaryHeight: primaryHeight, requireZoomable: requireZoomable)
-                        group.leave()
+                    var targets: [PIDScanTarget] = []
+                    targets.reserveCapacity(targetPIDs.count)
+                    for pid in targetPIDs {
+                        guard let ids = windowsByPID[pid],
+                              let app = NSRunningApplication(processIdentifier: pid),
+                              app.activationPolicy == .regular, !app.isHidden,
+                              !excluding.contains(app.bundleIdentifier ?? "") else { continue }
+                        targets.append(PIDScanTarget(
+                            pid: pid, bundleID: app.bundleIdentifier, ids: ids,
+                            isHere: pidsHere.contains(pid), framesHere: framesHere[pid] ?? []
+                        ))
                     }
+
+                    if targets.isEmpty {
+                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: onScreenIDs))
+                        return
+                    }
+
+                    let shared = OSAllocatedUnfairLock(initialState: ScanSharedState(patientAvailable: patient))
+                    let depthMap = depth
+                    let onScreen = onScreenIDs
+                    let finish: @Sendable () -> Void = {
+                        let collected = shared.withLock { ($0.windows, $0.skipped, $0.unread) }
+                        let found = Self.selectVisible(
+                            collected.0, depth: depthMap, retaining: retaining, joiningPID: joiningPID,
+                            existingWindowIDs: existingWindowIDs, keepingCoveredByNewcomer: keepingCoveredByNewcomer,
+                            includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
+                        continuation.resume(returning: VisibleScanResult(
+                            found: found, skipped: collected.1, unread: collected.2, onScreenIDs: onScreen))
+                    }
+
+                    let scanTargets = targets
+                    let workerCount = min(scanTargets.count, maxConcurrentScans)
+                    let group = DispatchGroup()
+                    for _ in 0..<workerCount {
+                        group.enter()
+                        axWorkers.addOperation {
+                            defer { group.leave() }
+                            Self.runScanWorker(targets: scanTargets, shared: shared, display: display,
+                                               primaryHeight: primaryHeight, requireZoomable: requireZoomable,
+                                               cancellation: cancellation)
+                        }
+                    }
+                    group.notify(queue: axScanQueue, execute: finish)
                 }
-                group.notify(queue: axScanQueue, execute: finish)
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 
     private static func runScanWorker(
         targets: [PIDScanTarget], shared: OSAllocatedUnfairLock<ScanSharedState>,
-        display: CGRect, primaryHeight: CGFloat, requireZoomable: Bool
+        display: CGRect, primaryHeight: CGFloat, requireZoomable: Bool, cancellation: ScanCancellation
     ) {
         var localWindows: [ScannedWindow] = []
         var localSkipped = 0
         var localUnread: [CGRect] = []
 
-        while true {
+        while !cancellation.isCancelled {
             let index = shared.withLock { state -> Int? in
                 guard state.nextIndex < targets.count else { return nil }
                 defer { state.nextIndex += 1 }
@@ -241,7 +260,7 @@ extension WindowService {
             var answer = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement]
             // A busy Chromium or Electron app often misses the short timeout. At most one slower ask per scan,
             // on the dedicated AX queue (never holding the actor or main thread).
-            if answer == nil, target.isHere {
+            if answer == nil, target.isHere, !cancellation.isCancelled {
                 let retryPatiently = shared.withLock { state -> Bool in
                     guard state.patientAvailable else { return false }
                     state.patientAvailable = false
@@ -258,6 +277,7 @@ extension WindowService {
                 continue
             }
             for element in windows {
+                guard !cancellation.isCancelled else { break }
                 if let scanned = inspectWindow(element, pid: target.pid, bundleID: target.bundleID, allowedIDs: target.ids,
                                                display: display, primaryHeight: primaryHeight,
                                                requireZoomable: requireZoomable) {
@@ -336,130 +356,143 @@ extension WindowService {
     private static func scanWatchedGroup(
         _ watched: [WindowRef], on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>
     ) async -> WatchedScanResult {
-        await withCheckedContinuation { continuation in
-            axScanQueue.async {
-                let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-                guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-                    continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
-                    return
-                }
-                let ownPID = ProcessInfo.processInfo.processIdentifier
-                var depth: [CGWindowID: Int] = [:]
-                var onScreenIDs: [CGWindowID] = []
-                var cgOutsiders: [(id: CGWindowID, pid: pid_t, frame: CGRect, z: Int)] = []
-                let watchedIDs = Set(watched.compactMap(\.windowID))
-                guard watchedIDs.count == watched.count else {
-                    continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
-                    return
-                }
-
-                for (z, info) in list.enumerated() {
-                    guard (info[kCGWindowLayer as String] as? Int) == 0,
-                          let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
-                          let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
-                    onScreenIDs.append(id)
-                    depth[id] = z
-                    guard !watchedIDs.contains(id) else { continue }
-                    if let alpha = info[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
-                    guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
-                          let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
-                          bounds.width >= 120, bounds.height >= 80 else { continue }
-                    let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
-                    if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-                        cgOutsiders.append((id: id, pid: pid, frame: frame, z: z))
-                    }
-                }
-
-                guard watchedIDs.allSatisfy({ depth[$0] != nil }) else {
-                    continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
-                    return
-                }
-
-                var appEligibility: [pid_t: (eligible: Bool, bundleID: String?)] = [:]
-                func appState(_ pid: pid_t) -> (eligible: Bool, bundleID: String?) {
-                    if let cached = appEligibility[pid] { return cached }
-                    let state: (Bool, String?) = if let app = NSRunningApplication(processIdentifier: pid),
-                                                    app.activationPolicy == .regular, !app.isHidden,
-                                                    !excluding.contains(app.bundleIdentifier ?? "") {
-                        (true, app.bundleIdentifier)
-                    } else { (false, nil) }
-                    appEligibility[pid] = state
-                    return state
-                }
-
-                var watchedScanned: [ScannedWindow] = []
-                watchedScanned.reserveCapacity(watched.count)
-                for ref in watched {
-                    let info = appState(ref.pid)
-                    guard info.eligible, let id = ref.windowID,
-                          let scanned = inspectWindow(ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id,
-                                                      display: display, primaryHeight: primaryHeight,
-                                                      requireZoomable: false),
-                          scanned.resizable else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+        let cancellation = ScanCancellation()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                axWorkers.addOperation {
+                    guard !cancellation.isCancelled else {
+                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                         return
                     }
-                    watchedScanned.append(ScannedWindow(window: ref, frame: scanned.frame, resizable: true, canZoom: true))
-                }
-
-                watchedScanned.sort { depth[$0.window.windowID ?? 0, default: .max] < depth[$1.window.windowID ?? 0, default: .max] }
-                let watchedDepths = watchedScanned.map { depth[$0.window.windowID ?? 0, default: .max] }
-
-                // Only inspect outsider PIDs via AX if CG shows a regular-app window that is not buried behind watched tiles.
-                var suspectIDsByPID: [pid_t: Set<CGWindowID>] = [:]
-                for outsider in cgOutsiders {
-                    guard appState(outsider.pid).eligible else { continue }
-                    let aheadFrames = watchedScanned.indices.compactMap { watchedDepths[$0] < outsider.z ? watchedScanned[$0].frame : nil }
-                    if !aheadFrames.isEmpty,
-                       !WindowVisibility.exposedIndices(aheadFrames + [outsider.frame]).contains(aheadFrames.count) {
-                        continue
+                    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+                    guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        return
                     }
-                    let overlapping = watchedScanned.indices.filter { Self.rectsOverlap(watchedScanned[$0].frame, outsider.frame) }
-                    if !overlapping.isEmpty, overlapping.allSatisfy({ watchedDepths[$0] < outsider.z }) {
-                        continue
+                    let ownPID = ProcessInfo.processInfo.processIdentifier
+                    var depth: [CGWindowID: Int] = [:]
+                    var onScreenIDs: [CGWindowID] = []
+                    var cgOutsiders: [(id: CGWindowID, pid: pid_t, frame: CGRect, z: Int)] = []
+                    let watchedIDs = Set(watched.compactMap(\.windowID))
+                    guard watchedIDs.count == watched.count else {
+                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        return
                     }
-                    suspectIDsByPID[outsider.pid, default: []].insert(outsider.id)
-                }
 
-                if suspectIDsByPID.isEmpty {
-                    let exposed = WindowVisibility.exposedIndices(watchedScanned.map(\.frame))
-                    let group = exposed.count == watchedScanned.count ? watchedScanned.map { ($0.window, $0.frame) } : nil
-                    continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
-                    return
-                }
-
-                var combined = watchedScanned
-                for (pid, ids) in suspectIDsByPID {
-                    let info = appState(pid)
-                    let axApp = AXUIElementCreateApplication(pid)
-                    AXUIElementSetMessagingTimeout(axApp, Self.timeout)
-                    guard let elements = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement] else { continue }
-                    for element in elements {
-                        if let scanned = inspectWindow(element, pid: pid, bundleID: info.bundleID, allowedIDs: ids,
-                                                       display: display, primaryHeight: primaryHeight,
-                                                       requireZoomable: false) {
-                            combined.append(scanned)
+                    for (z, info) in list.enumerated() {
+                        guard (info[kCGWindowLayer as String] as? Int) == 0,
+                              let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                              let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
+                        onScreenIDs.append(id)
+                        depth[id] = z
+                        guard !watchedIDs.contains(id) else { continue }
+                        if let alpha = info[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
+                        guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                              let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                              bounds.width >= 120, bounds.height >= 80 else { continue }
+                        let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
+                        if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                            cgOutsiders.append((id: id, pid: pid, frame: frame, z: z))
                         }
                     }
-                }
-                let visible = Self.selectVisible(
-                    combined, depth: depth, retaining: [], joiningPID: nil, existingWindowIDs: [],
-                    keepingCoveredByNewcomer: false, includeCovered: false, ignoredWindow: nil, requireZoomable: false)
-                let memberIndices = visible.indices.filter { watched.contains(visible[$0].window) }
-                guard memberIndices.count == watched.count else {
-                    continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
-                    return
-                }
-                for index in visible.indices where !watched.contains(visible[index].window) {
-                    let overlaps = memberIndices.filter { Self.rectsOverlap(visible[$0].frame, visible[index].frame) }
-                    guard !overlaps.isEmpty, overlaps.allSatisfy({ $0 < index }) else {
+
+                    guard watchedIDs.allSatisfy({ depth[$0] != nil }) else {
                         continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                         return
                     }
+
+                    var appEligibility: [pid_t: (eligible: Bool, bundleID: String?)] = [:]
+                    func appState(_ pid: pid_t) -> (eligible: Bool, bundleID: String?) {
+                        if let cached = appEligibility[pid] { return cached }
+                        let state: (Bool, String?) = if let app = NSRunningApplication(processIdentifier: pid),
+                                                        app.activationPolicy == .regular, !app.isHidden,
+                                                        !excluding.contains(app.bundleIdentifier ?? "") {
+                            (true, app.bundleIdentifier)
+                        } else { (false, nil) }
+                        appEligibility[pid] = state
+                        return state
+                    }
+
+                    var watchedScanned: [ScannedWindow] = []
+                    watchedScanned.reserveCapacity(watched.count)
+                    for ref in watched {
+                        guard !cancellation.isCancelled else {
+                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                            return
+                        }
+                        let info = appState(ref.pid)
+                        guard info.eligible, let id = ref.windowID,
+                              let scanned = inspectWindow(ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id,
+                                                          display: display, primaryHeight: primaryHeight,
+                                                          requireZoomable: false),
+                              scanned.resizable else {
+                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                            return
+                        }
+                        watchedScanned.append(ScannedWindow(window: ref, frame: scanned.frame, resizable: true, canZoom: true))
+                    }
+
+                    watchedScanned.sort { depth[$0.window.windowID ?? 0, default: .max] < depth[$1.window.windowID ?? 0, default: .max] }
+                    let watchedDepths = watchedScanned.map { depth[$0.window.windowID ?? 0, default: .max] }
+
+                    // Only inspect outsider PIDs via AX if CG shows a regular-app window that is not buried behind watched tiles.
+                    var suspectIDsByPID: [pid_t: Set<CGWindowID>] = [:]
+                    for outsider in cgOutsiders {
+                        guard appState(outsider.pid).eligible else { continue }
+                        let aheadFrames = watchedScanned.indices.compactMap { watchedDepths[$0] < outsider.z ? watchedScanned[$0].frame : nil }
+                        if !aheadFrames.isEmpty,
+                           !WindowVisibility.exposedIndices(aheadFrames + [outsider.frame]).contains(aheadFrames.count) {
+                            continue
+                        }
+                        let overlapping = watchedScanned.indices.filter { Self.rectsOverlap(watchedScanned[$0].frame, outsider.frame) }
+                        if !overlapping.isEmpty, overlapping.allSatisfy({ watchedDepths[$0] < outsider.z }) {
+                            continue
+                        }
+                        suspectIDsByPID[outsider.pid, default: []].insert(outsider.id)
+                    }
+
+                    if suspectIDsByPID.isEmpty {
+                        let exposed = WindowVisibility.exposedIndices(watchedScanned.map(\.frame))
+                        let group = exposed.count == watchedScanned.count ? watchedScanned.map { ($0.window, $0.frame) } : nil
+                        continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
+                        return
+                    }
+
+                    var combined = watchedScanned
+                    for (pid, ids) in suspectIDsByPID where !cancellation.isCancelled {
+                        let info = appState(pid)
+                        let axApp = AXUIElementCreateApplication(pid)
+                        AXUIElementSetMessagingTimeout(axApp, Self.timeout)
+                        guard let elements = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement] else { continue }
+                        for element in elements where !cancellation.isCancelled {
+                            if let scanned = inspectWindow(element, pid: pid, bundleID: info.bundleID, allowedIDs: ids,
+                                                           display: display, primaryHeight: primaryHeight,
+                                                           requireZoomable: false) {
+                                combined.append(scanned)
+                            }
+                        }
+                    }
+                    let visible = Self.selectVisible(
+                        combined, depth: depth, retaining: [], joiningPID: nil, existingWindowIDs: [],
+                        keepingCoveredByNewcomer: false, includeCovered: false, ignoredWindow: nil, requireZoomable: false)
+                    let memberIndices = visible.indices.filter { watched.contains(visible[$0].window) }
+                    guard memberIndices.count == watched.count else {
+                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                        return
+                    }
+                    for index in visible.indices where !watched.contains(visible[index].window) {
+                        let overlaps = memberIndices.filter { Self.rectsOverlap(visible[$0].frame, visible[index].frame) }
+                        guard !overlaps.isEmpty, overlaps.allSatisfy({ $0 < index }) else {
+                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                            return
+                        }
+                    }
+                    let group = memberIndices.map { visible[$0] }
+                    continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
                 }
-                let group = memberIndices.map { visible[$0] }
-                continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 

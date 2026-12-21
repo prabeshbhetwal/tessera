@@ -30,13 +30,15 @@ extension SplitWatchers {
         guard settings.learnSplits, settings.splitTilesNewWindow else { return }
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         for display in displays.displays {
-            guard !Task.isCancelled, model.settings == settings,
-                  Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
+            let key = display.id.storageKey
+            guard !Task.isCancelled, Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
+            guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key) else { continue }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
             let found = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                                                      excluding: model.settings.tilingExcludedBundleIDs)
-            guard !Task.isCancelled, ownMoves == 0, model.settings == settings else { return }
-            guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+            guard !Task.isCancelled, ownMoves == 0 else { return }
+            guard !model.isReplacingSettings, NSEvent.pressedMouseButtons == 0, layoutSettingsMatch(settings, on: key),
+                  windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }
             if found.count == 1, settings.soloLayout(on: display)?.restoreOnOpen == true {
                 await restoreSolo(found[0].window, on: display, ticket: ticket)

@@ -6,6 +6,13 @@ extension SettingsValidation {
     /// aside; save and export stay strict. Valid settings come back unchanged with no repairs. `schemaVersion` is
     /// never touched: a version this build can't read is the caller's decision.
     public static func repair(_ input: TesseraSettings) -> (settings: TesseraSettings, repairs: [String]) {
+        var retainedArrayIndices: [String: [Int]] = [:]
+        return repair(input, retainedArrayIndices: &retainedArrayIndices)
+    }
+
+    /// Array identities for targeted writes back into the original JSON. Indices refer to the decoded input.
+    static func repair(_ input: TesseraSettings, retainedArrayIndices: inout [String: [Int]])
+        -> (settings: TesseraSettings, repairs: [String]) {
         var s = input
         var repairs: [String] = []
         let d = TesseraSettings.defaults
@@ -86,15 +93,18 @@ extension SettingsValidation {
         clamp(&s.hudSeconds, 0.3...10, d.hudSeconds, "The message duration")
         clamp(&s.snapDuration, 0...SnapSpeed.maxSeconds, d.snapDuration, "The snap duration")
 
-        let usable = s.learnedSplits.filter { $0.slots.allSatisfy { isUsable($0.rect) } }
+        let usable = s.learnedSplits.indices.filter { i in s.learnedSplits[i].slots.allSatisfy { isUsable($0.rect) } }
         if usable.count < s.learnedSplits.count {
             repairs.append(count(s.learnedSplits.count - usable.count, "learned split") + " with an invalid size removed.")
-            s.learnedSplits = usable
         }
-        if s.learnedSplits.count > SplitMemory.capacity {
-            let extra = s.learnedSplits.count - SplitMemory.capacity
-            s.learnedSplits.removeFirst(extra)
-            repairs.append(count(extra, "oldest learned split") + " removed to stay within \(SplitMemory.capacity).")
+        let retainedSplits = Array(usable.suffix(SplitMemory.capacity))
+        if retainedSplits.count < usable.count {
+            repairs.append(count(usable.count - retainedSplits.count, "oldest learned split")
+                           + " removed to stay within \(SplitMemory.capacity).")
+        }
+        if retainedSplits.count < s.learnedSplits.count {
+            retainedArrayIndices["learnedSplits"] = retainedSplits
+            s.learnedSplits = retainedSplits.map { s.learnedSplits[$0] }
         }
 
         for key in s.soloLayouts?.keys.sorted() ?? [] {
@@ -161,10 +171,11 @@ extension SettingsValidation {
         }
 
         var seen = Set<String>()
-        let unique = s.hotkeys.filter { seen.insert($0.id).inserted }
+        let unique = s.hotkeys.indices.filter { seen.insert(s.hotkeys[$0].id).inserted }
         if unique.count < s.hotkeys.count {
             repairs.append(count(s.hotkeys.count - unique.count, "duplicate shortcut") + " removed.")
-            s.hotkeys = unique
+            retainedArrayIndices["hotkeys"] = unique
+            s.hotkeys = unique.map { s.hotkeys[$0] }
         }
 
         if s.trigger.keyCodes.isEmpty {

@@ -164,7 +164,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 
         let lifecycle = WindowLifecycleMonitor(existingWindows: [42: [10]])
         var created: [pid_t] = []
-        lifecycle.onCreated = { pid, _ in created.append(pid) }
+        lifecycle.onCreated = { pid, _, _ in created.append(pid) }
         lifecycle.created(42, windowID: 10)
         precondition(created.isEmpty, "Unhiding an existing window was treated as new")
         lifecycle.created(42, windowID: 11)
@@ -205,7 +205,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
             windowSnapshot: { _ in await snapshotGate.awaitSnapshot() },
             reconcileInterval: .zero, minReconcileInterval: .zero, reconcileSizeThreshold: 2)
         var createdDuringReconcile: [CGWindowID] = []
-        reconciledMonitor.onCreated = { _, id in if let id { createdDuringReconcile.append(id) } }
+        reconciledMonitor.onCreated = { _, id, _ in if let id { createdDuringReconcile.append(id) } }
         reconciledMonitor.reconcileKnownWindowsIfNeeded()
         for _ in 0..<80 where !snapshotGate.entered { try await Task.sleep(for: .milliseconds(10)) }
         precondition(snapshotGate.entered, "Off-main lifecycle reconciliation never began")

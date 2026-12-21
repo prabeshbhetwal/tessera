@@ -80,7 +80,9 @@ public enum SplitBalancer {
         gap: Double, minimumTileSize: CGSize, maxColumns: Int, maxRows: Int, axis: BalancerAxis
     ) -> [Int: CGRect]? {
         let slack = gap + SplitReflow.slack
-        guard let partnerCross = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
+        guard axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows) >= 2,
+              pBounds.length >= axis.minPrimary(minimumTileSize) - 0.5,
+              let partnerCross = complementaryBand(for: goalC, within: cBounds, gap: gap, slack: slack),
               partnerCross.length >= axis.minCross(minimumTileSize) - 0.5 else { return nil }
         if others.count == 1 {
             return [others[0].index: axis.rect(primary: pBounds, cross: partnerCross)]
@@ -111,11 +113,13 @@ public enum SplitBalancer {
         // Case 3c: Only 1 other window — fill the larger primary strip full-height, leaving partnerSlot open.
         if others.count == 1 {
             let strips = freePrimaryStrips(around: goalP, within: pBounds, gap: gap, slack: slack)
-            guard let best = strips.max(by: { $0.length < $1.length }),
+            guard axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) >= 2,
+                  let best = strips.max(by: { $0.length < $1.length }),
                   best.length >= axis.minPrimary(minimumTileSize) - 0.5 else { return nil }
             return [others[0].index: axis.rect(primary: best, cross: cBounds)]
         }
 
+        guard goalP.length >= axis.minPrimary(minimumTileSize) - 0.5 else { return nil }
         // Case 3a: Check for existing complementary partner already occupying `partnerSlot` without overlapping `goal`.
         let existingPartners = others.filter { item in
             let p = axis.primary(item.frame)
@@ -239,7 +243,8 @@ public enum SplitBalancer {
         guard !strips.isEmpty else { return nil }
         let minP = axis.minPrimary(minimumTileSize)
         let minC = axis.minCross(minimumTileSize)
-        let maxP = max(1, axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) - 1)
+        let maxP = axis.maxPrimaryTracks(maxColumns: maxColumns, maxRows: maxRows) - 1
+        guard maxP > 0 else { return nil }
         let maxC = axis.maxCrossCells(maxColumns: maxColumns, maxRows: maxRows)
 
         if strips.count == 1 {

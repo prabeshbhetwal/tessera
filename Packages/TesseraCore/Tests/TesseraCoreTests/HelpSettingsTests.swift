@@ -174,4 +174,43 @@ import Testing
         #expect(try Data(contentsOf: immFile) == original)
         #expect(try Data(contentsOf: immDir.appendingPathComponent("settings.pre-help-backup.json")) == original)
     }
+
+    @Test func preHelpRepairPreservesUnknownKeysAndRetainedArrayEntries() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("settings.json")
+        var input = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(TesseraSettings.defaults)) as? [String: Any])
+        input["help"] = nil
+        input["futureFeature"] = ["enabled": true]
+        input["defaultGap"] = -1
+        var ring = try #require(input["ring"] as? [String: Any])
+        ring["boundary"] = "unreadable"
+        ring["futureRing"] = "retained"
+        input["ring"] = ring
+        var bindings = try #require(input["hotkeys"] as? [[String: Any]])
+        bindings.removeAll { $0["id"] as? String == "explain" }
+        bindings[0]["futureBinding"] = "first"
+        var duplicate = bindings[0]
+        duplicate["futureBinding"] = "discarded"
+        bindings.insert(duplicate, at: 1)
+        input["hotkeys"] = bindings
+        let original = try JSONSerialization.data(withJSONObject: input)
+        try original.write(to: file)
+        let result = await SettingsStore(fileURL: file).load()
+        #expect(result.saveRefusal == nil && result.repairs.count == 3)
+        #expect(try Data(contentsOf: #require(result.repairBackup)) == original)
+        let bytes = try Data(contentsOf: file)
+        let output = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(output["futureFeature"] as? [String: Bool] == ["enabled": true])
+        #expect((output["ring"] as? [String: Any])?["futureRing"] as? String == "retained")
+        let saved = try #require(output["hotkeys"] as? [[String: Any]])
+        #expect(saved.compactMap { $0["futureBinding"] as? String } == ["first"])
+        #expect(saved.filter { $0["id"] as? String == "explain" }.count == 1)
+        #expect(try JSONDecoder().decode(TesseraSettings.self, from: bytes) == result.settings)
+        let again = await SettingsStore(fileURL: file).load()
+        #expect(again.repairs.isEmpty && again.saveRefusal == nil)
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
 }

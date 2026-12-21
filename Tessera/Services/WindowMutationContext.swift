@@ -37,20 +37,26 @@ final class WindowMutationContext: @unchecked Sendable {
     private let workspaceReader: @Sendable (WindowTopology) -> [String: UInt64]?
 
     init(topology: @escaping @Sendable () -> WindowTopology = WindowTopology.system,
-         workspaces: (@Sendable () -> [String: UInt64]?)? = nil) {
+         workspaces: (@Sendable () -> [String: UInt64]?)? = nil,
+         initialTopology: WindowTopology? = nil) {
         topologyReader = topology
         let readSpaces: @Sendable (WindowTopology) -> [String: UInt64]?
         if let workspaces { readSpaces = { _ in workspaces() } }
         else { readSpaces = SPI.activeWorkspaceIDs(in:) }
         workspaceReader = readSpaces
-        let first = topology(), spaces = readSpaces(first)
+        let first = initialTopology ?? topology(), spaces = readSpaces(first)
         state = OSAllocatedUnfairLock(initialState: State(topology: first, workspaces: spaces ?? [:],
             trustworthySpaces: spaces.map { first.keys.isSubset(of: Set($0.keys)) } ?? false, consumedTopology: first))
     }
 
     func capture() -> Ticket {
         refresh(spaces: true)
-        return state.withLock { Ticket(topology: $0.topology, topologyVersion: $0.topologyVersion,
+        return snapshot()
+    }
+
+    /// Captures event ordering without sampling WindowServer in the AX callback.
+    func snapshot() -> Ticket {
+        state.withLock { Ticket(topology: $0.topology, topologyVersion: $0.topologyVersion,
                                       workspaceVersions: $0.workspaceVersions, workspaces: $0.workspaces,
                                       layoutEpochs: $0.layoutEpochs) }
     }

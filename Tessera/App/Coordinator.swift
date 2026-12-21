@@ -89,11 +89,13 @@ final class Coordinator {
         self.model = model
         self.store = store
         self.engine = SelectionEngine(ring: model.settings.ring)
-        let displays = DisplayService(settings: { [unowned model] in model.settings })
+        WindowTopology.registerQualifiedFamilies(in: model.settings)
+        let topology = WindowTopology.system()
+        let displays = DisplayService(settings: { [unowned model] in model.settings }, initialTopology: topology)
         self.displays = displays
         let presenter = WindowPresenter(model: model, displays: displays.displays)
         self.presenter = presenter
-        let windows = WindowService()
+        let windows = WindowService(mutationContext: WindowMutationContext(initialTopology: topology))
         self.windows = windows
         self.executor = CommandExecutor(model: model, displays: displays, windows: windows,
                                         presenter: presenter, store: store)
@@ -225,8 +227,12 @@ final class Coordinator {
         let (stream, continuation) = AsyncStream.makeStream(of: TriggerOutput.self)
         let settings = model.settings
         let chord = isRecording ? TriggerChord(keyCodes: []) : settings.trigger
+        let generation = inputGeneration
         let service = InputService(chord: chord, onPermissionLost: { [weak self] in
-            Task { @MainActor in self?.onPermissionLost?() }
+            Task { @MainActor in
+                guard let self, self.inputGeneration == generation else { return }
+                self.onPermissionLost?()
+            }
         }) { continuation.yield($0) }
         service.updatePrimaryHeight(DisplayService.primaryHeight)
         service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
@@ -239,7 +245,6 @@ final class Coordinator {
         }
         input = service
         inputContinuation = continuation
-        let generation = inputGeneration
         updateFrontmostExcluded()
         // One consumer keeps outputs strictly ordered even across awaits.
         inputTask = Task { [weak self] in

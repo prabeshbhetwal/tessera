@@ -103,9 +103,10 @@ final class SplitWatchers {
         self.model = model
         self.lastLayoutSettings = model.settings
         ensureLifecycleTimer()
-        lifecycle.onCreated = { [weak self] pid, id in
+        lifecycle.captureCreationContext = { [windows] in windows.mutationContext.snapshot() }
+        lifecycle.onCreated = { [weak self] pid, id, origin in
             guard let self, self.model.settings.learnSplits else { return }
-            self.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id)
+            self.joinSoon(pid: pid, launched: false, windowCreated: true, createdWindowID: id, creationOrigin: origin)
         }
         lifecycle.onFocusChanged = { [weak self] pid in
             guard let self, self.model.settings.learnSplits else { return }
@@ -245,8 +246,10 @@ final class SplitWatchers {
         recordOnScreenPresence()
     }
 
-    private func checkMissingWindows() {
-        guard model.settings.learnSplits, ownMoves == 0, arming == 0, reconciliation == nil else { return }
+    func checkMissingWindows() {
+        guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
+        lifecycle.reconcileKnownWindowsIfNeeded()
+        guard ownMoves == 0, arming == 0, reconciliation == nil else { return }
         retryPendingRecoveries()
         let groups = watchers.values.filter { watcher in
             guard !watcher.watched.isEmpty,
@@ -318,7 +321,11 @@ final class SplitWatchers {
                           self.windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { continue }
                     if watcher.revision == revision, watcher.watched == observed {
                         if !protectedMinimised.isEmpty {
-                            await self.reserveMembers(protectedMinimised, on: displayKey, minimised: true)
+                            let origin = self.workspaceKey(displayKey, ticket: ticket)
+                            let unreserved = protectedMinimised.filter { ref in
+                                self.workspaceStore[origin]?.restores.contains { $0.window == ref } != true
+                            }
+                            if !unreserved.isEmpty { await self.reserveMembers(unreserved, on: displayKey, minimised: true) }
                         }
                         guard !Task.isCancelled, self.ownMoves == 0,
                               watcher.revision == revision, watcher.watched == observed,
@@ -327,7 +334,7 @@ final class SplitWatchers {
                             self.lifecycleLog.notice("Reconciled window removal from WindowServer state")
                             watcher.closed(minimised: removed.allSatisfy { $0 })
                         } else if !protectedMinimised.isEmpty {
-                            watcher.closed(minimised: true)
+                            self.armSoon()
                         } else if let key = watcher.key, !awaitingSecondCheck {
                             // Unknown/hung windows retain membership without repeated AX traffic every second.
                             // Authoritative AX and Workspace events still act immediately.

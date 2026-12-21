@@ -63,7 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             let coordinator = Coordinator(model: model, store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
-            coordinator.onPermissionLost = { [weak self] in self?.permissionChanged(false) }
+            coordinator.onPermissionLost = { [weak self] in
+                guard let self else { return }
+                self.permissionChanged(false)
+                // The tap callback comes from another thread. Its observation can predate a fresh grant.
+                if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
+            }
             self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }

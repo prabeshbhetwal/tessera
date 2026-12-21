@@ -9,7 +9,8 @@ private struct SendableAXElement: @unchecked Sendable {
 /// Observes app-level window creation, including Cmd-N and windows created without activating their app.
 @MainActor
 final class WindowLifecycleMonitor {
-    var onCreated: ((pid_t, CGWindowID?) -> Void)?
+    var captureCreationContext: (() -> WindowMutationContext.Ticket)?
+    var onCreated: ((pid_t, CGWindowID?, WindowMutationContext.Ticket?) -> Void)?
     var onFocusChanged: ((pid_t) -> Void)?
     private var knownWindows: [pid_t: Set<CGWindowID>]
     private let windowSnapshot: @Sendable (Set<pid_t>?) async -> [pid_t: Set<CGWindowID>]?
@@ -47,9 +48,9 @@ final class WindowLifecycleMonitor {
     }
     func focused(_ pid: pid_t) { onFocusChanged?(pid) }
 
-    func created(_ pid: pid_t, windowID: CGWindowID?) {
+    func created(_ pid: pid_t, windowID: CGWindowID?, origin: WindowMutationContext.Ticket? = nil) {
         if let windowID, !recordKnown(windowID, for: pid) { return }
-        onCreated?(pid, windowID)
+        onCreated?(pid, windowID, origin)
     }
 
     @discardableResult
@@ -358,15 +359,17 @@ private func windowLifecycleCallback(_: AXObserver, _ element: AXUIElement, _ no
         MainActor.assumeIsolated { box.owner?.focused(observedPID) }
         return
     }
-    guard let generation = MainActor.assumeIsolated({ box.owner?.lifecycleGeneration }) else { return }
+    guard let receipt = MainActor.assumeIsolated({
+        box.owner.map { (generation: $0.lifecycleGeneration, origin: $0.captureCreationContext?()) }
+    }) else { return }
     // Read the window ID off `@MainActor` so a slow launching app never blocks the UI thread.
     let wrapped = SendableAXElement(element: element)
     WindowLifecycleMonitor.windowIDQueue.async {
         AXUIElementSetMessagingTimeout(wrapped.element, 0.3)
         let observedWindowID = SPI.windowID(of: wrapped.element)
         Task { @MainActor in
-            guard let monitor = box.owner, monitor.lifecycleGeneration == generation else { return }
-            monitor.created(observedPID, windowID: observedWindowID)
+            guard let monitor = box.owner, monitor.lifecycleGeneration == receipt.generation else { return }
+            monitor.created(observedPID, windowID: observedWindowID, origin: receipt.origin)
         }
     }
 }

@@ -74,7 +74,10 @@ extension SplitWatchers {
             }
             guard !Task.isCancelled, ownMoves == 0, current.revision == revision,
                   windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { return }
-            if !protectedMinimised.isEmpty { await reserveMembers(protectedMinimised, on: display.id.storageKey, minimised: true) }
+            let unreserved = protectedMinimised.filter { ref in
+                workspaceStore[origin]?.restores.contains { $0.window == ref } != true
+            }
+            if !unreserved.isEmpty { await reserveMembers(unreserved, on: display.id.storageKey, minimised: true) }
             let hiddenMembers = missing.filter { NSRunningApplication(processIdentifier: $0.pid)?.isHidden == true }
             if !hiddenMembers.isEmpty { await reserveMembers(hiddenMembers, on: display.id.storageKey, minimised: false) }
             guard !Task.isCancelled, current.revision == revision else { return }

@@ -62,24 +62,23 @@ public actor SettingsStore {
         if saveRefusal == nil, decoded.migratedFrom != nil, copyOriginal(original, as: "settings.v1-backup") == nil {
             saveRefusal = .noMigrationBackup
         }
-        if saveRefusal == nil, decoded.migratedFrom != nil || repairBackup != nil {
+        if saveRefusal == nil, let upgrade = decoded.preHelpUpgrade {
+            // A combined repair and upgrade still gets a byte-for-byte backup before any write.
+            if repairBackup == nil, copyOriginal(original, as: "settings.pre-help-backup") == nil {
+                saveRefusal = .noMigrationBackup
+            } else {
+                do {
+                    let data = try SettingsJSONPatch.upgrade(upgrade, settings: decoded.settings)
+                    try Self.writeData(data, to: fileURL, createFolder: false)
+                } catch {
+                    saveRefusal = .couldNotWriteUpgrade
+                }
+            }
+        } else if saveRefusal == nil, decoded.migratedFrom != nil || repairBackup != nil {
             do {
                 try Self.write(decoded.settings, to: fileURL, createFolder: false)
             } catch {
                 saveRefusal = .couldNotWriteUpgrade
-            }
-        } else if saveRefusal == nil, let upgrade = decoded.preHelpUpgrade {
-            // Persist the once-only help/explain upgrade after backing up the original bytes,
-            // patching the migrated raw JSON so unknown keys are preserved.
-            if copyOriginal(original, as: "settings.pre-help-backup") == nil {
-                saveRefusal = .noMigrationBackup
-            } else {
-                do {
-                    let upgraded = try Self.preHelpUpgradeData(from: upgrade)
-                    try Self.writeData(upgraded, to: fileURL, createFolder: false)
-                } catch {
-                    saveRefusal = .couldNotWriteUpgrade
-                }
             }
         }
         return LoadResult(settings: decoded.settings, recoveredFrom: nil, repairs: decoded.repairs,
@@ -102,16 +101,11 @@ public actor SettingsStore {
         case newerSchema(Int)
     }
 
-    private struct PreHelpUpgrade {
-        let migratedData: Data
-        let addedExplainHotkey: HotkeyBinding?
-    }
-
     private struct DecodedPayload {
         let settings: TesseraSettings
         let migratedFrom: Int?
         let repairs: [String]
-        let preHelpUpgrade: PreHelpUpgrade?
+        let preHelpUpgrade: SettingsJSONPatch.PreHelpUpgrade?
     }
 
     private static func decodeInternal(_ data: Data) throws -> DecodedPayload {
@@ -146,14 +140,16 @@ public actor SettingsStore {
         let predatesHelp = object["help"] == nil
         let migration = try SettingsMigration.migrate(object: object, originalData: data)
         let decoded = try LenientSettingsDecoder.decode(migration.data)
-        let repaired = SettingsValidation.repair(decoded.settings)
+        var retainedArrayIndices: [String: [Int]] = [:]
+        let repaired = SettingsValidation.repair(decoded.settings, retainedArrayIndices: &retainedArrayIndices)
         try SettingsValidation.validate(repaired.settings)
         let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
         let allRepairs = decoded.repairs + repaired.repairs
-        let preHelpUpgrade: PreHelpUpgrade?
-        if predatesHelp, migration.migratedFrom == nil, allRepairs.isEmpty {
-            let addedExplain = settings.hotkeys.count > repaired.settings.hotkeys.count ? settings.hotkeys.last : nil
-            preHelpUpgrade = PreHelpUpgrade(migratedData: migration.data, addedExplainHotkey: addedExplain)
+        let preHelpUpgrade: SettingsJSONPatch.PreHelpUpgrade?
+        if predatesHelp, migration.migratedFrom == nil {
+            preHelpUpgrade = SettingsJSONPatch.PreHelpUpgrade(
+                migratedData: migration.data, repairedJSON: decoded.repairedJSON, before: decoded.settings,
+                retainedArrayIndices: retainedArrayIndices)
         } else {
             preHelpUpgrade = nil
         }
@@ -271,25 +267,6 @@ public actor SettingsStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(settings)
-        try checkSize(Int64(data.count))
-        return data
-    }
-
-    private static func preHelpUpgradeData(from upgrade: PreHelpUpgrade) throws -> Data {
-        let data: Data
-        if let added = upgrade.addedExplainHotkey {
-            guard var root = try JSONSerialization.jsonObject(with: upgrade.migratedData) as? [String: Any],
-                  var hotkeys = root["hotkeys"] as? [Any] else {
-                throw SettingsError.invalid("Couldn’t prepare upgraded settings file.")
-            }
-            let encoded = try JSONEncoder().encode(added)
-            let bindingObject = try JSONSerialization.jsonObject(with: encoded)
-            hotkeys.append(bindingObject)
-            root["hotkeys"] = hotkeys
-            data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
-        } else {
-            data = upgrade.migratedData
-        }
         try checkSize(Int64(data.count))
         return data
     }

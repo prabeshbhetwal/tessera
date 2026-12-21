@@ -45,6 +45,7 @@ extension SplitWatchers {
     /// space (`MinimisedWindows`): it joins the windows it left, even when only one of them is left there.
     func joinSoon(pid: pid_t, launched: Bool, activated: Bool = false, focusChanged: Bool = false,
                   windowCreated: Bool = false, createdWindowID: CGWindowID? = nil,
+                  creationOrigin: WindowMutationContext.Ticket? = nil,
                   restoring: (others: [WindowRef], displayKey: String)? = nil) {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
@@ -103,20 +104,21 @@ extension SplitWatchers {
                 let currentVisible = reopened ? nil : self.currentOnScreenWindows(of: pid)
                 self.startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: reopened,
                                activatedOrFocused: activatedOrFocused, nowOnScreen: currentVisible,
-                               windowCreated: windowCreated, createdWindowID: createdWindowID,
+                               windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin,
                                restoring: restoring, contexts: contexts, restored: restored)
             }
             return
         }
         startJoin(pid: pid, bundleID: bundleID, launched: launched, reopened: false,
                   activatedOrFocused: activatedOrFocused, nowOnScreen: nowOnScreen,
-                  windowCreated: windowCreated, createdWindowID: createdWindowID,
+                  windowCreated: windowCreated, createdWindowID: createdWindowID, creationOrigin: creationOrigin,
                   restoring: restoring, contexts: contexts, restored: restored)
     }
 
     private func startJoin(pid: pid_t, bundleID: String?, launched: Bool, reopened: Bool,
                            activatedOrFocused: Bool, nowOnScreen: Set<CGWindowID>?, windowCreated: Bool,
-                           createdWindowID: CGWindowID?, restoring: (others: [WindowRef], displayKey: String)?,
+                           createdWindowID: CGWindowID?, creationOrigin: WindowMutationContext.Ticket?,
+                           restoring: (others: [WindowRef], displayKey: String)?,
                            contexts: [String: [WindowRef]], restored: Bool) {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil else { return }
@@ -132,6 +134,12 @@ extension SplitWatchers {
         // A window announced during a launch look restarts it as a launch look: the app's first window stays new.
         let asLaunch = launched || reopened || (windowCreated && restoring == nil && launchLooks.contains(pid))
         let now = windows.mutationContext.capture()
+        if let creationOrigin {
+            guard creationOrigin.topologyVersion == now.topologyVersion,
+                  now.topology.keys.contains(where: {
+                      creationOrigin.workspaceVersions[$0, default: 0] == now.workspaceVersions[$0, default: 0]
+                  }) else { return }
+        }
         // A restarted launch look still belongs to the Space and layout the launch began on. Any other event is a new
         // one with its own origin; a look whose origin a Tile or snap has since overtaken gives up its new windows.
         let restartsLaunch = asLaunch && !launched && !reopened && pendingJoins[pid] != nil
@@ -143,7 +151,7 @@ extension SplitWatchers {
                 for id in ids { staleByID[id, default: []].formUnion(moved) }
             }
         }
-        let origin = (restartsLaunch ? lookOrigins[pid] : nil) ?? now
+        let origin = (restartsLaunch ? lookOrigins[pid] : nil) ?? creationOrigin ?? now
         var tiled = watchers.filter { !$0.value.watched.isEmpty }.mapValues(\.watched)
         for (display, others) in contexts where tiled[display] == nil { tiled[display] = others }
         if let restoring, tiled[restoring.displayKey] == nil { tiled[restoring.displayKey] = restoring.others }

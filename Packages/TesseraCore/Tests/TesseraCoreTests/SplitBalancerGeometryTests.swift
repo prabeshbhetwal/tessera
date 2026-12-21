@@ -201,4 +201,19 @@ import Testing
         #expect(abs(allocated[3].height - 450) < 0.5)
         #expect(LearnedSplit.coverage(of: allocated, in: tallDisplay, gap: 0) >= 0.999)
     }
+
+    @Test func balancedSnapCountsTheTargetTrackAndFullWidthBand() {
+        let usable = CGRect(x: 0, y: 0, width: 2000, height: 1000)
+        let left = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let right = CGRect(x: 1000, y: 0, width: 1000, height: 1000)
+        let corner = CGRect(x: 0, y: 500, width: 1000, height: 500)
+        let top = CGRect(x: 0, y: 500, width: 2000, height: 500)
+        for (goal, columns, rows) in [(left, 1, 2), (corner, 1, 2), (top, 2, 1)] {
+            #expect(SplitBalancer.rebalanceAfterSnap(
+                targetIndex: 0, goal: goal, currentFrames: [left, right], usable: usable,
+                gap: 0, portrait: false, minimumTileSize: CGSize(width: 640, height: 400),
+                maxColumns: columns, maxRows: rows, allowsOverflowStacking: true) == nil)
+        }
+    }
+
 }

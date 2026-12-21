@@ -251,7 +251,9 @@ final class SplitWatcher {
                     await self.onReserveMinimised?(batch, display)
                 }
                 guard !Task.isCancelled, self.watchGeneration == watchGen else { return }
-                self.closed(minimised: true)
+                // Keep the old observers alive until the next read has accounted for every missing member.
+                // Another minimise can arrive after this reservation finishes and before re-arm runs.
+                self.onEnded?()
             }
         }
     }
@@ -331,7 +333,7 @@ final class SplitWatcher {
                 guard generation == self.generation, !Task.isCancelled else { return }
             }
             if !removed.isEmpty { closed(minimised: removed.allSatisfy { $0 }) }
-            else if !protectedMinimised.isEmpty { closed(minimised: true) }
+            else if !protectedMinimised.isEmpty { onEnded?() }
             else {
                 if handWindow != nil, let ticket = watchContext,
                    windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) {

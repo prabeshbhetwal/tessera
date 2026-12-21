@@ -58,9 +58,9 @@ enum LenientSettingsDecoder {
 
     /// `repairs` is empty when `data` decoded as it is. Throws `SettingsError.invalid` when `data` is not a JSON
     /// object or a bad value has neither a default nor an item to drop.
-    static func decode(_ data: Data) throws -> (settings: TesseraSettings, repairs: [String]) {
+    static func decode(_ data: Data) throws -> (settings: TesseraSettings, repairs: [String], repairedJSON: [String: Any]?) {
         let decoder = JSONDecoder()
-        if let settings = try? decoder.decode(TesseraSettings.self, from: data) { return (settings, []) }
+        if let settings = try? decoder.decode(TesseraSettings.self, from: data) { return (settings, [], nil) }
         guard var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw unreadable }
         let cached = baseline
         var repairs: [String] = []
@@ -70,7 +70,7 @@ enum LenientSettingsDecoder {
         for _ in 0..<maxPasses {
             do {
                 let bytes = try JSONSerialization.data(withJSONObject: root)
-                return (try decoder.decode(TesseraSettings.self, from: bytes), repairs)
+                return (try decoder.decode(TesseraSettings.self, from: bytes), repairs, root)
             } catch let error as DecodingError {
                 var mutated = false
                 guard let path = failingPath(error),

@@ -317,6 +317,7 @@ enum VerifySplitLifecycle {
         // 1. Synchronous consecutive minimisations coalesce and reserve both members.
         watchers.watch(miniGroup, display: display)
         let watcher = watchers.watchers[displayKey]!
+        fixture.state.withLock { $0.visible = [miniRefs[2]]; $0.removed = [923_400: true, 923_401: true] }
         watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[0].element)
         watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[1].element)
         for _ in 0..<80 {
@@ -369,7 +370,48 @@ enum VerifySplitLifecycle {
               asyncRestores.contains(miniRefs[0]), asyncRestores.contains(miniRefs[1]) else {
             throw Failure.consecutiveMinimiseLostSlot
         }
-        print("PASS: Consecutive minimisations with Leave Space accumulate and preserve every reserved slot")
+        // A reservation may finish before the second event while re-arm still waits.
+        watchers.workspaceStore.removeAll()
+        fixture.state.withLock { $0.visible = [miniRefs[1], miniRefs[2]]; $0.removed = [923_400: true] }
+        watchers.watch(miniGroup, display: display)
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[0].element)
+        for _ in 0..<30 where watcher.isReservingMinimised { try await Task.sleep(for: .milliseconds(5)) }
+        guard !watcher.isReservingMinimised, watcher.watched.contains(miniRefs[1]) else {
+            throw Failure.consecutiveMinimiseLostSlot
+        }
+        fixture.state.withLock { $0.visible = [miniRefs[2]]; $0.removed[923_401] = true }
+        watcher.handle(kAXWindowMiniaturizedNotification, element: miniRefs[1].element)
+        for _ in 0..<80 where watcher.isReservingMinimised { try await Task.sleep(for: .milliseconds(10)) }
+        let delayedRestores = watchers.workspaceStore[origin]?.restores.map(\.window) ?? []
+        guard Set(delayedRestores.compactMap(\.windowID)) == [923_400, 923_401] else {
+            throw Failure.consecutiveMinimiseLostSlot
+        }
+        print("PASS: Consecutive minimisations preserve both slots before, during and after the first reservation")
+
+        watchers.stop()
+        model.settings.splitTilesNewWindow = false
+        let passiveMonitor = WindowLifecycleMonitor(windowSnapshot: { _ in [42: [10]] },
+                                                    reconcileInterval: .zero, minReconcileInterval: .zero)
+        let passive = SplitWatchers(windows: windows, displays: displays, model: model, lifecycle: passiveMonitor)
+        defer { passive.stop() }
+        for id in 1...300 { passiveMonitor.created(42, windowID: CGWindowID(id)) }
+        passive.checkMissingWindows()
+        for _ in 0..<80 where passiveMonitor.isReconciling { try await Task.sleep(for: .milliseconds(5)) }
+        guard passiveMonitor.windowIDs(42) == [10] else { throw Failure.passiveReconcile }
+        print("PASS: The lifecycle timer prunes stale IDs while focus remains unchanged")
+
+        model.settings.splitTilesNewWindow = true
+        let startupReads = OSAllocatedUnfairLock(initialState: 0)
+        let startupWindows = WindowService(
+            visibleWindows: { _, _, _, _ in startupReads.withLock { $0 += 1 }; return [] }, mutationContext: context)
+        let startup = SplitWatchers(windows: startupWindows, displays: displays, model: model)
+        defer { startup.stop() }
+        startup.scheduleRestoration()
+        try await Task.sleep(for: .milliseconds(50))
+        model.syncLaunchAtLogin(status: .enabled, expectedInitial: false)
+        await startup.startupRestore?.value
+        guard startupReads.withLock({ $0 }) == 1 else { throw Failure.startupLoginSync }
+        print("PASS: Deferred login-item synchronisation leaves startup restoration running")
     }
 
     @MainActor private static func verifyOffMainStaleNewcomerPruning() async throws {
@@ -438,6 +480,11 @@ enum VerifySplitLifecycle {
         let gate = Gate()
         watchers.locateDisplayKeys = { _, _ in await gate.wait() }
         let joinPID: pid_t = -983
+        let creationOrigin = context.capture()
+        context.supersedeLayouts(on: [keyA, keyB])
+        watchers.lifecycle.created(joinPID, windowID: 92500, origin: creationOrigin)
+        guard watchers.pendingJoins[joinPID] == nil else { throw Failure.staleNewcomerPruningFailed }
+        print("PASS: Delayed AX window creation cannot rebase on a newer explicit layout")
         watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92501)
         watchers.joinSoon(pid: joinPID, launched: false, windowCreated: true, createdWindowID: 92502)
         // Bump layout epoch on display A only, then trigger a third creation.
@@ -475,6 +522,6 @@ enum VerifySplitLifecycle {
         case staleClosePolicySkipped, disabledMinimiseMoved
         case earlyTerminationContextLost
         case exclusionRetainedOldMember, excludedQuitMoved
-        case consecutiveMinimiseLostSlot, staleNewcomerPruningFailed
+        case consecutiveMinimiseLostSlot, staleNewcomerPruningFailed, passiveReconcile, startupLoginSync
     }
 }
