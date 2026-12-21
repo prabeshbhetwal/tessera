@@ -72,7 +72,7 @@ extension WindowService {
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
-                              publish: GroupPublisher? = nil) async -> GroupMoveResult {
+                              minimumTileSizes: [Int: CGSize] = [:], publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
@@ -80,7 +80,7 @@ extension WindowService {
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
-                                     publish: publish)
+                                     minimumTileSizes: minimumTileSizes, publish: publish)
         }
     }
 
@@ -88,7 +88,7 @@ extension WindowService {
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
-                                    publish: GroupPublisher?) async -> GroupMoveResult {
+                                    minimumTileSizes: [Int: CGSize], publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -126,8 +126,10 @@ extension WindowService {
         }
         func fits(_ frames: [CGRect?], goals: [CGRect], exact: Bool) -> Bool {
             guard Self.unfittedIndices(goals: goals, landed: frames, exact: exact).isEmpty else { return false }
-            guard moves.count > 1, let floor = minimumTileSize else { return true }
-            return frames.allSatisfy { $0.map { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height } ?? false }
+            return frames.indices.allSatisfy { index in
+                guard let floor = minimumTileSizes[index] ?? (moves.count > 1 ? minimumTileSize : nil) else { return true }
+                return frames[index].map { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height } ?? false
+            }
         }
         var usedFallback = false, unfitted = false, accepted = true
         if let before = undoingIfRefused {

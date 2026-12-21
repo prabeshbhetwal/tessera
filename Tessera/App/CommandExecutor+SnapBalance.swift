@@ -173,6 +173,12 @@ extension CommandExecutor {
         let destMoves = zip(candidates, destGoals).map { (window: $0.window, goal: $1) }
         let srcMoves = sourceInfo.map { zip($0.survivors, $0.goals).map { (window: $0.window, goal: $1) } } ?? []
         let allMoves = destMoves + srcMoves
+        // The explicit target can be a small manual snap. Only peers moved by rebalancing must meet the floor.
+        var peerMinimums = Dictionary(uniqueKeysWithValues: destMoves.indices.dropFirst().map { ($0, minTile) })
+        if let sourceInfo {
+            let floor = GroupTiling.minimumTileSize(on: sourceInfo.display)
+            for index in srcMoves.indices { peerMinimums[destMoves.count + index] = floor }
+        }
         let beforeFrames = candidates.map(\.frame) + (sourceInfo?.survivors.map(\.frame) ?? [])
 
         // Pre-verify every participant is idle and unshifted BEFORE bumping the layout epoch, so a busy/shifted
@@ -194,7 +200,8 @@ extension CommandExecutor {
             return await windows.moveTogetherDetailed(
                 allMoves, primaryHeight: next.topology.primaryHeight, duration: model.glideSeconds,
                 rollbackDuration: model.rollbackSeconds, gap: sourceInfo == nil ? destDisplay.profile.gap : nil,
-                undoingIfRefused: beforeFrames, pinnedIndices: [0], rollbackNeighboursOnly: true)
+                undoingIfRefused: beforeFrames, pinnedIndices: [0], rollbackNeighboursOnly: true,
+                minimumTileSizes: peerMinimums)
         }
 
         if result.outcome == .preflightRefused {

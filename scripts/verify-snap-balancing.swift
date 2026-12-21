@@ -14,6 +14,7 @@ enum VerifySnapBalancing {
         try await verifyNeverAutoTile()
         try await verifyOpenCornerAutoJoin()
         try await verifyPinnedNeighbourRollback()
+        try await verifyConstrainedSnapPreservesPeerMinimum()
         try await verifyPreflightRefusalVsUndoCancellation()
         try await verifyFocusPause()
     }
@@ -235,6 +236,29 @@ enum VerifySnapBalancing {
         let restoredA = fixture.read(fixture.windows[0]).map { CoordinateSpace.fromAX($0, primaryHeight: usable.height) }
         guard undone.restored, restoredA.map({ WindowService.matches($0, beforeA) }) == true else { throw Failure.pinnedRollback }
         print("PASS: Pinned neighbour rollback keeps the snapped target in place and remains undoable")
+    }
+
+    @MainActor private static func verifyConstrainedSnapPreservesPeerMinimum() async throws {
+        let usable = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let beforeA = CGRect(x: 0, y: 50, width: 1100, height: 900)
+        let beforeB = CGRect(x: 700, y: 0, width: 900, height: 900)
+        let goalA = CGRect(x: 0, y: 0, width: 800, height: 1000)
+        let goalB = CGRect(x: 800, y: 0, width: 800, height: 1000)
+        let fixture = ClosePriorityFixture([("fixture.a", beforeA), ("fixture.b", beforeB)],
+                                           frontToBack: [0, 1], minimumWidths: [0: 1100], usable: usable)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: "pin", bounds: usable)])
+        }, workspaces: { ["pin": 1] })
+        let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        let result = await service.moveTogetherDetailed(
+            [(fixture.windows[0], goalA), (fixture.windows[1], goalB)], primaryHeight: 1000,
+            duration: 0, rollbackDuration: 0, gap: 0, undoingIfRefused: [beforeA, beforeB],
+            pinnedIndices: [0], rollbackNeighboursOnly: true,
+            minimumTileSizes: [1: CGSize(width: 640, height: 400)])
+        let actualB = fixture.read(fixture.windows[1]).map { CoordinateSpace.fromAX($0, primaryHeight: 1000) }
+        guard result.outcome == .unfitted, result.landed[0]?.width == 1100, result.landed[1] == nil,
+              actualB == beforeB, result.undoMarker != nil else { throw Failure.pinnedRollback }
+        print("PASS: A constrained snap preserves the pinned target and rolls back a peer below its configured minimum")
     }
 
     /// Preflight refusal (shifted or in-flight peer) returns `.preflightRefused`, whereas Undo cancelling an active

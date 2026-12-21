@@ -37,6 +37,19 @@ extension SplitWatchers {
         var lastAttempt = false
         /// A look after a hold stays on the displays the newcomers were held on.
         var displaysOnly: Set<String>?
+        /// An explicit AX creation can admit only IDs announced for this look.
+        var admittedNewcomers: Set<CGWindowID>?
+        var supersededNewcomers: [CGWindowID: Set<String>] = [:]
+
+        func existing(on display: String) -> Set<CGWindowID> {
+            existing.union(supersededNewcomers.compactMap { id, keys in keys.contains(display) ? id : nil })
+        }
+
+        func admits(_ id: CGWindowID?, on display: String) -> Bool {
+            guard let id else { return admittedNewcomers == nil }
+            return !existing.contains(id) && supersededNewcomers[id]?.contains(display) != true
+                && (admittedNewcomers?.contains(id) ?? true)
+        }
     }
 
     /// The groups are read now, before anything awaits: the activation also re-arms the watchers (`Coordinator`), which
@@ -47,6 +60,8 @@ extension SplitWatchers {
                   windowCreated: Bool = false, createdWindowID: CGWindowID? = nil,
                   creationOrigin: WindowMutationContext.Ticket? = nil,
                   restoring: (others: [WindowRef], displayKey: String)? = nil) {
+        // An AX creation with an unresolved ID provides no authority to move another window of that app.
+        if windowCreated, creationOrigin != nil, createdWindowID == nil { return }
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
         else { return }
@@ -227,13 +242,16 @@ extension SplitWatchers {
             }
             guard let request: JoinRequest = {
                 guard let self else { return nil }
-                let existing = asLaunch ? [] : self.lifecycle.windowIDs(pid).subtracting(self.pendingNewWindows[pid] ?? [])
+                let pending = self.pendingNewWindows[pid] ?? []
+                let existing = asLaunch ? [] : self.lifecycle.windowIDs(pid).subtracting(pending)
+                let admitted = createdWindowID == nil ? nil : pending
                 // One more window of a running app (⌘N, a pop-up from the background) starts no group; a Dock or tray reopen does.
                 let freshApp = asLaunch || (preAwaitFrontmost
                     && preAwaitOnScreen.subtracting(self.pendingNewWindows[pid] ?? []).isEmpty)
                 return JoinRequest(pid: pid, trigger: trigger, origin: origin, known: tiled, groups: tiled,
                                    startsGroups: startsGroups, restored: restored, existing: existing,
-                                   restoringMinimised: restoring != nil, freshApp: freshApp)
+                                   restoringMinimised: restoring != nil, freshApp: freshApp,
+                                   admittedNewcomers: admitted, supersededNewcomers: staleLookup?.byID ?? [:])
             }() else { return }
             // An activated app's window can show late too (an Electron window shown from the Dock), so every look
             // retries. A cold launch can take several seconds to show its first window (WhatsApp, Wispr Flow, Dia), so
@@ -328,7 +346,8 @@ extension SplitWatchers {
                     let peers = await windows.visibleWindowsCounted(
                         on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                         excluding: model.settings.tilingExcludedBundleIDs, includingNewWindowsOf: request.pid,
-                        keepingCoveredByNewcomer: true).found
+                        existingWindowIDs: request.existing(on: display.id.storageKey),
+                        admittedNewcomerIDs: request.admittedNewcomers, keepingCoveredByNewcomer: true).found
                     baseline += peers.filter { !waiting.allowed.contains($0.window) }.map { ($0.window, $0.frame) }
                 }
             }

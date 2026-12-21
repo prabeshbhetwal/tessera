@@ -280,6 +280,7 @@ enum VerifySplitLifecycle {
         try await verifyConsecutiveLeaveSpaceMinimisations()
         // Off-main displayKeys pruning drops only stale newcomers on moved displays and ignores superseded/cancelled looks.
         try await verifyOffMainStaleNewcomerPruning()
+        try await verifyJoinAdmitsOnlyAnnouncedWindow()
     }
 
     @MainActor private static func verifyConsecutiveLeaveSpaceMinimisations() async throws {
@@ -379,6 +380,9 @@ enum VerifySplitLifecycle {
         guard !watcher.isReservingMinimised, watcher.watched.contains(miniRefs[1]) else {
             throw Failure.consecutiveMinimiseLostSlot
         }
+        watchers.snapshotActiveWorkspaces()
+        guard watchers.workspaceStore[origin]?.reserved.contains(where: { $0.window == miniRefs[0] }) == true
+        else { throw Failure.consecutiveMinimiseLostSlot }
         // Restore and minimise the first window again before re-arm. Its second event needs a fresh reservation.
         watchers.restoredWindow(miniRefs[0])
         guard watchers.workspaceStore[origin]?.restores.contains(where: { $0.window == miniRefs[0] }) == false
@@ -525,6 +529,75 @@ enum VerifySplitLifecycle {
             throw Failure.staleNewcomerPruningFailed
         }
         print("PASS: Off-main displayKeys prunes only stale newcomers on moved displays and honours cancellation")
+    }
+
+    @MainActor private static func verifyJoinAdmitsOnlyAnnouncedWindow() async throws {
+        let model = SettingsModel()
+        model.settings.snapSeconds = 0
+        model.settings.splitNewWindowWait = 0
+        let frames = [
+            CGRect(x: 0, y: 0, width: 1000, height: 1000), CGRect(x: 1000, y: 0, width: 1000, height: 1000),
+            CGRect(x: 2000, y: 0, width: 1000, height: 1000), CGRect(x: 3000, y: 0, width: 1000, height: 1000),
+            CGRect(x: 350, y: 0, width: 700, height: 900), CGRect(x: 2350, y: 0, width: 700, height: 900),
+        ]
+        let pid: pid_t = 984_000
+        let group = frames.enumerated().map { index, frame -> (window: WindowRef, frame: CGRect) in
+            let appPID = index >= 4 ? pid : pid + pid_t(index) + 1
+            return (WindowRef(element: AXUIElementCreateApplication(appPID), pid: appPID,
+                              windowID: CGWindowID(930_000 + index), bundleID: "test.join.\(appPID)"), frame)
+        }
+        let screens = (0..<2).map { index in
+            DisplayContext(id: DisplayID(vendor: 94, model: 95, serial: UInt32(100 + index), uuid: nil),
+                           visibleFrame: CGRect(x: index * 2000, y: 0, width: 2000, height: 1000),
+                           range: ColumnRange(minCols: 2, maxCols: 4, defaultCols: 3, maxRows: 2, isPortrait: false),
+                           profile: DisplayProfile(columns: 3, gap: 0, padding: 0))
+        }
+        let fixture = LifecycleFixture(group, primaryHeight: 1000)
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: screens.enumerated().map { index, screen in
+                .init(number: CGDirectDisplayID(index + 1), key: screen.id.storageKey, bounds: screen.frame)
+            })
+        }, workspaces: { [screens[0].id.storageKey: 1, screens[1].id.storageKey: 2] })
+        let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write,
+                                    visibleWindows: { frame, _, _, _ in fixture.queryVisible().filter {
+                                        frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+                                    } }, removalKind: fixture.removal, mutationContext: context)
+        let displays = DisplayService(settings: { model.settings }, displays: screens)
+        let probe = SplitWatchers.ProcessProbe(onScreenWindows: { [pid: [930_004, 930_005]] },
+                                               hiddenPIDs: { [] }, appInfo: { _ in ("test.join.984000", false, true) })
+        let watchers = SplitWatchers(windows: windows, displays: displays, model: model, probe: probe)
+        defer { watchers.stop() }
+        watchers.watch(Array(group[0..<2]), display: screens[0])
+        watchers.watch(Array(group[2..<4]), display: screens[1])
+        let early = context.capture()
+        context.supersedeLayouts(on: [screens[0].id.storageKey])
+        do {
+            // Start Y, allow its join to freeze the request, then gate the first scan. X is already visible,
+            // but its AX ID has not yet been delivered to the lifecycle monitor.
+            try await Task.sleep(for: .milliseconds(350))
+            fixture.state.withLock { $0.gateVisible = true }
+            watchers.lifecycle.created(pid, windowID: 930_005, origin: context.capture())
+            for _ in 0..<160 where !fixture.state.withLock({ $0.visibleStarted }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard fixture.state.withLock({ $0.visibleStarted }) else { throw Failure.staleNewcomerPruningFailed }
+            watchers.lifecycle.created(pid, windowID: nil, origin: context.capture())
+            fixture.resumeVisible.signal()
+            // Let the first attempt finish before the old callback completes. Y can move on B.
+            for _ in 0..<80 where fixture.read(group[5].window) == CoordinateSpace.toAX(frames[5], primaryHeight: 1000) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            watchers.lifecycle.created(pid, windowID: 930_004, origin: early)
+        }
+        let landed = fixture.visible()
+        guard (0..<2).allSatisfy({ index in
+            landed.contains { $0.window == group[index].window && $0.frame == frames[index] }
+        }),
+              landed.contains(where: { $0.window == group[4].window && $0.frame == frames[4] }),
+              landed.contains(where: { $0.window == group[5].window && $0.frame != frames[5] }) else {
+            throw Failure.staleNewcomerPruningFailed
+        }
+        print("PASS: A newer explicit join moves only its announced window even while an older ID is unresolved")
     }
 
     private enum Failure: Error {

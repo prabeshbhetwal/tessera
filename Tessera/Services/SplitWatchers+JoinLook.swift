@@ -39,8 +39,8 @@ extension SplitWatchers {
             // Zoom-button filtering runs off `@MainActor` inside `visibleWindowsCounted` (`requireZoomable: true`).
             let read = await windows.visibleWindowsCounted(
                 on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: settings.tilingExcludedBundleIDs,
-                retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing,
-                keepingCoveredByNewcomer: group.isEmpty, patient: true, requireZoomable: true)
+                retaining: group, includingNewWindowsOf: pid, existingWindowIDs: request.existing(on: key),
+                admittedNewcomerIDs: request.admittedNewcomers, keepingCoveredByNewcomer: group.isEmpty, patient: true, requireZoomable: true)
             guard !Task.isCancelled, ownMoves == 0 else { return (.notFound, "tesseraMoving") }
             guard windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { reason = "spaceChanged"; continue }
@@ -55,7 +55,14 @@ extension SplitWatchers {
             var found = read.found
             let known = request.known[key] ?? []
             var joined = found.filter { $0.window.pid == pid && !known.contains($0.window)
-                && !($0.window.windowID.map { request.existing.contains($0) } ?? false) }
+                && request.admits($0.window.windowID, on: key) }
+            // A window still awaiting an AX ID (or belonging to an older event) cannot be moved as
+            // a peer when an explicit creation starts a new group.
+            if group.isEmpty, request.admittedNewcomers != nil,
+               found.contains(where: { $0.window.pid == pid && !request.admits($0.window.windowID, on: key) }) {
+                reason = "unrelatedForegroundWindow"
+                continue
+            }
             if let waiting = request.waiting, !joined.isEmpty {
                 let newcomers = joined.map(\.window).filter { !waiting.allowed.contains($0) }
                 held += newcomers

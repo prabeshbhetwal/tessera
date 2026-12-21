@@ -84,7 +84,8 @@ extension WindowService {
     /// Passing `requireZoomable: true` checks each candidate's zoom button off-MainActor during the background scan.
     func visibleWindowsCounted(on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>,
                                retaining: [WindowRef] = [], includingNewWindowsOf joiningPID: pid_t? = nil,
-                               existingWindowIDs: Set<CGWindowID> = [], keepingCoveredByNewcomer: Bool = false,
+                               existingWindowIDs: Set<CGWindowID> = [], admittedNewcomerIDs: Set<CGWindowID>? = nil,
+                               keepingCoveredByNewcomer: Bool = false,
                                patient: Bool = false, includeCovered: Bool = false,
                                ignoringOcclusionOf ignoredWindow: WindowRef? = nil,
                                requireZoomable: Bool = false)
@@ -93,7 +94,7 @@ extension WindowService {
         let scan = await withOrderedOutScan {
             let result = await Self.scanVisibleWindows(
                 on: display, primaryHeight: primaryHeight, excluding: excluding, retaining: retaining,
-                joiningPID: joiningPID, existingWindowIDs: existingWindowIDs,
+                joiningPID: joiningPID, existingWindowIDs: existingWindowIDs, admittedNewcomerIDs: admittedNewcomerIDs,
                 keepingCoveredByNewcomer: keepingCoveredByNewcomer, patient: patient,
                 includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
             return (result, result.onScreenIDs)
@@ -139,7 +140,8 @@ extension WindowService {
 
     private static func scanVisibleWindows(
         on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>, retaining: [WindowRef],
-        joiningPID: pid_t?, existingWindowIDs: Set<CGWindowID>, keepingCoveredByNewcomer: Bool,
+        joiningPID: pid_t?, existingWindowIDs: Set<CGWindowID>, admittedNewcomerIDs: Set<CGWindowID>?,
+        keepingCoveredByNewcomer: Bool,
         patient: Bool, includeCovered: Bool, ignoredWindow: WindowRef?, requireZoomable: Bool
     ) async -> VisibleScanResult {
         let cancellation = ScanCancellation()
@@ -213,8 +215,8 @@ extension WindowService {
                         let collected = shared.withLock { ($0.windows, $0.skipped, $0.unread) }
                         let found = Self.selectVisible(
                             collected.0, depth: depthMap, retaining: retaining, joiningPID: joiningPID,
-                            existingWindowIDs: existingWindowIDs, keepingCoveredByNewcomer: keepingCoveredByNewcomer,
-                            includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
+                            existingWindowIDs: existingWindowIDs, admittedNewcomerIDs: admittedNewcomerIDs,
+                            keepingCoveredByNewcomer: keepingCoveredByNewcomer, includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
                         continuation.resume(returning: VisibleScanResult(
                             found: found, skipped: collected.1, unread: collected.2, onScreenIDs: onScreen))
                     }
@@ -322,17 +324,16 @@ extension WindowService {
 
     private static func selectVisible(
         _ scanned: [ScannedWindow], depth: [CGWindowID: Int], retaining: [WindowRef], joiningPID: pid_t?,
-        existingWindowIDs: Set<CGWindowID>, keepingCoveredByNewcomer: Bool, includeCovered: Bool,
+        existingWindowIDs: Set<CGWindowID>, admittedNewcomerIDs: Set<CGWindowID>? = nil,
+        keepingCoveredByNewcomer: Bool, includeCovered: Bool,
         ignoredWindow: WindowRef?, requireZoomable: Bool
     ) -> [(window: WindowRef, frame: CGRect)] {
         let ordered = scanned.sorted { depth[$0.window.windowID ?? 0, default: .max] < depth[$1.window.windowID ?? 0, default: .max] }
-        let forced = ordered.map { entry in
-            retaining.contains(entry.window)
-                || (entry.window.pid == joiningPID && entry.window.windowID.map { !existingWindowIDs.contains($0) } == true)
-        }
         let newcomer = ordered.map { entry in
-            entry.window.pid == joiningPID && entry.window.windowID.map { !existingWindowIDs.contains($0) } == true
+            guard entry.window.pid == joiningPID, let id = entry.window.windowID else { return false }
+            return !existingWindowIDs.contains(id) && (admittedNewcomerIDs?.contains(id) ?? true)
         }
+        let forced = ordered.indices.map { newcomer[$0] || retaining.contains(ordered[$0].window) }
         let ignored = ordered.map { entry in
             ignoredWindow.map { $0 == entry.window } ?? false
         }

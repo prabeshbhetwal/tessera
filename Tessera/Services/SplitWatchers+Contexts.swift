@@ -107,7 +107,8 @@ extension SplitWatchers {
                                         retainingReservations: true)
                 workspaceStore[key]?.recoveryPending = true
             } else if let snapshot = watchers[display]?.settledGroup, !snapshot.group.isEmpty {
-                workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at)
+                workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at,
+                                        retainingReservations: true)
             }
         }
     }
@@ -197,6 +198,7 @@ extension SplitWatchers {
         guard let record = workspaceStore[key] else { return }
         let refs = refs.filter { ref in
             !minimised || !record.restores.contains { $0.window == ref }
+                || !record.reserved.contains { $0.window == ref }
         }
         guard !refs.isEmpty else { return }
         var entries = record.frames(in: ticket.topology).filter { refs.contains($0.window) }
