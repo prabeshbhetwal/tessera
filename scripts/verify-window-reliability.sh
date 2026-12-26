@@ -12,7 +12,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/Services/WindowService.swift Tessera/Services/WindowService+Anchoring.swift Tessera/Services/WindowService+Undo.swift Tessera/Services/WindowService+PlacementHistory.swift \
   Tessera/Services/WindowService+Placement.swift Tessera/Services/WindowService+Visible.swift Tessera/Services/WindowService+Failures.swift Tessera/Services/WindowMutationContext.swift Tessera/Services/WindowTopology.swift \
   Tessera/Services/SPI+Workspaces.swift \
-  Tessera/Services/WindowLifecycleMonitor.swift Tessera/Services/AX.swift Tessera/Services/WindowUndoHistory.swift Tessera/Services/SPI.swift \
+  Tessera/Services/WindowLifecycleMonitor.swift Tessera/Services/AX.swift Tessera/Services/AXWindowObservation.swift Tessera/Services/WindowUndoHistory.swift Tessera/Services/SPI.swift \
   Tessera/Services/DisplayService.swift Tessera/Services/SplitWatcher.swift Tessera/Services/SplitWatcher+Baseline.swift Tessera/Services/SplitWatcher+Save.swift \
   Tessera/Services/SplitWatchers.swift Tessera/Services/SplitWatchers+Rearm.swift \
   Tessera/Services/SplitWorkspaceStore.swift Tessera/Services/SplitWatchers+Contexts.swift Tessera/Services/SplitWatchers+Resume.swift \

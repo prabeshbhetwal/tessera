@@ -31,10 +31,10 @@ actor ThumbnailService {
 
     private static func capture(_ windowID: CGWindowID, isAllowed: @MainActor @Sendable () -> Bool) async -> CGImage? {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             // The window list is asynchronous. The Ring target may have been excluded or the session closed.
             guard let window = content.windows.first(where: { $0.windowID == windowID }), !Task.isCancelled,
-                  await isAllowed(), !Task.isCancelled else { return nil }
+                  await isAllowed(), !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             let scale = CGFloat(filter.pointPixelScale)
@@ -45,7 +45,8 @@ actor ThumbnailService {
             config.width = max(1, Int((rawWidth * factor).rounded()))
             config.height = max(1, Int((rawHeight * factor).rounded()))
             config.showsCursor = false
-            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            return !Task.isCancelled && CGPreflightScreenCaptureAccess() ? image : nil
         } catch {
             return nil
         }

@@ -223,9 +223,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let coordinator = self?.coordinator else { return }
                 Task { await coordinator.run(command, source: .menu) }
             },
-            currentDisplay: { [weak self] in await self?.coordinator?.executor.currentDisplay() },
+            menuFrontContext: { [weak self] in await self?.coordinator?.executor.menuFrontContext() },
             autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
-            soloMenu: { [weak self] in await self?.coordinator?.executor.soloMenu() },
+            soloMenu: { [weak self] front in await self?.coordinator?.executor.soloMenu(front: front) },
             canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
         )
     }

@@ -19,7 +19,7 @@ enum ApplyResult: Sendable, Equatable {
     case failed(String)
 }
 
-/// Serial actor that owns every Accessibility call (spec §5.4). All AX messaging uses a 0.3 s timeout.
+/// Owns window mutation and Undo state. Independent AX writes and visibility scans run on bounded queues.
 actor WindowService {
     typealias UndoKey = WindowUndoHistory.Key
 
@@ -34,6 +34,7 @@ actor WindowService {
     let readFrame: @Sendable (WindowRef) -> CGRect?
     let writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?
     let visibleOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
+    let coveredWindowsOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
     nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
     private let fullscreen: @Sendable (WindowRef) -> Bool
@@ -41,12 +42,14 @@ actor WindowService {
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
          writeFrame: (@Sendable (CGRect, WindowRef, Bool) -> Bool)? = nil,
          visibleWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
+         coveredWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          removalKind: (@Sendable (WindowRef) -> Bool?)? = nil,
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: @escaping @Sendable (WindowRef) -> Bool = { AX.bool($0.element, "AXFullScreen") == true }) {
         self.readFrame = readFrame
         writeOverride = writeFrame
         visibleOverride = visibleWindows
+        coveredWindowsOverride = coveredWindows
         removalOverride = removalKind
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen
@@ -64,6 +67,7 @@ actor WindowService {
     /// The generation of each window's latest move, so a glide still running gives way to the newer
     /// move. Generations come from one monotonic counter, so a value never repeats after a reset.
     var generations: [UndoKey: Int] = [:]
+    var writePermits: [UndoKey: FrameWritePermit] = [:]
     private var nextGeneration = 0
     /// Where each moving window started, so a move that takes over mid-glide (or mid re-check) records undo from
     /// the real starting frame, not from mid-air.
@@ -119,7 +123,15 @@ actor WindowService {
         guard mutationContext.isCurrent(ticket, on: [], refreshSpaces: true) else { return .failed(Self.changedMessage) }
         let element = window.element
         AXUIElementSetMessagingTimeout(element, Self.timeout)
-        guard let now = readFrame(window), AX.isUsableFrame(now) else { return .failed(Self.unreadableMessage) }
+        let key = Self.key(for: window)
+        // A previous request to this app may still be completing off-actor. Read after its last scheduled write.
+        let current: CGRect?
+        if inFlight[key] != nil, writeOverride == nil {
+            current = FrameWriteLane.queue(for: window.pid).sync { readFrame(window) }
+        } else {
+            current = readFrame(window)
+        }
+        guard let now = current, AX.isUsableFrame(now) else { return .failed(Self.unreadableMessage) }
         // A full-screen window accepts a write and stays put: refuse before writing, with nothing to undo.
         guard !fullscreen(window) else { return .failed(Self.fullScreenMessage) }
 
@@ -136,7 +148,6 @@ actor WindowService {
         }
         guard valid() else { return .failed(Self.changedMessage) }
 
-        let key = Self.key(for: window)
         if requiringBatchOwnership, batch.map({ undo.latestMoveBelongs(to: $0, for: key) }) != true {
             return .superseded
         }
@@ -148,11 +159,17 @@ actor WindowService {
             if Self.matches(actual, target) { return .applied(actual) }
         }
         invalidateGroupCommits(for: key)
+        if now == goal, inFlight[key] == nil {
+            rememberPlacement(now, of: window)
+            return .applied(target)
+        }
         let before = glideStart[key] ?? now
         let placement = ticket.topology.placement(before)
         nextGeneration += 1
         let generation = nextGeneration
         generations[key] = generation
+        let permit = FrameWritePermit()
+        writePermits.updateValue(permit, forKey: key)?.revoke()
         // A Tile's moves all take the order of the Tile, so a move started after it undoes first.
         let order = batch.flatMap { batchOrders[$0] } ?? generation
         inFlight[key] = (window, before, placement, batch, generation, order)
@@ -168,46 +185,72 @@ actor WindowService {
             return .failed(reason)
         }
         defer {
-            if generations[key] == generation { generations[key] = nil; glideStart[key] = nil }
+            if generations[key] == generation {
+                generations[key] = nil
+                glideStart[key] = nil
+                writePermits[key] = nil
+            }
             if inFlight[key]?.generation == generation { inFlight[key] = nil }
         }
+        let app = writeOverride == nil ? AXUIElementCreateApplication(window.pid) : nil
+        if let app {
+            AXUIElementSetMessagingTimeout(app, Self.timeout)
+            beginSuppressingEnhancedUI(pid: window.pid, app: app)
+        }
+        defer { if let app { endSuppressingEnhancedUI(pid: window.pid, app: app) } }
         if duration > 0, now != goal {
             attemptedWrite = true
             // False when a newer move or Undo took over mid-flight; that one does the final write and records undo.
             guard await glide(window, from: now, to: goal, duration: duration, key: key, generation: generation,
-                              valid: valid) else {
+                              permit: permit, ticket: ticket, displayKeys: displayKeys, valid: valid) else {
                 return generations[key] == generation ? failed(Self.changedMessage) : .superseded
             }
         }
 
-        // Some apps apply a frame a beat late: read it back, and write again (twice at most) until it holds.
+        // Some apps apply a frame a beat late. Give them time to settle and read before asking again.
         var readBack: CGRect?
+        var previousMismatch: CGRect?
         for attempt in 0..<3 {
             guard valid(), mutationContext.isCurrent(ticket, on: displayKeys, refreshSpaces: true) else {
                 return failed(Self.changedMessage)
             }
-            if let error = setFrame(goal, on: window, crossingDisplays: crossDisplay, valid: valid) {
-                guard valid() else { return failed(Self.changedMessage) }
-                return failed(Self.unmovableReason(of: element) ?? Self.reason(for: error))
-            }
+            let error = await writeFrameAsync(goal, on: window, crossingDisplays: crossDisplay, permit: permit,
+                                              ticket: ticket, displayKeys: displayKeys)
+            guard generations[key] == generation else { return .superseded }
             attemptedWrite = true
+            guard valid() else { return failed(Self.changedMessage) }
+            if let error { return failed(Self.unmovableReason(of: element) ?? Self.reason(for: error)) }
             readBack = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
             guard let landed = readBack, !Self.matches(landed, goal), attempt < 2 else { break }
             if attempt == 0, writeOverride == nil, let reason = Self.unmovableReason(of: element) { return failed(reason) }
-            try? await Task.sleep(for: .milliseconds(40))
+            let atGoal = abs(landed.minX - goal.minX) <= 2 && abs(landed.minY - goal.minY) <= 2
+            if atGoal, let previousMismatch, Self.matches(landed, previousMismatch) { break }
+            previousMismatch = landed
+            do { try await Task.sleep(for: .milliseconds(40)) } catch {
+                return generations[key] == generation ? failed(Self.changedMessage) : .superseded
+            }
             guard generations[key] == generation else { return .superseded }
             guard valid() else { return failed(Self.changedMessage) }
+            if let settled = readFrame(window), AX.isUsableFrame(settled) {
+                readBack = settled
+                if Self.matches(settled, goal) { break }
+            }
         }
         guard var actual = readBack else { return failed(Self.unreadableMessage) }
 
         // A size-constrained window is re-anchored to the targeted edges, bottom and right included.
         let bounds = topology.displays.first { $0.key == destination }?.bounds ?? Self.displayBounds(for: goal)
         let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
-        if abs(actual.width - goal.width) > 1 || abs(actual.height - goal.height) > 1, anchored != actual.origin,
-           setFrame(CGRect(origin: anchored, size: actual.size), on: window, crossingDisplays: false, valid: valid,
-                    positionOnly: true) == nil {
-            guard let observed = readFrame(window), AX.isUsableFrame(observed) else { return failed(Self.unreadableMessage) }
-            actual = observed
+        if abs(actual.width - goal.width) > 1 || abs(actual.height - goal.height) > 1, anchored != actual.origin {
+            guard valid() else { return failed(Self.changedMessage) }
+            let error = await writeFrameAsync(CGRect(origin: anchored, size: actual.size), on: window,
+                                              crossingDisplays: false, positionOnly: true, permit: permit,
+                                              ticket: ticket, displayKeys: displayKeys)
+            guard generations[key] == generation else { return .superseded }
+            if error == nil {
+                guard let observed = readFrame(window), AX.isUsableFrame(observed) else { return failed(Self.unreadableMessage) }
+                actual = observed
+            }
         }
         guard valid(), mutationContext.isCurrent(ticket, on: displayKeys, refreshSpaces: true) else {
             return failed(Self.changedMessage)

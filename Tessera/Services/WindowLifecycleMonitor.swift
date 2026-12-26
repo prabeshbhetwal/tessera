@@ -72,6 +72,8 @@ final class WindowLifecycleMonitor {
     private let activeRegistrations = OSAllocatedUnfairLock<[pid_t: AXObserverRegistration]>(initialState: [:])
     /// Observers that got focus changes but not window-created: asked again for it.
     private var lacksCreated: Set<pid_t> = []
+    var needsPresenceFallback: Bool { !lacksCreated.isEmpty || !refusedAt.isEmpty }
+
     func observes(_ pid: pid_t) -> Bool { observers[pid] != nil && !lacksCreated.contains(pid) }
     /// Apps whose registration failed (hung, or no AX support), with when: each attempt is a synchronous call into the
     /// app on the main thread, so a refusing app is retried only after `retryAfter`, not on every refresh.

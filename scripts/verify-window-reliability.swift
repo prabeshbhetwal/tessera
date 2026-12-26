@@ -3,12 +3,13 @@ import os
 import TesseraCore
 
 private final class WindowFixture: Sendable {
-    struct State { var frame = CGRect(x: 0,y: 0,width: 1000,height: 1000); var acceptsWrites = true; var minimumHeight: CGFloat = 0 }
+    struct State { var frame = CGRect(x: 0,y: 0,width: 1000,height: 1000); var acceptsWrites = true; var minimumHeight: CGFloat = 0; var writes = 0 }
     let state = OSAllocatedUnfairLock(initialState: State())
     func read(_ window: WindowRef) -> CGRect? { state.withLock { $0.frame } }
     func write(_ goal: CGRect, _ window: WindowRef, _ crossing: Bool) -> Bool {
         state.withLock { s in
             guard s.acceptsWrites else { return false }
+            s.writes += 1
             s.frame = CGRect(origin: goal.origin, size: CGSize(width: goal.width, height: max(goal.height, s.minimumHeight)))
             return true
         }
@@ -72,6 +73,51 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(fixture.read(window) == before)
         print("PASS: Failed Undo remains retryable")
 
+        var delivered: [String] = []
+        let firstObserver = AXWindowObservation(pid: window.pid, windows: [], notifications: []) { name, _ in
+            delivered.append(name)
+        }
+        firstObserver.stop()
+        let replacement = AXWindowObservation(pid: window.pid, windows: [], notifications: []) { name, _ in
+            delivered.append(name)
+        }
+        firstObserver.receive(kAXWindowMiniaturizedNotification, element: window.element)
+        replacement.receive(kAXWindowDeminiaturizedNotification, element: window.element)
+        replacement.stop()
+        replacement.receive(kAXUIElementDestroyedNotification, element: window.element)
+        precondition(delivered == [kAXWindowDeminiaturizedNotification])
+        print("PASS: Stopped AX refcons cannot deliver into a rapid replacement reservation")
+
+        let workers = OperationQueue()
+        workers.maxConcurrentOperationCount = 1
+        let releaseWorker = DispatchSemaphore(value: 0)
+        defer { releaseWorker.signal() }
+        workers.addOperation { _ = releaseWorker.wait(timeout: .now() + 10) }
+        let scan = WindowService.ScanCompletion(empty: -1)
+        let scanState = OSAllocatedUnfairLock(initialState: (armed: false, workerRan: false, value: Optional<Int>.none))
+        let caller = Task {
+            let value = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    guard scan.arm(continuation) else { return }
+                    workers.addOperation {
+                        scanState.withLock { $0.workerRan = true }
+                        scan.resume(returning: 42)
+                    }
+                    scanState.withLock { $0.armed = true }
+                }
+            } onCancel: { scan.cancel() }
+            scanState.withLock { $0.value = value }
+        }
+        for _ in 0..<100 where !scanState.withLock({ $0.armed }) { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(scanState.withLock { $0.armed })
+        caller.cancel()
+        for _ in 0..<100 where scanState.withLock({ $0.value == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(scanState.withLock { $0.value == -1 && !$0.workerRan })
+        releaseWorker.signal()
+        for _ in 0..<100 where !scanState.withLock({ $0.workerRan }) { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(scanState.withLock { $0.value == -1 && $0.workerRan })
+        print("PASS: Cancelling a queued AX scan returns before the occupied worker slot becomes free")
+
         let coachFixture = WindowFixture()
         let coachService = WindowService(readFrame: coachFixture.read, writeFrame: coachFixture.write,
                                          mutationContext: context())
@@ -105,6 +151,34 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
                                 primaryHeight: height, crossingDisplays: false)
         precondition(fixture.read(window)?.maxY == height, "Constrained bottom window lost its bottom edge")
         print("PASS: Constrained bottom placement preserves the bottom edge")
+
+        let constrained = WindowFixture()
+        constrained.state.withLock { $0.minimumHeight = 700 }
+        let constrainedService = WindowService(readFrame: constrained.read, writeFrame: constrained.write,
+                                               mutationContext: context())
+        let top = CGRect(x: 0, y: 500, width: 500, height: 500)
+        let constrainedResult = await constrainedService.apply(top, to: window, primaryHeight: height, crossingDisplays: false)
+        guard case .constrained = constrainedResult,
+              constrained.state.withLock({ $0.writes }) == 2,
+              constrained.read(window)?.minY == 0 else { throw ReliabilityFailure.cancelledMove }
+        print("PASS: Stable constrained size uses two frame requests and verifies its top anchor")
+
+        let delayedState = OSAllocatedUnfairLock(initialState: (frame: before, pending: Optional<CGRect>.none, writes: 0))
+        let delayedService = WindowService(
+            readFrame: { _ in
+                delayedState.withLock { state in
+                    defer { if let pending = state.pending { state.frame = pending; state.pending = nil } }
+                    return state.frame
+                }
+            }, writeFrame: { goal, _, _ in
+                delayedState.withLock { $0.pending = goal; $0.writes += 1 }
+                return true
+            }, mutationContext: context())
+        let delayedResult = await delayedService.apply(target, to: window, primaryHeight: height, crossingDisplays: false)
+        guard delayedResult.landed == target, delayedState.withLock({ $0.writes }) == 1 else {
+            throw ReliabilityFailure.cancelledMove
+        }
+        print("PASS: A delayed exact landing needs one frame request and keeps its verified geometry")
 
         let fast = WindowFixture(), slow = WindowFixture()
         slow.state.withLock { $0.minimumHeight = 700 }

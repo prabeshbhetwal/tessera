@@ -22,10 +22,46 @@ extension WindowService {
         return queue
     }()
 
-    private final class ScanCancellation: Sendable {
-        private let cancelled = OSAllocatedUnfairLock(initialState: false)
-        var isCancelled: Bool { cancelled.withLock { $0 } }
-        func cancel() { cancelled.withLock { $0 = true } }
+    /// Cancellation releases the caller immediately. The worker still occupies its operation-queue slot
+    /// until an outstanding AX request returns, and late results cannot resume the caller twice.
+    final class ScanCompletion<Value: Sendable>: Sendable {
+        private struct State: Sendable {
+            var continuation: CheckedContinuation<Value, Never>?
+            var cancelled = false
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let empty: Value
+
+        init(empty: Value) { self.empty = empty }
+
+        var isCancelled: Bool { state.withLock { $0.cancelled } }
+
+        func arm(_ continuation: CheckedContinuation<Value, Never>) -> Bool {
+            let armed = state.withLock { state in
+                guard !state.cancelled else { return false }
+                state.continuation = continuation
+                return true
+            }
+            if !armed { continuation.resume(returning: empty) }
+            return armed
+        }
+
+        func resume(returning value: Value) {
+            let continuation = state.withLock { state in
+                defer { state.continuation = nil }
+                return state.continuation
+            }
+            continuation?.resume(returning: value)
+        }
+
+        func cancel() {
+            let continuation = state.withLock { state in
+                state.cancelled = true
+                defer { state.continuation = nil }
+                return state.continuation
+            }
+            continuation?.resume(returning: empty)
+        }
     }
 
     private struct PIDScanTarget: Sendable {
@@ -88,15 +124,18 @@ extension WindowService {
                                keepingCoveredByNewcomer: Bool = false,
                                patient: Bool = false, includeCovered: Bool = false,
                                ignoringOcclusionOf ignoredWindow: WindowRef? = nil,
-                               requireZoomable: Bool = false)
+                               requireZoomable: Bool = false, soloCandidate: WindowRef? = nil)
         async -> (found: [(window: WindowRef, frame: CGRect)], skipped: Int, unread: [CGRect]) {
-        if let visibleOverride { return (visibleOverride(display, primaryHeight, excluding, retaining), 0, []) }
+        if let read = (includeCovered ? coveredWindowsOverride : nil) ?? visibleOverride {
+            return (read(display, primaryHeight, excluding, retaining), 0, [])
+        }
         let scan = await withOrderedOutScan {
             let result = await Self.scanVisibleWindows(
                 on: display, primaryHeight: primaryHeight, excluding: excluding, retaining: retaining,
                 joiningPID: joiningPID, existingWindowIDs: existingWindowIDs, admittedNewcomerIDs: admittedNewcomerIDs,
                 keepingCoveredByNewcomer: keepingCoveredByNewcomer, patient: patient,
-                includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
+                includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable,
+                soloCandidate: soloCandidate)
             return (result, result.onScreenIDs)
         }
         guard !Task.isCancelled else { return ([], 0, []) }
@@ -144,19 +183,21 @@ extension WindowService {
         on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>, retaining: [WindowRef],
         joiningPID: pid_t?, existingWindowIDs: Set<CGWindowID>, admittedNewcomerIDs: Set<CGWindowID>?,
         keepingCoveredByNewcomer: Bool,
-        patient: Bool, includeCovered: Bool, ignoredWindow: WindowRef?, requireZoomable: Bool
+        patient: Bool, includeCovered: Bool, ignoredWindow: WindowRef?, requireZoomable: Bool,
+        soloCandidate: WindowRef?
     ) async -> VisibleScanResult {
-        let cancellation = ScanCancellation()
+        let cancellation = ScanCompletion(empty: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
+                guard cancellation.arm(continuation) else { return }
                 axScanQueue.async {
                     guard !cancellation.isCancelled else {
-                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                        cancellation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
                         return
                     }
                     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
                     guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                        cancellation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
                         return
                     }
                     let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -206,16 +247,17 @@ extension WindowService {
                     }
 
                     if targets.isEmpty {
-                        continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: onScreenIDs))
+                        cancellation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: onScreenIDs))
                         return
                     }
 
                     let shared = OSAllocatedUnfairLock(initialState: ScanSharedState(patientAvailable: patient))
                     let depthMap = depth
                     let onScreen = onScreenIDs
+                    let verifiedCandidate = targets.count == 1 ? soloCandidate : nil
                     let finish: @Sendable () -> Void = {
                         guard !cancellation.isCancelled else {
-                            continuation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
+                            cancellation.resume(returning: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
                             return
                         }
                         let collected = shared.withLock { ($0.windows, $0.skipped, $0.unread) }
@@ -223,7 +265,7 @@ extension WindowService {
                             collected.0, depth: depthMap, retaining: retaining, joiningPID: joiningPID,
                             existingWindowIDs: existingWindowIDs, admittedNewcomerIDs: admittedNewcomerIDs,
                             keepingCoveredByNewcomer: keepingCoveredByNewcomer, includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable)
-                        continuation.resume(returning: VisibleScanResult(
+                        cancellation.resume(returning: VisibleScanResult(
                             found: found, skipped: collected.1, unread: collected.2, onScreenIDs: onScreen))
                     }
 
@@ -236,7 +278,7 @@ extension WindowService {
                             defer { group.leave() }
                             Self.runScanWorker(targets: scanTargets, shared: shared, display: display,
                                                primaryHeight: primaryHeight, requireZoomable: requireZoomable,
-                                               cancellation: cancellation)
+                                               soloCandidate: verifiedCandidate, cancellation: cancellation)
                         }
                     }
                     group.notify(queue: axScanQueue, execute: finish)
@@ -249,7 +291,8 @@ extension WindowService {
 
     private static func runScanWorker(
         targets: [PIDScanTarget], shared: OSAllocatedUnfairLock<ScanSharedState>,
-        display: CGRect, primaryHeight: CGFloat, requireZoomable: Bool, cancellation: ScanCancellation
+        display: CGRect, primaryHeight: CGFloat, requireZoomable: Bool, soloCandidate: WindowRef?,
+        cancellation: ScanCompletion<VisibleScanResult>
     ) {
         var localWindows: [ScannedWindow] = []
         var localSkipped = 0
@@ -263,6 +306,16 @@ extension WindowService {
             }
             guard let index else { break }
             let target = targets[index]
+            // Core Graphics can narrow the positive case to one known ID. AX still verifies eligibility.
+            // Ambiguous results use the regular scan, including when the CG count is greater than one.
+            if let soloCandidate, let id = soloCandidate.windowID, target.pid == soloCandidate.pid, target.ids == [id],
+               let entry = inspectWindow(soloCandidate.element, pid: target.pid, bundleID: target.bundleID,
+                                         knownID: id, display: display, primaryHeight: primaryHeight,
+                                         requireZoomable: requireZoomable),
+               entry.resizable, entry.canZoom {
+                localWindows.append(entry)
+                continue
+            }
             let axApp = AXUIElementCreateApplication(target.pid)
             AXUIElementSetMessagingTimeout(axApp, Self.timeout)
             var answer = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement]
@@ -363,17 +416,18 @@ extension WindowService {
     private static func scanWatchedGroup(
         _ watched: [WindowRef], on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>
     ) async -> WatchedScanResult {
-        let cancellation = ScanCancellation()
+        let cancellation = ScanCompletion(empty: WatchedScanResult(group: nil, onScreenIDs: []))
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
+                guard cancellation.arm(continuation) else { return }
                 axWorkers.addOperation {
                     guard !cancellation.isCancelled else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                         return
                     }
                     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
                     guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                         return
                     }
                     let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -382,7 +436,7 @@ extension WindowService {
                     var cgOutsiders: [(id: CGWindowID, pid: pid_t, frame: CGRect, z: Int)] = []
                     let watchedIDs = Set(watched.compactMap(\.windowID))
                     guard watchedIDs.count == watched.count else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                         return
                     }
 
@@ -404,7 +458,7 @@ extension WindowService {
                     }
 
                     guard watchedIDs.allSatisfy({ depth[$0] != nil }) else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                         return
                     }
 
@@ -424,7 +478,7 @@ extension WindowService {
                     watchedScanned.reserveCapacity(watched.count)
                     for ref in watched {
                         guard !cancellation.isCancelled else {
-                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                            cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                             return
                         }
                         let info = appState(ref.pid)
@@ -433,7 +487,7 @@ extension WindowService {
                                                           display: display, primaryHeight: primaryHeight,
                                                           requireZoomable: false),
                               scanned.resizable else {
-                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                            cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                             return
                         }
                         watchedScanned.append(ScannedWindow(window: ref, frame: scanned.frame, resizable: true, canZoom: true))
@@ -456,7 +510,7 @@ extension WindowService {
                     if suspectIDsByPID.isEmpty {
                         let exposed = WindowVisibility.exposedIndices(watchedScanned.map(\.frame))
                         let group = exposed.count == watchedScanned.count ? watchedScanned.map { ($0.window, $0.frame) } : nil
-                        continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
+                        cancellation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
                         return
                     }
 
@@ -475,7 +529,7 @@ extension WindowService {
                         }
                     }
                     guard !cancellation.isCancelled else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
                         return
                     }
                     let visible = Self.selectVisible(
@@ -483,18 +537,18 @@ extension WindowService {
                         keepingCoveredByNewcomer: false, includeCovered: false, ignoredWindow: nil, requireZoomable: false)
                     let memberIndices = visible.indices.filter { watched.contains(visible[$0].window) }
                     guard memberIndices.count == watched.count else {
-                        continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                         return
                     }
                     for index in visible.indices where !watched.contains(visible[index].window) {
                         let overlaps = memberIndices.filter { Self.rectsOverlap(visible[$0].frame, visible[index].frame) }
                         guard !overlaps.isEmpty, overlaps.allSatisfy({ $0 < index }) else {
-                            continuation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                            cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                             return
                         }
                     }
                     let group = memberIndices.map { visible[$0] }
-                    continuation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
+                    cancellation.resume(returning: WatchedScanResult(group: group, onScreenIDs: onScreenIDs))
                 }
             }
         } onCancel: {

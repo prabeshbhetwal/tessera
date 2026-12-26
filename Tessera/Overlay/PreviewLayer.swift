@@ -18,6 +18,19 @@ final class PreviewLayer {
     private let text = CATextLayer()
     private var hasFrame = false
 
+    private struct RenderKey: Equatable {
+        let layers: PreviewLayers
+        let frame: CGRect
+        let style: PreviewSettings
+        let theme: Theme
+        let reduceMotion: Bool
+        let reduceTransparency: Bool
+        let increaseContrast: Bool
+    }
+    private var lastRender: RenderKey?
+    private var lastPicture: CGImage?
+    private var measuredLabel: (text: String, size: CGSize)?
+
     // ponytail: no public API exposes a window's corner radius; 10 pt matches macOS 15 windows.
     private static let windowCornerRadius: CGFloat = 10
     private static let labelFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
@@ -62,6 +75,8 @@ final class PreviewLayer {
     }
 
     func layout(bounds: CGRect, scale: CGFloat) {
+        lastRender = nil
+        lastPicture = nil
         root.frame = bounds
         dim.frame = bounds
         fromOutline.frame = bounds
@@ -72,6 +87,8 @@ final class PreviewLayer {
     }
 
     func clear() {
+        lastRender = nil
+        lastPicture = nil
         guard !root.isHidden else { return }
         root.isHidden = true
         hasFrame = false
@@ -85,6 +102,12 @@ final class PreviewLayer {
         style: PreviewSettings, theme: Theme, reduceMotion: Bool = false,
         reduceTransparency: Bool = false, increaseContrast: Bool = false
     ) {
+        let key = RenderKey(layers: layers, frame: panelFrame, style: style, theme: theme,
+                            reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        let picture = layers.style == .tint ? nil : picture
+        guard key != lastRender || picture !== lastPicture else { return }
+        lastRender = key
+        lastPicture = picture
         let showsTarget = panelFrame.intersects(layers.frame)
         let neighbours = layers.dimRects.filter { panelFrame.intersects($0) }
         let current = layers.fromOutline.flatMap { panelFrame.intersects($0) ? $0 : nil }
@@ -124,7 +147,7 @@ final class PreviewLayer {
         fill.cornerRadius = radius
         fill.backgroundColor = accent
         fill.opacity = Float(reduceTransparency ? max(style.opacity, 0.35) : style.opacity)
-        let shown = layers.style == .tint ? nil : picture
+        let shown = picture
         if shown != nil, image.contents == nil, animate {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
@@ -160,8 +183,14 @@ final class PreviewLayer {
         }
         pill.isHidden = false
         if text.string as? String != label { text.string = label }
-        let size = (label as NSString).size(withAttributes: [.font: Self.labelFont])
-        let rawTextSize = CGSize(width: ceil(size.width), height: ceil(size.height))
+        let rawTextSize: CGSize
+        if let cached = measuredLabel, cached.text == label {
+            rawTextSize = cached.size
+        } else {
+            let size = (label as NSString).size(withAttributes: [.font: Self.labelFont])
+            rawTextSize = CGSize(width: ceil(size.width), height: ceil(size.height))
+            measuredLabel = (label, rawTextSize)
+        }
         let maxPillWidth = max(60, root.bounds.width - 16)
         let pillSize = CGSize(
             width: min(rawTextSize.width + Self.pillPadding.width * 2, maxPillWidth),

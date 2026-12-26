@@ -250,7 +250,8 @@ extension SplitWatchers {
         let preAwaitFrontmost = windowCreated && probe.appInfo(pid)?.isFrontmost == true
         let preAwaitOnScreen = preAwaitFrontmost ? (currentOnScreenWindows(of: pid) ?? []) : []
         let trigger = restoring != nil ? "restore" : launched ? "launch" : reopened ? "reopen" : windowCreated ? "created" : "activate"
-        let delays = startsGroups ? [500, 1000, 1500, 2000, 2000, 2000, 3000] : [500, 1000, 1500]
+        let firstLookDelay = windowCreated || restoring != nil ? 0 : 500
+        let delays = startsGroups ? [firstLookDelay, 1000, 1500, 2000, 2000, 2000, 3000] : [firstLookDelay, 1000, 1500]
         let wait = restored ? 0 : settings.splitNewWindowWaitSeconds
         let staleLookup: (byID: [CGWindowID: Set<String>], topology: WindowTopology)? = staleByID.isEmpty
             ? nil : (byID: staleByID, topology: now.topology)
@@ -313,12 +314,16 @@ extension SplitWatchers {
             // not tiled on the display it was dragged to.
             var pinned: Set<String>?
             for (index, delay) in delays.enumerated() {
-                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
-                guard let self else { return }
+                if delay > 0 {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
                 if !launched, restoring == nil, !windowCreated, self.wasUnhidden(pid) { return }
                 var attempt = request
                 attempt.holds = wait > 0
-                attempt.settles = true
+                // The restore callback identifies a known window. Keep the first-sighting hold for
+                // new or ambiguous windows that might still be a splash or sign-in window.
+                attempt.settles = restoring == nil
                 attempt.lastAttempt = index == delays.count - 1
                 attempt.displaysOnly = pinned
                 let (look, why) = await self.look(attempt)

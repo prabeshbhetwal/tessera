@@ -34,14 +34,12 @@ final class SplitWatcher {
 
     private static let notifications = [kAXMovedNotification, kAXResizedNotification, kAXUIElementDestroyedNotification,
                                         kAXWindowMiniaturizedNotification]
-    private static let timeout: Float = 0.3
 
     let windows: WindowService
     let displays: DisplayService
     let model: SettingsModel
     let mouseButtonsPressed: () -> Bool
-    /// Active observer registrations mirrored under a lock so `deinit` can invalidate run-loop sources safely.
-    private let activeRegistrations = OSAllocatedUnfairLock<[AXObserverRegistration]>(initialState: [])
+    private let observations = OSAllocatedUnfairLock(initialState: [AXWindowObservation]())
     private(set) var key: SplitKey?
     /// The windows themselves: another Space can hold the same apps (the same `key`) in different windows.
     private(set) var watched: [WindowRef] = []
@@ -84,14 +82,7 @@ final class SplitWatcher {
         self.mouseButtonsPressed = mouseButtonsPressed
     }
 
-    deinit {
-        let remaining = activeRegistrations.withLock { state -> [AXObserverRegistration] in
-            let values = state
-            state.removeAll()
-            return values
-        }
-        AXObserverCleanup.invalidateFromDeinit(remaining)
-    }
+    deinit { observations.withLock { $0 }.forEach { $0.stop() } }
 
     /// Starts watching `group`, the windows on `display`. Replaces any earlier watch.
     func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) {
@@ -102,25 +93,14 @@ final class SplitWatcher {
         watched = group.map(\.window)
         watchContext = WindowMutationScope.ticket ?? windows.mutationContext.capture()
 
-        let box = AXWeakBox(self)
-        let refcon = Unmanaged.passUnretained(box).toOpaque()
-        var registered: [AXObserverRegistration] = []
-        for (pid, refs) in Dictionary(grouping: group.map(\.window), by: \.pid) {
-            var created: AXObserver?
-            guard AXObserverCreate(pid, splitWatcherCallback, &created) == .success, let observer = created else { continue }
-            let elements = refs.map(\.element)
-            for element in elements {
-                AXUIElementSetMessagingTimeout(element, Self.timeout)
-                for name in Self.notifications {
-                    AXObserverAddNotification(observer, element, name as CFString, refcon)
-                }
+        let generation = watchGeneration
+        let registrations = Dictionary(grouping: watched, by: \.pid).map { pid, refs in
+            AXWindowObservation(pid: pid, windows: refs, notifications: Self.notifications) { [weak self] name, element in
+                guard let self, self.watchGeneration == generation else { return }
+                self.handle(name, element: element)
             }
-            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-            registered.append(AXObserverRegistration(
-                observer: observer, elements: elements, notifications: Self.notifications, refconBox: box))
         }
-        let registrations = registered
-        activeRegistrations.withLock { $0 = registrations }
+        observations.withLock { $0 = registrations }
         baseline = group  // the frames now, so a window closed before the refresh below lands leaves its tiled gap to fill
         refreshBaseline()  // the frames Tile just set
     }
@@ -160,12 +140,11 @@ final class SplitWatcher {
         minimiseReservationID = nil
         pendingMinimised = []
         cancelAdjustment()
-        let registrations = activeRegistrations.withLock { state -> [AXObserverRegistration] in
-            let values = state
-            state.removeAll()
+        let registrations = observations.withLock { values in
+            defer { values.removeAll() }
             return values
         }
-        for registration in registrations { AXObserverCleanup.invalidate(registration) }
+        registrations.forEach { $0.stop() }
         key = nil
         watchContext = nil
         watched = []
@@ -341,19 +320,25 @@ final class SplitWatcher {
             }
             return
         }
-        let (display, visible) = group
+        var (display, visible) = group
         if learns, let handWindow,
            let before = baseline.first(where: { $0.window == handWindow })?.frame,
            let after = visible.first(where: { $0.window == handWindow })?.frame,
            abs(before.width - after.width) > 1 || abs(before.height - after.height) > 1 {
             resizedByHand = handWindow
         }
-        let didReflow = await reflow(visible, display: display)
+        let reflowed = await reflow(visible, display: display)
         guard generation == self.generation, !Task.isCancelled else { return }
-        if didReflow {
-            // Learn once the neighbours have settled, from where they actually ended up.
-            schedule()
-            return
+        if let reflowed {
+            guard reflowed.verified else { schedule(); return }
+            let landed = await currentGroup()
+            guard generation == self.generation, !Task.isCancelled else { return }
+            // The resized window was not part of the move. It may have changed again while its neighbours glided.
+            guard !mouseButtonsPressed(), let landed, landed.visible.count == reflowed.frames.count,
+                  landed.visible.allSatisfy({ entry in
+                      reflowed.frames.contains { $0.window == entry.window && CommandExecutor.sameFrame($0.frame, entry.frame) }
+                  }) else { schedule(); return }
+            visible = landed.visible
         }
         baseline = visible
         let handMade = handWindow != nil
@@ -376,16 +361,5 @@ final class SplitWatcher {
                                group: onScreenOrder(visible, portrait: display.range.isPortrait), split: split,
                                previous: previous))
         }
-    }
-}
-
-/// AX calls this on the main run loop, where `watch` adds every observer's source; `refcon` is the weak box.
-private func splitWatcherCallback(_: AXObserver, _ element: AXUIElement, _ notification: CFString, _ refcon: UnsafeMutableRawPointer?) {
-    guard let refcon else { return }
-    let box = Unmanaged<AXWeakBox<SplitWatcher>>.fromOpaque(refcon).takeUnretainedValue()
-    let name = notification as String
-    nonisolated(unsafe) let element = element
-    MainActor.assumeIsolated {
-        box.owner?.handle(name, element: element)
     }
 }

@@ -14,6 +14,7 @@ extension SplitWatchers {
                 for delay in [100, 200, 400, 800, 1600, 2000] {
                     do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                     guard let self, self.convergenceID == id else { return }
+                    self.windows.mutationContext.invalidateTopology()
                     self.displays.refresh()
                     let snapshot = self.windows.mutationContext.capture()
                     if Set(self.displays.displays.map { $0.id.storageKey }) == snapshot.topology.keys,

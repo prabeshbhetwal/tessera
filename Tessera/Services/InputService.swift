@@ -20,13 +20,12 @@ final class InputService: @unchecked Sendable {
         /// Bumped on every config change so the tap thread can detect it without comparing arrays.
         var generation = 0
         var primaryHeight: CGFloat = 0
-        var displayGeneration = 0
+        var displayBounds: [CGRect] = []
         /// Frontmost app is on the excluded list: the machine opens no ring and fires no hotkeys.
         var frontmostExcluded = false
         /// Main asked to drop an open ring it can't show (no window, no permission).
         var abortRequested = false
         var session: TapSession?
-        var restarts: [TimeInterval] = []
     }
 
     fileprivate static let logger = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "InputService")
@@ -46,28 +45,12 @@ final class InputService: @unchecked Sendable {
     func start() -> Bool {
         if shared.withLock({ $0.session != nil }) { return true }
 
-        let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .scrollWheel, .mouseMoved, .leftMouseDragged]
-        let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
-        let (config, generation) = shared.withLock { ($0.config, $0.generation) }
+        let (config, generation) = currentConfig()
         let session = TapSession(service: self, config: config, generation: generation)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: inputTapCallback,
-            userInfo: Unmanaged.passUnretained(session).toOpaque()
-        ) else {
-            Self.logger.error("CGEvent.tapCreate failed; Accessibility / Input Monitoring not granted?")
+        guard session.prepareTaps() else {
+            Self.logger.error("Could not create keyboard and pointer event taps")
             return false
         }
-        // Made here rather than on the tap thread, so a failure is reported to the caller and nothing is left half started.
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            Self.logger.error("CFMachPortCreateRunLoopSource failed; event tap not started")
-            CFMachPortInvalidate(tap)
-            return false
-        }
-        session.attach(tap: tap, source: source)
         shared.withLock { $0.session = session }
 
         // The thread's closure keeps `session` (the refcon) alive until the run loop exits.
@@ -105,13 +88,36 @@ final class InputService: @unchecked Sendable {
         }
     }
 
-    /// Call from main whenever displays change (`DisplayService.primaryHeight`), and before `start()`.
-    func updatePrimaryHeight(_ height: CGFloat, cancelSelection: Bool = false) {
-        shared.withLock {
-            $0.primaryHeight = height
-            $0.displayGeneration += 1
-            if cancelSelection { $0.abortRequested = true }
+    /// Cache Core Graphics coordinates before entering the tap callback.
+    func updatePrimaryHeight(_ height: CGFloat, cancelSelection: Bool = false, bounds: [CGRect]? = nil) {
+        let currentBounds = bounds ?? Self.cachedDisplayBounds()
+        let session = shared.withLock { state -> TapSession? in
+            state.primaryHeight = height
+            state.displayBounds = currentBounds
+            if cancelSelection { state.abortRequested = true }
+            return state.session
         }
+        if cancelSelection { session?.wakeForAbort() }
+    }
+
+    fileprivate static func cachedDisplayBounds() -> [CGRect] {
+        // A headless session can report no active displays while an online display still has a valid
+        // event coordinate space. Keep that geometry available without asking Quartz in the callback.
+        func collect(_ read: (UInt32, UnsafeMutablePointer<CGDirectDisplayID>?, UnsafeMutablePointer<UInt32>?) -> CGError)
+            -> [CGRect] {
+            var total: UInt32 = 0
+            guard read(0, nil, &total) == .success else { return [] }
+            let capacity = max(16, total)
+            var ids = [CGDirectDisplayID](repeating: 0, count: Int(capacity))
+            guard read(capacity, &ids, &total) == .success else { return [] }
+            return ids.prefix(Int(total)).map(CGDisplayBounds).filter {
+                !$0.isEmpty && !$0.isInfinite && $0.minX.isFinite && $0.minY.isFinite
+                    && $0.maxX.isFinite && $0.maxY.isFinite
+            }
+        }
+
+        let active = collect(CGGetActiveDisplayList)
+        return active.isEmpty ? collect(CGGetOnlineDisplayList) : active
     }
 
     /// Call from main when the frontmost app changes or the excluded list changes.
@@ -121,13 +127,17 @@ final class InputService: @unchecked Sendable {
 
     /// Closes an open ring without outputs (main already handled the session ending).
     func abortSession() {
-        shared.withLock { $0.abortRequested = true }
+        let session = shared.withLock { state -> TapSession? in
+            state.abortRequested = true
+            return state.session
+        }
+        session?.wakeForAbort()
     }
 
-    fileprivate func snapshot() -> (generation: Int, primaryHeight: CGFloat, displayGeneration: Int, excluded: Bool, abort: Bool) {
+    fileprivate func snapshot() -> (generation: Int, primaryHeight: CGFloat, bounds: [CGRect], excluded: Bool, abort: Bool) {
         shared.withLock { state in
             defer { state.abortRequested = false }
-            return (state.generation, state.primaryHeight, state.displayGeneration,
+            return (state.generation, state.primaryHeight, state.displayBounds,
                     state.frontmostExcluded, state.abortRequested)
         }
     }
@@ -136,98 +146,84 @@ final class InputService: @unchecked Sendable {
         shared.withLock { ($0.config, $0.generation) }
     }
 
-    /// Re-enables a tap the system disabled. More than 5 restarts within 2 s → pause 2 s first.
-    /// If Accessibility was revoked live, notifies `onPermissionLost` instead of spinning forever.
-    fileprivate func tapWasDisabled(_ session: TapSession) {
-        if !AXIsProcessTrusted() {
-            Self.logger.error("Event tap disabled because Accessibility permission was revoked")
-            onPermissionLost?()
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        let needsBackoff = shared.withLock { state -> Bool in
-            state.restarts = state.restarts.filter { now - $0 < 2 } + [now]
-            return state.restarts.count > 5
-        }
-        if needsBackoff {
-            Self.logger.warning("Event tap disabled repeatedly; pausing 2 s")
-            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard AXIsProcessTrusted() else {
-                    self?.onPermissionLost?()
-                    return
-                }
-                session.enable()
-            }
-        } else {
-            session.enable()
-        }
-    }
 }
 
-/// One tap lifetime. `machine` and `generation` are touched only on the tap thread.
+/// Both ports use the same run loop and machine. The pointer port stays active through any owed button-ups.
 private final class TapSession: @unchecked Sendable {
     private struct Control {
         var runLoop: CFRunLoop?
-        var tap: CFMachPort?
-        var source: CFRunLoopSource?
         var stopped = false
+    }
+
+    private struct Port {
+        let tap: CFMachPort
+        let source: CFRunLoopSource
     }
 
     let service: InputService
     private var machine: TriggerMachine
     private var generation: Int
     private var pointer: GesturePointer?
-    private var displayGeneration = 0
-    private var lastDisplay: (bounds: CGRect, interior: CGRect?)?
+    private var keyboardPort: Port?
+    private var pointerPort: Port?
+    private var pointerEnabled = false
+    private var recoveringKeyboard = false
+    private var recoveringPointer = false
+    private var restarts: [TimeInterval] = []
     private let control = OSAllocatedUnfairLock(uncheckedState: Control())
 
     init(service: InputService, config: InputService.MachineConfig, generation: Int) {
         self.service = service
         self.generation = generation
-        self.machine = Self.machine(config)
+        self.machine = TriggerMachine(chord: config.chord, hotkeys: config.hotkeys,
+                                      ringKeyNavigation: config.ringKeyNavigation)
     }
 
-    func attach(tap: CFMachPort, source: CFRunLoopSource) {
-        control.withLockUnchecked {
-            $0.tap = tap
-            $0.source = source
+    func prepareTaps() -> Bool {
+        guard let keyboard = makePort([.flagsChanged, .keyDown, .keyUp], callback: keyboardTapCallback) else { return false }
+        guard let pointer = makePort([.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                                      .scrollWheel, .mouseMoved, .leftMouseDragged], callback: pointerTapCallback) else {
+            CFMachPortInvalidate(keyboard.tap)
+            return false
         }
+        keyboardPort = keyboard
+        pointerPort = pointer
+        return true
     }
 
-    private static func machine(_ c: InputService.MachineConfig) -> TriggerMachine {
-        TriggerMachine(chord: c.chord, hotkeys: c.hotkeys, ringKeyNavigation: c.ringKeyNavigation)
+    private func makePort(_ types: [CGEventType], callback: CGEventTapCallBack) -> Port? {
+        let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                         options: .defaultTap, eventsOfInterest: mask, callback: callback,
+                                         userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return nil }
+        CGEvent.tapEnable(tap: tap, enable: false)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return nil
+        }
+        return Port(tap: tap, source: source)
     }
 
-    /// Tap-thread body: runs until `stop()`, then tears the tap down on this same thread.
     func run() {
-        let (tap, source) = control.withLockUnchecked { ($0.tap, $0.source) }
-        guard tap != nil, let source else { return }
+        guard let keyboardPort, let pointerPort else { return }
         let runLoop = CFRunLoopGetCurrent()
-        CFRunLoopAddSource(runLoop, source, .commonModes)
-        control.withLockUnchecked { state in
+        for port in [keyboardPort, pointerPort] { CFRunLoopAddSource(runLoop, port.source, .commonModes) }
+        let stopped = control.withLockUnchecked { state in
             state.runLoop = runLoop
-            if !state.stopped, let activeTap = state.tap {
-                CGEvent.tapEnable(tap: activeTap, enable: true)
-            }
+            return state.stopped
         }
-
-        // Bounded runs so a stop() that lands before CFRunLoopRun starts is still observed.
-        while !control.withLockUnchecked({ $0.stopped }) {
-            _ = CFRunLoopRunInMode(.defaultMode, 0.5, false)
+        if !stopped {
+            CGEvent.tapEnable(tap: keyboardPort.tap, enable: true)
+            CFRunLoopRun()
         }
-
-        // Clear `tap` under the lock before invalidating so a concurrent `enable()` never touches an invalidated port.
-        let activeTap = control.withLockUnchecked { state -> CFMachPort? in
-            state.stopped = true
-            state.runLoop = nil
-            state.source = nil
-            let current = state.tap
-            state.tap = nil
-            return current
+        control.withLockUnchecked { $0.runLoop = nil; $0.stopped = true }
+        for port in [keyboardPort, pointerPort] {
+            CGEvent.tapEnable(tap: port.tap, enable: false)
+            CFRunLoopRemoveSource(runLoop, port.source, .commonModes)
+            CFMachPortInvalidate(port.tap)
         }
-        if let activeTap { CGEvent.tapEnable(tap: activeTap, enable: false) }
-        CFRunLoopRemoveSource(runLoop, source, .commonModes)
-        if let activeTap { CFMachPortInvalidate(activeTap) }
+        self.keyboardPort = nil
+        self.pointerPort = nil
     }
 
     func stop() {
@@ -235,98 +231,122 @@ private final class TapSession: @unchecked Sendable {
             state.stopped = true
             return state.runLoop
         }
-        if let runLoop { CFRunLoopStop(runLoop) }
+        guard let runLoop else { return }
+        // A scheduled block also stops a run loop that has not yet entered CFRunLoopRun.
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
+        CFRunLoopWakeUp(runLoop)
     }
 
-    func enable() {
-        control.withLockUnchecked { state in
-            guard !state.stopped, let tap = state.tap else { return }
-            CGEvent.tapEnable(tap: tap, enable: true)
+    private func performOnTap(_ block: @escaping @Sendable () -> Void) {
+        guard let runLoop = control.withLockUnchecked({ $0.stopped ? nil : $0.runLoop }) else { return }
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, block)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    func wakeForAbort() {
+        performOnTap { [weak self] in
+            guard let self, service.snapshot().abort else { return }
+            machine.cancelOpenGesture()
+            pointer = nil
+            updatePointerPort()
+        }
+    }
+
+    private func updatePointerPort() {
+        guard let port = pointerPort, !recoveringPointer else { return }
+        let wanted = machine.needsPointerEvents
+        guard wanted != pointerEnabled else { return }
+        CGEvent.tapEnable(tap: port.tap, enable: wanted)
+        pointerEnabled = wanted
+    }
+
+    private func recoverTap(keyboard: Bool) {
+        for output in machine.reset(lostKeyboard: keyboard, lostPointer: !keyboard) { service.onOutput(output) }
+        pointer = nil
+        if keyboard {
+            guard !recoveringKeyboard else { return }
+            recoveringKeyboard = true
+        } else {
+            guard !recoveringPointer else { return }
+            recoveringPointer = true
+            pointerEnabled = false
+        }
+        updatePointerPort()
+        let now = ProcessInfo.processInfo.systemUptime
+        restarts.removeAll { now - $0 >= 2 }
+        restarts.append(now)
+        let delay = restarts.count > 5 ? 2.0 : 0.0
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self] in
+            let trusted = AXIsProcessTrusted()
+            self?.performOnTap { [weak self] in
+                guard let self, !control.withLockUnchecked({ $0.stopped }) else { return }
+                guard trusted else { service.onPermissionLost?(); return }
+                if keyboard {
+                    recoveringKeyboard = false
+                    if let port = keyboardPort { CGEvent.tapEnable(tap: port.tap, enable: true) }
+                } else {
+                    recoveringPointer = false
+                    updatePointerPort()
+                }
+            }
         }
     }
 
     /// Returns true when the event must be suppressed.
-    func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    func handle(_ type: CGEventType, _ event: CGEvent, keyboard: Bool = true) -> Bool {
+        guard !control.withLockUnchecked({ $0.stopped }) else { return false }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Key-ups may have been lost while disabled: close the ring instead of leaving it stuck.
-            for output in machine.reset() { service.onOutput(output) }
-            clearPointer()
-            let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
-            InputService.logger.debug("event tap disabled by \(reason, privacy: .public); re-enabling")
-            service.tapWasDisabled(self)
+            recoverTap(keyboard: keyboard)
             return false
         }
         let snapshot = service.snapshot()
         if snapshot.abort {
             machine.cancelOpenGesture()
-            clearPointer()
+            pointer = nil
         }
-        if displayGeneration != snapshot.displayGeneration {
-            displayGeneration = snapshot.displayGeneration
-            lastDisplay = nil
-        }
+        // Do not acknowledge a configuration generation until the old gesture has closed.
         if snapshot.generation != generation, !machine.isOpen {
             let current = service.currentConfig()
             generation = current.generation
             machine.updateConfiguration(chord: current.config.chord, hotkeys: current.config.hotkeys,
                                         ringKeyNavigation: current.config.ringKeyNavigation)
         }
-        // Reapply exclusion after a configuration change and before evaluating this event.
         machine.frontmostExcluded = snapshot.excluded
-        guard var input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
-        if machine.isOpen, !snapshot.excluded {
-            switch input {
-            case let .mouseMoved(point):
-                if let bounds = displayBounds(at: event.location) {
+        let result: TriggerResult
+        if type == .flagsChanged {
+            result = machine.handleModifierMask(Self.pressedModifierMask(event.flags),
+                location: CoordinateSpace.pointFromCG(event.location, primaryHeight: snapshot.primaryHeight))
+        } else {
+            guard var input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
+            if machine.isOpen, !snapshot.excluded {
+                switch input {
+                case let .mouseMoved(point):
                     let delta = CGSize(width: event.getDoubleValueField(.mouseEventDeltaX),
                                        height: -event.getDoubleValueField(.mouseEventDeltaY))
-                    let bounds = CoordinateSpace.fromAX(bounds, primaryHeight: snapshot.primaryHeight)
+                    let raw = event.location
+                    let bounds = snapshot.bounds.first {
+                        raw.x >= $0.minX && raw.x < $0.maxX && raw.y >= $0.minY && raw.y < $0.maxY
+                    }.map { CoordinateSpace.fromAX($0, primaryHeight: snapshot.primaryHeight) } ?? .infinite
                     input = .mouseMoved(pointer?.move(to: point, delta: delta, bounds: bounds) ?? point)
+                case let .leftMouseDown(point):
+                    input = .leftMouseDown(pointer?.translated(point) ?? point)
+                default: break
                 }
-            case let .leftMouseDown(point):
-                input = .leftMouseDown(pointer?.translated(point) ?? point)
-            default: break
             }
+            result = machine.handle(input)
         }
-        let result = machine.handle(input)
+        if !machine.isOpen { pointer = nil }
         for output in result.outputs {
             if case let .open(origin) = output { pointer = GesturePointer(origin: origin) }
-            service.onOutput(output)
         }
-        if !machine.isOpen { clearPointer() }
+        updatePointerPort()
+        for output in result.outputs { service.onOutput(output) }
         return result.suppress
-    }
-
-    private func clearPointer() {
-        pointer = nil
-        lastDisplay = nil
-    }
-
-    private func displayBounds(at point: CGPoint) -> CGRect? {
-        if let lastDisplay, lastDisplay.interior?.contains(point) == true { return lastDisplay.bounds }
-        var display: CGDirectDisplayID = 0
-        var count: UInt32 = 0
-        guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count > 0 else {
-            // Do not infer clipping against the primary screen when the event is outside every display.
-            return nil
-        }
-        let bounds = CGDisplayBounds(display)
-        if lastDisplay?.bounds != bounds {
-            // Shared edges and overlapping displays need Core Graphics' original selection order.
-            let interior = bounds.insetBy(dx: 1, dy: 1)
-            var matches: UInt32 = 0
-            let unique = !interior.isEmpty
-                && CGGetDisplaysWithRect(interior, 0, nil, &matches) == .success && matches == 1
-            lastDisplay = (bounds, unique ? interior : nil)
-        }
-        return bounds
     }
 
     private static func inputEvent(_ type: CGEventType, _ event: CGEvent, primaryHeight: CGFloat) -> InputEvent? {
         let location = CoordinateSpace.pointFromCG(event.location, primaryHeight: primaryHeight)
         switch type {
-        case .flagsChanged:
-            return .flagsChanged(pressedModifiers: pressedModifiers(event.flags), location: location)
         case .keyDown:
             let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -358,27 +378,23 @@ private final class TapSession: @unchecked Sendable {
         }
     }
 
-    /// `NX_DEVICE*KEYMASK` bits → device-specific modifier keycodes.
-    private static let deviceMasks: [(mask: UInt64, keyCode: UInt16)] = [
-        (0x0000_0001, 59), (0x0000_2000, 62), // left / right Control
-        (0x0000_0002, 56), (0x0000_0004, 60), // left / right Shift
-        (0x0000_0020, 58), (0x0000_0040, 61), // left / right Option
-        (0x0000_0008, 55), (0x0000_0010, 54), // left / right Command
+    private static let deviceMasks: [(left: UInt64, right: UInt64, flag: CGEventFlags, leftKey: UInt16, rightKey: UInt16)] = [
+        (0x0001, 0x2000, .maskControl, 59, 62),
+        (0x0002, 0x0004, .maskShift, 56, 60),
+        (0x0020, 0x0040, .maskAlternate, 58, 61),
+        (0x0008, 0x0010, .maskCommand, 55, 54),
     ]
 
-    private static func pressedModifiers(_ flags: CGEventFlags) -> Set<UInt16> {
-        var keys = Set<UInt16>()
-        for entry in deviceMasks where flags.rawValue & entry.mask != 0 {
-            keys.insert(entry.keyCode)
+    private static func pressedModifierMask(_ flags: CGEventFlags) -> UInt16 {
+        var mask: UInt16 = flags.contains(.maskSecondaryFn) ? TriggerMachine.modifierBit(63) : 0
+        for entry in deviceMasks {
+            let raw = flags.rawValue
+            if raw & entry.left != 0 || (raw & entry.right == 0 && flags.contains(entry.flag)) {
+                mask |= TriggerMachine.modifierBit(entry.leftKey)
+            }
+            if raw & entry.right != 0 { mask |= TriggerMachine.modifierBit(entry.rightKey) }
         }
-        // Synthetic keyboards (Universal Control, Screen Sharing/VNC, Karabiner, Stream Deck) may set only generic
-        // modifier flags without side-specific device bits. Fall back to the left key code when neither side bit is set.
-        if flags.contains(.maskControl), keys.isDisjoint(with: [59, 62]) { keys.insert(59) }
-        if flags.contains(.maskShift), keys.isDisjoint(with: [56, 60]) { keys.insert(56) }
-        if flags.contains(.maskAlternate), keys.isDisjoint(with: [58, 61]) { keys.insert(58) }
-        if flags.contains(.maskCommand), keys.isDisjoint(with: [55, 54]) { keys.insert(55) }
-        if flags.contains(.maskSecondaryFn) { keys.insert(63) }
-        return keys
+        return mask
     }
 
     /// Side-agnostic modifier flags for global shortcuts (works on both physical and synthetic/remote keyboards).
@@ -394,13 +410,19 @@ private final class TapSession: @unchecked Sendable {
     }
 }
 
-private func inputTapCallback(
-    proxy: CGEventTapProxy,
-    type: CGEventType,
-    event: CGEvent,
-    refcon: UnsafeMutableRawPointer?
-) -> Unmanaged<CGEvent>? {
+private func keyboardTapCallback(_: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent,
+                                 _ refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+    handleTapEvent(type, event, refcon, keyboard: true)
+}
+
+private func pointerTapCallback(_: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent,
+                                _ refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+    handleTapEvent(type, event, refcon, keyboard: false)
+}
+
+private func handleTapEvent(_ type: CGEventType, _ event: CGEvent, _ refcon: UnsafeMutableRawPointer?,
+                            keyboard: Bool) -> Unmanaged<CGEvent>? {
     guard let refcon else { return Unmanaged.passUnretained(event) }
     let session = Unmanaged<TapSession>.fromOpaque(refcon).takeUnretainedValue()
-    return session.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+    return session.handle(type, event, keyboard: keyboard) ? nil : Unmanaged.passUnretained(event)
 }

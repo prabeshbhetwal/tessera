@@ -7,6 +7,23 @@ import Testing
         CGRect(x: -1513, y: 90, width: 1513, height: 851),
         profile: DisplayProfile(columns: 2, gap: 10, padding: 12), ringLimit: 2)
 
+    @Test func learnedLayoutsRespectCurrentLaneAndMinimumLimits() {
+        let bounds = CGRect(x: 0, y: 0, width: 2400, height: 1800)
+        let display = Self.display(bounds, profile: DisplayProfile(columns: 3, gap: 0, padding: 0,
+            groupLayout: .init(maximumColumns: 2, maximumRows: 2)))
+        let columns = (0..<3).map { CGRect(x: $0 * 800, y: 0, width: 800, height: 1800) }
+        let rows = (0..<3).map { CGRect(x: 0, y: $0 * 600, width: 2400, height: 600) }
+        let mixed = [CGRect(x: 0, y: 0, width: 1200, height: 1800),
+                     CGRect(x: 1200, y: 0, width: 1200, height: 900),
+                     CGRect(x: 1200, y: 900, width: 1200, height: 900)]
+        #expect(!GroupTiling.acceptsLearnedFrames(columns, on: display))
+        #expect(!GroupTiling.acceptsLearnedFrames(rows, on: display))
+        #expect(GroupTiling.acceptsLearnedFrames(mixed, on: display))
+        let belowMinimum = [CGRect(x: 0, y: 0, width: 100, height: 1800),
+                            CGRect(x: 100, y: 0, width: 2300, height: 1800)]
+        #expect(!GroupTiling.acceptsLearnedFrames(belowMinimum, on: display))
+    }
+
     @Test func notebookKeepsTheStandardTwoHalves() throws {
         let display = Self.notebook
         let halves = [action(.rightHalf, on: display), action(.leftHalf, on: display)]

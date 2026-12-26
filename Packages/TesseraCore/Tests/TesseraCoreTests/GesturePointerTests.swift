@@ -53,6 +53,18 @@ import Testing
                 == .span(display: display.id, span: ColumnSpan(columns: 0...2, band: .full)))
     }
 
+    @Test func overshootUnwindsAfterReentryWithoutSnapping() {
+        let origin = CGPoint(x: 0, y: 450)
+        var pointer = GesturePointer(origin: origin)
+        _ = pointer.move(to: origin, delta: CGSize(width: -50, height: 0), bounds: bounds)
+        let reentry = pointer.move(to: CGPoint(x: 50, y: 450), delta: CGSize(width: 50, height: 0), bounds: bounds)
+        let next = pointer.move(to: CGPoint(x: 70, y: 450), delta: CGSize(width: 20, height: 0), bounds: bounds)
+        let recovered = pointer.move(to: CGPoint(x: 150, y: 450), delta: CGSize(width: 80, height: 0), bounds: bounds)
+        #expect(reentry.x == 0)
+        #expect(next.x == 30)
+        #expect(recovered.x == 150)
+    }
+
     @Test func ordinaryMotionIsUnchanged() {
         var pointer = GesturePointer(origin: CGPoint(x: 400,y: 450))
         #expect(pointer.move(to: CGPoint(x: 460,y: 470), delta: CGSize(width: 30,height: 10), bounds: bounds) == CGPoint(x: 460,y: 470))

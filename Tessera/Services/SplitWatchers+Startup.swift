@@ -34,16 +34,37 @@ extension SplitWatchers {
             guard !Task.isCancelled, Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
             guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key) else { continue }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
-            let found = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                     excluding: model.settings.tilingExcludedBundleIDs)
+            let exposed = await windows.visibleWindowsCounted(
+                on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                excluding: settings.tilingExcludedBundleIDs)
+            guard !Task.isCancelled, ownMoves == 0 else { return }
+            guard exposed.skipped == 0 else { continue }
+            var found = exposed.found
+            var saved = settings.learnedFrames(for: found, display: display)
+            if saved == nil, !found.isEmpty, settings.learnedSplits.contains(where: { $0.key.display == key }),
+               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true) {
+                // A fully stacked group loses members to occlusion. Only adopt the complete cohort if
+                // it matches a saved split. Solo eligibility still comes from the exposed scan.
+                let all = await windows.visibleWindowsCounted(
+                    on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                    excluding: settings.tilingExcludedBundleIDs, includeCovered: true)
+                if all.skipped == 0, all.found.count > found.count,
+                   let match = settings.learnedFrames(for: all.found, display: display) {
+                    found = all.found
+                    saved = match
+                }
+            }
             guard !Task.isCancelled, ownMoves == 0 else { return }
             guard !model.isReplacingSettings, NSEvent.pressedMouseButtons == 0, layoutSettingsMatch(settings, on: key),
-                  windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+                  windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }
-            if found.count == 1, settings.soloLayout(on: display)?.restoreOnOpen == true {
-                await restoreSolo(found[0].window, on: display, ticket: ticket)
+            guard found.count > 1, let saved else {
+                if exposed.found.count == 1, settings.soloLayout(on: display)?.restoreOnOpen == true {
+                    await restoreSolo(exposed.found[0].window, on: display, ticket: ticket)
+                }
                 continue
             }
+
             // A valid manual arrangement is authoritative; startup only recovers stacked known groups.
             let overlaps = found.indices.contains { a in
                 found.indices.contains { b in
@@ -51,13 +72,15 @@ extension SplitWatchers {
                         && found[a].frame.intersection(found[b].frame).height > 2
                 }
             }
-            guard overlaps else { continue }
-            guard found.count > 1, let goals = model.settings.learnedFrames(for: found, display: display),
-                  zip(found, goals).contains(where: { !CommandExecutor.sameFrame($0.0.frame, $0.1) }) else { continue }
+            let before = found.map(\.frame)
+            let goals = GroupTiling.acceptsLearnedFrames(saved, on: display) ? saved
+                : GroupTiling.plan(for: before, display: display)?.frames
+            guard overlaps, let goals, zip(before, goals).contains(where: { !CommandExecutor.sameFrame($0.0, $0.1) }) else { continue }
             beginOwnMove()
             _ = await windows.moveTogether(Array(zip(found.map(\.window), goals)),
                                            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
-                                           gap: display.profile.gap, expectedFrames: found.map(\.frame))
+                                           minimumTileSize: GroupTiling.minimumTileSize(on: display),
+                                           undoingIfRefused: before, expectedFrames: before, requiringExactLandings: true)
             endOwnMove()
         }
     }

@@ -20,9 +20,10 @@ extension SplitWatchers {
                 // The display list can still be partial here: wait for it to settle rather than act on half of it.
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.windows.mutationContext.invalidateTopology()
                     self.displays.refresh()
                     guard self.model.settings.learnSplits else {
-                        _ = self.windows.mutationContext.consumeChanges(spaceNotification: false)
+                        self.contextsChanged(spaceNotification: false, retry: true)
                         return
                     }
                     self.reconcileTopologyWhenReady()

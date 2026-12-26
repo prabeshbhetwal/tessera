@@ -67,6 +67,30 @@ public enum GroupTiling {
         return frames.allSatisfy { $0.width + slack >= width && $0.height + slack >= height }
     }
 
+    /// Learned slots need not use equal cells, but cannot exceed today's automatic-tiling limits.
+    public static func acceptsLearnedFrames(_ frames: [CGRect], on display: DisplayContext) -> Bool {
+        guard let space = Space(on: display), frames.count <= space.capacity,
+              preservesMinimumTileSize(frames, on: display),
+              frames.allSatisfy({ space.usable.insetBy(dx: -2, dy: -2).contains($0) }) else { return false }
+        guard frames.indices.allSatisfy({ i in
+            !frames.dropFirst(i + 1).contains {
+                let overlap = frames[i].intersection($0)
+                return overlap.width > 2 && overlap.height > 2
+            }
+        }) else { return false }
+
+        // Count lanes across each occupied strip. A full-height tile occupies one column across both rows.
+        func widestStrip(_ lower: KeyPath<CGRect, CGFloat>, _ upper: KeyPath<CGRect, CGFloat>) -> Int {
+            let starts = frames.map { $0[keyPath: lower] }.sorted()
+            return starts.map { edge in
+                frames.count { frame in frame[keyPath: lower] <= edge && frame[keyPath: upper] > edge + 2 }
+            }.max() ?? 0
+        }
+        let columns = space.settings.preference == .sideBySide && space.portrait ? 1 : space.columns
+        let rows = space.settings.preference == .sideBySide && !space.portrait ? 1 : space.rows
+        return widestStrip(\.minY, \.maxY) <= columns && widestStrip(\.minX, \.maxX) <= rows
+    }
+
     private static func shape(for count: Int, in space: Space) -> Shape? {
         if count == 1 { return Shape(columns: 1, rows: 1) }
         let primary = space.portrait ? Shape(columns: 1, rows: count) : Shape(columns: count, rows: 1)

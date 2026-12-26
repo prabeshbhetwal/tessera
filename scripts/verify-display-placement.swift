@@ -179,6 +179,7 @@ enum DisplayPlacementChecks {
         let beforeStale = fixture.state.withLock { $0.writes[901] }
         let ticket = actor.mutationContext.capture()
         fixture.state.withLock { $0.spaces["left"] = 2 }
+        actor.mutationContext.invalidateTopology(spaceNotification: true)
         let stale = await WindowMutationScope.$ticket.withValue(ticket) {
             await actor.apply(appKit(before), to: window, primaryHeight: 800, crossingDisplays: true, destinationKey: "left")
         }
@@ -226,6 +227,7 @@ enum DisplayPlacementChecks {
             $0.topology = WindowTopology(primary: 1, displays: [left])
             $0.spaces["above"] = nil
         }
+        actor.mutationContext.invalidateTopology()
         let restored = await actor.undoLast().restored
         precondition(restored && fixture.read(window) == CGRect(x: 140, y: 0, width: 560, height: 420),
                      "Undo left a title bar out of reach after the upper display disconnected")

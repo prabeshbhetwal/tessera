@@ -61,9 +61,49 @@ import TesseraCore
         try await verifyPendingReflow(fixture)
         try verifyForgetScope(fixture)
         try await verifyMinimisedClose(fixture)
+        try await verifyRestoreBeforeRegistration(Fixture(frames: WorkspaceFixture(elementPID: pid)))
         try await verifyReopenedSlot(WorkspaceFixture(elementPID: pid))
         try verifyTwoReopenedSlots(fixture.frames)
         try await verifyHandResize(Fixture(frames: WorkspaceFixture(elementPID: pid)))
+    }
+
+    private static func verifyRestoreBeforeRegistration(_ fixture: Fixture) async throws {
+        let display = fixture.displays.displays[0]
+        let key = display.id.storageKey
+        let window = fixture.frames.refs[0]
+        let origin = fixture.watchers.workspaceKey(key)
+        fixture.watchers.watch(fixture.frames.visible(display.frame), display: display)
+        defer { fixture.watchers.stop() }
+        let watcher = fixture.watchers.watchers[key]!
+        let base = watcher.onReserveMinimised
+        let restored = OSAllocatedUnfairLock(initialState: false)
+        fixture.watchers.minimisedWindows.initialNotice = { candidate in
+            candidate == window && restored.withLock({ $0 }) ? kAXWindowDeminiaturizedNotification : nil
+        }
+        var resume: CheckedContinuation<Void, Never>?
+        watcher.onReserveMinimised = { refs, key in
+            await withCheckedContinuation { resume = $0 }
+            await base?(refs, key)
+        }
+
+        watcher.handle(kAXWindowMiniaturizedNotification, element: window.element)
+        for _ in 0..<100 where resume == nil { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(resume != nil, "Reservation failed to enter the controlled suspension")
+        restored.withLock { $0 = true }
+        resume?.resume()
+        // Wait for registration and its reconciliation, rather than assuming the reservation was never inserted.
+        for _ in 0..<200 {
+            let record = fixture.watchers.workspaceStore[origin]
+            if !watcher.isReservingMinimised,
+               record?.restores.contains(where: { $0.window == window }) == false,
+               record?.reserved.contains(where: { $0.window == window }) == false { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(!watcher.isReservingMinimised)
+        precondition(fixture.watchers.workspaceStore[origin]?.restores.isEmpty == true)
+        precondition(fixture.watchers.workspaceStore[origin]?.reserved.isEmpty == true)
+        precondition(fixture.frames.state.withLock { $0.writes.isEmpty })
+        print("PASS: Restoring during a suspended Leave Space reservation reconciles after registration")
     }
 
     private static func verifyPendingReflow(_ fixture: Fixture) async throws {
