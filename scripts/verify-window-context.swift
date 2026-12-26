@@ -166,7 +166,7 @@ enum VerifyWindowContext {
         print("PASS: Space notification invalidates movement tickets even when learnSplits is disabled")
     }
 
-    private static func verifyInvalidationDuringSampling() async throws {
+    @MainActor private static func verifyInvalidationDuringSampling() async throws {
         let fixture = ContextFixture()
         let entered = OSAllocatedUnfairLock(initialState: false)
         let pauseReader = OSAllocatedUnfairLock(initialState: false)
@@ -195,11 +195,25 @@ enum VerifyWindowContext {
         }
         precondition(entered.withLock { $0 }, "The isolated sampler did not start")
         fixture.state.withLock { $0.spaces?["b"] = 22 }
-        precondition(!context.consumeChanges(spaceNotification: true).ready)
+        let model = SettingsModel()
+        model.settings.learnSplits = false
+        let windows = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        let displays = DisplayService(settings: { model.settings }, displays: [])
+        let watchers = SplitWatchers(windows: windows, displays: displays, model: model)
+        var spaceChanges = 0
+        watchers.onSpaceChange = { spaceChanges += 1 }
+        watchers.contextsChanged(spaceNotification: true)
+        let retry = watchers.pendingContextRefresh
+        precondition(retry != nil && watchers.pendingContextSpaceChange)
         precondition(!context.isCurrent(ticket, on: ["b"]))
+        watchers.stop()
         pauseReader.withLock { $0 = false }
         released.signal()
         _ = await sample.value
+        _ = await retry?.value
+        precondition(retry?.isCancelled == true && watchers.pendingContextRefresh == nil
+            && !watchers.pendingContextSpaceChange && spaceChanges == 0)
+        print("PASS: Stopping split watchers cancels a queued Space refresh")
         let change = context.consumeChanges(spaceNotification: false)
         precondition(change.ready && change.displays == ["b"])
         precondition(context.isCurrent(ticket, on: ["a"]) && !context.isCurrent(ticket, on: ["b"]))

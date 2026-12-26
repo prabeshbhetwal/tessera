@@ -150,6 +150,9 @@ final class SplitWatchers {
 
     /// Stops every display's watch, lifecycle observers, timers and any pending re-arm.
     func stop() {
+        pendingContextRefresh?.cancel()
+        pendingContextRefresh = nil
+        pendingContextSpaceChange = false
         convergenceTask?.cancel(); convergenceTask = nil; convergenceID = nil
         startupRestore?.cancel()
         startupRestore = nil
