@@ -6,6 +6,7 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ### Changed
 - **Understand searches with Apple Intelligence** is now off until you turn it on in General › Settings window. A choice you already made is kept, and local search works without it.
+- Tessera’s download is about a third smaller, and the app takes about half the disk space.
 
 ### Fixed
 - Search, shortcut summaries and display pickers update when a display is connected, disconnected or renamed, or when imported settings name a display.
@@ -19,6 +20,10 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 - Settings search no longer lists unrelated settings for a word with a synonym, such as **Top band** for “help”.
 - Upgrading a settings file from the first Tessera releases keeps values this version doesn’t recognise.
 - Settings stays responsive while dragging sliders, and saves the value once the drag ends.
+- The command-line tool connects again when Tessera is quit and reopened quickly.
+- `tessera --version` prints the version when the tool runs from your PATH.
+- A command-line request that times out is stopped if it hasn’t changed anything. If it has, it finishes, and the message says to check the result.
+- Many command-line requests at once can no longer tie up Tessera or let a second copy take over its connection.
 
 ## [0.2.0-beta.46] — 2026-12-20
 

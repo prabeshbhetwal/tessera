@@ -1,6 +1,6 @@
 import Darwin
 import Foundation
-import TesseraCore
+import TesseraIPC
 
 // `tessera` CLI (M2 spec §5): argv → Command JSON over the app's Unix socket → CommandResult.
 // Exit codes: 0 ok, 1 command error, 2 usage error, 3 app not running, 4 no answer in time.
@@ -24,8 +24,8 @@ func fail(_ message: String, _ code: Exit) -> Never {
 }
 
 func appVersion() -> String? {
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-    let infoURL = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
+    guard let path = ExecutablePath.current() else { return nil }
+    let infoURL = URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
     guard let plist = NSDictionary(contentsOf: infoURL) else { return nil }
     return plist["CFBundleShortVersionString"] as? String
 }
@@ -69,51 +69,32 @@ guard let socketPath = FileManager.default.urls(for: .applicationSupportDirector
     fail("no Application Support directory", .notRunning)
 }
 
-func connectToApp(_ path: String) -> Int32? {
-    var addr = sockaddr_un()
-    let bytes = Array(path.utf8)
-    guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
-        fail("the automation socket path is too long", .commandError)
+/// How long to wait for the app to accept the connection, and then to take the request.
+let sendTimeoutSeconds = 5
+
+func connectToApp(_ path: String) -> Int32 {
+    switch UnixSocket.connect(to: path, until: .now + .seconds(sendTimeoutSeconds)) {
+    case .connected(let fd): return fd
+    case .notListening: fail("Tessera isn't running. Open Tessera.app and try again.", .notRunning)
+    case .pathTooLong: fail("the automation socket path is too long", .commandError)
+    case .timedOut:
+        fail("Tessera didn't accept the connection within \(sendTimeoutSeconds) seconds. The command was not sent.", .timedOut)
+    case .foreignPeer: fail("the automation socket belongs to a different account", .commandError)
+    case .failed(let error): fail("couldn't connect to Tessera: \(String(cString: strerror(error)))", .commandError)
     }
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { fail("couldn't create an automation socket", .commandError) }
-    guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
-        close(fd)
-        fail("couldn't configure the automation socket", .commandError)
-    }
-    addr.sun_family = sa_family_t(AF_UNIX)
-    addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-    withUnsafeMutableBytes(of: &addr.sun_path) { $0.copyBytes(from: bytes) }
-    let connected = withUnsafePointer(to: &addr) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-        }
-    }
-    guard connected == 0 else {
-        let error = errno
-        close(fd)
-        if error == ENOENT || error == ECONNREFUSED { return nil }
-        fail("couldn't connect to Tessera: \(String(cString: strerror(error)))", .commandError)
-    }
-    var uid: uid_t = 0
-    var gid: gid_t = 0
-    guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
-        close(fd)
-        fail("the automation socket belongs to a different account", .commandError)
-    }
-    return fd
 }
 
 guard var request = try? JSONEncoder().encode(command) else { fail("couldn't encode the command", .commandError) }
 guard request.count <= SocketLine.requestLimit else { fail("the command is too large", .commandError) }
-guard let fd = connectToApp(socketPath) else { fail("Tessera isn't running. Open Tessera.app and try again.", .notRunning) }
+let fd = connectToApp(socketPath)
 request.append(UInt8(ascii: "\n"))
-guard SocketLine.write(request, to: fd, until: .now + .seconds(5)) else {
-    close(fd)
-    fail("lost the connection to Tessera while sending the command", .notRunning)
-}
-let response = SocketLine.read(from: fd, limit: SocketLine.responseLimit, until: .now + .seconds(readTimeoutSeconds))
+let sent = SocketLine.write(request, to: fd, until: .now + .seconds(sendTimeoutSeconds))
+// A busy app answers and hangs up without reading the request, so a failed send can still have an answer waiting.
+let response = SocketLine.read(from: fd, limit: SocketLine.responseLimit, until: .now + .seconds(sent ? readTimeoutSeconds : 1))
 close(fd)
+if !sent {
+    guard case .line = response else { fail("lost the connection to Tessera while sending the command", .notRunning) }
+}
 let line: Data
 switch response {
 case .line(let data): line = data

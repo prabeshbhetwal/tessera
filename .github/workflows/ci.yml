@@ -1,10 +1,14 @@
 name: CI
 
+# scripts/release.sh accepts a bundle only from a successful push run of this file on release/v<version>, as the
+# artifact tessera-release-<sha> holding Tessera-ci.zip. Change the two together.
 on:
   # Release refs often point to a commit already on main. Path filters can skip that push entirely.
   push:
     branches: ['release/v*']
   workflow_call:
+  # Run every check by hand, the Release build included. It never produces a bundle for release.
+  workflow_dispatch:
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
 
@@ -16,71 +20,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    runs-on: macos-15
-    timeout-minutes: 40
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      release: ${{ steps.scope.outputs.release }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: 0 # the scope step compares with the base commit
       - name: Lint scripts, changelog and appcast
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
-          xmllint --noout appcast.xml
+          shellcheck --severity=error scripts/*.sh
+          python3 -m compileall -q scripts
+          python3 -c 'import sys, xml.etree.ElementTree as xml; xml.parse(sys.argv[1])' appcast.xml
           python3 scripts/appcast_add_item.py --self-test
           python3 scripts/changelog.py --self-test
           python3 scripts/changelog.py --lint CHANGELOG.md
-      - name: Select newest stable Xcode
+          python3 scripts/ci_scope.py --self-test
+      # The app needs Apple's frameworks to type-check, so that waits for macOS. Syntax doesn't.
+      - name: Parse every Swift file
+        # One file at a time: together, a standalone script's top-level code reads as an error.
+        run: git ls-files -z '*.swift' | xargs -0 -n 1 -P "$(nproc)" swiftc -parse -swift-version 6
+      - name: Decide which macOS jobs this change needs
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          XCODE="$({ ls -d /Applications/Xcode_*.app | grep -vi beta || true; } | sort -V | tail -1)"
-          [[ -n "$XCODE" ]] || XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
-      - name: Install XcodeGen
-        run: command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-      - name: Core unit tests
-        run: swift test --package-path Packages/TesseraCore --scratch-path "$RUNNER_TEMP/tessera-core" --jobs 2
-      - name: CLI socket regression checks
-        run: TESSERA_AUTOMATION_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-automation.sh
-      - name: Window actor and settings reliability checks
-        run: TESSERA_RELIABILITY_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-window-reliability.sh
-      - name: Native Ring input and screen-edge checks
-        run: TESSERA_INPUT_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-input-reliability.sh
-      - name: Production Ring rendering and geometry checks
-        run: TESSERA_RING_SCRATCH="$RUNNER_TEMP/tessera-core" bash scripts/verify-ring-rendering.sh "$RUNNER_TEMP/tessera-ring-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.png"
-      # The build keeps resolved packages and artifacts inside its isolated DerivedData.
-      - name: Restore Swift package artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          python3 scripts/ci_scope.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" --base "$BASE" | tee -a "$GITHUB_OUTPUT"
+
+  test-and-build:
+    needs: lint
+    # Release branches don't depend on the scope step's answer: an untested bundle must never look like a passing run.
+    if: needs.lint.outputs.native == 'true' || startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      # One SwiftPM build of the core serves the unit tests and every native check.
+      TESSERA_AUTOMATION_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+      TESSERA_RELIABILITY_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+      TESSERA_INPUT_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+      TESSERA_RING_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+      TESSERA_SETTINGS_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          path: ${{ runner.temp }}/tessera-app/SourcePackages
-          key: tessera-source-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'Packages/TesseraCore/Package.swift') }}
+          persist-credentials: false
+      - uses: ./.github/actions/macos-setup
+      - name: Check script syntax with macOS's own Bash
+        run: for f in scripts/*.sh; do /bin/bash -n "$f"; done
+      - name: Core unit tests
+        run: swift test --package-path Packages/TesseraCore --scratch-path "$TESSERA_AUTOMATION_SCRATCH" --jobs 2
+      - name: CLI socket regression checks
+        run: bash scripts/verify-automation.sh
+      - name: Window actor and settings reliability checks
+        run: bash scripts/verify-window-reliability.sh
+      - name: Native Ring input and screen-edge checks
+        run: bash scripts/verify-input-reliability.sh
+      - name: Production Ring rendering and geometry checks
+        run: bash scripts/verify-ring-rendering.sh "$RUNNER_TEMP/tessera-ring-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.png"
       - name: Build and verify app package
         run: |
           APP="$(TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" TESSERA_REGISTER_APP=0 scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh "$APP"
           python3 scripts/verify-native-automation.py "$APP"
-      - name: Build and verify Release package
-        run: |
-          version=""
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/release/v* ]]; then
-            version="${GITHUB_REF#refs/heads/release/v}"
-            python3 scripts/appcast_add_item.py --appcast appcast.xml --version "$version" --check-newer
-            python3 scripts/changelog.py --check "$version" CHANGELOG.md
-          fi
-          APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
-          bash scripts/verify-app-packaging.sh --universal "$APP"
-          bash scripts/verify-settings-preview.sh "$APP" "$RUNNER_TEMP/settings-previews"
-          if [[ -n "$version" ]]; then
-            ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"
-          fi
-      - name: Upload the tested Release bundle for signing
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tessera-release-${{ github.sha }}
-          path: ${{ runner.temp }}/Tessera-ci.zip
-          if-no-files-found: error
-          retention-days: 7
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      # Compiles the Settings sources itself; the app only lends its version and Sparkle framework.
+      - name: Production Settings checks
+        run: bash scripts/verify-settings-preview.sh "$APP" "$RUNNER_TEMP/settings-previews"
       - name: Upload Settings renders
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,3 +106,37 @@ jobs:
           path: ${{ runner.temp }}/tessera-ring-${{ github.run_id }}-${{ github.run_attempt }}.png
           retention-days: 7
           if-no-files-found: error
+
+  release-build:
+    needs: lint
+    if: needs.lint.outputs.release == 'true' || startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/macos-setup
+      - name: Build and verify Release package
+        run: |
+          version=""
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/release/v* ]]; then
+            version="${GITHUB_REF#refs/heads/release/v}"
+            python3 scripts/appcast_add_item.py --appcast appcast.xml --version "$version" --check-newer
+            python3 scripts/changelog.py --check "$version" CHANGELOG.md
+          fi
+          APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
+          bash scripts/verify-app-packaging.sh --universal "$APP"
+          # The dSYMs are checked here and stay on the runner. Artifacts of a public repository are public.
+          bash scripts/verify-release-symbols.sh "$APP"
+          if [[ -n "$version" ]]; then
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"
+          fi
+      - name: Upload the tested Release bundle for signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tessera-release-${{ github.sha }}
+          path: ${{ runner.temp }}/Tessera-ci.zip
+          if-no-files-found: error
+          retention-days: 7

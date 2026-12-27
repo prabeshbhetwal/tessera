@@ -3,11 +3,9 @@
 # no desktop windows are moved.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SCRATCH="${TESSERA_RELIABILITY_SCRATCH:-$HOME/Library/Caches/tessera-build/reliability}"
-xcrun swift build --target TesseraCore --package-path Packages/TesseraCore --scratch-path "$SCRATCH" --jobs 2
-PRODUCTS="$(xcrun swift build --show-bin-path --package-path Packages/TesseraCore --scratch-path "$SCRATCH")"
-MODULES="$PRODUCTS"; [[ ! -d "$PRODUCTS/Modules" ]] || MODULES="$PRODUCTS/Modules"
-OBJECT="$(find "$SCRATCH" -type f \( -name 'RingFeedback.swift.o' -o -name 'RingFeedback.o' \) -print -quit)"
+source scripts/core-objects.sh
+SCRATCH="${TESSERA_RELIABILITY_SCRATCH:-$CORE_SCRATCH}"
+build_core "$SCRATCH" --jobs 2
 xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/Services/WindowService.swift Tessera/Services/WindowService+Anchoring.swift Tessera/Services/WindowService+Undo.swift Tessera/Services/WindowService+PlacementHistory.swift \
   Tessera/Services/WindowService+Placement.swift Tessera/Services/WindowService+Visible.swift Tessera/Services/WindowService+Failures.swift Tessera/Services/WindowMutationContext.swift Tessera/Services/WindowTopology.swift \
@@ -24,5 +22,5 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/App/SettingsModel.swift \
   scripts/verify-window-reliability.swift scripts/verify-split-lifecycle.swift scripts/verify-pending-split-lifecycle.swift scripts/verify-display-placement.swift scripts/verify-window-context.swift scripts/verify-workspace-recovery.swift \
   scripts/verify-window-policies.swift scripts/verify-workspace-transactions.swift scripts/verify-close-priority.swift scripts/verify-close-gaps.swift scripts/verify-constrained-row.swift scripts/verify-compact-tiling.swift scripts/verify-snap-balancing.swift scripts/verify-split-reopen.swift scripts/verify-solo-layout.swift \
-  "$(dirname "$OBJECT")"/*.o -o "$SCRATCH/verify-window-reliability"
+  "${CORE_OBJECTS[@]}" -o "$SCRATCH/verify-window-reliability"
 "$SCRATCH/verify-window-reliability"

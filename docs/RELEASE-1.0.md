@@ -16,7 +16,7 @@ Status as of 0.2.0-beta.42+ (12 Dec 2026).
 ### Install and update on any Mac
 Releases are signed with the self-made "Tessera Local Signing" certificate, not Apple's paid Developer ID (no budget for the Apple Developer Program yet). On another Mac, macOS blocks the first open with "Apple could not verify…". 1.0 ships this way, with the first open documented; Developer ID waits for budget (see Later).
 - [x] **Release notes & changelog pipeline:** User-facing `CHANGELOG.md` + `scripts/changelog.py` CI/release gate validates every release entry before publishing.
-- [x] **Universal binary (arm64 + x86_64) & inside-out signing:** Release builds produce universal app + CLI binaries verified by `verify-app-packaging.sh --universal`, signed inside-out via `scripts/sign-app.sh` ready for Developer ID + notarisation.
+- [x] **Universal binary (arm64 + x86_64) & inside-out signing:** Release builds produce universal app + CLI binaries verified by `verify-app-packaging.sh --universal`, signed inside-out via `scripts/sign-app.sh` ready for Developer ID + notarisation. Both binaries ship stripped; `verify-release-symbols.sh` matches them to private dSYMs.
 - [ ] **First-open steps in the README and User Guide**, with a macOS 15 Sequoia screenshot: open Tessera once, get the warning, then System Settings › Privacy & Security › **Open Anyway**. One time only; Sparkle updates after that open without it.
 - [ ] **Same certificate for every release.** The signature stays the same, so macOS keeps the Accessibility grant across updates. Back up the "Tessera Local Signing" certificate and its private key (export from Keychain Access to an encrypted `.p12`, stored off this Mac): losing it means every user re-grants Accessibility.
 - [ ] **Back up the Sparkle EdDSA private key.** Export it with Sparkle's `generate_keys -x` and store the file encrypted, off this Mac: losing it means installed copies can't verify future updates signed with a new key. Before publishing, check that `generate_keys -p` matches `SUPublicEDKey` in `project.yml`.
@@ -41,7 +41,7 @@ Releases are signed with the self-made "Tessera Local Signing" certificate, not 
 
 ### Safety and trust
 - [x] **Accessibility and Reduce Motion pass (code-level):** Reduce Transparency, Increase Contrast, Reduce Motion, VoiceOver announcements, sidebar keyboard focus rings, and resizable Settings window audited and implemented; do one final hands-on VoiceOver walkthrough before 1.0.
-- [x] **Automation socket and CLI reviewed:** `tessera.sock` enforces UID ownership, tightens group-writable dirs safely, bounds execution timeouts, sanitises URL HUD errors, and skips excluded apps.
+- [x] **Automation socket and CLI reviewed:** `tessera.sock` enforces UID ownership, tightens group-writable dirs safely, keeps one server per folder with a held lock, bounds execution timeouts and busy replies, stops a timed-out command only if it has changed nothing, sanitises URL HUD errors, and skips excluded apps.
 - [x] **Licence and notices current:** `THIRD-PARTY-NOTICES.md` lists Sparkle 2.10.1 and its bundled components, and ships in `Contents/Resources`.
 
 ## Should (aim for 1.0, can slip to 1.1)

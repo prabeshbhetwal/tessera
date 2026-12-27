@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Generate the Xcode project, build Tessera, sign it, print the .app path.
+#
+#   scripts/build-app.sh                         Debug, this Mac's architecture: quick rebuilds, slow code
+#   scripts/build-app.sh --performance           optimised like a release, this Mac's architecture: use this to measure
+#   CONFIGURATION=Release scripts/build-app.sh   the universal release build
+#
 # Build output lives outside the repo: the repo may sit in iCloud Drive, which breaks codesign.
 # Diagnostics go to stderr; stdout is only the built app path.
 #
@@ -15,6 +20,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DERIVED="${TESSERA_DERIVED_DATA:-$HOME/Library/Caches/tessera-build/dd-main}"
 CONFIG="${CONFIGURATION:-Debug}"
+PERFORMANCE=0
+case "${1:-}" in
+  "") ;;
+  --performance) PERFORMANCE=1 CONFIG=Release ;;
+  *) echo "usage: scripts/build-app.sh [--performance]" >&2; exit 2 ;;
+esac
 LOCAL_ID="Tessera Local Signing"
 
 if [[ -n "${TESSERA_SIGN_IDENTITY:-}" ]]; then
@@ -56,10 +67,14 @@ done
 BUILD_NUMBER="$(date -u +%Y%m%d.%H%M%S)"
 BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
 if [[ -n "${TESSERA_VERSION:-}" ]]; then BUILD_SETTINGS+=(MARKETING_VERSION="$TESSERA_VERSION"); fi
-if [[ "$CONFIG" == "Release" ]]; then
+if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   DEST_ARGS=(-destination 'generic/platform=macOS')
 else
   DEST_ARGS=(-destination "platform=macOS,arch=$(uname -m)")
+  BUILD_SETTINGS+=(ONLY_ACTIVE_ARCH=YES)
+fi
+if [[ "$CONFIG" == "Debug" ]]; then
+  echo "Debug build: unoptimised, so don't judge speed or battery use by it. Use scripts/build-app.sh --performance." >&2
 fi
 xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
   "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
