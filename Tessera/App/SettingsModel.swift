@@ -28,6 +28,11 @@ final class SettingsModel {
 
     @ObservationIgnored private var storage: TesseraSettings
     @ObservationIgnored var onChange: (@MainActor (TesseraSettings) -> Void)?
+    /// True while a slider is dragged: changes apply live and are saved once the drag ends.
+    @ObservationIgnored var isAdjusting = false {
+        didSet { if oldValue, !isAdjusting { onAdjustmentEnded?() } }
+    }
+    @ObservationIgnored var onAdjustmentEnded: (() -> Void)?
 
     init(settings: TesseraSettings = .defaults) {
         storage = settings

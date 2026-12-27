@@ -35,24 +35,41 @@ enum SettingsAssistant {
         return words >= 3 || (localResults == 0 && query.count >= 4)
     }
 
-    /// Hints the system to load model assets ahead of the first query when the search panel opens.
-    static func prewarm() {
+    /// One session with its instructions already processed, kept for the next search only. A session keeps
+    /// its transcript, so each search spends a fresh one: earlier searches never steer later picks.
+    @MainActor private static var warmSession: AnyObject?
+
+    /// Loads the model and processes the instructions ahead of the first search. Call only when the person has
+    /// turned Apple Intelligence search on; does nothing when a warm session is already waiting.
+    @MainActor static func prewarm() {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
+        if #available(macOS 26.0, *), warmSession == nil, SystemLanguageModel.default.isAvailable {
             let session = LanguageModelSession(instructions: instructions)
-            session.prewarm()
+            session.prewarm(promptPrefix: Prompt { "Search: " })
+            warmSession = session
         }
         #endif
     }
 
+    /// Frees the waiting session, for when search closes or the switch is turned off.
+    @MainActor static func discardPrewarmed() { warmSession = nil }
+
+    #if canImport(FoundationModels)
+    @available(macOS 26.0, *)
+    @MainActor private static func takeSession() -> LanguageModelSession {
+        defer { warmSession = nil }
+        return warmSession as? LanguageModelSession ?? LanguageModelSession(instructions: instructions)
+    }
+    #endif
+
     /// Up to three catalog entries, best first; empty when the model is unavailable, times out, is unsure or fails.
-    static func suggest(for query: String) async -> [SettingsEntry] {
+    @MainActor static func suggest(for query: String) async -> [SettingsEntry] {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let bounded = String(query.prefix(maxQueryLength))
+            let session = takeSession()
             return await withTaskGroup(of: [SettingsEntry]?.self) { group in
                 group.addTask {
-                    let session = LanguageModelSession(instructions: instructions)
                     do {
                         let reply = try await session.respond(to: "Search: \(bounded)", generating: SettingPicks.self)
                         // The model can only point at real settings: anything not in the catalog is dropped.

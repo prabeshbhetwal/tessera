@@ -91,6 +91,26 @@ import Testing
         #expect(SettingsSearch.distance("", "abc") == 3)
     }
 
+    @Test func boundedDistanceAgreesWithinItsLimit() {
+        for (a, b) in [("padding", "paddng"), ("gap", "gpa"), ("behaviour", "behavoiur"), ("snap", "display")] {
+            let full = SettingsSearch.distance(a, b)
+            for limit in 0...3 {
+                #expect(SettingsSearch.distance(Array(a), Array(b), limit: limit) == min(full, limit + 1))
+            }
+        }
+    }
+
+    /// "help" means tip, but a correctly spelt synonym is not a typo of "top".
+    @Test func synonymsDoNotFuzzyMatchOtherGroups() {
+        let ids = SettingsSearch.results(for: "help").map(\.id)
+        #expect(!ids.contains("general/Keep Settings on top") && !ids.contains("ring/Top band"))
+        #expect(SettingsSearch.match("help", "top") == 0 && SettingsSearch.match("hint", "top") == 0)
+        #expect(SettingsSearch.match("help", "tip") == 0.92)
+        // A typo of a synonym still finds its group.
+        #expect(SettingsSearch.match("lunch", "login") == 0.75)
+        #expect(SettingsSearch.results(for: "guttre").first?.id == "displays/Gap")
+    }
+
     @Test func entryIDsAreUnique() {
         let ids = SettingsCatalog.entries.map(\.id)
         #expect(Set(ids).count == ids.count)

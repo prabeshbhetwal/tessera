@@ -5,7 +5,7 @@ import TesseraCore
 /// Dynamic names stay local, outside the assistant catalogue.
 @MainActor
 enum SettingsDirectMatches {
-    static func results(for query: String, settings: TesseraSettings) -> [SettingsEntry] {
+    static func results(for query: String, hotkeys: [HotkeyBinding]) -> [SettingsEntry] {
         guard !query.isEmpty else { return [] }
         if let pane = SettingsPane.allCases.first(where: { $0.title.localizedCaseInsensitiveCompare(query) == .orderedSame }) {
             return [SettingsEntry(pane.key, "", "Open \(pane.title)", anchor: nil)]
@@ -16,7 +16,7 @@ enum SettingsDirectMatches {
         }
         let term = query.lowercased().replacingOccurrences(of: "maximize", with: "maximise")
         guard term.count >= 3 else { return [] }
-        let matches = settings.hotkeys.compactMap { item -> SettingsEntry? in
+        let matches = hotkeys.compactMap { item -> SettingsEntry? in
             let name = item.command.summary
             guard name.lowercased().hasPrefix(term) else { return nil }
             return SettingsEntry("shortcuts", item.command.hotkeyGroup.rawValue, name,

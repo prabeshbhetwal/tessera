@@ -17,17 +17,17 @@ enum CLIInstaller {
 
     /// The CLI inside the app. `Contents/Helpers`, not `Contents/MacOS`: on a case-insensitive
     /// volume `MacOS/tessera` would be the same file as the app's own `MacOS/Tessera`.
-    static var bundledURL: URL {
+    nonisolated static var bundledURL: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tessera")
     }
 
     /// Where the symlink goes. Show this (and that `~/.local/bin` must be on PATH) in the UI.
-    static var linkURL: URL {
+    nonisolated static var linkURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/tessera")
     }
 
     /// True when `linkURL` is a symlink to this app's bundled CLI.
-    static var isInstalled: Bool {
+    nonisolated static var isInstalled: Bool {
         (try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path)) == bundledURL.path
     }
 
@@ -61,7 +61,7 @@ enum CLIInstaller {
     }
 
     /// True when `~/.local/bin` appears on `PATH` or in the user's common shell startup files.
-    static var isLinkFolderConfiguredInShell: Bool {
+    nonisolated static var isLinkFolderConfiguredInShell: Bool {
         let folder = linkURL.deletingLastPathComponent().path(percentEncoded: false)
         let pathEntries = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         if pathEntries.contains(folder) || pathEntries.contains("~/.local/bin") { return true }

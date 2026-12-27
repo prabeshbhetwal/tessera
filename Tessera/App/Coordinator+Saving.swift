@@ -11,6 +11,10 @@ extension Coordinator {
             guard let self else { return }
             scheduleSave(model.settings)
         }
+        model.onAdjustmentEnded = { [weak self] in
+            guard let self, let pending = unsavedSettings else { return }
+            scheduleSave(pending)
+        }
         model.exportSettings = { [weak model, store] url in
             guard let model else { throw SettingsError.invalid("Settings are unavailable.") }
             try await store.export(model.settings, to: url, securityScoped: true)
@@ -56,6 +60,8 @@ extension Coordinator {
     func scheduleSave(_ settings: TesseraSettings) {
         saveTask?.cancel()
         unsavedSettings = settings
+        // A drag in progress is saved once, when it ends (quitting still flushes it).
+        guard !model.isAdjusting else { return }
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }

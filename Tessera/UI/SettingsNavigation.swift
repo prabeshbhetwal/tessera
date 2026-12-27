@@ -71,7 +71,14 @@ final class SettingsNavigation {
     /// Bumped by ⌘F to focus the title bar's search field.
     private(set) var searchFocusRequests = 0
     /// What is typed in the title bar's search field. While it holds text the matching settings drop down under it.
-    var query = ""
+    var query = "" {
+        // Stored, and written only when it flips, so views that only care whether a search is open don't
+        // re-render on every keystroke.
+        didSet {
+            let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if searching != isSearching { isSearching = searching }
+        }
+    }
     /// The results under the search field are showing. Typing opens them; picking one, clicking elsewhere or
     /// clearing the search closes them. Focusing the field, ↓ or Return brings them back while text remains.
     var resultsOpen = false
@@ -86,7 +93,7 @@ final class SettingsNavigation {
         didSet { UserDefaults.standard.set(Double(sidebarWidth), forKey: "SettingsSidebarWidth") }
     }
 
-    var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private(set) var isSearching = false
     var showsResults: Bool { resultsOpen && isSearching }
 
     func focusSearch() { searchFocusRequests += 1 }

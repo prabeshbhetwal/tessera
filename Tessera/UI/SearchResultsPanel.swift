@@ -15,12 +15,10 @@ struct SearchResultsPanel: View {
     @State private var suggested: [SettingsEntry] = []
     @State private var thinking = false
     @State private var assistantAvailable = false
-    @State private var localSearch = LocalSearch()
-    private var localMatch: (entries: [SettingsEntry], truncated: Bool) { localSearch.results(for: trimmed) }
-    private var local: [SettingsEntry] {
-        let direct = SettingsDirectMatches.results(for: trimmed, settings: model.settings)
-        let ids = Set(direct.map(\.id))
-        return direct + localMatch.entries.filter { !ids.contains($0.id) }
+    @State private var localSearch = SearchResultsCache()
+    /// Results, groups and order, worked out once per query, model picks and shortcut list.
+    private var results: SearchResultsCache.Snapshot {
+        localSearch.snapshot(query: trimmed, suggestions: currentSuggestions, hotkeys: model.settings.hotkeys)
     }
     @State private var suggestedQuery = ""
     private var currentSuggestions: [SettingsEntry] { usesAppleIntelligence && suggestedQuery == trimmed ? suggested : [] }
@@ -39,19 +37,9 @@ struct SearchResultsPanel: View {
     private var trimmed: String { navigation.query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var searchRun: SearchRun { SearchRun(query: trimmed, usesAppleIntelligence: usesAppleIntelligence) }
 
-    /// Local matches the model didn't already pick, by pane.
-    private var groups: [ResultGroup] {
-        let picked = Set(currentSuggestions.map(\.id))
-        var groups: [ResultGroup] = []
-        for entry in local where !picked.contains(entry.id) {
-            if let i = groups.firstIndex(where: { $0.pane == entry.pane }) { groups[i].entries.append(entry) }
-            else { groups.append(ResultGroup(pane: entry.pane, entries: [entry])) }
-        }
-        return groups
-    }
-
+    private var groups: [ResultGroup] { results.groups }
     /// Every result in the order shown, for ↑ ↓.
-    private var ordered: [SettingsEntry] { currentSuggestions + groups.flatMap(\.entries) }
+    private var ordered: [SettingsEntry] { results.ordered }
 
     private var focusedResult: String? {
         let entries = ordered
@@ -72,16 +60,19 @@ struct SearchResultsPanel: View {
         .animation(reduceMotion ? nil : SettingsMotion.quick, value: empty)
         .frame(width: panelWidth)
         // Solid, a step up from the window: a translucent material let the pane's controls smear through.
-        .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(shape)
+        // Cast by the opaque backing shape, so scrolling results never re-renders them for the shadow.
+        .background { shape.fill(Color(nsColor: .controlBackgroundColor)).shadow(color: .black.opacity(0.2), radius: 20, y: 10) }
         .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.2), radius: 20, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Search results")
-        .onAppear {
+        // Apple Intelligence is asked about only once the person has turned it on.
+        .task(id: usesAppleIntelligence) {
+            guard usesAppleIntelligence else { assistantAvailable = false; SettingsAssistant.discardPrewarmed(); return }
             assistantAvailable = SettingsAssistant.isAvailable
-            if usesAppleIntelligence && assistantAvailable { SettingsAssistant.prewarm() }
+            if assistantAvailable { SettingsAssistant.prewarm() }
         }
+        .onDisappear { SettingsAssistant.discardPrewarmed() }
         .onChange(of: navigation.searchKey) { _, key in
             switch key.action {
             case .move(let step): move(step)
@@ -95,18 +86,20 @@ struct SearchResultsPanel: View {
             suggested = []
             selection = nil
             thinking = false
+            let current = results
+            guard run.usesAppleIntelligence, current.direct.isEmpty,
+                  SettingsAssistant.shouldAsk(run.query, localResults: current.local.count) else { return }
             let available = SettingsAssistant.isAvailable
             assistantAvailable = available
-            guard run.usesAppleIntelligence, available,
-                  SettingsDirectMatches.results(for: trimmed, settings: model.settings).isEmpty,
-                  SettingsAssistant.shouldAsk(run.query, localResults: local.count) else { return }
+            guard available else { return }
             // Wait for a pause in typing before starting inference (never shift local rows while the user types).
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, searchRun == run else { return }
             // Only show the loading row when there are no local matches yet so instant local results never bounce.
-            if local.isEmpty { thinking = true }
+            if results.local.isEmpty { thinking = true }
             let picks = await SettingsAssistant.suggest(for: run.query)
             guard !Task.isCancelled, searchRun == run else { return }
+            SettingsAssistant.prewarm()
             let previousSelection = selection
             suggestedQuery = run.query
             suggested = picks
@@ -136,10 +129,11 @@ struct SearchResultsPanel: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        let focused = focusedResult
+        return VStack(alignment: .leading, spacing: 1) {
             if thinking || !currentSuggestions.isEmpty {
                 GroupHeader(title: "Best match") { Image(systemName: "sparkle") }
-                ForEach(currentSuggestions) { row($0, showsPane: true) }
+                ForEach(currentSuggestions) { row($0, showsPane: true, focused: focused) }
                 if thinking {
                     Label("Reading your search…", systemImage: "sparkle")
                         .foregroundStyle(.secondary)
@@ -151,16 +145,16 @@ struct SearchResultsPanel: View {
             ForEach(groups) { group in
                 let pane = SettingsPane(key: group.pane) ?? .general
                 GroupHeader(title: pane.title) { PaneIcon(pane: pane, size: 16) }
-                ForEach(group.entries) { row($0, showsPane: false) }
+                ForEach(group.entries) { row($0, showsPane: false, focused: focused) }
             }
         }
         .padding(6)
     }
 
-    private func row(_ entry: SettingsEntry, showsPane: Bool) -> some View {
+    private func row(_ entry: SettingsEntry, showsPane: Bool, focused: String?) -> some View {
         let quick = SearchQuickToggles.switch(for: entry)
         return ResultRow(
-            entry: entry, query: trimmed, showsPane: showsPane, selected: focusedResult == entry.id,
+            entry: entry, query: trimmed, showsPane: showsPane, selected: focused == entry.id,
             availability: SettingsDirectMatches.availability(entry, settings: model.settings),
             isOn: quick.map { quick in
                 Binding(get: { model.settings[keyPath: quick.path] }, set: {
@@ -204,7 +198,7 @@ struct SearchResultsPanel: View {
                     if switchAvailable { KeyHint(keys: ["⌥", "↩"], action: "Switch") }
                     KeyHint(keys: ["esc"], action: "Clear")
                     Spacer(minLength: 0)
-                    if localMatch.truncated {
+                    if results.truncated {
                         Text("Top 20").foregroundStyle(.tertiary)
                     }
                     if usesAppleIntelligence, assistantAvailable {
@@ -256,35 +250,8 @@ struct SearchResultsPanel: View {
     }
 }
 
-/// Cached for the panel's lifetime; reads do not publish SwiftUI changes during layout.
-@MainActor
-private final class LocalSearch {
-    private static let displayLimit = 20
-    private var query = ""
-    private var matches: [SettingsEntry] = []
-    private var truncated = false
-
-    func results(for query: String) -> (entries: [SettingsEntry], truncated: Bool) {
-        if self.query != query {
-            self.query = query
-            let supportsAI = SettingsAssistant.supportsOS
-            let raw = SettingsSearch.results(for: query, limit: Self.displayLimit + 1)
-                .filter { supportsAI || $0.id != "general/Apple Intelligence search" }
-            truncated = raw.count > Self.displayLimit
-            matches = Array(raw.prefix(Self.displayLimit))
-        }
-        return (matches, truncated)
-    }
-}
-
 /// What a search depends on; a change to either restarts it.
 private struct SearchRun: Equatable {
     let query: String
     let usesAppleIntelligence: Bool
-}
-
-private struct ResultGroup: Identifiable {
-    let pane: String
-    var entries: [SettingsEntry]
-    var id: String { pane }
 }

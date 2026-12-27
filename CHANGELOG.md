@@ -6,6 +6,10 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ### Fixed
 - Kept the miniature Ring caption readable in **Motion & Feedback** when **Reduce Motion** shows Before and After previews side by side in narrow windows.
+- **Cycles** Live Preview and VoiceOver now name columns counted from the right the way the editor does, such as “Column 1 from the right”.
+- Settings search no longer lists unrelated settings for a word with a synonym, such as **Top band** for “help”.
+- Upgrading a settings file from the first Tessera releases keeps values this version doesn’t recognise.
+- Settings stays responsive while dragging sliders, and saves the value once the drag ends.
 
 ## [0.2.0-beta.46] — 2026-12-20
 

@@ -755,7 +755,7 @@ final class Coordinator {
     }
 
     private func settingsChanged(_ settings: TesseraSettings) {
-        engine = SelectionEngine(ring: settings.ring)
+        if engine.ring != settings.ring { engine = SelectionEngine(ring: settings.ring) }
         executor.splitWatcher.configurationChanged(settings)
         applyInputConfig()
         displays.refreshForSettingsChange()

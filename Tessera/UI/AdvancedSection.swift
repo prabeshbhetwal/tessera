@@ -26,8 +26,9 @@ struct AutomationPane: View {
     @State private var reviewingImport = false
     @State private var confirmingImport = false
     @State private var ioMessage: Outcome?
-    @State private var cliInstalled = CLIInstaller.isInstalled
-    @State private var cliPathConfigured = CLIInstaller.isLinkFolderConfiguredInShell
+    // Read off the main thread when the section appears (the shell check reads startup files).
+    @State private var cliInstalled = false
+    @State private var cliPathConfigured = true
     @State private var cliMessage: CLIOutcome?
     @State private var socketFailure = SocketServer.lastFailureMessage
     @AppStorage(AppDelegate.urlAutomationEnabledKey) private var urlAutomationEnabled = false
@@ -92,7 +93,7 @@ struct AutomationPane: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { refreshCLIStatus() }
+        .task { await refreshCLIStatus() }
     }
 
     @ViewBuilder private func ioCallout(_ outcome: Outcome) -> some View {
@@ -185,14 +186,17 @@ struct AutomationPane: View {
         }
     }
 
-    private func refreshCLIStatus() {
-        cliInstalled = CLIInstaller.isInstalled
-        cliPathConfigured = CLIInstaller.isLinkFolderConfiguredInShell
+    private func refreshCLIStatus() async {
+        let status = await Task.detached(priority: .userInitiated) {
+            (installed: CLIInstaller.isInstalled, configured: CLIInstaller.isLinkFolderConfiguredInShell)
+        }.value
+        cliInstalled = status.installed
+        cliPathConfigured = status.configured
         socketFailure = SocketServer.lastFailureMessage
     }
 
     private func installCLI() {
-        defer { refreshCLIStatus() }
+        defer { Task { await refreshCLIStatus() } }
         switch CLIInstaller.install() {
         case .success(let url):
             cliMessage = .installed(folder: url.deletingLastPathComponent().path(percentEncoded: false))
@@ -203,7 +207,7 @@ struct AutomationPane: View {
     }
 
     private func uninstallCLI() {
-        defer { refreshCLIStatus() }
+        defer { Task { await refreshCLIStatus() } }
         switch CLIInstaller.uninstall() {
         case .success:
             cliMessage = .uninstalled

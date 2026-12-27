@@ -11,6 +11,7 @@ struct MotionDemo: View {
     var compact = false
     var artworkHeight: CGFloat? = nil
     var playbackEnabled = true
+    var replay = 0
     var reduceMotionOverride: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
@@ -37,7 +38,7 @@ struct MotionDemo: View {
                     .id(reduceMotion)
             case .snap, .morph:
                 MotionWindowSample(showsDestination: motion == .morph, seconds: duration, theme: settings.activeTheme,
-                                   playbackEnabled: playbackEnabled, reduceMotion: reduceMotion)
+                                   playbackEnabled: playbackEnabled, replay: replay, reduceMotion: reduceMotion)
                     .frame(height: artworkHeight ?? (compact ? 96 : 148))
                     .id(reduceMotion)
             }
@@ -85,7 +86,7 @@ struct MotionDemo: View {
         SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index,
                             showsMotionDemo: false, keyboardNavigation: settings.ringKeyNavigation,
                             automaticallyDemonstratesMotion: true, playbackEnabled: playbackEnabled,
-                            reduceMotionOverride: reduceMotion)
+                            replayRequest: replay, reduceMotionOverride: reduceMotion)
     }
 
     private var duration: Double {
@@ -129,6 +130,7 @@ private struct MotionWindowSample: View {
     let seconds: Double
     let theme: Theme
     let playbackEnabled: Bool
+    let replay: Int
     let reduceMotion: Bool
     @State private var showsRight = false
 
@@ -145,7 +147,7 @@ private struct MotionWindowSample: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion)) {
+        .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion, replay: replay)) {
             guard playbackEnabled, !reduceMotion else { return }
             setSide(false)
             let motionTime = showsDestination && seconds > 0
@@ -230,6 +232,7 @@ private struct MotionWindowSample: View {
     private struct Playback: Equatable {
         let seconds: Double
         let enabled: Bool
+        let replay: Int
     }
 }
 

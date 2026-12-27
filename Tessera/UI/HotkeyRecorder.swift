@@ -1,4 +1,5 @@
 import Carbon
+import os
 import SwiftUI
 import TesseraCore
 
@@ -43,8 +44,20 @@ enum KeyNames {
     static let functionKeys = Set(functionKeyOrder)
 
     static func name(for keyCode: UInt16) -> String {
-        special[keyCode] ?? character(for: keyCode) ?? "Key \(keyCode)"
+        if let special = special[keyCode] { return special }
+        _ = layoutObserver
+        if let cached = layoutNames.withLock({ $0[keyCode] }) { return cached }
+        let name = character(for: keyCode) ?? "Key \(keyCode)"
+        layoutNames.withLock { $0[keyCode] = name }
+        return name
     }
+
+    /// Character keys' names in the current layout; emptied when the person switches input source.
+    private static let layoutNames = OSAllocatedUnfairLock<[UInt16: String]>(initialState: [:])
+    // Created once on first use and never mutated; the token is only kept to keep the observation alive.
+    nonisolated(unsafe) private static let layoutObserver: NSObjectProtocol = DistributedNotificationCenter.default().addObserver(
+        forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: nil
+    ) { _ in layoutNames.withLock { $0 = [:] } }
 
     private static func character(for keyCode: UInt16) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),

@@ -180,6 +180,19 @@ private func verifyCycleTeaching(in output: URL) throws {
     }
     let empty = Cycle(name: "empty", steps: [])
     try require(!state.advance(through: empty, on: display), "An empty cycle moved its example")
+    // PRO-28: the stock right cycle keeps its geometry and names right-relative columns as the editor does.
+    guard let right = Cycle.defaults.first(where: { $0.name == "right" }) else {
+        throw FixtureFailure(detail: "The stock right cycle is missing")
+    }
+    var rightState = CyclePreviewState(display: display)
+    for index in [0, 1, 2, 0] {
+        let expected = TargetResolver.frame(for: right.steps[index], display: display, current: rightState.frame)
+        try require(rightState.advance(through: right, on: display) && rightState.stepIndex == index
+                    && rightState.frame == expected, "Right cycle preview diverged from its layout command")
+    }
+    try require(right.steps.map(\.previewSummary)
+                == ["Right half", "Column 1 from the right", "Columns 2 from the right to 1 from the right"],
+                "Cycles preview did not name right-relative columns as the editor does")
     var settings = TesseraSettings.defaults
     guard case .assigned = CycleShortcutStatus.resolve(for: cycle, in: settings) else {
         throw FixtureFailure(detail: "The stock cycle's active shortcut was not found")

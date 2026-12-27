@@ -72,10 +72,7 @@ struct SettingsEffect: View {
         "\(value.formatted()) \(value == 1 ? one : many)"
     }
 
-    static func displayName(_ display: DisplayContext) -> String {
-        let centre = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
-        return NSScreen.screens.first { $0.frame.contains(centre) }?.localizedName ?? "Display"
-    }
+    static func displayName(_ display: DisplayContext) -> String { ScreenNames.name(of: display) }
 }
 
 extension View {

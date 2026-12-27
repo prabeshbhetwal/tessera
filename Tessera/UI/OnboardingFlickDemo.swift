@@ -1,14 +1,17 @@
+import AppKit
 import SwiftUI
 
 /// Looping sketch of a flick: a cursor dot leaves the centre and lights the wedge it heads for.
 struct FlickDemo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// False while the onboarding window is hidden or covered, so the loop stops drawing.
+    @State private var windowVisible = true
     private let sequence = [6, 2, 0, 3, 7]
 
     var body: some View {
         // 30 fps is plenty for a decorative demo; the default follows the display (120 Hz on ProMotion)
         // and cost ~25% CPU for as long as onboarding stayed open.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !windowVisible)) { timeline in
             Canvas { context, size in
                 let t = reduceMotion ? 0.6 : timeline.date.timeIntervalSinceReferenceDate
                 let cycle = Int(t / 1.6)
@@ -32,7 +35,41 @@ struct FlickDemo: View {
                 context.fill(Path(ellipseIn: CGRect(x: dot.x - 6, y: dot.y - 6, width: 12, height: 12)), with: .color(.primary))
             }
         }
+        .background(WindowOcclusionReader(isVisible: $windowVisible))
         .accessibilityElement()
         .accessibilityLabel("Animation: the cursor moves outward and the ring highlights the wedge it heads for.")
+    }
+}
+
+/// Reports whether any part of the hosting window can be seen.
+private struct WindowOcclusionReader: NSViewRepresentable {
+    @Binding var isVisible: Bool
+
+    func makeNSView(context: Context) -> ReaderView { ReaderView() }
+
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.onChange = { visible in if isVisible != visible { isVisible = visible } }
+    }
+
+    final class ReaderView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
+            report()
+        }
+
+        private func report() {
+            let visible = window?.occlusionState.contains(.visible) ?? false
+            // Never during SwiftUI's own update pass.
+            Task { @MainActor [weak self] in self?.onChange?(visible) }
+        }
     }
 }

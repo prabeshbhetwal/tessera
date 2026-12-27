@@ -149,8 +149,10 @@ struct GeneralPane: View {
         .onAppear {
             needsAccessibility = !Permissions.isAccessibilityTrusted
             assistantAvailable = SettingsAssistant.isAvailable
-            // The system owns the truth: the user may have removed Tessera from Login Items.
-            let status = SMAppService.mainApp.status
+        }
+        .task {
+            // The system owns the truth: the user may have removed Tessera from Login Items. Read over XPC, off main.
+            let status = await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
             loginNeedsApproval = status == .requiresApproval
             model.settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin, status: status)
         }
