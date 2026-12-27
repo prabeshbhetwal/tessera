@@ -76,6 +76,9 @@ struct UnixSocketTests {
         let path = try #require(ExecutablePath.current())
         #expect(path.hasPrefix("/"))
         #expect(FileManager.default.isExecutableFile(atPath: path))
-        #expect(realpath(path, nil).map { defer { free($0) }; return String(cString: $0) } == path)
+        let resolvedPath = try #require(realpath(path, nil))
+        defer { free(resolvedPath) }
+        let canonicalPath = String(cString: resolvedPath)
+        #expect(canonicalPath == path)
     }
 }
