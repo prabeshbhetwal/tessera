@@ -78,7 +78,20 @@ func verifyLateAnswers() async throws {
     await availability.refresh { true }
     slow.open(false)
     let superseded = await first.value
-    try require(availability.isAvailable && superseded, "An older availability read won")
+    try require(availability.isAvailable && !superseded, "An older availability read won or authorised model work")
+    // Inverse order with yes already published: an older no answers while the newest is still pending. It returns
+    // false and leaves the published yes alone until the newest answers.
+    let olderNo = Gate<Bool>(), pendingNewest = Gate<Bool>()
+    let olderNoRead = Task { @MainActor in await availability.refresh { await olderNo.wait() } }
+    await olderNo.reached()
+    let newestRead = Task { @MainActor in await availability.refresh { await pendingNewest.wait() } }
+    await pendingNewest.reached()
+    olderNo.open(false)
+    let olderNoAnswer = await olderNoRead.value
+    try require(!olderNoAnswer && availability.isAvailable, "A superseded read authorised model work or cleared the switch")
+    pendingNewest.open(false)
+    let newestAnswer = await newestRead.value
+    try require(!newestAnswer && !availability.isAvailable, "The newest no did not publish")
     // Opposite order: the newer read says no first, so the older yes neither publishes nor answers yes.
     let older = Gate<Bool>(), newerNo = Gate<Bool>()
     let olderRead = Task { @MainActor in await availability.refresh { await older.wait() } }

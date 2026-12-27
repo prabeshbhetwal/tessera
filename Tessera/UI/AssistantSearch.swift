@@ -14,15 +14,15 @@ final class AssistantAvailability {
     /// Asks the system off the main actor. Checks replace it, so no check depends on this Mac's hardware.
     @ObservationIgnored var read: () async -> Bool = { await SettingsAssistant.readAvailability() }
 
-    /// Reads availability again. Only the newest read publishes, and only while its caller still wants it: a
-    /// superseded read returns the newest published value, and a cancelled one publishes nothing and returns false.
+    /// Reads availability again. Only the newest read publishes, and only while its caller still wants it. A
+    /// cancelled or superseded read publishes nothing and returns false, so it never authorises warming a session
+    /// or asking the model; views keep the last published value until the newest read answers.
     @discardableResult
     func refresh(read: (() async -> Bool)? = nil) async -> Bool {
         reads &+= 1
         let mine = reads
         let available = await (read ?? self.read)()
-        guard !Task.isCancelled else { return false }
-        guard mine == reads else { return isAvailable }
+        guard !Task.isCancelled, mine == reads else { return false }
         if available != isAvailable { isAvailable = available }
         return available
     }
