@@ -11,6 +11,7 @@ struct MotionDemo: View {
     var compact = false
     var artworkHeight: CGFloat? = nil
     var playbackEnabled = true
+    var replay = 0
     var reduceMotionOverride: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
@@ -37,7 +38,7 @@ struct MotionDemo: View {
                     .id(reduceMotion)
             case .snap, .morph:
                 MotionWindowSample(showsDestination: motion == .morph, seconds: duration, theme: settings.activeTheme,
-                                   playbackEnabled: playbackEnabled, reduceMotion: reduceMotion)
+                                   playbackEnabled: playbackEnabled, replay: replay, reduceMotion: reduceMotion)
                     .frame(height: artworkHeight ?? (compact ? 96 : 148))
                     .id(reduceMotion)
             }
@@ -46,7 +47,9 @@ struct MotionDemo: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .id(entry?.id)
+        // Keyed by the kind of example, so moving between rows that show the same sample (Speed and Duration,
+        // the morph switch and its speed) updates it in place instead of remounting and restarting it.
+        .id(motion)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -85,7 +88,7 @@ struct MotionDemo: View {
         SettingsRingPreview(ring: sample.ring, theme: sample.theme, actionIndex: index,
                             showsMotionDemo: false, keyboardNavigation: settings.ringKeyNavigation,
                             automaticallyDemonstratesMotion: true, playbackEnabled: playbackEnabled,
-                            reduceMotionOverride: reduceMotion)
+                            replayRequest: replay, reduceMotionOverride: reduceMotion)
     }
 
     private var duration: Double {
@@ -129,8 +132,11 @@ private struct MotionWindowSample: View {
     let seconds: Double
     let theme: Theme
     let playbackEnabled: Bool
+    let replay: Int
     let reduceMotion: Bool
     @State private var showsRight = false
+    /// Bumped as each replay starts, so the sample jumps back to the left instead of springing there.
+    @State private var jumps = 0
 
     var body: some View {
         Group {
@@ -145,8 +151,9 @@ private struct MotionWindowSample: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion)) {
+        .task(id: Playback(seconds: seconds, enabled: playbackEnabled && !reduceMotion, replay: replay)) {
             guard playbackEnabled, !reduceMotion else { return }
+            jumps += 1
             setSide(false)
             let motionTime = showsDestination && seconds > 0
                 ? CASpringAnimation(perceptualDuration: seconds, bounce: 0).settlingDuration : seconds
@@ -192,7 +199,7 @@ private struct MotionWindowSample: View {
                 if showsDestination {
                     let window = MotionWindowLayout.window(in: size)
                     sampleWindow(in: window)
-                    DestinationMotionLayer(theme: theme, right: rightSelected, response: response)
+                    DestinationMotionLayer(theme: theme, right: rightSelected, response: response, jump: jumps)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     sampleWindow(in: destination)
@@ -230,73 +237,6 @@ private struct MotionWindowSample: View {
     private struct Playback: Equatable {
         let seconds: Double
         let enabled: Bool
-    }
-}
-
-private enum MotionWindowLayout {
-    static func slot(in size: CGSize, right: Bool) -> CGRect {
-        let inset = min(12, min(size.width, size.height) / 6)
-        let width = max(0, (size.width - 3 * inset) / 2)
-        return CGRect(x: right ? size.width - inset - width : inset, y: inset,
-                      width: width, height: max(0, size.height - 2 * inset))
-    }
-
-    static func window(in size: CGSize) -> CGRect {
-        CGRect(x: size.width * 0.25, y: size.height * 0.19, width: size.width * 0.5, height: size.height * 0.62)
-    }
-}
-
-/// Use the same Core Animation spring and layers as the desktop overlay without opening a panel.
-private struct DestinationMotionLayer: NSViewRepresentable {
-    let theme: Theme
-    let right: Bool
-    let response: Double
-
-    func makeNSView(context: Context) -> SampleView { SampleView() }
-
-    func updateNSView(_ view: SampleView, context: Context) {
-        view.theme = theme
-        view.right = right
-        view.response = response
-        view.needsLayout = true
-    }
-
-    @MainActor final class SampleView: NSView {
-        var theme = Theme.default
-        var right = false
-        var response = 0.0
-        private let preview = PreviewLayer()
-        private var lastSize = CGSize.zero
-
-        init() {
-            super.init(frame: .zero)
-            wantsLayer = true
-            layer?.addSublayer(preview.root)
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func layout() {
-            super.layout()
-            guard bounds.width > 0, bounds.height > 0 else { return }
-            var style = theme.preview
-            style.morph = response > 0
-            style.springResponse = response
-            style.showLabel = false
-            style.showNeighbours = false
-            let bounds = CGRect(origin: .zero, size: self.bounds.size)
-            let selection = Selection.wedge(index: right ? 2 : 6, action: right ? .rightHalf : .leftHalf)
-            let example = PreviewModel.layers(
-                PreviewInput(target: MotionWindowLayout.slot(in: bounds.size, right: right), current: nil,
-                             neighbours: [], selection: selection, reduceMotion: bounds.size != lastSize),
-                settings: style
-            )
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            defer { CATransaction.commit() }
-            preview.layout(bounds: bounds, scale: window?.backingScaleFactor ?? 2)
-            preview.render(example, image: nil, on: bounds, style: style, theme: theme)
-            lastSize = bounds.size
-        }
+        let replay: Int
     }
 }

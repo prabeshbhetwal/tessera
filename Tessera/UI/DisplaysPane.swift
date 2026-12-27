@@ -98,10 +98,7 @@ private struct DisplayRow: View {
                                 padding: model.settings.defaultPadding)
     }
 
-    static func screenName(of display: DisplayContext) -> String {
-        let center = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
-        return NSScreen.screens.first { $0.frame.contains(center) }?.localizedName ?? "Display"
-    }
+    static func screenName(of display: DisplayContext) -> String { ScreenNames.name(of: display) }
 
     var body: some View {
         Section {

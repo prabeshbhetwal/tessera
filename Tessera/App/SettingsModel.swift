@@ -20,7 +20,11 @@ final class SettingsModel {
     }
 
     var saveError: String?
-    var isReplacingSettings = false
+    /// Starting or finishing a replacement drops any Login Items read begun before it, even when the replacement
+    /// keeps the same Boolean.
+    var isReplacingSettings = false {
+        didSet { loginStatusReads &+= 1 }
+    }
     @ObservationIgnored var retrySave: (() -> Void)?
     @ObservationIgnored var importSettings: ((URL, Bool) async throws -> [String])?
     @ObservationIgnored var inspectImport: ((URL, Bool) async throws -> [String])?
@@ -28,6 +32,11 @@ final class SettingsModel {
 
     @ObservationIgnored private var storage: TesseraSettings
     @ObservationIgnored var onChange: (@MainActor (TesseraSettings) -> Void)?
+    /// True while a slider is dragged: changes apply live and are saved once the drag ends.
+    @ObservationIgnored var isAdjusting = false {
+        didSet { if oldValue, !isAdjusting { onAdjustmentEnded?() } }
+    }
+    @ObservationIgnored var onAdjustmentEnded: (() -> Void)?
 
     init(settings: TesseraSettings = .defaults) {
         storage = settings
@@ -46,8 +55,32 @@ final class SettingsModel {
         SMAppService.mainApp.status
     }
 
+    @ObservationIgnored private var loginStatusReads = 0
+
+    /// Reads the Login Items status off the main actor and applies it through `syncLaunchAtLogin`. Nil when the
+    /// answer went stale on the way: a newer read, an edit to Launch at login, a settings replacement or
+    /// `invalidateLoginStatus` happened, or the caller was cancelled. Every read that applies to the model comes
+    /// through here. `expectedInitial` is the value the status may replace (startup passes the loaded value);
+    /// `read` stands in for `SMAppService` in checks.
+    func refreshLoginStatus(
+        expectedInitial: Bool? = nil,
+        read: @Sendable () async -> SMAppService.Status = {
+            await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
+        }
+    ) async -> SMAppService.Status? {
+        loginStatusReads &+= 1
+        let mine = loginStatusReads, expected = expectedInitial ?? storage.launchAtLogin
+        let status = await read()
+        guard !Task.isCancelled, mine == loginStatusReads else { return nil }
+        syncLaunchAtLogin(status: status, expectedInitial: expected)
+        return status
+    }
+
+    /// Discards any Login Items read still in flight, for when the person changes the setting themselves.
+    func invalidateLoginStatus() { loginStatusReads &+= 1 }
+
     /// Refreshes `launchAtLogin` from an asynchronous `SMAppService` status check without triggering a disk save.
-    func syncLaunchAtLogin(status: SMAppService.Status, expectedInitial: Bool) {
+    private func syncLaunchAtLogin(status: SMAppService.Status, expectedInitial: Bool) {
         guard !isReplacingSettings, storage.launchAtLogin == expectedInitial else { return }
         let resolved = Self.currentLoginItemPreference(fallback: expectedInitial, status: status)
         guard resolved != storage.launchAtLogin else { return }
@@ -60,6 +93,7 @@ final class SettingsModel {
 
     private func update(_ settings: TesseraSettings) {
         guard settings != storage else { return }
+        if settings.launchAtLogin != storage.launchAtLogin { loginStatusReads &+= 1 }
         withMutation(keyPath: \.settings) { storage = settings }
         onChange?(settings)
     }

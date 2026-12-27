@@ -26,7 +26,7 @@ Motion & Feedback automatically demonstrates Ring selection, moving a snapped wi
 | --- | --- |
 | General · Startup | **Launch at login** uses macOS Login Items. `launchAtLogin` mirrors registration and approval status. |
 | General · Settings window | **Keep Settings on top** puts the Settings window at the macOS floating level. Turning it off uses the normal window level. **Restore Defaults** turns it back on. `keepsSettingsOnTop` reads and writes the optional JSON field `settingsWindowOnTop`, which defaults on for older files. |
-| General · Settings window | **Understand searches with Apple Intelligence** sets `searchUsesAppleIntelligence`. Shown on macOS 26 or later where on-device Apple Intelligence search is supported; local search remains available everywhere. |
+| General · Settings window | **Understand searches with Apple Intelligence** sets `searchUsesAppleIntelligence` (off by default; a stored choice is kept). Shown on macOS 26 or later where on-device Apple Intelligence search is supported; local search remains available everywhere. |
 | General · Menu bar | **Show the menu bar icon** sets `showMenuBarIcon`. **Icon** selects `menuBarIcon` (Tiles, Badge, Slot, Mosaic, Ring, Split, Columns, Quarters). **Show each item’s shortcut** sets `menuBarItems.shortcutKeys`. **Customise menu items** (collapsed by default) holds `menuBarItems.statusLine`, `.explain`, `.snapSubmenu`, `.columnsSubmenu`, `.shortcuts`, `.undo` and `.checkForUpdates`. Settings and Quit are always in the visible app menu, and a waiting update can bring back its menu entry. |
 
 ## Controls

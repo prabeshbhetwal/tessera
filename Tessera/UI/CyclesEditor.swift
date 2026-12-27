@@ -90,7 +90,7 @@ struct CyclesEditor: View {
             .focusable(interactions: .edit)
             .focusEffectDisabled()
             .focused($focusedStep, equals: StepID(cycle: c, step: s))
-            .accessibilityLabel("Step \(s + 1) of \(count): \(cycles[c].steps[s].summary)")
+            .accessibilityLabel("Step \(s + 1) of \(count): \(cycles[c].steps[s].previewSummary)")
             .accessibilityAction(named: "Move up") { move(cycle: c, step: s, by: -1) }
             .accessibilityAction(named: "Move down") { move(cycle: c, step: s, by: 1) }
         let editor = TargetEditor(target: stepBinding(cycle: c, step: s))
@@ -276,8 +276,8 @@ struct DisplaySelectorEditor: View {
     @Binding var selector: DisplaySelector
 
     /// Connected displays by name, so nobody has to know a display's opaque storage key.
-    private var connected: [(screen: NSScreen, context: DisplayContext)] {
-        DisplayService.connectedScreens(settings: .defaults).filter { !$0.context.id.hasTransientStorageKey }
+    private var connected: [(name: String, context: DisplayContext)] {
+        ScreenNames.connected.filter { !$0.context.id.hasTransientStorageKey }
     }
 
     private enum Kind: Hashable { case current, cursor, index, id }
@@ -325,7 +325,7 @@ struct DisplaySelectorEditor: View {
                     Picker("Display", selection: Binding(get: { key }, set: { selector = .id($0) })) {
                         if selected == nil { Text("Not connected").tag(key) }
                         ForEach(candidates, id: \.context.id) { item in
-                            Text(item.screen.localizedName).tag(item.context.id == selected?.id ? key : item.context.id.storageKey)
+                            Text(item.name).tag(item.context.id == selected?.id ? key : item.context.id.storageKey)
                         }
                     }.labelsHidden().frame(minWidth: 120)
                 default:
@@ -358,11 +358,11 @@ extension DisplaySelector {
         case .cursor: return "display under the cursor"
         case .index(let n): return "display \(n)"
         case .id(let key):
-            let candidates = DisplayService.connectedScreens(settings: .defaults)
+            let candidates = ScreenNames.connected
             if let match = DisplayResolver.resolve(.id(key), displays: candidates.map(\.context),
                                                    windowFrame: nil, cursor: .zero),
-               let screen = candidates.first(where: { $0.context.id == match.id })?.screen {
-                return screen.localizedName
+               let name = candidates.first(where: { $0.context.id == match.id })?.name {
+                return name
             }
             return "disconnected display"
         }

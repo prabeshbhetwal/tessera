@@ -13,6 +13,8 @@ struct SettingsRingPreview: View {
     var keyboardNavigation = true
     var automaticallyDemonstratesMotion = false
     var playbackEnabled = true
+    /// A change restarts the automatic demonstration in place.
+    var replayRequest = 0
     var reduceMotionOverride: Bool? = nil
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -41,7 +43,7 @@ struct SettingsRingPreview: View {
     private var canReplay: Bool { ring.showRing && ring.directions && ring.selectionMotionEnabled && !reduceMotion }
     private var automaticPlayback: AutomaticPlayback {
         AutomaticPlayback(enabled: automaticallyDemonstratesMotion && playbackEnabled && ring.showRing && ring.directions && !reduceMotion,
-                          animated: ring.selectionMotionEnabled, startingIndex: actionIndex)
+                          animated: ring.selectionMotionEnabled, startingIndex: actionIndex, replayRequest: replayRequest)
     }
     private var selection: Selection {
         if showsSpan { return .span(display: Self.display, span: span) }
@@ -265,6 +267,7 @@ struct SettingsRingPreview: View {
         let enabled: Bool
         let animated: Bool
         let startingIndex: Int
+        let replayRequest: Int
     }
 }
 

@@ -6,6 +6,8 @@ extension EnvironmentValues {
     /// Id of the row a search result just revealed; that row draws a highlight until it is cleared.
     @Entry var settingsHighlight: String?
     @Entry var settingsInspector: SettingsNavigation?
+    /// Told when a slider drag starts and ends, so a drag is saved once, at its final value.
+    @Entry var settingsAdjusting: SettingsModel?
 }
 
 extension View {

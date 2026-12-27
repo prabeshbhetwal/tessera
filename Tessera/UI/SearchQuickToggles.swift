@@ -8,7 +8,7 @@ enum SearchQuickToggles {
     struct Switch {
         let path: WritableKeyPath<TesseraSettings, Bool>
         /// Whether the pane would let it change now; when not, the result's switch is dimmed.
-        var enabled: (TesseraSettings) -> Bool = { _ in true }
+        var enabled: @MainActor (TesseraSettings) -> Bool = { _ in true }
     }
 
     static func `switch`(for entry: SettingsEntry) -> Switch? {
@@ -16,15 +16,15 @@ enum SearchQuickToggles {
         return all[entry.id]
     }
 
-    private static let menuBar: (TesseraSettings) -> Bool = { $0.showMenuBarIcon }
-    private static let learning: (TesseraSettings) -> Bool = { $0.learnSplits }
-    private static let ringShown: (TesseraSettings) -> Bool = { $0.ring.showRing }
-    private static let pointing: (TesseraSettings) -> Bool = { $0.ring.pointing }
+    private static let menuBar: @MainActor (TesseraSettings) -> Bool = { $0.showMenuBarIcon }
+    private static let learning: @MainActor (TesseraSettings) -> Bool = { $0.learnSplits }
+    private static let ringShown: @MainActor (TesseraSettings) -> Bool = { $0.ring.showRing }
+    private static let pointing: @MainActor (TesseraSettings) -> Bool = { $0.ring.pointing }
 
     private static let all: [String: Switch] = {
         let all: [String: Switch] = [
             "general/Keep Settings on top": Switch(path: \.keepsSettingsOnTop),
-            "general/Apple Intelligence search": Switch(path: \.searchUsesAppleIntelligence, enabled: { _ in SettingsAssistant.isAvailable }),
+            "general/Apple Intelligence search": Switch(path: \.searchUsesAppleIntelligence, enabled: { _ in AssistantAvailability.shared.isAvailable }),
             "general/Show the menu bar icon": Switch(path: \.showMenuBarIcon),
             "general/Show each item's shortcut": Switch(path: \.menuBarItems.shortcutKeys, enabled: menuBar),
             "general/Status line (how to snap)": Switch(path: \.menuBarItems.statusLine, enabled: menuBar),

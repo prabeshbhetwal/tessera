@@ -38,8 +38,8 @@ struct SettingsInspector: View {
                     SettingsFeedbackEffect(settings: model.settings, anchor: anchor, playbackEnabled: playbackEnabled)
                 } else {
                     MotionDemo(settings: model.settings, entry: entry, direction: navigation.ringIndex,
-                               compact: context == .drawer, playbackEnabled: playbackEnabled)
-                        .id(navigation.motionPreviewRequests)
+                               compact: context == .drawer, playbackEnabled: playbackEnabled,
+                               replay: navigation.motionPreviewRequests)
                 }
             case .ring, .overlay, .preview:
                 VisualSettingsPreview(settings: model.settings, pane: pane, entry: entry,

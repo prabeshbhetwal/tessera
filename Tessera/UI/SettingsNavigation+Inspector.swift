@@ -6,15 +6,16 @@ extension SettingsNavigation {
     func inspectChange(from old: TesseraSettings, to new: TesseraSettings) {
         guard pane.hasLivePreview else { return }
         if pane == .cycles, old.cycles != new.cycles {
-            cycleName = new.cycles.first { !old.cycles.contains($0) }?.name ?? new.cycles.first?.name
-            inspectedEntry = nil
+            let name = new.cycles.first { !old.cycles.contains($0) }?.name ?? new.cycles.first?.name
+            if cycleName != name { cycleName = name }
+            if inspectedEntry != nil { inspectedEntry = nil }
             return
         }
         if pane == .displays, old.displayOverrides != new.displayOverrides {
             // The row explicitly selects its example for Use Automatic. A bulk reset can
             // remove many profiles and should leave the inspector on the current topic.
             if let modified = new.displayOverrides.keys.sorted().first(where: { old.displayOverrides[$0] != new.displayOverrides[$0] }) {
-                displayKey = modified
+                if displayKey != modified { displayKey = modified }
                 let previousGroup = old.displayOverrides[modified]?.groupLayout ?? .defaults
                 let currentGroup = new.displayOverrides[modified]?.groupLayout ?? .defaults
                 if previousGroup != currentGroup {
@@ -36,8 +37,9 @@ extension SettingsNavigation {
             return Self.valueChanges[entry.id]?(old, new) == true
         }
         // Keep an explicitly chosen composite action or preset when it changed multiple values.
+        // Observation reports same-value writes too, and a slider drag lands here on every tick.
         if matches.count == 1 {
-            inspectedEntry = matches[0]
+            if inspectedEntry != matches[0] { inspectedEntry = matches[0] }
         } else if matches.count > 1,
                   !matches.contains(where: { $0.id == inspectedEntry?.id }) {
             // Editing a built-in colour also forks its theme. Show the edited colour in that case.

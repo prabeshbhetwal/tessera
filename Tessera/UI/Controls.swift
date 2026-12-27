@@ -11,6 +11,8 @@ struct SliderRow: View {
     /// Search anchor: the title unless given; nil leaves the row untagged (a repeat of a tagged row).
     var anchor: String? = ""
     var focus: FocusState<String?>.Binding? = nil
+    @Environment(\.settingsAdjusting) private var adjusting
+    @State private var dragging = false
 
     var body: some View {
         LabeledContent(title) {
@@ -20,10 +22,15 @@ struct SliderRow: View {
                     let slider = Slider(value: Binding(
                         get: { min(max(value, range.lowerBound), range.upperBound) },
                         set: { value = min(max((($0 - range.lowerBound) / step).rounded() * step + range.lowerBound, range.lowerBound), range.upperBound) }
-                    ), in: range)
+                    ), in: range) { editing in
+                        dragging = editing
+                        adjusting?.isAdjusting = editing
+                    }
                         .labelsHidden()
                         .accessibilityLabel(title)
                         .accessibilityValue(format(value))
+                        // A slider removed mid-drag (range collapsed, pane switched) must not hold saving back.
+                        .onDisappear { if dragging { dragging = false; adjusting?.isAdjusting = false } }
                     if let focus { slider.focused(focus, equals: title) } else { slider }
                 }
                 Text(format(value))

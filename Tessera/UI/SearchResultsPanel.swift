@@ -11,19 +11,16 @@ struct SearchResultsPanel: View {
     @Bindable var navigation: SettingsNavigation
     var availableWidth: CGFloat = Self.width
     var availableHeight: CGFloat = 720
-    /// Settings the on-device model picked for a phrase the local search can't fully read.
-    @State private var suggested: [SettingsEntry] = []
-    @State private var thinking = false
-    @State private var assistantAvailable = false
-    @State private var localSearch = LocalSearch()
-    private var localMatch: (entries: [SettingsEntry], truncated: Bool) { localSearch.results(for: trimmed) }
-    private var local: [SettingsEntry] {
-        let direct = SettingsDirectMatches.results(for: trimmed, settings: model.settings)
-        let ids = Set(direct.map(\.id))
-        return direct + localMatch.entries.filter { !ids.contains($0.id) }
+    /// The on-device model's picks for a phrase the local search can't fully read, and this panel's warm session.
+    @State private var assistant = AssistantSearch()
+    @State private var localSearch = SearchResultsCache()
+    /// Results, groups and order, worked out once per query, model picks, shortcut list and display snapshot.
+    private var results: SearchResultsCache.Snapshot {
+        localSearch.snapshot(inputs, suggestions: currentSuggestions)
     }
-    @State private var suggestedQuery = ""
-    private var currentSuggestions: [SettingsEntry] { usesAppleIntelligence && suggestedQuery == trimmed ? suggested : [] }
+    private var currentSuggestions: [SettingsEntry] { assistant.suggestions(for: searchRun) }
+    private var thinking: Bool { assistant.thinking }
+    private var assistantAvailable: Bool { AssistantAvailability.shared.isAvailable }
     @State private var selection: String?
     /// The rows' measured height; the list is that tall, up to `maxListHeight`.
     @State private var rowsHeight: CGFloat?
@@ -37,50 +34,48 @@ struct SearchResultsPanel: View {
 
     private var usesAppleIntelligence: Bool { model.settings.searchUsesAppleIntelligence }
     private var trimmed: String { navigation.query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var searchRun: SearchRun { SearchRun(query: trimmed, usesAppleIntelligence: usesAppleIntelligence) }
-
-    /// Local matches the model didn't already pick, by pane.
-    private var groups: [ResultGroup] {
-        let picked = Set(currentSuggestions.map(\.id))
-        var groups: [ResultGroup] = []
-        for entry in local where !picked.contains(entry.id) {
-            if let i = groups.firstIndex(where: { $0.pane == entry.pane }) { groups[i].entries.append(entry) }
-            else { groups.append(ResultGroup(pane: entry.pane, entries: [entry])) }
-        }
-        return groups
+    private var inputs: SearchResultsCache.Inputs {
+        SearchResultsCache.Inputs(query: trimmed, hotkeys: model.settings.hotkeys)
+    }
+    private var searchRun: AssistantSearch.Run {
+        AssistantSearch.Run(inputs: inputs, usesAppleIntelligence: usesAppleIntelligence)
     }
 
-    /// Every result in the order shown, for ↑ ↓.
-    private var ordered: [SettingsEntry] { currentSuggestions + groups.flatMap(\.entries) }
-
-    private var focusedResult: String? {
-        let entries = ordered
-        return entries.first(where: { $0.id == selection })?.id ?? entries.first?.id
-    }
+    /// The selected result while it is still listed, otherwise the first.
+    private var focusedResult: String? { results.focused(selection)?.id }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let run = searchRun
-        let empty = ordered.isEmpty && !thinking
+        let current = results
+        let focused = current.focused(selection)
+        let empty = current.ordered.isEmpty && !thinking
         VStack(spacing: 0) {
             // Typing between "no matches" and some cross-fades; the results' height itself never animates, so typing
             // doesn't make the panel wobble.
-            if empty { noMatches.transition(.opacity) } else { list.transition(.opacity) }
+            if empty { noMatches.transition(.opacity) } else { list(current, focused: focused?.id).transition(.opacity) }
             Divider()
-            footer
+            footer(current, focused: focused)
         }
         .animation(reduceMotion ? nil : SettingsMotion.quick, value: empty)
         .frame(width: panelWidth)
         // Solid, a step up from the window: a translucent material let the pane's controls smear through.
-        .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(shape)
+        // Cast by the opaque backing shape, so scrolling results never re-renders them for the shadow.
+        .background { shape.fill(Color(nsColor: .controlBackgroundColor)).shadow(color: .black.opacity(0.2), radius: 20, y: 10) }
         .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.2), radius: 20, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Search results")
-        .onAppear {
-            assistantAvailable = SettingsAssistant.isAvailable
-            if usesAppleIntelligence && assistantAvailable { SettingsAssistant.prewarm() }
+        // Apple Intelligence is asked about only once the person has turned it on, and never while the panel draws.
+        .task(id: usesAppleIntelligence) {
+            guard usesAppleIntelligence else { assistant.cancel(); SettingsAssistant.discardPrewarmed(owner: assistant); return }
+            let available = await AssistantAvailability.shared.refresh()
+            guard !Task.isCancelled, usesAppleIntelligence, available else { return }
+            SettingsAssistant.prewarm(owner: assistant)
+        }
+        .onDisappear {
+            assistant.cancel()
+            SettingsAssistant.discardPrewarmed(owner: assistant)
         }
         .onChange(of: navigation.searchKey) { _, key in
             switch key.action {
@@ -89,42 +84,21 @@ struct SearchResultsPanel: View {
             case .flip: flip(focusedResult)
             }
         }
-        // The switch is part of the identity: turning it off cancels a model request and drops its picks.
+        // Any input the results depend on is part of the identity: a change cancels a model request and drops its picks.
         .task(id: run) {
             guard !Task.isCancelled, searchRun == run else { return }
-            suggested = []
-            selection = nil
-            thinking = false
-            let available = SettingsAssistant.isAvailable
-            assistantAvailable = available
-            guard run.usesAppleIntelligence, available,
-                  SettingsDirectMatches.results(for: trimmed, settings: model.settings).isEmpty,
-                  SettingsAssistant.shouldAsk(run.query, localResults: local.count) else { return }
-            // Wait for a pause in typing before starting inference (never shift local rows while the user types).
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, searchRun == run else { return }
-            // Only show the loading row when there are no local matches yet so instant local results never bounce.
-            if local.isEmpty { thinking = true }
-            let picks = await SettingsAssistant.suggest(for: run.query)
-            guard !Task.isCancelled, searchRun == run else { return }
-            let previousSelection = selection
-            suggestedQuery = run.query
-            suggested = picks
-            if let previousSelection, ordered.contains(where: { $0.id == previousSelection }) {
-                selection = previousSelection
-            } else {
-                selection = nil
-            }
-            thinking = false
+            if selection != nil { selection = nil }
+            let published = await assistant.run(run) { (searchRun, results) }
+            if published, let selected = selection, results.focused(selected)?.id != selected { selection = nil }
         }
     }
 
     /// Sized to the results; past `maxListHeight` they scroll. Until the rows are measured, a close estimate.
-    private var list: some View {
-        let estimate = CGFloat(ordered.count) * 44 + CGFloat(groups.count + (currentSuggestions.isEmpty ? 0 : 1)) * 30 + 12
+    private func list(_ results: SearchResultsCache.Snapshot, focused: String?) -> some View {
+        let estimate = CGFloat(results.ordered.count) * 44 + CGFloat(results.groups.count + (currentSuggestions.isEmpty ? 0 : 1)) * 30 + 12
         return ScrollViewReader { proxy in
             ScrollView {
-                rows.onGeometryChange(for: CGFloat.self, of: \.size.height) { rowsHeight = $0 }
+                rows(results, focused: focused).onGeometryChange(for: CGFloat.self, of: \.size.height) { rowsHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(rowsHeight ?? estimate, maxListHeight))
@@ -135,11 +109,11 @@ struct SearchResultsPanel: View {
         }
     }
 
-    private var rows: some View {
+    private func rows(_ results: SearchResultsCache.Snapshot, focused: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if thinking || !currentSuggestions.isEmpty {
                 GroupHeader(title: "Best match") { Image(systemName: "sparkle") }
-                ForEach(currentSuggestions) { row($0, showsPane: true) }
+                ForEach(currentSuggestions) { row($0, showsPane: true, focused: focused) }
                 if thinking {
                     Label("Reading your search…", systemImage: "sparkle")
                         .foregroundStyle(.secondary)
@@ -148,19 +122,19 @@ struct SearchResultsPanel: View {
                         .padding(.vertical, 6)
                 }
             }
-            ForEach(groups) { group in
+            ForEach(results.groups) { group in
                 let pane = SettingsPane(key: group.pane) ?? .general
                 GroupHeader(title: pane.title) { PaneIcon(pane: pane, size: 16) }
-                ForEach(group.entries) { row($0, showsPane: false) }
+                ForEach(group.entries) { row($0, showsPane: false, focused: focused) }
             }
         }
         .padding(6)
     }
 
-    private func row(_ entry: SettingsEntry, showsPane: Bool) -> some View {
+    private func row(_ entry: SettingsEntry, showsPane: Bool, focused: String?) -> some View {
         let quick = SearchQuickToggles.switch(for: entry)
         return ResultRow(
-            entry: entry, query: trimmed, showsPane: showsPane, selected: focusedResult == entry.id,
+            entry: entry, query: trimmed, showsPane: showsPane, selected: focused == entry.id,
             availability: SettingsDirectMatches.availability(entry, settings: model.settings),
             isOn: quick.map { quick in
                 Binding(get: { model.settings[keyPath: quick.path] }, set: {
@@ -173,7 +147,11 @@ struct SearchResultsPanel: View {
         )
         .id(entry.id)
         .onHover { if $0 { selection = entry.id } }
+        // The Apple Intelligence switch can show before General ever read availability; check once it appears.
+        .task(id: entry.id) { if entry.id == Self.assistantSwitchID { AssistantAvailability.shared.refreshForDisplay() } }
     }
+
+    private static let assistantSwitchID = "general/Apple Intelligence search"
 
     private var noMatches: some View {
         VStack(spacing: 6) {
@@ -190,8 +168,7 @@ struct SearchResultsPanel: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var footer: some View {
-        let active = ordered.first { $0.id == focusedResult }
+    private func footer(_ results: SearchResultsCache.Snapshot, focused active: SettingsEntry?) -> some View {
         let switchAvailable = active.flatMap { SearchQuickToggles.switch(for: $0) }?.enabled(model.settings) == true
         return Group {
             if active == nil {
@@ -204,7 +181,7 @@ struct SearchResultsPanel: View {
                     if switchAvailable { KeyHint(keys: ["⌥", "↩"], action: "Switch") }
                     KeyHint(keys: ["esc"], action: "Clear")
                     Spacer(minLength: 0)
-                    if localMatch.truncated {
+                    if results.truncated {
                         Text("Top 20").foregroundStyle(.tertiary)
                     }
                     if usesAppleIntelligence, assistantAvailable {
@@ -226,19 +203,18 @@ struct SearchResultsPanel: View {
 
     /// ↑ ↓ in the search field step through the results without leaving the field.
     private func move(_ step: Int) {
-        let ids = ordered.map(\.id)
-        guard !ids.isEmpty else { return }
-        let current = focusedResult.flatMap { ids.firstIndex(of: $0) } ?? 0
-        selection = ids[min(max(current + step, 0), ids.count - 1)]
-        if let entry = ordered.first(where: { $0.id == selection }) {
-            let pane = SettingsPane(key: entry.pane)?.title ?? entry.pane
-            AccessibilityNotification.Announcement("\(entry.title), \(pane)").post()
-        }
+        let current = results
+        guard !current.ordered.isEmpty else { return }
+        let index = current.focused(selection).flatMap { current.positions[$0.id] } ?? 0
+        let entry = current.ordered[min(max(index + step, 0), current.ordered.count - 1)]
+        selection = entry.id
+        let pane = SettingsPane(key: entry.pane)?.title ?? entry.pane
+        AccessibilityNotification.Announcement("\(entry.title), \(pane)").post()
     }
 
     /// ⌥Return: flips the result's switch where it has one the pane would let change, and says the new state.
     private func flip(_ id: String?) {
-        guard let id, let entry = ordered.first(where: { $0.id == id }),
+        guard let id, let entry = results.focused(id), entry.id == id,
               let quick = SearchQuickToggles.switch(for: entry), quick.enabled(model.settings)
         else { NSSound.beep(); return }
         selection = id
@@ -249,42 +225,9 @@ struct SearchResultsPanel: View {
 
     /// Opens the result's pane at its row and folds the results away; the search text stays to come back to.
     private func open(_ id: String?) {
-        guard let id, let entry = ordered.first(where: { $0.id == id }) else { return }
+        guard let id, let entry = results.focused(id), entry.id == id else { return }
         selection = id
         navigation.reveal(entry)
         navigation.closeResults()
     }
-}
-
-/// Cached for the panel's lifetime; reads do not publish SwiftUI changes during layout.
-@MainActor
-private final class LocalSearch {
-    private static let displayLimit = 20
-    private var query = ""
-    private var matches: [SettingsEntry] = []
-    private var truncated = false
-
-    func results(for query: String) -> (entries: [SettingsEntry], truncated: Bool) {
-        if self.query != query {
-            self.query = query
-            let supportsAI = SettingsAssistant.supportsOS
-            let raw = SettingsSearch.results(for: query, limit: Self.displayLimit + 1)
-                .filter { supportsAI || $0.id != "general/Apple Intelligence search" }
-            truncated = raw.count > Self.displayLimit
-            matches = Array(raw.prefix(Self.displayLimit))
-        }
-        return (matches, truncated)
-    }
-}
-
-/// What a search depends on; a change to either restarts it.
-private struct SearchRun: Equatable {
-    let query: String
-    let usesAppleIntelligence: Bool
-}
-
-private struct ResultGroup: Identifiable {
-    let pane: String
-    var entries: [SettingsEntry]
-    var id: String { pane }
 }

@@ -21,10 +21,10 @@ enum SplitLabel {
     /// The name of the key's display, or "Not connected" when it is not among `displays` or has no screen.
     static func display(_ key: SplitKey, displays: [DisplayContext]) -> String {
         guard let display = displays.first(where: { $0.id.storageKey == key.display }),
-              let screen = NSScreen.screens.first(where: { $0.frame == display.frame }) else {
+              let name = ScreenNames.name(frame: display.frame) else {
             return "Not connected"
         }
-        return screen.localizedName
+        return name
     }
 
     /// Repeated names get a count so they can be told apart: "Studio Display", "Studio Display 2".

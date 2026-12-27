@@ -29,14 +29,24 @@ public struct SettingsEntry: Sendable, Hashable, Identifiable {
 public enum SettingsSearch {
     /// Best matches first; empty for an empty query or when nothing is close enough.
     public static func results(for query: String, limit: Int = 12) -> [SettingsEntry] {
+        results(for: query, limit: limit, in: index)
+    }
+
+    /// As `results(for:limit:)`, over other entries: tests check matching without the catalogue's titles.
+    static func results(for query: String, limit: Int = 12, in entries: [SettingsEntry]) -> [SettingsEntry] {
+        results(for: query, limit: limit, in: entries.map(Indexed.init))
+    }
+
+    private static func results(for query: String, limit: Int, in index: [Indexed]) -> [SettingsEntry] {
         let words = tokens(query)
         guard !words.isEmpty else { return [] }
         let meaningful = words.filter { !stopwords.contains($0) }
-        let terms = meaningful.isEmpty ? words : meaningful
+        let terms = (meaningful.isEmpty ? words : meaningful).map(Word.init)
         let phrase = normalise(query)
+        let wanted = " \(terms.map(\.text).joined(separator: " ")) "
         return index.enumerated()
             .compactMap { position, item -> (Double, Int, SettingsEntry)? in
-                let s = score(terms, phrase: phrase, item: item)
+                let s = score(terms, phrase: phrase, wanted: wanted, item: item)
                 return s >= threshold(terms.count) ? (s, position, item.entry) : nil
             }
             .sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
@@ -44,25 +54,42 @@ public enum SettingsSearch {
             .map(\.2)
     }
 
+    /// A word with its synonym head and characters worked out once.
+    struct Word: Sendable {
+        let text: String
+        let characters: [Character]
+        let canonical: String
+        let canonicalCharacters: [Character]
+        /// A word from the synonym list, so it is spelt as intended rather than mistyped.
+        let isKnown: Bool
+
+        init(_ text: String) {
+            self.text = text
+            characters = Array(text)
+            canonical = SettingsSearch.canonical(text)
+            canonicalCharacters = Array(canonical)
+            isKnown = SettingsSearch.synonymIndex[text] != nil
+        }
+    }
+
     /// An entry with its words worked out once, so each keystroke only compares.
     private struct Indexed: Sendable {
         let entry: SettingsEntry
-        let title: [String]
         let normalisedTitle: String
         let keywordPhrases: [String]
-        let fields: [(words: [String], weight: Double)]
+        /// The title's words come first.
+        let fields: [(words: [Word], weight: Double)]
 
         init(_ entry: SettingsEntry) {
             self.entry = entry
-            title = SettingsSearch.tokens(entry.title)
             normalisedTitle = SettingsSearch.normalise(entry.title)
             let keywords = entry.keywords.map(SettingsSearch.tokens)
             keywordPhrases = keywords.map { " \($0.joined(separator: " ")) " }
             fields = [
-                (title, 1),
-                (keywords.flatMap { $0 }, 0.95),
-                (SettingsSearch.tokens(entry.section), 0.7),
-                (SettingsSearch.tokens(entry.pane.splitCamelCase), 0.6),
+                (SettingsSearch.tokens(entry.title).map(Word.init), 1),
+                (keywords.flatMap { $0 }.map(Word.init), 0.95),
+                (SettingsSearch.tokens(entry.section).map(Word.init), 0.7),
+                (SettingsSearch.tokens(entry.pane.splitCamelCase).map(Word.init), 0.6),
             ]
         }
     }
@@ -72,19 +99,26 @@ public enum SettingsSearch {
     /// One word needs a strong match; longer queries can carry a word that matches nothing.
     private static func threshold(_ count: Int) -> Double { count == 1 ? 0.7 : 0.5 }
 
-    private static func score(_ terms: [String], phrase: String, item: Indexed) -> Double {
-        let title = item.title, fields = item.fields
+    private static func score(_ terms: [Word], phrase: String, wanted: String, item: Indexed) -> Double {
+        let titleCount = item.fields[0].words.count
+        var covered = [Bool](repeating: false, count: titleCount)
         var total = 0.0, inTitle = 0
         for term in terms {
-            let best = fields.map { field in (field.words.map { match(term, $0) }.max() ?? 0) * field.weight }.max() ?? 0
+            var best = 0.0, hitTitle = false
+            for (f, field) in item.fields.enumerated() {
+                for (k, word) in field.words.enumerated() {
+                    let m = match(term, word)
+                    best = max(best, m * field.weight)
+                    if f == 0, m >= 0.8 { covered[k] = true; hitTitle = true }
+                }
+            }
             total += best
-            if title.contains(where: { match(term, $0) >= 0.8 }) { inTitle += 1 }
+            if hitTitle { inTitle += 1 }
         }
-        let titleCovered = title.filter { word in terms.contains { match($0, word) >= 0.8 } }.count
+        let titleCovered = covered.filter { $0 }.count
         var result = total / Double(terms.count) + 0.1 * Double(inTitle) / Double(terms.count)
-            + 0.05 * Double(titleCovered) / Double(max(title.count, 1))
+            + 0.05 * Double(titleCovered) / Double(max(titleCount, 1))
         // The words typed, in order, inside the title or one of the keyword phrases.
-        let wanted = " \(terms.joined(separator: " ")) "
         if phrase.count >= 3, item.normalisedTitle.contains(phrase) { result += 0.3 }
         else if terms.count >= 2, item.keywordPhrases.contains(where: { $0.contains(wanted) }) {
             result += 0.2
@@ -93,18 +127,29 @@ public enum SettingsSearch {
     }
 
     /// How well a typed word matches a word of the entry, 0…1.
-    static func match(_ typed: String, _ word: String) -> Double {
-        if typed == word { return 1 }
-        let a = canonical(typed), b = canonical(word)
-        if a == b { return 0.92 }
+    static func match(_ typed: String, _ word: String) -> Double { match(Word(typed), Word(word)) }
+
+    static func match(_ typed: Word, _ word: Word) -> Double {
+        if typed.text == word.text { return 1 }
+        if typed.canonical == word.canonical { return 0.92 }
+        let n = typed.characters.count, m = word.characters.count
         // Still typing: "pad" for padding. Two letters only count as the start of a word.
-        if typed.count >= 2, word.hasPrefix(typed) { return typed.count >= 3 ? 0.85 : 0.7 }
-        if word.count >= 4, typed.hasPrefix(word) { return 0.8 }
-        let allowed = typed.count >= 8 ? 2 : typed.count >= 4 ? 1 : 0
-        if allowed > 0, abs(typed.count - word.count) <= allowed,
-           distance(typed, word) <= allowed || distance(a, b) <= allowed { return 0.75 }
+        if n >= 2, word.text.hasPrefix(typed.text) { return n >= 3 ? 0.85 : 0.7 }
+        if m >= 4, typed.text.hasPrefix(word.text) { return 0.8 }
+        // Two correctly spelt words from different synonym groups are never typos of each other ("guide", "glide").
+        if typed.isKnown, word.isKnown { return 0 }
+        let allowed = n >= 8 ? 2 : n >= 4 ? 1 : 0
+        if allowed > 0 {
+            // `distance` rejects lengths further apart than `allowed` itself, so each check gates on its own word.
+            if distance(typed.characters, word.characters, limit: allowed) <= allowed { return 0.75 }
+            // A typo of a group's head ("appearnce") matches its other words ("theme"), whatever their length.
+            // A correctly spelt synonym is no typo: it must not fuzzy-match another group ("help" → tip ≈ top).
+            if !typed.isKnown, word.canonical != word.text,
+               distance(typed.characters, word.canonicalCharacters, limit: allowed) <= allowed { return 0.75 }
+        }
         // Three letters forgive only swapped letters ("gpa"), or every short word would match.
-        if typed.count == 3, word.count == 3, typed.sorted() == word.sorted(), distance(typed, word) == 1 { return 0.75 }
+        if n == 3, m == 3, typed.characters.sorted() == word.characters.sorted(),
+           distance(typed.characters, word.characters, limit: 1) == 1 { return 0.75 }
         return 0
     }
 
@@ -136,25 +181,6 @@ public enum SettingsSearch {
 
     private static func canonical(_ word: String) -> String { synonymIndex[word] ?? word }
 
-    /// Optimal string alignment distance: insertions, deletions, substitutions and adjacent swaps.
-    static func distance(_ a: String, _ b: String) -> Int {
-        let s = Array(a), t = Array(b)
-        if s.isEmpty || t.isEmpty { return max(s.count, t.count) }
-        // Three rolling rows: the one before last is needed for adjacent swaps.
-        var older = [Int](repeating: 0, count: t.count + 1)
-        var previous = Array(0...t.count)
-        var current = [Int](repeating: 0, count: t.count + 1)
-        for i in 1...s.count {
-            current[0] = i
-            for j in 1...t.count {
-                let cost = s[i - 1] == t[j - 1] ? 0 : 1
-                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
-                if i > 1, j > 1, s[i - 1] == t[j - 2], s[i - 2] == t[j - 1] { current[j] = min(current[j], older[j - 2] + 1) }
-            }
-            (older, previous, current) = (previous, current, older)
-        }
-        return previous[t.count]
-    }
 
     /// Words that ask for something rather than name it: "how do I turn off the…". Singular forms.
     static let stopwords: Set<String> = [

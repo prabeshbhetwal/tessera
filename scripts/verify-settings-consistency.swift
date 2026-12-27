@@ -30,9 +30,9 @@ func verifySettingsConsistency(in output: URL) throws {
     try verifyPixelChange(from: before, to: hidden, horizontalRegion: 0.76..<0.98, description: "Hide docked preview")
     try require(fixture.shortcut("p", code: 35, modifiers: [.command, .option]), "Cannot restore preview")
     let settings = fixture.model.settings
-    let direct = SettingsDirectMatches.results(for: "Maximise", settings: settings)
+    let direct = SettingsDirectMatches.results(for: "Maximise", hotkeys: settings.hotkeys)
     try require(direct.first?.pane == "shortcuts" && direct.first?.title == "Maximise", "Could not find Maximise")
-    try require(SettingsDirectMatches.results(for: "Ring", settings: settings).first?.pane == "ring",
+    try require(SettingsDirectMatches.results(for: "Ring", hotkeys: settings.hotkeys).first?.pane == "ring",
                 "Ring did not open its pane")
     for (query, pane, anchor) in [("Ring", "ring", nil as String?), ("Maximise", "shortcuts", direct.first?.anchor),
                                   ("Accessibility", "general", "Accessibility"), ("Screen Recording", "preview", "Screen Recording"),

@@ -8,23 +8,21 @@ import TesseraCore
 final class WindowPresenter: NSObject, NSWindowDelegate {
     private let model: SettingsModel
     let navigation = SettingsNavigation()
-    private var displays: [DisplayContext]
+    private let displays: SettingsDisplays
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var onboardingStartStep: Int?
 
     init(model: SettingsModel, displays: [DisplayContext] = []) {
         self.model = model
-        self.displays = displays
+        self.displays = SettingsDisplays(displays)
         super.init()
     }
 
     /// Call when `DisplayService` reports a change so the Displays pane lists the current screens.
     func updateDisplays(_ displays: [DisplayContext]) {
-        guard displays != self.displays else { return }
-        self.displays = displays
-        (settingsWindow?.contentViewController as? NSHostingController<SettingsView>)?.rootView =
-            SettingsView(model: model, navigation: navigation, displays: displays)
+        guard displays != self.displays.contexts else { return }
+        self.displays.contexts = displays
     }
 
     /// Opens Settings, optionally on a specific pane (the menu's "Shortcuts…" item passes `.shortcuts`).
@@ -69,7 +67,9 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     }
 
     private func makeSettingsWindow() -> NSWindow {
-        let controller = NSHostingController(rootView: SettingsView(model: model, navigation: navigation, displays: displays))
+        // Read the screens here, before the first draw, so no pane reads AppKit while SwiftUI builds it.
+        ScreenNames.refresh()
+        let controller = NSHostingController(rootView: SettingsView(model: model, navigation: navigation, displayModel: displays))
         // The view reports its tallest pane as intrinsic height, taller than the screen. AppKit then keeps the
         // oversized view bottom-anchored and the top (sidebar, pane header) is clipped under the title bar.
         // Size the window here and let the view fill it instead.
@@ -148,6 +148,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             OnboardingView.saveStep(nil)
             onboardingStartStep = nil
         }
+        // A drag cut short by the window closing never reports its end: release the save it was holding.
+        if closing === settingsWindow { model.isAdjusting = false }
         let stillOpen = [settingsWindow, onboardingWindow].contains { $0 !== closing && $0?.isVisible == true }
         if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         // A menu-bar app spends most of its life with these closed: let the window and its SwiftUI tree go once

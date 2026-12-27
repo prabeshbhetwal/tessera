@@ -11,6 +11,10 @@ extension Coordinator {
             guard let self else { return }
             scheduleSave(model.settings)
         }
+        model.onAdjustmentEnded = { [weak self] in
+            guard let self, let pending = unsavedSettings else { return }
+            scheduleSave(pending)
+        }
         model.exportSettings = { [weak model, store] url in
             guard let model else { throw SettingsError.invalid("Settings are unavailable.") }
             try await store.export(model.settings, to: url, securityScoped: true)
@@ -31,10 +35,15 @@ extension Coordinator {
             var settings = imported.settings
             model.isReplacingSettings = true
             defer { model.isReplacingSettings = false }
+            // A drag the import interrupts ends here, so its pending value is saved or replaced like any other edit.
+            model.isAdjusting = false
             cancelSessionBeforeImport()
             saveTask?.cancel()
             await saveTask?.value
-            settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin)
+            // Login Items status is XPC: read it off main, at the same point in the sequence as before.
+            let loginStatus = await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
+            settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin,
+                                                                              status: loginStatus)
             do {
                 try await store.replace(with: settings, previous: model.settings)
             } catch {
@@ -56,6 +65,8 @@ extension Coordinator {
     func scheduleSave(_ settings: TesseraSettings) {
         saveTask?.cancel()
         unsavedSettings = settings
+        // A drag in progress is saved once, when it ends (quitting still flushes it).
+        guard !model.isAdjusting else { return }
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }

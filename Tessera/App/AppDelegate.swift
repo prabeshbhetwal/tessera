@@ -251,11 +251,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case nil: break
             }
 
-            let status = await Task.detached(priority: .utility) {
-                SettingsModel.readLoginItemStatus()
-            }.value
-            guard !Task.isCancelled else { return }
-            model.syncLaunchAtLogin(status: status, expectedInitial: initialLaunchAtLogin)
+            // Through the model's read generation, so a newer read, an edit or an import made meanwhile wins.
+            _ = await model.refreshLoginStatus(expectedInitial: initialLaunchAtLogin) {
+                await Task.detached(priority: .utility) { SettingsModel.readLoginItemStatus() }.value
+            }
         }
     }
 

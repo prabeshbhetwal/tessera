@@ -141,7 +141,7 @@ struct CyclesDemo: View {
                                          windows: [playback?.frame ?? DemoDisplay.loose(on: plan.display)])
                         .frame(height: artworkHeight)
                         .accessibilityHidden(true)
-                    let caption = index.map { "Step \($0 + 1) of \(cycle.steps.count) · \(cycle.steps[$0].summary)" }
+                    let caption = index.map { "Step \($0 + 1) of \(cycle.steps.count) · \(cycle.steps[$0].previewSummary)" }
                         ?? "Ready · \(cycle.steps.count) \(cycle.steps.count == 1 ? "step" : "steps")"
                     Text(caption)
                         .font(.caption.weight(.medium))
@@ -179,7 +179,7 @@ struct CyclesDemo: View {
         let moved = next.advance(through: plan.cycle, on: plan.display)
         playback = next
         alreadyFits = !moved
-        let message: String? = moved ? next.stepIndex.map { "Step \($0 + 1) of \(plan.cycle.steps.count), \(plan.cycle.steps[$0].summary)" }
+        let message: String? = moved ? next.stepIndex.map { "Step \($0 + 1) of \(plan.cycle.steps.count), \(plan.cycle.steps[$0].previewSummary)" }
             : "The sample window already fits every step."
         if let message { AccessibilityNotification.Announcement(message).post() }
     }

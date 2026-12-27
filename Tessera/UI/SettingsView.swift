@@ -11,7 +11,8 @@ struct SettingsView: View {
 
     @Bindable var model: SettingsModel
     @Bindable var navigation: SettingsNavigation
-    var displays: [DisplayContext]
+    let displayModel: SettingsDisplays
+    private var displays: [DisplayContext] { displayModel.contexts }
 
     @Environment(\.sidebarRowSize) private var rowSize
     @Environment(\.colorScheme) private var colourScheme
@@ -20,21 +21,7 @@ struct SettingsView: View {
     @State private var showsExpandedDemo = false
     @FocusState private var sidebarFocused: Bool
 
-    /// Fit the longest name at the user's system sidebar text size, including icons and row insets.
-    private var fittedWidth: CGFloat {
-        let size: CGFloat = switch rowSize { case .small: 11; case .large: 15; default: 13 }
-        let font = NSFont.systemFont(ofSize: size, weight: .semibold)
-        let longest = SettingsGroup.allCases.flatMap(\.panes).map { ($0.title as NSString).size(withAttributes: [.font: font]).width }
-        return ceil(longest.max() ?? 0) + 60
-    }
-
-    /// The search field's text. Typing opens the results under the field; clearing it closes them.
-    private var query: Binding<String> {
-        Binding(get: { navigation.query }, set: { text in
-            navigation.query = text
-            navigation.resultsOpen = navigation.isSearching
-        })
-    }
+    private var fittedWidth: CGFloat { Self.fittedSidebarWidth(rowSize) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -56,13 +43,16 @@ struct SettingsView: View {
                         }
                     }
                     ToolbarItem(placement: .principal) {
-                        searchField(width: min(SearchResultsPanel.fieldWidth, max(90, geometry.size.width - 218)))
+                        SettingsSearchField(navigation: navigation,
+                                            width: min(SearchResultsPanel.fieldWidth, max(90, geometry.size.width - 218)))
                     }
                 }
         }
-        .sheet(isPresented: $showsExpandedDemo) { SettingsExpandedDemo(model: model, navigation: navigation, displays: displays) }
+        .sheet(isPresented: $showsExpandedDemo) {
+            SettingsExpandedDemo(model: model, navigation: navigation, displays: displays).environment(\.settingsAdjusting, model)
+        }
         .disabled(model.isReplacingSettings)
-        .onChange(of: model.settings) { old, new in navigation.inspectChange(from: old, to: new) }
+        .background { SettingsChangeInspector(model: model, navigation: navigation) }
         .animation(SettingsMotion.dropAnimation(reduceMotion: reduceMotion), value: navigation.showsResults)
         .background {
             ForEach(SettingsPane.allCases, id: \.self) { pane in
@@ -123,6 +113,7 @@ struct SettingsView: View {
             }
         }
         .environment(\.settingsInspector, navigation)
+        .environment(\.settingsAdjusting, model)
     }
 
     private func previewDrawer(_ layout: SettingsLayout) -> some View {
@@ -164,26 +155,14 @@ struct SettingsView: View {
 
     private func panel<Content: View>(_ content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 17)
+        // The shadow belongs to the opaque backing shape, so scrolling never re-renders the content to cast it.
         return content
-            .background(Color(nsColor: .controlBackgroundColor), in: shape)
             .clipShape(shape)
-            .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(colourScheme == .dark ? 0.22 : 0.045), radius: 8, y: 3)
-    }
-
-    private func searchField(width: CGFloat) -> some View {
-        SearchField(text: query, focusRequests: navigation.searchFocusRequests,
-                    onKey: navigation.pressSearchKey, onFocus: navigation.reopenResults,
-                    onDismiss: { navigation.resultsOpen = false })
-            .frame(width: width)
-            .overlay(alignment: .trailing) {
-                if navigation.query.isEmpty, width >= 160 {
-                    MiniKeycap("⌘F")
-                        .padding(.trailing, 7)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+            .background {
+                shape.fill(Color(nsColor: .controlBackgroundColor))
+                    .shadow(color: .black.opacity(colourScheme == .dark ? 0.22 : 0.045), radius: 8, y: 3)
             }
+            .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
     }
 
     private func sidebarButton(forcedCompact: Bool) -> some View {
@@ -207,9 +186,13 @@ struct SettingsView: View {
         .frame(width: width, alignment: .leading)
         .background(.regularMaterial, in: shape)
         .clipShape(shape)
+        // Cast by a backing shape in the window's colour, which the material shows through anyway: rows never re-render for it.
+        .background {
+            shape.fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
+        }
         .contentShape(shape)
         .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
         .overlay(alignment: .trailing) {
             if resizable { resizeHandle(from: width).offset(x: 3) }
         }

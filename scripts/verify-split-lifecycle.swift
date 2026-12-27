@@ -425,7 +425,7 @@ enum VerifySplitLifecycle {
         defer { startup.stop() }
         startup.scheduleRestoration()
         try await Task.sleep(for: .milliseconds(50))
-        model.syncLaunchAtLogin(status: .enabled, expectedInitial: false)
+        _ = await model.refreshLoginStatus(expectedInitial: false) { .enabled }
         await startup.startupRestore?.value
         guard startupReads.withLock({ $0 }) == 1 else { throw Failure.startupLoginSync }
         print("PASS: Deferred login-item synchronisation leaves startup restoration running")

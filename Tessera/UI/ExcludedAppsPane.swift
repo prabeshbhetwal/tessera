@@ -100,7 +100,7 @@ struct ExcludedAppsPane: View {
         }
         ForEach(shown, id: \.self) { bundleID in
             HStack {
-                AppIcon(bundleID: bundleID)
+                CachedAppIcon(bundleID: bundleID)
                 VStack(alignment: .leading) {
                     Text(Self.name(for: bundleID))
                     if model.settings.excludedBundleIDs.contains(bundleID) && model.settings.autoTileExcludedBundleIDs.contains(bundleID) {
@@ -153,35 +153,13 @@ struct ExcludedAppsPane: View {
         }
     }
 
-    static func name(for bundleID: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
-        // Finder's display name keeps ".app" when the user shows extensions; the app's name doesn't include it.
-        let name = FileManager.default.displayName(atPath: url.path)
-        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
-    }
+    static func name(for bundleID: String) -> String { AppInfoCache.name(for: bundleID) }
 
     static func runningApps() -> [(bundleID: String, name: String)] {
         NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
             .compactMap { app in app.bundleIdentifier.map { ($0, app.localizedName ?? $0) } }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-}
-
-private struct AppIcon: View {
-    let bundleID: String
-
-    var body: some View {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: "app.dashed")
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
-        }
     }
 }
 

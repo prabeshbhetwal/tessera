@@ -63,8 +63,10 @@ public actor SettingsStore {
             saveRefusal = .noMigrationBackup
         }
         if saveRefusal == nil, let upgrade = decoded.preHelpUpgrade {
-            // A combined repair and upgrade still gets a byte-for-byte backup before any write.
-            if repairBackup == nil, copyOriginal(original, as: "settings.pre-help-backup") == nil {
+            // A combined repair and upgrade still gets a byte-for-byte backup before any write. A v1 file
+            // already has its exact copy in settings.v1-backup.
+            if repairBackup == nil, decoded.migratedFrom == nil,
+               copyOriginal(original, as: "settings.pre-help-backup") == nil {
                 saveRefusal = .noMigrationBackup
             } else {
                 do {
@@ -145,14 +147,10 @@ public actor SettingsStore {
         try SettingsValidation.validate(repaired.settings)
         let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
         let allRepairs = decoded.repairs + repaired.repairs
-        let preHelpUpgrade: SettingsJSONPatch.PreHelpUpgrade?
-        if predatesHelp, migration.migratedFrom == nil {
-            preHelpUpgrade = SettingsJSONPatch.PreHelpUpgrade(
-                migratedData: migration.data, repairedJSON: decoded.repairedJSON, before: decoded.settings,
-                retainedArrayIndices: retainedArrayIndices)
-        } else {
-            preHelpUpgrade = nil
-        }
+        // Pre-help files (v1 included) are rewritten by patching their raw JSON so unknown keys survive.
+        let preHelpUpgrade = predatesHelp ? SettingsJSONPatch.PreHelpUpgrade(
+            migratedData: migration.data, repairedJSON: decoded.repairedJSON, before: decoded.settings,
+            retainedArrayIndices: retainedArrayIndices) : nil
         return DecodedPayload(settings: settings, migratedFrom: migration.migratedFrom,
                               repairs: allRepairs, preHelpUpgrade: preHelpUpgrade)
     }

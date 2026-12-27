@@ -128,27 +128,10 @@ private struct AppIconStack: View {
         let unique = bundleIDs.filter { seen.insert($0).inserted }.prefix(4)
         HStack(spacing: -6) {
             ForEach(Array(unique), id: \.self) { id in
-                Image(nsImage: AppIcon.image(for: id))
-                    .resizable()
-                    .frame(width: 22, height: 22)
+                CachedAppIcon(bundleID: id, size: 22, genericFallback: true)
             }
         }
         .frame(width: 22 + 16 * 3, alignment: .leading)
         .accessibilityHidden(true)
-    }
-}
-
-/// App icons by bundle ID, looked up once per run.
-@MainActor
-private enum AppIcon {
-    private static var cache: [String: NSImage] = [:]
-
-    static func image(for bundleID: String) -> NSImage {
-        if let image = cache[bundleID] { return image }
-        let image = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            .map { NSWorkspace.shared.icon(forFile: $0.path) }
-            ?? NSWorkspace.shared.icon(for: .application)
-        cache[bundleID] = image
-        return image
     }
 }

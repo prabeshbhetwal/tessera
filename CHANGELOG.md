@@ -4,8 +4,21 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+### Changed
+- **Understand searches with Apple Intelligence** is now off until you turn it on in General › Settings window. A choice you already made is kept, and local search works without it.
+
 ### Fixed
+- Search, shortcut summaries and display pickers update when a display is connected, disconnected or renamed, or when imported settings name a display.
+- A slow Apple Intelligence answer no longer replaces results that changed while it was thinking.
+- The Apple Intelligence switch in search results can be turned on without visiting General first, and an earlier search's picks no longer come back when you return to it.
+- App names and icons in Settings update when you come back to Tessera after installing, updating or removing an app.
+- Dragging a handle in an expanded Ring or Displays example ends cleanly when you press Esc, switch apps or the drag is interrupted, and the setting saves once.
+- **Launch at login** and the command-line tool controls show their real status after changes in System Settings, and wait for the current status instead of showing a stale one.
 - Kept the miniature Ring caption readable in **Motion & Feedback** when **Reduce Motion** shows Before and After previews side by side in narrow windows.
+- **Cycles** Live Preview and VoiceOver now name columns counted from the right the way the editor does, such as “Column 1 from the right”.
+- Settings search no longer lists unrelated settings for a word with a synonym, such as **Top band** for “help”.
+- Upgrading a settings file from the first Tessera releases keeps values this version doesn’t recognise.
+- Settings stays responsive while dragging sliders, and saves the value once the drag ends.
 
 ## [0.2.0-beta.46] — 2026-12-20
 
