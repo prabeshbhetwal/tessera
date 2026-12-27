@@ -4,11 +4,16 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.47] — 2026-12-27
+
 ### Changed
 - **Understand searches with Apple Intelligence** is now off until you turn it on in General › Settings window. A choice you already made is kept, and local search works without it.
 - Tessera’s download is about a third smaller, and the app takes about half the disk space.
+- The Ring responds more smoothly as you move the pointer, including near display edges.
 
 ### Fixed
+- Tessera restores saved splits more reliably after minimising windows, switching Spaces or reopening a window from the menu bar.
+- Rebalancing respects the configured minimum tile size and the display's tiling limit.
 - Search, shortcut summaries and display pickers update when a display is connected, disconnected or renamed, or when imported settings name a display.
 - A slow Apple Intelligence answer no longer replaces results that changed while it was thinking.
 - The Apple Intelligence switch in search results can be turned on without visiting General first, and an earlier search's picks no longer come back when you return to it.
