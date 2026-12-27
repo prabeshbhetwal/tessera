@@ -1,0 +1,35 @@
+name: macOS build setup
+description: Select Xcode, and restore the pinned XcodeGen and Sparkle packages. Jobs build in $RUNNER_TEMP/tessera-app.
+runs:
+  using: composite
+  steps:
+    - name: Select newest stable Xcode
+      shell: bash
+      run: |
+        XCODE="$({ ls -d /Applications/Xcode_*.app | grep -vi beta || true; } | sort -V | tail -1)"
+        [[ -n "$XCODE" ]] || XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+        sudo xcode-select -s "$XCODE"
+        xcodebuild -version
+    # A cache's path is part of its identity, so both jobs use the same folder and share one copy. The key is
+    # only what the packages are pinned to: other project.yml edits keep the cache.
+    - name: Name the caches
+      id: keys
+      shell: bash
+      run: |
+        pins="$(sed -n '/^packages:/,/^settings:/p' project.yml)"
+        [[ "$pins" == *exactVersion* ]] || { echo "No pinned packages found in project.yml" >&2; exit 1; }
+        echo "packages=$(shasum -a 256 <<<"$pins" | cut -c1-20)" >> "$GITHUB_OUTPUT"
+        echo "xcodegen=$(shasum -a 256 scripts/install-xcodegen.sh | cut -c1-20)" >> "$GITHUB_OUTPUT"
+    - name: Restore XcodeGen
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/xcodegen-download
+        key: xcodegen-${{ steps.keys.outputs.xcodegen }}
+    - name: Install XcodeGen
+      shell: bash
+      run: bash scripts/install-xcodegen.sh "$RUNNER_TEMP/xcodegen-download" "$RUNNER_TEMP/xcodegen" >> "$GITHUB_PATH"
+    - name: Restore Swift package artifacts
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/tessera-app/SourcePackages
+        key: tessera-source-packages-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.packages }}

@@ -47,6 +47,7 @@ targets:
         Release:
           DEAD_CODE_STRIPPING: YES
           ONLY_ACTIVE_ARCH: NO
+          # No SWIFT_LTO: with Xcode 27.3, ThinLTO doesn't link for x86_64, and for arm64 alone it makes the app larger.
     postBuildScripts:
       # The tessera CLI (TesseraCLI package target), embedded at Contents/Helpers/tessera.
       # Not Contents/MacOS/tessera: on case-insensitive APFS that is the app's own MacOS/Tessera.
@@ -57,24 +58,29 @@ targets:
           CONF=$(echo "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')
           [ "$CONF" = "release" ] || CONF=debug
           SCRATCH="$OBJROOT/tessera-cli"
+          ARCH_FLAGS=""
+          # Release follows the app's architectures; Debug builds for this Mac.
+          if [ "$CONF" = "release" ]; then for ARCH_NAME in $ARCHS; do ARCH_FLAGS="$ARCH_FLAGS --arch $ARCH_NAME"; done; fi
           run_swift() {
-            if [ "$CONF" = "release" ]; then
-              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
-                xcrun swift build -c "$CONF" --arch arm64 --arch x86_64 --package-path "$SRCROOT/Packages/TesseraCore" \
-                --product tessera --scratch-path "$SCRATCH" "$@"
-            else
-              env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
-                xcrun swift build -c "$CONF" --package-path "$SRCROOT/Packages/TesseraCore" \
-                --product tessera --scratch-path "$SCRATCH" "$@"
-            fi
+            env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
+              xcrun swift build -c "$CONF" $ARCH_FLAGS --package-path "$SRCROOT/Packages/TesseraCore" \
+              --product tessera --scratch-path "$SCRATCH" "$@"
           }
           run_swift
+          BIN="$(run_swift --show-bin-path)"
           DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
           mkdir -p "$DEST"
-          cp -f "$(run_swift --show-bin-path)/tessera" "$DEST/tessera"
-          # Local symbols only matter to a debugger; the release CLI ships without them (signing comes after).
-          if [ "$CONF" = "release" ]; then strip -x "$DEST/tessera"; fi
-          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"
+          cp -f "$BIN/tessera" "$DEST/tessera"
+          # Local symbols only matter to a debugger. Keep them in a dSYM beside the app's, never inside the bundle, and
+          # ship the release CLI without them (signing comes after).
+          if [ "$CONF" = "release" ]; then
+            xcrun dsymutil "$BIN/tessera" -o "$DWARF_DSYM_FOLDER_PATH/tessera.dSYM"
+            strip -x "$DEST/tessera"
+          fi
+          # scripts/build-app.sh turns signing off here and signs the finished app once.
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ]; then
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"
+          fi
     info:
       path: Tessera/Info.plist
       properties:

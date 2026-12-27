@@ -10,12 +10,14 @@ import TesseraCore
     }
 }
 
-@main private struct VerifyAutomation {
-    private struct Failure: Error { let message: String }
+@main struct VerifyAutomation {
+    struct Failure: Error { let message: String }
 
     @MainActor static func main() async {
         do {
             try await verify()
+            try await verifySocketLimits()
+            try await verifyCLI(CommandLine.arguments.dropFirst())
             print("PASS: CLI socket ownership, framing, size limit, timeouts and command source policy.")
         } catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
@@ -175,7 +177,7 @@ import TesseraCore
         replied.wait(timeout: .now() + .seconds(7)) == .success
     }
 
-    private static func request(_ payload: Data, path: String, endRequest: Bool) throws -> CommandResult {
+    nonisolated static func request(_ payload: Data, path: String, endRequest: Bool) throws -> CommandResult {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure(message: "socket failed") }
         defer { close(fd) }

@@ -113,6 +113,8 @@ open "$app"
 
 `build-app.sh` generates the Xcode project, builds into `~/Library/Caches/tessera-build/` (codesign fails inside iCloud-synced folders) and prints the app's path. A build signed ad hoc may need Accessibility granted again after each rebuild.
 
+The default is a Debug build: quick to rebuild, but unoptimised. To judge speed, animation or battery use, build with `scripts/build-app.sh --performance`, which optimises like a release for your Mac’s architecture. `CONFIGURATION=Release scripts/build-app.sh` makes the universal release build.
+
 Checks that never move your windows:
 
 ```bash
@@ -121,6 +123,10 @@ bash scripts/verify-ring-rendering.sh /tmp/tessera-ring-preview.png
 bash scripts/verify-settings-preview.sh "$app"
 bash scripts/verify-app-packaging.sh "$app"
 ```
+
+For a Release build, `bash scripts/verify-release-symbols.sh "$app"` also checks that the app and command-line tool are stripped and match the dSYMs beside the app. dSYMs contain private paths: keep them on your Mac.
+
+Pull requests run the checks and a Debug build. The universal Release build runs on `main`, on release branches, when a pull request changes how Tessera is built or packaged, and when you start the **CI** workflow by hand. Changes to only documentation or the appcast build nothing.
 
 ### Releasing
 
@@ -138,7 +144,7 @@ To compile a beta on GitHub Actions, push its source to a branch named `release/
 
 ### Project layout
 
-- `Packages/TesseraCore`: pure Swift logic with no AppKit, covered by unit tests. Grid sizing, selection, the trigger state machine, the preview model, commands and settings.
+- `Packages/TesseraCore`: pure Swift logic with no AppKit, covered by unit tests. Grid sizing, selection, the trigger state machine, the preview model, commands and settings. Its `TesseraIPC` target holds just the commands and the local socket, which is all the command-line tool links.
 - `Tessera/`: the macOS app. `Services/` (event tap, displays, Accessibility, snapshots), `Overlay/` (ring and preview panels), `UI/` (settings and onboarding), `Automation/` and `Intents/`.
 - `scripts/`: build, release and verification scripts.
 

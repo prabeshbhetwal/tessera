@@ -113,6 +113,9 @@ if ! CONFIGURATION=Release TESSERA_DERIVED_DATA="$DERIVED" TESSERA_VERSION="$VER
 fi
 APP="$(tail -1 "$WORK/build.out")"
   SIGN_UPDATE="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update"
+  bash "$SOURCE/scripts/verify-release-symbols.sh" "$APP" || die "the build's symbols do not match it"
+  mkdir "$WORK/symbols"
+  cp -R "$(dirname "$APP")/Tessera.app.dSYM" "$(dirname "$APP")/tessera.dSYM" "$WORK/symbols/"
 fi
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 [[ "$(plist CFBundleShortVersionString)" == "$VERSION" ]] \
@@ -188,6 +191,15 @@ DIST_ZIP="dist/${ZIP##*/}"
 mkdir -p dist
 [[ ! -L "$DIST_ZIP" && ( ! -e "$DIST_ZIP" || -f "$DIST_ZIP" ) ]] || die "cannot write archive to $DIST_ZIP"
 cp "$ZIP" "$DIST_ZIP"
+if [[ -d "$WORK/symbols" ]]; then
+  # Needed to read crash reports from this exact build. They name private paths, so they stay in git-ignored dist/ and
+  # are never uploaded. A bundle built by GitHub Actions leaves none: its runner's dSYMs are not published either.
+  # The build number ties them to this bundle: another build of the same version has different symbols.
+  DIST_SYMBOLS="dist/Tessera-$VERSION-$BUILD-private-symbols.zip"
+  [[ ! -L "$DIST_SYMBOLS" && ( ! -e "$DIST_SYMBOLS" || -f "$DIST_SYMBOLS" ) ]] || die "cannot write symbols to $DIST_SYMBOLS"
+  ditto -c -k "$WORK/symbols" "$DIST_SYMBOLS"
+  step "Private symbols kept at $DIST_SYMBOLS"
+fi
 
 if (( DRY )); then
   step "Dry run: new appcast item (appcast.xml and git untouched; archive left at $DIST_ZIP)"

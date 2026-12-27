@@ -97,6 +97,7 @@ final class CommandExecutor: CommandExecuting {
             guard !display.id.hasTransientStorageKey else {
                 throw Failure(message: Self.ambiguousDisplayColumnsMessage)
             }
+            try beginChanges()
             let columns = setColumns(change, on: display) ?? display.profile.columns
             let unit = display.range.isPortrait
                 ? (columns == 1 ? "row" : "rows")
@@ -113,6 +114,7 @@ final class CommandExecutor: CommandExecuting {
         case let .forgetSplit(selector):
             return try await forgetSplit(selector, source: source)
         case .explain:
+            try beginChanges()
             onExplain?()
             return .success
         case let .soloWindow(action, token):
@@ -134,6 +136,7 @@ final class CommandExecutor: CommandExecuting {
             }
             return try await undoAndSkipAutoTile(bundleID: bundleID, appName: appName, expectedMarker: expectedMarker)
         case .openSettings:
+            try beginChanges()
             presenter.showSettings()
             return .success
         case .listDisplays:
@@ -143,16 +146,23 @@ final class CommandExecutor: CommandExecuting {
         case let .exportSettings(path):
             let url = try fileURL(path)
             guard url.pathExtension.lowercased() == "json" else { throw Failure(message: "Export path must end in .json") }
+            try beginChanges()
             do { try await store.export(model.settings, to: url) } catch { throw Self.failure(error) }
             return CommandResult(ok: true, message: "Exported to \(url.path)")
         case let .importSettings(path):
             let url = try fileURL(path)
             guard let apply = model.importSettings else { throw Failure(message: "Settings are unavailable.") }
+            try beginChanges()
             let repairs: [String]
             do { repairs = try await apply(url, false) } catch { throw Self.failure(error) }
             let repaired = repairs.isEmpty ? "" : " (\(repairs.count) repaired)"
             return CommandResult(ok: true, message: "Imported \(url.lastPathComponent)\(repaired)")
         }
+    }
+
+    /// Every command calls this right before its first change (see `CommandCommit`).
+    func beginChanges() throws(Failure) {
+        guard CommandCommit.current?.begin() ?? true else { throw Failure(message: "Command stopped before it changed anything.") }
     }
 
     func requireSettingsEditable() throws(Failure) {
@@ -169,6 +179,7 @@ final class CommandExecutor: CommandExecuting {
         let (window, frame) = try await frontmost()
         let display = try resolve(cycle.display, windowFrame: frame)
         let key = window.windowID.map { "w\($0)" } ?? "p\(window.pid)-\(CFHash(window.element))"
+        try beginChanges()
         for _ in cycle.steps.indices {
             let index = cycles.step(cycle: name, windowKey: key, stepCount: cycle.steps.count, now: Date())
             guard cycle.steps.indices.contains(index) else { break }
@@ -257,6 +268,7 @@ final class CommandExecutor: CommandExecuting {
     /// Nil, or a note to add to the result message when the app kept a different size.
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
                       source: CommandSource) async throws(Failure) -> String? {
+        try beginChanges()
         switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)

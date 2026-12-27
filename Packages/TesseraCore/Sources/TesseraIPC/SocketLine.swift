@@ -57,10 +57,10 @@ public enum SocketLine {
         }
     }
 
-    private enum WaitResult { case ready, timedOut, failed }
+    enum WaitResult { case ready, timedOut, failed }
     private static var wouldBlock: Bool { errno == EAGAIN || errno == EWOULDBLOCK }
 
-    private static func wait(_ fd: Int32, for events: Int16, until deadline: ContinuousClock.Instant) -> WaitResult {
+    static func wait(_ fd: Int32, for events: Int16, until deadline: ContinuousClock.Instant) -> WaitResult {
         var descriptor = pollfd(fd: fd, events: events, revents: 0)
         while true {
             let remaining = ContinuousClock.now.duration(to: deadline)

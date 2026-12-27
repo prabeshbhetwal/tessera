@@ -39,7 +39,14 @@ fi
 HELP="$("$CLI" --help)"
 [[ "$HELP" == usage:* ]] || fail "CLI help missing"
 VER="$("$CLI" --version)"
-[[ "$VER" == "tessera "* ]] || fail "CLI --version failed ($VER)"
+EXPECTED="tessera $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$INFO")"
+[[ "$VER" == "$EXPECTED" ]] || fail "CLI --version printed '$VER', expected '$EXPECTED'"
+# Installed, the CLI runs through a symlink found on PATH, where argv[0] is only "tessera".
+LINKS="$(mktemp -d "${TMPDIR:-/tmp}/tessera-cli-link.XXXXXX")"
+trap 'rm -rf "$LINKS"' EXIT
+ln -s "$(cd "$(dirname "$CLI")" && pwd -P)/tessera" "$LINKS/tessera"
+VER="$(cd / && PATH="$LINKS" tessera --version)"
+[[ "$VER" == "$EXPECTED" ]] || fail "CLI --version through a PATH symlink printed '$VER', expected '$EXPECTED'"
 if OUTPUT="$("$CLI" 2>&1)"; then fail "Empty CLI invocation succeeded"; else STATUS=$?; fi
 [[ "$STATUS" -eq 2 && "$OUTPUT" == usage:* ]] || fail "Empty invocation must return usage exit 2"
 if OUTPUT="$("$CLI" not-a-command 2>&1)"; then fail "Unknown CLI command succeeded"; else STATUS=$?; fi

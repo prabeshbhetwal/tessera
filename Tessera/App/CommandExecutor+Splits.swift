@@ -36,6 +36,7 @@ extension CommandExecutor {
     func rememberSplit(_ selector: DisplaySelector) async throws(Failure) -> CommandResult {
         let (display, found) = try await windowsOnDisplay(selector)
         try requireSettingsEditable()
+        try beginChanges()
         switch splitWatcher.save(found, display: display) {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
@@ -55,6 +56,7 @@ extension CommandExecutor {
         guard let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits) else {
             throw Failure(message: "No split for these apps")
         }
+        try beginChanges()
         // A learn still pending from an earlier adjustment must not re-save the split just forgotten.
         splitWatcher.cancelLearning(on: key.display)
         model.settings.learnedSplits = SplitMemory.forget(key, in: model.settings.learnedSplits)
@@ -106,6 +108,7 @@ extension CommandExecutor {
         // Check capacity before superseding a pending close or join. A Coach restore first reinstates the split.
         let prepared = restoreEvent == nil ? try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) : nil
         let original = WindowMutationScope.ticket ?? windows.mutationContext.capture()
+        try beginChanges()
         guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
             throw Failure(message: "Display, Space or saved split changed; try again")
         }
@@ -260,6 +263,7 @@ extension CommandExecutor {
     }
 
     func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) {
+        try beginChanges()
         if expectedMarker == nil {
             splitWatcher.undoSupersedesRecovery()
             splitWatcher.cancelPendingWork(includingLooks: false)

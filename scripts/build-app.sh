@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Generate the Xcode project, build Tessera, sign it, print the .app path.
+#
+#   scripts/build-app.sh                         Debug, this Mac's architecture: quick rebuilds, slow code
+#   scripts/build-app.sh --performance           optimised like a release, this Mac's architecture: use this to measure
+#   CONFIGURATION=Release scripts/build-app.sh   the universal release build
+#
 # Build output lives outside the repo: the repo may sit in iCloud Drive, which breaks codesign.
-# Diagnostics go to stderr; stdout is only the built app path.
+# Diagnostics go to stderr; stdout is only the built app path. The universal release build prints a stripped, signed
+# copy with its private dSYMs beside it; the others print Xcode's own product, with its symbols.
 #
 # Signing: uses the local "Tessera Local Signing" identity when the login keychain has it, so macOS
 # keeps the Accessibility grant across rebuilds (stable designated requirement). Falls back to
@@ -15,60 +21,97 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DERIVED="${TESSERA_DERIVED_DATA:-$HOME/Library/Caches/tessera-build/dd-main}"
 CONFIG="${CONFIGURATION:-Debug}"
+PERFORMANCE=0
+case "${1:-}" in
+  "") ;;
+  --performance) PERFORMANCE=1 CONFIG=Release ;;
+  *) echo "usage: scripts/build-app.sh [--performance]" >&2; exit 2 ;;
+esac
 LOCAL_ID="Tessera Local Signing"
 
+# Not `find-identity -v`: it hides a self-signed certificate that macOS doesn't trust, which this one is. Any other
+# problem, such as an expired certificate, still rules it out.
+IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
 if [[ -n "${TESSERA_SIGN_IDENTITY:-}" ]]; then
   SIGN_ID="$TESSERA_SIGN_IDENTITY"
-elif [[ "$(security find-identity -p codesigning 2>/dev/null || true)" == *"\"$LOCAL_ID\""* ]]; then
+elif grep -qE "\"$LOCAL_ID\"( \(CSSMERR_TP_NOT_TRUSTED\))?\$" <<<"$IDENTITIES"; then
   SIGN_ID="$LOCAL_ID"
 else
   SIGN_ID="-"
 fi
 
-xcodegen generate --quiet >&2
-
-# Resolve packages before building. Keep package repositories and downloaded artifacts in this build's cache.
-mkdir -p "$DERIVED"
-PACKAGES="$DERIVED/SourcePackages"
-PACKAGE_CACHE="$DERIVED/PackageCache"
-PACKAGE_ARGS=(-derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES"
-  -packageCachePath "$PACKAGE_CACHE" -disablePackageRepositoryCache)
-for attempt in 1 2 3; do
-  if xcodebuild -resolvePackageDependencies -project Tessera.xcodeproj -scheme Tessera \
-    "${PACKAGE_ARGS[@]}" -quiet >&2; then
-    break
-  fi
-  if ((attempt == 3)); then
-    echo "Package resolution failed 3 times; giving up." >&2
-    exit 1
-  fi
-  # A partial download can spoil a subsequent resolve. Move the failed build-local caches aside for diagnosis.
-  FAILED_PACKAGES="$(mktemp -d "$DERIVED/failed-packages.XXXXXX")"
-  for cache in "$PACKAGES" "$PACKAGE_CACHE"; do
-    if [[ -e "$cache" || -L "$cache" ]]; then mv "$cache" "$FAILED_PACKAGES"; fi
-  done
-  echo "Package resolution failed (attempt $attempt of 3); retrying with fresh build-local caches." >&2
-  sleep $((attempt * 20))
-done
+# XcodeGen's cache notices a changed spec or file list, but not edits to what it generated. Those empty the cache.
+SPEC_CACHE=Tessera.xcodeproj/xcodegen.cache
+generated() {
+  cat Tessera.xcodeproj/project.pbxproj Tessera.xcodeproj/xcshareddata/xcschemes/Tessera.xcscheme Tessera/Info.plist \
+    2>/dev/null | shasum -a 256
+}
+if [[ -f "$SPEC_CACHE" && "$(cat "$SPEC_CACHE.outputs" 2>/dev/null)" != "$(generated)" ]]; then : > "$SPEC_CACHE"; fi
+xcodegen generate --quiet --use-cache --cache-path "$SPEC_CACHE" >&2
+generated > "$SPEC_CACHE.outputs"
 
 # A build number that always increases, so macOS launches this build rather than an older copy with the
 # same bundle ID (it picks the highest CFBundleVersion).
 BUILD_NUMBER="$(date -u +%Y%m%d.%H%M%S)"
-BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
+# scripts/sign-app.sh signs the finished app, so Xcode doesn't sign it first.
+BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO)
 if [[ -n "${TESSERA_VERSION:-}" ]]; then BUILD_SETTINGS+=(MARKETING_VERSION="$TESSERA_VERSION"); fi
-if [[ "$CONFIG" == "Release" ]]; then
+if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   DEST_ARGS=(-destination 'generic/platform=macOS')
 else
   DEST_ARGS=(-destination "platform=macOS,arch=$(uname -m)")
+  BUILD_SETTINGS+=(ONLY_ACTIVE_ARCH=YES)
 fi
-xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
-  "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" >&2
+if [[ "$CONFIG" == "Debug" ]]; then
+  echo "Debug build: unoptimised, so don't judge speed or battery use by it. Use scripts/build-app.sh --performance." >&2
+fi
 
-APP="$DERIVED/Build/Products/$CONFIG/Tessera.app"
+# The build resolves packages itself, from this build's checkouts or the user's SwiftPM cache.
+mkdir -p "$DERIVED"
+PACKAGES="$DERIVED/SourcePackages"
+PACKAGE_CACHE="$DERIVED/PackageCache"
+PACKAGE_ARGS=(-derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES")
+LOG="$DERIVED/build-app.log"
+for attempt in 1 2 3; do
+  if xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
+    "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" 2>&1 | tee "$LOG" >&2; then
+    break
+  fi
+  # Only a failed download is worth repeating; a compile error would just fail again.
+  grep -q 'Could not resolve package dependencies' "$LOG" || exit 1
+  if ((attempt == 3)); then
+    echo "Package resolution failed 3 times; giving up." >&2
+    exit 1
+  fi
+  # A partial download can spoil the next attempt. Set the package folders aside for diagnosis, keep compiled products,
+  # and stop using the shared cache.
+  FAILED_PACKAGES="$(mktemp -d "$DERIVED/failed-packages.XXXXXX")"
+  for cache in "$PACKAGES" "$PACKAGE_CACHE"; do
+    if [[ -e "$cache" || -L "$cache" ]]; then mv "$cache" "$FAILED_PACKAGES"; fi
+  done
+  PACKAGE_ARGS=(-derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES"
+    -packageCachePath "$PACKAGE_CACHE" -disablePackageRepositoryCache)
+  echo "Package resolution failed (attempt $attempt of 3); retrying with fresh build-local caches." >&2
+  sleep $((attempt * 20))
+done
+
+PRODUCTS="$DERIVED/Build/Products/$CONFIG"
+APP="$PRODUCTS/Tessera.app"
+if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
+  # Strip a copy. An unchanged rebuild can remake the dSYM from Xcode's own product, so that must keep its symbols.
+  PACKAGED="$DERIVED/Packaged"
+  mkdir -p "$PACKAGED"
+  rsync -a --delete "$PRODUCTS/Tessera.app" "$PRODUCTS/Tessera.app.dSYM" "$PRODUCTS/tessera.dSYM" "$PACKAGED/"
+  APP="$PACKAGED/Tessera.app"
+  xcrun strip -no_code_signature_warning "$APP/Contents/MacOS/Tessera" >&2
+fi
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
 bash scripts/sign-app.sh "$APP" "$SIGN_ID" >&2
 if [[ "${TESSERA_REGISTER_APP:-1}" == 1 ]]; then
   # Deliberate local builds can be opened by bundle ID.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >&2
+  LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  # Xcode registers its own product. When a copy was packaged, only the signed copy should answer to the bundle ID.
+  if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then "$LSREGISTER" -u "$PRODUCTS/Tessera.app" >&2 || true; fi
+  "$LSREGISTER" -f "$APP" >&2
 fi
 echo "$APP"

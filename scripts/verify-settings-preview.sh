@@ -25,10 +25,13 @@ fi
 FRAMEWORKS="$(cd "$FRAMEWORKS" && pwd -P)"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tessera-settings-preview.XXXXXX")"
-OUTPUT="${2:-$WORK/output}"
+trap 'rm -rf "$WORK"' EXIT
+# The renders are the point of a standalone run, so the default folder is separate from the scratch removed on exit.
+OUTPUT="${2:-$(mktemp -d "${TMPDIR:-/tmp}/tessera-settings-renders.XXXXXX")}"
 mkdir -p "$OUTPUT"
 OUTPUT="$(cd "$OUTPUT" && pwd -P)"
 cd "$(dirname "$0")/.."
+source scripts/core-objects.sh
 
 FIXTURE="$WORK/SettingsPreviewFixture.app/Contents"
 mkdir -p "$FIXTURE/MacOS" "$FIXTURE/Resources" "$WORK/source/Tessera"
@@ -43,15 +46,7 @@ plutil -insert CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -insert CFBundlePackageType -string APPL "$PLIST"
 plutil -insert LSUIElement -bool true "$PLIST"
 
-xcrun swift build --target TesseraCore --package-path Packages/TesseraCore --scratch-path "$WORK/core"
-PRODUCTS="$(xcrun swift build --show-bin-path --package-path Packages/TesseraCore --scratch-path "$WORK/core")"
-MODULES="$PRODUCTS"
-if [[ -d "$PRODUCTS/Modules" ]]; then MODULES="$PRODUCTS/Modules"; fi
-OBJECT="$(find "$WORK/core" -type f \( -name 'RingFeedback.swift.o' -o -name 'RingFeedback.o' \) -print -quit)"
-if [[ -z "$OBJECT" ]]; then
-  echo "TesseraCore object files were not found in $WORK/core" >&2
-  exit 1
-fi
+build_core "${TESSERA_SETTINGS_SCRATCH:-$CORE_SCRATCH}"
 
 cd "$WORK/source"
 xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$MODULES" \
@@ -60,5 +55,6 @@ xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$
   Tessera/App/{MenuBarGlyph,MenuShortcuts}.swift \
   Tessera/Services/{DisplayService,WindowTopology,Permissions,UpdateService}.swift \
   Tessera/Automation/CLIInstaller.swift verify-settings-{consistency,seams,late-answers}.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift \
-  "$(dirname "$OBJECT")"/*.o -o "$FIXTURE/MacOS/verify-settings-preview"
+  "${CORE_OBJECTS[@]}" -o "$FIXTURE/MacOS/verify-settings-preview"
 "$FIXTURE/MacOS/verify-settings-preview" "$OUTPUT"
+echo "Settings renders: $OUTPUT"
