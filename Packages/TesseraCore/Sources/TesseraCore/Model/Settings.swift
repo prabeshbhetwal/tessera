@@ -251,8 +251,9 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var menuBarItems = MenuBarItems()
     /// Light or dark for Tessera's own windows (Settings, setup); `.system` follows macOS.
     public var appearance: AppearanceMode = .system
-    /// Settings search also asks Apple's on-device model what a search written as a sentence means.
-    public var searchUsesAppleIntelligence = true
+    /// Settings search also asks Apple's on-device model what a search written as a sentence means. Off until the
+    /// person turns it on; a file without the key loads it off, and a stored value is kept either way.
+    public var searchUsesAppleIntelligence = false
     /// Seconds a snapped window takes to glide to its new frame; 0 jumps straight there.
     /// Read and write it through `snapSeconds`, which clamps.
     public var snapDuration: Double = 0

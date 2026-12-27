@@ -51,14 +51,15 @@ private struct WindowOcclusionReader: NSViewRepresentable {
         view.onChange = { visible in if isVisible != visible { isVisible = visible } }
     }
 
+    static func dismantleNSView(_ view: ReaderView, coordinator: ()) { view.stopObserving() }
+
     final class ReaderView: NSView {
         var onChange: ((Bool) -> Void)?
         private var observer: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
+            stopObserving()
             guard let window else { return }
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
@@ -66,10 +67,18 @@ private struct WindowOcclusionReader: NSViewRepresentable {
             report()
         }
 
+        func stopObserving() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+        }
+
         private func report() {
-            let visible = window?.occlusionState.contains(.visible) ?? false
-            // Never during SwiftUI's own update pass.
-            Task { @MainActor [weak self] in self?.onChange?(visible) }
+            // Never during SwiftUI's own update pass. The state is read when the report lands, so an older
+            // notification can't overwrite a newer one.
+            Task { @MainActor [weak self] in
+                guard let self, observer != nil else { return }
+                onChange?(window?.occlusionState.contains(.visible) ?? false)
+            }
         }
     }
 }

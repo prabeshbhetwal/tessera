@@ -67,6 +67,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     }
 
     private func makeSettingsWindow() -> NSWindow {
+        // Read the screens here, before the first draw, so no pane reads AppKit while SwiftUI builds it.
+        ScreenNames.refresh()
         let controller = NSHostingController(rootView: SettingsView(model: model, navigation: navigation, displayModel: displays))
         // The view reports its tallest pane as intrinsic height, taller than the screen. AppKit then keeps the
         // oversized view bottom-anchored and the top (sidebar, pane header) is clipped under the title bar.
@@ -146,6 +148,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             OnboardingView.saveStep(nil)
             onboardingStartStep = nil
         }
+        // A drag cut short by the window closing never reports its end: release the save it was holding.
+        if closing === settingsWindow { model.isAdjusting = false }
         let stillOpen = [settingsWindow, onboardingWindow].contains { $0 !== closing && $0?.isVisible == true }
         if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         // A menu-bar app spends most of its life with these closed: let the window and its SwiftUI tree go once

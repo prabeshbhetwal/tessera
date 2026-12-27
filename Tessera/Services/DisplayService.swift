@@ -60,12 +60,15 @@ final class DisplayService {
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
-    func refreshForSettingsChange() {
+    /// True when the settings registered new display families, which changes connected displays' storage keys.
+    @discardableResult
+    func refreshForSettingsChange() -> Bool {
         let settings = settings()
         let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
         let current = GridSettings(settings)
-        guard newFamilies || current != lastGridSettings else { return }
+        guard newFamilies || current != lastGridSettings else { return false }
         refresh(current)
+        return newFamilies
     }
 
     private func refresh(_ current: GridSettings, topology: WindowTopology? = nil) {

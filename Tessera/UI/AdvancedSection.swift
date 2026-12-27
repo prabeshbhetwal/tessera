@@ -26,9 +26,11 @@ struct AutomationPane: View {
     @State private var reviewingImport = false
     @State private var confirmingImport = false
     @State private var ioMessage: Outcome?
-    // Read off the main thread when the section appears (the shell check reads startup files).
-    @State private var cliInstalled = false
-    @State private var cliPathConfigured = true
+    /// Read off the main thread when the pane appears, after each install or uninstall and on return to the app.
+    @State private var cli = CLIStatusModel()
+    @State private var cliStatusRequest = 0
+    @Environment(\.appearsActive) private var appearsActive
+    private var cliInstalled: Bool { cli.status?.installed == true }
     @State private var cliMessage: CLIOutcome?
     @State private var socketFailure = SocketServer.lastFailureMessage
     @AppStorage(AppDelegate.urlAutomationEnabledKey) private var urlAutomationEnabled = false
@@ -50,8 +52,12 @@ struct AutomationPane: View {
                 HStack(spacing: 10) {
                     Button(cliInstalled ? "Reinstall Command-Line Tool" : "Install Command-Line Tool", action: installCLI)
                         .settingAnchor("Install Command-Line Tool")
+                        .disabled(cli.status == nil)
                     if cliInstalled {
                         Button("Uninstall", role: .destructive, action: uninstallCLI)
+                    }
+                    if cli.status == nil {
+                        ProgressView().controlSize(.small).accessibilityLabel("Checking the command-line tool")
                     }
                     Spacer()
                 }
@@ -65,7 +71,7 @@ struct AutomationPane: View {
                         Button("Try Again", action: installCLI).controlSize(.small)
                     }
                 case nil:
-                    if cliInstalled && !cliPathConfigured {
+                    if cliInstalled, cli.status?.pathConfigured == false {
                         let folder = CLIInstaller.linkURL.deletingLastPathComponent().path(percentEncoded: false)
                         pathCallout(folder: folder, headline: "Installed. Add \(folder) to your PATH so your shell can find tessera:")
                     }
@@ -93,7 +99,12 @@ struct AutomationPane: View {
             }
         }
         .formStyle(.grouped)
-        .task { await refreshCLIStatus() }
+        .task(id: cliStatusRequest) {
+            await cli.refresh()
+            socketFailure = SocketServer.lastFailureMessage
+        }
+        // The link or the shell's startup files may have been changed in Terminal meanwhile.
+        .onChange(of: appearsActive) { _, active in if active { cliStatusRequest += 1 } }
     }
 
     @ViewBuilder private func ioCallout(_ outcome: Outcome) -> some View {
@@ -186,17 +197,17 @@ struct AutomationPane: View {
         }
     }
 
-    private func refreshCLIStatus() async {
-        let status = await Task.detached(priority: .userInitiated) {
-            (installed: CLIInstaller.isInstalled, configured: CLIInstaller.isLinkFolderConfiguredInShell)
-        }.value
-        cliInstalled = status.installed
-        cliPathConfigured = status.configured
-        socketFailure = SocketServer.lastFailureMessage
+    /// Every change is followed by a fresh read, and any read from before it is dropped.
+    private func changeCLI(_ change: () -> Void) {
+        cli.invalidate()
+        change()
+        cliStatusRequest += 1
     }
 
-    private func installCLI() {
-        defer { Task { await refreshCLIStatus() } }
+    private func installCLI() { changeCLI(install) }
+    private func uninstallCLI() { changeCLI(uninstall) }
+
+    private func install() {
         switch CLIInstaller.install() {
         case .success(let url):
             cliMessage = .installed(folder: url.deletingLastPathComponent().path(percentEncoded: false))
@@ -206,8 +217,7 @@ struct AutomationPane: View {
         }
     }
 
-    private func uninstallCLI() {
-        defer { Task { await refreshCLIStatus() } }
+    private func uninstall() {
         switch CLIInstaller.uninstall() {
         case .success:
             cliMessage = .uninstalled

@@ -22,11 +22,17 @@ enum SettingsAssistant {
         return false
     }
 
-    static var isAvailable: Bool {
+    /// Asks the system over IPC: never call it on the main actor. Views read `AssistantAvailability` instead.
+    private static var isAvailable: Bool {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
         #endif
         return false
+    }
+
+    /// Whether Apple Intelligence can answer now, read off the main actor.
+    static func readAvailability() async -> Bool {
+        await Task.detached(priority: .userInitiated) { isAvailable }.value
     }
 
     /// Worth asking when the search reads like a sentence, or when local matching found nothing.
@@ -35,39 +41,46 @@ enum SettingsAssistant {
         return words >= 3 || (localResults == 0 && query.count >= 4)
     }
 
-    /// One session with its instructions already processed, kept for the next search only. A session keeps
-    /// its transcript, so each search spends a fresh one: earlier searches never steer later picks.
-    @MainActor private static var warmSession: AnyObject?
+    /// One session with its instructions already processed, for the next search of the panel that warmed it. A
+    /// session keeps its transcript, so each search spends a fresh one: earlier searches never steer later picks.
+    @MainActor private static var warm: (owner: ObjectIdentifier, session: AnyObject)?
 
-    /// Loads the model and processes the instructions ahead of the first search. Call only when the person has
-    /// turned Apple Intelligence search on; does nothing when a warm session is already waiting.
-    @MainActor static func prewarm() {
+    /// Loads the model and processes the instructions ahead of `owner`'s next search. Call only once the person has
+    /// turned Apple Intelligence search on and it was found available; does nothing when a session is waiting.
+    @MainActor static func prewarm(owner: AnyObject) {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), warmSession == nil, SystemLanguageModel.default.isAvailable {
+        if #available(macOS 26.0, *), warm == nil {
             let session = LanguageModelSession(instructions: instructions)
             session.prewarm(promptPrefix: Prompt { "Search: " })
-            warmSession = session
+            warm = (ObjectIdentifier(owner), session)
         }
         #endif
     }
 
-    /// Frees the waiting session, for when search closes or the switch is turned off.
-    @MainActor static func discardPrewarmed() { warmSession = nil }
+    /// Frees `owner`'s waiting session, for when its search closes or the switch is turned off. A panel closing as
+    /// a new one opens leaves the new one's session alone.
+    @MainActor static func discardPrewarmed(owner: AnyObject) {
+        if warm?.owner == ObjectIdentifier(owner) { warm = nil }
+    }
+
 
     #if canImport(FoundationModels)
     @available(macOS 26.0, *)
-    @MainActor private static func takeSession() -> LanguageModelSession {
-        defer { warmSession = nil }
-        return warmSession as? LanguageModelSession ?? LanguageModelSession(instructions: instructions)
+    @MainActor private static func takeSession(owner: AnyObject) -> LanguageModelSession {
+        defer { discardPrewarmed(owner: owner) }
+        let mine = warm?.owner == ObjectIdentifier(owner) ? warm?.session as? LanguageModelSession : nil
+        return mine ?? LanguageModelSession(instructions: instructions)
     }
     #endif
 
-    /// Up to three catalog entries, best first; empty when the model is unavailable, times out, is unsure or fails.
-    @MainActor static func suggest(for query: String) async -> [SettingsEntry] {
+    /// Up to three catalog entries, best first; empty when the model is unsure. Nil when it is unavailable, times
+    /// out, is cancelled or fails, so the caller doesn't warm another session straight away.
+    @MainActor static func suggest(for query: String, owner: AnyObject) async -> [SettingsEntry]? {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let bounded = String(query.prefix(maxQueryLength))
-            let session = takeSession()
+            let session = takeSession(owner: owner)
+            // Each child answers nil for failure; the timer always does.
             return await withTaskGroup(of: [SettingsEntry]?.self) { group in
                 group.addTask {
                     do {
@@ -76,10 +89,10 @@ enum SettingsAssistant {
                         var seen: Set<String> = []
                         return Array(reply.content.ids.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }.prefix(3))
                     } catch is CancellationError {
-                        return []
+                        return nil
                     } catch {
                         log.error("On-device settings search failed: \(error.localizedDescription, privacy: .private)")
-                        return []
+                        return nil
                     }
                 }
                 group.addTask {
@@ -88,11 +101,11 @@ enum SettingsAssistant {
                 }
                 let first = await group.next() ?? nil
                 group.cancelAll()
-                return first ?? []
+                return first
             }
         }
         #endif
-        return []
+        return nil
     }
 
     private static let instructions: String = {

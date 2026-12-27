@@ -29,6 +29,8 @@ struct SliderRow: View {
                         .labelsHidden()
                         .accessibilityLabel(title)
                         .accessibilityValue(format(value))
+                        // A slider removed mid-drag (range collapsed, pane switched) must not hold saving back.
+                        .onDisappear { if dragging { dragging = false; adjusting?.isAdjusting = false } }
                     if let focus { slider.focused(focus, equals: title) } else { slider }
                 }
                 Text(format(value))
@@ -37,8 +39,6 @@ struct SliderRow: View {
             }
         }
         .settingAnchor(anchor == "" ? title : anchor)
-        // A row removed mid-drag (pane switch, window closed) must not hold saving back.
-        .onDisappear { if dragging { dragging = false; adjusting?.isAdjusting = false } }
     }
 
     nonisolated static func points(_ value: Double) -> String {

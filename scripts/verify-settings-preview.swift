@@ -200,6 +200,7 @@ struct VerifySettingsPreview {
         print("PASS Command–6 opens Splits in compact Settings")
         try verifyPreviewRouting()
         try verifySettingsConsistency(in: output)
+        try verifySettingsSeams()
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)
         try captureFullWindowExamples(in: output)

@@ -35,10 +35,15 @@ extension Coordinator {
             var settings = imported.settings
             model.isReplacingSettings = true
             defer { model.isReplacingSettings = false }
+            // A drag the import interrupts ends here, so its pending value is saved or replaced like any other edit.
+            model.isAdjusting = false
             cancelSessionBeforeImport()
             saveTask?.cancel()
             await saveTask?.value
-            settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin)
+            // Login Items status is XPC: read it off main, at the same point in the sequence as before.
+            let loginStatus = await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
+            settings.launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin,
+                                                                              status: loginStatus)
             do {
                 try await store.replace(with: settings, previous: model.settings)
             } catch {

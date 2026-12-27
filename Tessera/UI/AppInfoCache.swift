@@ -1,17 +1,36 @@
 import AppKit
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// App names and icons by bundle ID. Launch Services answers are cached, and the cache is dropped whenever an
-/// app launches or quits, which is when an install, update or removal shows.
+/// app launches or quits, which is when an install, update or removal shows. Views reading it observe `revision`,
+/// so a mounted row looks its app up again after the cache is dropped.
 @MainActor
-enum AppInfoCache {
-    private static var urls: [String: URL?] = [:]
-    private static var names: [String: String] = [:]
-    private static var icons: [String: NSImage] = [:]
-    private static var observers: [NSObjectProtocol] = []
+@Observable
+final class AppInfoCache {
+    private static let shared = AppInfoCache()
+    private(set) var revision = 0
+    @ObservationIgnored private var urls: [String: URL?] = [:]
+    @ObservationIgnored private var names: [String: String] = [:]
+    @ObservationIgnored private var icons: [String: NSImage] = [:]
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    static func name(for bundleID: String) -> String {
+    static var revision: Int { shared.revision }
+
+    static func name(for bundleID: String) -> String { shared.name(for: bundleID) }
+
+    /// Nil when no app with this bundle ID is installed.
+    static func icon(for bundleID: String) -> NSImage? { shared.icon(for: bundleID) }
+
+    /// Drops every answer, for when apps were installed, updated or removed.
+    static func invalidate() {
+        shared.urls = [:]; shared.names = [:]; shared.icons = [:]
+        shared.revision &+= 1
+    }
+
+    private func name(for bundleID: String) -> String {
+        _ = revision
         if let name = names[bundleID] { return name }
         // Finder's display name keeps ".app" when the user shows extensions; the app's name doesn't include it.
         let name = url(for: bundleID).map { url -> String in
@@ -22,8 +41,8 @@ enum AppInfoCache {
         return name
     }
 
-    /// Nil when no app with this bundle ID is installed.
-    static func icon(for bundleID: String) -> NSImage? {
+    private func icon(for bundleID: String) -> NSImage? {
+        _ = revision
         if let icon = icons[bundleID] { return icon }
         guard let url = url(for: bundleID) else { return nil }
         let icon = NSWorkspace.shared.icon(forFile: url.path)
@@ -31,7 +50,7 @@ enum AppInfoCache {
         return icon
     }
 
-    private static func url(for bundleID: String) -> URL? {
+    private func url(for bundleID: String) -> URL? {
         observeOnce()
         if let cached = urls[bundleID] { return cached }
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
@@ -39,12 +58,12 @@ enum AppInfoCache {
         return url
     }
 
-    private static func observeOnce() {
+    private func observeOnce() {
         guard observers.isEmpty else { return }
         let centre = NSWorkspace.shared.notificationCenter
         observers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
             centre.addObserver(forName: $0, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { urls = [:]; names = [:]; icons = [:] }
+                MainActor.assumeIsolated { AppInfoCache.invalidate() }
             }
         }
     }
@@ -72,7 +91,8 @@ struct CachedAppIcon: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-        .task(id: bundleID) {
+        // The cache's revision is part of the identity: a dropped cache looks the app up again.
+        .task(id: "\(bundleID)#\(AppInfoCache.revision)") {
             icon = AppInfoCache.icon(for: bundleID)
             looked = true
         }

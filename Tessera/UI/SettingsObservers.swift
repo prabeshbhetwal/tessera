@@ -10,14 +10,15 @@ struct SettingsSearchField: View {
     private var query: Binding<String> {
         Binding(get: { navigation.query }, set: { text in
             navigation.query = text
-            navigation.resultsOpen = navigation.isSearching
+            // Observation reports even a same-value write, so only a flip may re-render the window.
+            if navigation.resultsOpen != navigation.isSearching { navigation.resultsOpen = navigation.isSearching }
         })
     }
 
     var body: some View {
         SearchField(text: query, focusRequests: navigation.searchFocusRequests,
                     onKey: navigation.pressSearchKey, onFocus: navigation.reopenResults,
-                    onDismiss: { navigation.resultsOpen = false })
+                    onDismiss: { if navigation.resultsOpen { navigation.resultsOpen = false } })
             .frame(width: width)
             .overlay(alignment: .trailing) {
                 if navigation.query.isEmpty, width >= 160 {

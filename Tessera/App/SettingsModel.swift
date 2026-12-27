@@ -51,6 +51,27 @@ final class SettingsModel {
         SMAppService.mainApp.status
     }
 
+    @ObservationIgnored private var loginStatusReads = 0
+
+    /// Reads the Login Items status off the main actor and applies it through `syncLaunchAtLogin`. Nil when the
+    /// answer went stale on the way: a newer read or `invalidateLoginStatus` (an edit) started, or the caller was
+    /// cancelled. `read` stands in for `SMAppService` in checks.
+    func refreshLoginStatus(
+        read: @Sendable () async -> SMAppService.Status = {
+            await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
+        }
+    ) async -> SMAppService.Status? {
+        loginStatusReads += 1
+        let mine = loginStatusReads, expected = storage.launchAtLogin
+        let status = await read()
+        guard !Task.isCancelled, mine == loginStatusReads else { return nil }
+        syncLaunchAtLogin(status: status, expectedInitial: expected)
+        return status
+    }
+
+    /// Discards any Login Items read still in flight, for when the person changes the setting themselves.
+    func invalidateLoginStatus() { loginStatusReads += 1 }
+
     /// Refreshes `launchAtLogin` from an asynchronous `SMAppService` status check without triggering a disk save.
     func syncLaunchAtLogin(status: SMAppService.Status, expectedInitial: Bool) {
         guard !isReplacingSettings, storage.launchAtLogin == expectedInitial else { return }

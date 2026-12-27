@@ -36,6 +36,8 @@ struct StageGrip: View {
     var end: () -> Void = {}
 
     @Environment(DemoCueState.self) private var cues: DemoCueState?
+    /// The grip edits live settings, so a drag is saved once, when it ends, like a slider's.
+    @Environment(\.settingsAdjusting) private var adjusting
     @State private var dragging = false
     @State private var cancelled = false
     @State private var escape: Any?
@@ -66,6 +68,7 @@ struct StageGrip: View {
         dragging = true
         cancelled = false
         cues?.editing = true
+        adjusting?.isAdjusting = true
         begin()
         let cancel = cancel
         escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -85,6 +88,7 @@ struct StageGrip: View {
         dragging = false
         cues?.editing = false
         end()
+        adjusting?.isAdjusting = false
     }
 }
 

@@ -28,8 +28,16 @@ public struct SettingsEntry: Sendable, Hashable, Identifiable {
 /// synonyms as the same word (spacing, gap, gutter), tolerates typos, and matches words still being typed.
 public enum SettingsSearch {
     /// Best matches first; empty for an empty query or when nothing is close enough.
-    /// Best matches first; empty for an empty query or when nothing is close enough.
     public static func results(for query: String, limit: Int = 12) -> [SettingsEntry] {
+        results(for: query, limit: limit, in: index)
+    }
+
+    /// As `results(for:limit:)`, over other entries: tests check matching without the catalogue's titles.
+    static func results(for query: String, limit: Int = 12, in entries: [SettingsEntry]) -> [SettingsEntry] {
+        results(for: query, limit: limit, in: entries.map(Indexed.init))
+    }
+
+    private static func results(for query: String, limit: Int, in index: [Indexed]) -> [SettingsEntry] {
         let words = tokens(query)
         guard !words.isEmpty else { return [] }
         let meaningful = words.filter { !stopwords.contains($0) }
@@ -128,11 +136,14 @@ public enum SettingsSearch {
         // Still typing: "pad" for padding. Two letters only count as the start of a word.
         if n >= 2, word.text.hasPrefix(typed.text) { return n >= 3 ? 0.85 : 0.7 }
         if m >= 4, typed.text.hasPrefix(word.text) { return 0.8 }
+        // Two correctly spelt words from different synonym groups are never typos of each other ("guide", "glide").
+        if typed.isKnown, word.isKnown { return 0 }
         let allowed = n >= 8 ? 2 : n >= 4 ? 1 : 0
-        if allowed > 0, abs(n - m) <= allowed {
+        if allowed > 0 {
+            // `distance` rejects lengths further apart than `allowed` itself, so each check gates on its own word.
             if distance(typed.characters, word.characters, limit: allowed) <= allowed { return 0.75 }
-            // A typo of a synonym ("gutterr") matches its group. A correctly spelt synonym is no typo: its
-            // head must not fuzzy-match another group's look-alike ("help" → tip ≈ top).
+            // A typo of a group's head ("appearnce") matches its other words ("theme"), whatever their length.
+            // A correctly spelt synonym is no typo: it must not fuzzy-match another group ("help" → tip ≈ top).
             if !typed.isKnown, word.canonical != word.text,
                distance(typed.characters, word.canonicalCharacters, limit: allowed) <= allowed { return 0.75 }
         }

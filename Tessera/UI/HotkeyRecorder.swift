@@ -27,6 +27,14 @@ extension Modifiers {
     }
 }
 
+/// Bumped when the person switches input source, so views showing key names draw them again.
+@MainActor
+@Observable
+final class KeyboardLayout {
+    static let shared = KeyboardLayout()
+    var revision = 0
+}
+
 /// Human names for virtual key codes, following the current keyboard layout for character keys.
 enum KeyNames {
     static let special: [UInt16: String] = [
@@ -46,18 +54,25 @@ enum KeyNames {
     static func name(for keyCode: UInt16) -> String {
         if let special = special[keyCode] { return special }
         _ = layoutObserver
-        if let cached = layoutNames.withLock({ $0[keyCode] }) { return cached }
+        // A view drawing this name observes the layout, so its label follows an input source change.
+        if Thread.isMainThread { MainActor.assumeIsolated { _ = KeyboardLayout.shared.revision } }
+        let (layout, cached) = layoutNames.withLock { ($0.layout, $0.names[keyCode]) }
+        if let cached { return cached }
         let name = character(for: keyCode) ?? "Key \(keyCode)"
-        layoutNames.withLock { $0[keyCode] = name }
+        // A switch while this was read leaves the name to the new layout's next read.
+        layoutNames.withLock { if $0.layout == layout { $0.names[keyCode] = name } }
         return name
     }
 
     /// Character keys' names in the current layout; emptied when the person switches input source.
-    private static let layoutNames = OSAllocatedUnfairLock<[UInt16: String]>(initialState: [:])
+    private static let layoutNames = OSAllocatedUnfairLock(initialState: (layout: 0, names: [UInt16: String]()))
     // Created once on first use and never mutated; the token is only kept to keep the observation alive.
     nonisolated(unsafe) private static let layoutObserver: NSObjectProtocol = DistributedNotificationCenter.default().addObserver(
-        forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: nil
-    ) { _ in layoutNames.withLock { $0 = [:] } }
+        forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
+    ) { _ in
+        layoutNames.withLock { $0 = ($0.layout &+ 1, [:]) }
+        MainActor.assumeIsolated { KeyboardLayout.shared.revision &+= 1 }
+    }
 
     private static func character(for keyCode: UInt16) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),

@@ -758,7 +758,8 @@ final class Coordinator {
         if engine.ring != settings.ring { engine = SelectionEngine(ring: settings.ring) }
         executor.splitWatcher.configurationChanged(settings)
         applyInputConfig()
-        displays.refreshForSettingsChange()
+        // An import can qualify display families, which renames connected displays' keys in Settings' pickers.
+        if displays.refreshForSettingsChange() { ScreenNames.refresh() }
         presenter.updateDisplays(displays.displays)
         presenter.updateSettingsWindowLevel()
         onSettingsChange?(settings)

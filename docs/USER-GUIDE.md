@@ -387,7 +387,7 @@ General, Shortcuts, Excluded Apps, Updates, Advanced and About give the full wid
 
 **Grant Accessibility…** appears here when permission is missing. **Startup** controls launch at login. Approve a pending login item in System Settings › General › Login Items. **Menu bar** controls icon visibility, style, shortcut labels and (under **Customise menu items**) which commands appear.
 
-**Settings window** controls window stacking and (on macOS 26 or later) Apple Intelligence search. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking.
+**Settings window** controls window stacking and (on macOS 26 or later) Apple Intelligence search, which is off until you turn it on. **Keep Settings on top** is on by default, so Settings stays above other standard windows. Turn it off to use ordinary stacking.
 
 ### Ring
 

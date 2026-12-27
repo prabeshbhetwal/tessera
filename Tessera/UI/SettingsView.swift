@@ -48,7 +48,9 @@ struct SettingsView: View {
                     }
                 }
         }
-        .sheet(isPresented: $showsExpandedDemo) { SettingsExpandedDemo(model: model, navigation: navigation, displays: displays) }
+        .sheet(isPresented: $showsExpandedDemo) {
+            SettingsExpandedDemo(model: model, navigation: navigation, displays: displays).environment(\.settingsAdjusting, model)
+        }
         .disabled(model.isReplacingSettings)
         .background { SettingsChangeInspector(model: model, navigation: navigation) }
         .animation(SettingsMotion.dropAnimation(reduceMotion: reduceMotion), value: navigation.showsResults)
@@ -184,9 +186,13 @@ struct SettingsView: View {
         .frame(width: width, alignment: .leading)
         .background(.regularMaterial, in: shape)
         .clipShape(shape)
+        // Cast by a backing shape in the window's colour, which the material shows through anyway: rows never re-render for it.
+        .background {
+            shape.fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
+        }
         .contentShape(shape)
         .overlay { shape.strokeBorder(.primary.opacity(0.09)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(colourScheme == .dark ? 0.21 : 0.065), radius: 7, y: 3)
         .overlay(alignment: .trailing) {
             if resizable { resizeHandle(from: width).offset(x: 3) }
         }
