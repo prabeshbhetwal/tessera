@@ -47,8 +47,6 @@ targets:
         Release:
           DEAD_CODE_STRIPPING: YES
           ONLY_ACTIVE_ARCH: NO
-          # Strip symbols from the app (Xcode does it before signing). The matching dSYM stays in the products folder.
-          DEPLOYMENT_POSTPROCESSING: YES
           # No SWIFT_LTO: with Xcode 27.3, ThinLTO doesn't link for x86_64, and for arm64 alone it makes the app larger.
     postBuildScripts:
       # The tessera CLI (TesseraCLI package target), embedded at Contents/Helpers/tessera.
@@ -79,7 +77,10 @@ targets:
             xcrun dsymutil "$BIN/tessera" -o "$DWARF_DSYM_FOLDER_PATH/tessera.dSYM"
             strip -x "$DEST/tessera"
           fi
-          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"
+          # scripts/build-app.sh turns signing off here and signs the finished app once.
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ]; then
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"
+          fi
     info:
       path: Tessera/Info.plist
       properties:

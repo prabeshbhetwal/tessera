@@ -12,6 +12,7 @@ always build it with `native`. Anything uncertain runs everything: a wrong guess
   scripts/ci_scope.py --self-test
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -21,7 +22,8 @@ from pathlib import Path
 NOT_BUILT = re.compile(r"(.*\.md|docs/.*|appcast\.xml)")
 BUILD_INPUTS = re.compile(
     r"(\.github/.*|project\.yml|Packages/TesseraCore/Package\.swift|Tessera/Info\.plist|"
-    r"scripts/(build-app|sign-app|release|verify-app-packaging|verify-release-symbols)\.sh|scripts/ci_scope\.py)")
+    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-symbols)\.sh|"
+    r"scripts/ci_scope\.py)")
 
 
 def changed_files(event, base, repo="."):
@@ -31,11 +33,15 @@ def changed_files(event, base, repo="."):
     # A pull request is compared from where it branched off. Renames count as both of their paths.
     span = f"{base}...HEAD" if event == "pull_request" else f"{base}..HEAD"
     result = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", "--no-renames", "-z", span],
-                            capture_output=True, text=True)
+                            capture_output=True)
     if result.returncode != 0:
         print(f"ci_scope: can't compare with {base}; running everything", file=sys.stderr)
         return None
-    return [path for path in result.stdout.split("\0") if path]
+    try:
+        return [path for path in result.stdout.decode("utf-8").split("\0") if path]
+    except UnicodeDecodeError:  # Git stores a path as bytes, which needn't be text.
+        print("ci_scope: a changed path isn't UTF-8; running everything", file=sys.stderr)
+        return None
 
 
 def scope(event, ref, files):
@@ -99,6 +105,13 @@ def self_test():
         git("checkout", "-qb", "topic", first)
         commit({"docs/z.md": "z"})
         assert changed_files("pull_request", second, folder) == ["docs/z.md"]
+        # Straight into the index: macOS can't create this file, but Git on Linux can hand it to us.
+        blob = git("rev-parse", "HEAD:docs/z.md")
+        subprocess.run([b"git", b"-C", os.fsencode(folder), b"update-index", b"--add", b"--cacheinfo",
+                        b"100644," + blob.encode() + b",docs/\xff.md"], check=True)
+        before = git("rev-parse", "HEAD")
+        git("commit", "-qm", "x")
+        assert changed_files("push", before, folder) is None, "an undecodable path was classified"
     print("ci_scope self-test passed")
 
 

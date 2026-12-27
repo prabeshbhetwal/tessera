@@ -16,8 +16,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event keeps a manual run on a release branch from cancelling the push that produces its bundle.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
+
+# Named, so GitHub adds pipefail: a failure anywhere in a pipeline fails its step.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   lint:
@@ -49,13 +55,12 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          python3 scripts/ci_scope.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" --base "$BASE" | tee -a "$GITHUB_OUTPUT"
+        run: python3 scripts/ci_scope.py --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" --base "$BASE" >> "$GITHUB_OUTPUT"
 
   test-and-build:
     needs: lint
-    # Release branches don't depend on the scope step's answer: an untested bundle must never look like a passing run.
-    if: needs.lint.outputs.native == 'true' || startsWith(github.ref, 'refs/heads/release/v')
+    # Only a clear 'false' skips a job, and never on a release branch: untested code must not look like a passing run.
+    if: needs.lint.outputs.native != 'false' || startsWith(github.ref, 'refs/heads/release/v')
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -109,7 +114,7 @@ jobs:
 
   release-build:
     needs: lint
-    if: needs.lint.outputs.release == 'true' || startsWith(github.ref, 'refs/heads/release/v')
+    if: needs.lint.outputs.release != 'false' || startsWith(github.ref, 'refs/heads/release/v')
     runs-on: macos-15
     timeout-minutes: 30
     steps:

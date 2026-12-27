@@ -194,7 +194,8 @@ cp "$ZIP" "$DIST_ZIP"
 if [[ -d "$WORK/symbols" ]]; then
   # Needed to read crash reports from this exact build. They name private paths, so they stay in git-ignored dist/ and
   # are never uploaded. A bundle built by GitHub Actions leaves none: its runner's dSYMs are not published either.
-  DIST_SYMBOLS="dist/Tessera-$VERSION-private-symbols.zip"
+  # The build number ties them to this bundle: another build of the same version has different symbols.
+  DIST_SYMBOLS="dist/Tessera-$VERSION-$BUILD-private-symbols.zip"
   [[ ! -L "$DIST_SYMBOLS" && ( ! -e "$DIST_SYMBOLS" || -f "$DIST_SYMBOLS" ) ]] || die "cannot write symbols to $DIST_SYMBOLS"
   ditto -c -k "$WORK/symbols" "$DIST_SYMBOLS"
   step "Private symbols kept at $DIST_SYMBOLS"
