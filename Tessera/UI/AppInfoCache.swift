@@ -4,8 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// App names and icons by bundle ID. Launch Services answers are cached, and the cache is dropped whenever an
-/// app launches or quits, which is when an install, update or removal shows. Views reading it observe `revision`,
-/// so a mounted row looks its app up again after the cache is dropped.
+/// app launches or quits, and when Tessera becomes active again, which covers installing, updating or removing
+/// an app in the Finder or an installer. Views reading it observe `revision`, so a mounted row looks its app up
+/// again after the cache is dropped. Without polling, a change made while Tessera stays active shows on the next
+/// launch, quit or reactivation.
 @MainActor
 @Observable
 final class AppInfoCache {
@@ -66,6 +68,12 @@ final class AppInfoCache {
                 MainActor.assumeIsolated { AppInfoCache.invalidate() }
             }
         }
+        // Returning to Settings: drop only answers already given, so activating with nothing looked up redraws nothing.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { if !AppInfoCache.shared.urls.isEmpty { AppInfoCache.invalidate() } }
+        })
     }
 }
 

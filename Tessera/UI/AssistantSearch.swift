@@ -10,15 +10,31 @@ final class AssistantAvailability {
 
     private(set) var isAvailable = false
     @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var displayCheck: Task<Void, Never>?
+    /// Asks the system off the main actor. Checks replace it, so no check depends on this Mac's hardware.
+    @ObservationIgnored var read: () async -> Bool = { await SettingsAssistant.readAvailability() }
 
-    /// Reads availability again; an older read finishing late doesn't overwrite a newer one.
+    /// Reads availability again. Only the newest read publishes, and only while its caller still wants it: a
+    /// superseded read returns the newest published value, and a cancelled one publishes nothing and returns false.
     @discardableResult
-    func refresh(read: () async -> Bool = { await SettingsAssistant.readAvailability() }) async -> Bool {
-        reads += 1
+    func refresh(read: (() async -> Bool)? = nil) async -> Bool {
+        reads &+= 1
         let mine = reads
-        let available = await read()
-        if mine == reads, available != isAvailable { isAvailable = available }
+        let available = await (read ?? self.read)()
+        guard !Task.isCancelled else { return false }
+        guard mine == reads else { return isAvailable }
+        if available != isAvailable { isAvailable = available }
         return available
+    }
+
+    /// For a control that only shows availability, such as the search switch opened straight from Shortcuts:
+    /// one read at a time, shared by every caller, and apart from the session warm-up and inference gate.
+    func refreshForDisplay() {
+        guard displayCheck == nil else { return }
+        displayCheck = Task { [weak self] in
+            await self?.refresh()
+            self?.displayCheck = nil
+        }
     }
 }
 
@@ -61,6 +77,9 @@ final class AssistantSearch {
         generation += 1
         let mine = generation
         thinking = false
+        // A new run supersedes every earlier answer, so returning to an older query asks again rather than
+        // showing picks from before. Picks already belong to another run, so nothing on screen moves.
+        dropPicks()
         func stillCurrent() -> SearchResultsCache.Snapshot? {
             guard !Task.isCancelled, mine == generation else { return nil }
             let now = current()
@@ -86,5 +105,11 @@ final class AssistantSearch {
     func cancel() {
         generation += 1
         thinking = false
+        dropPicks()
+    }
+
+    private func dropPicks() {
+        picks = []
+        if pickedRun != nil { pickedRun = nil }
     }
 }

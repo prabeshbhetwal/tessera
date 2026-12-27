@@ -96,7 +96,7 @@ struct SplitsDemo: View {
         let at = geometry.point(CGPoint(x: first.maxX + display.profile.gap / 2 + offset, y: first.midY))
         return StageGrip(begin: { seamStart = seam ?? 0 }, change: { dx in
             seam = min(max((seamStart ?? 0) + Double(dx / geometry.scale), limit.low), limit.high)
-        }, cancel: { seam = seamStart == 0 ? nil : seamStart }, end: { seamStart = nil })
+        }, cancel: { seam = seamStart == 0 ? nil : seamStart }, end: { seamStart = nil }, editsSettings: false)
         .position(at)
     }
 

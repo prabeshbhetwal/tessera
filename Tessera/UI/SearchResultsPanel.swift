@@ -147,7 +147,11 @@ struct SearchResultsPanel: View {
         )
         .id(entry.id)
         .onHover { if $0 { selection = entry.id } }
+        // The Apple Intelligence switch can show before General ever read availability; check once it appears.
+        .task(id: entry.id) { if entry.id == Self.assistantSwitchID { AssistantAvailability.shared.refreshForDisplay() } }
     }
+
+    private static let assistantSwitchID = "general/Apple Intelligence search"
 
     private var noMatches: some View {
         VStack(spacing: 6) {

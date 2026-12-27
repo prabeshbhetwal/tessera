@@ -34,13 +34,15 @@ struct StageGrip: View {
     let change: (CGFloat) -> Void
     let cancel: () -> Void
     var end: () -> Void = {}
+    /// False for a grip that only moves part of a picture, so its drag never holds back saving settings.
+    var editsSettings = true
 
     @Environment(DemoCueState.self) private var cues: DemoCueState?
     /// The grip edits live settings, so a drag is saved once, when it ends, like a slider's.
     @Environment(\.settingsAdjusting) private var adjusting
-    @State private var dragging = false
-    @State private var cancelled = false
-    @State private var escape: Any?
+    @State private var drag = StageGripDrag()
+    /// Resets when SwiftUI ends or cancels the gesture, including the cases that never call `onEnded`.
+    @GestureState private var pressed = false
 
     var body: some View {
         Circle()
@@ -48,47 +50,27 @@ struct StageGrip: View {
             .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
             .frame(width: 12, height: 12)
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-            .scaleEffect(dragging ? 1.2 : 1)
+            .scaleEffect(drag.isDragging ? 1.2 : 1)
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { drag in
-                    if !dragging { start() }
-                    if !cancelled { change(drag.translation.width) }
-                }
-                .onEnded { _ in finish() })
+                .updating($pressed) { _, state, _ in state = true }
+                .onChanged { drag.changed($0.translation.width, actions: actions) }
+                .onEnded { _ in drag.ended() })
+            .onChange(of: pressed) { _, now in if !now { drag.ended() } }
             // A grip taken away mid-drag never sees the drag end: clean up here so the Esc monitor and the
             // stage's hold don't outlive it.
-            .onDisappear { if dragging { finish() } }
+            .onDisappear { drag.ended() }
             .accessibilityHidden(true)
     }
 
-    private func start() {
-        dragging = true
-        cancelled = false
-        cues?.editing = true
-        adjusting?.isAdjusting = true
-        begin()
-        let cancel = cancel
-        escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.keyCode == 53 else { return event }
-            // Local monitors run on the main thread.
-            MainActor.assumeIsolated {
-                cancelled = true
-                cancel()
-            }
-            return nil
-        }
-    }
-
-    private func finish() {
-        if let escape { NSEvent.removeMonitor(escape) }
-        escape = nil
-        dragging = false
-        cues?.editing = false
-        end()
-        adjusting?.isAdjusting = false
+    private var actions: StageGripDrag.Actions {
+        let cues = cues, adjusting = editsSettings ? adjusting : nil
+        return .init(begin: begin, change: change, cancel: cancel, end: end, hold: { holding in
+            cues?.editing = holding
+            adjusting?.isAdjusting = holding
+        })
     }
 }
 

@@ -63,7 +63,6 @@ enum SettingsAssistant {
         if warm?.owner == ObjectIdentifier(owner) { warm = nil }
     }
 
-
     #if canImport(FoundationModels)
     @available(macOS 26.0, *)
     @MainActor private static func takeSession(owner: AnyObject) -> LanguageModelSession {
@@ -80,7 +79,10 @@ enum SettingsAssistant {
         if #available(macOS 26.0, *) {
             let bounded = String(query.prefix(maxQueryLength))
             let session = takeSession(owner: owner)
-            // Each child answers nil for failure; the timer always does.
+            // Each child answers nil for failure; the timer always does. After 5 s the timer cancels the request,
+            // but the group still waits for it to end: this bounds the answer only as far as `respond` honours
+            // cancellation, not as a hard service timeout. A newer search or closing the panel stops showing it at
+            // once, because `AssistantSearch` drops any answer that is no longer current.
             return await withTaskGroup(of: [SettingsEntry]?.self) { group in
                 group.addTask {
                     do {

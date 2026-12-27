@@ -49,6 +49,8 @@ final class ScreenNames {
     /// Reads the screens again and tells every observing view. Call when screens change or settings register new
     /// display families, which changes the connected displays' storage keys. `snapshot` stands in for AppKit in checks.
     static func refresh(_ snapshot: Snapshot? = nil) {
+        // Observe before reading, so a change landing between the read and the first view isn't missed.
+        shared.observeOnce()
         shared.snapshot = snapshot ?? .current()
         shared.revision &+= 1
     }

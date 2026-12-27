@@ -17,9 +17,6 @@ struct GeneralPane: View {
     @State private var menuItemsExpanded = false
 
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
-    /// The on-device model ships with macOS 26; earlier systems can never enable the assistant.
-    private static let supportsAppleIntelligenceOS = ProcessInfo.processInfo.isOperatingSystemAtLeast(
-        OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0))
 
     private static let menuItemAnchors: Set<String> = [
         "Status line (how to snap)", "What Just Happened?", "Snap Front Window submenu",
@@ -63,18 +60,18 @@ struct GeneralPane: View {
             Section {
                 Toggle("Keep Settings on top", isOn: $model.settings.keepsSettingsOnTop)
                     .settingAnchor("Keep Settings on top")
-                if Self.supportsAppleIntelligenceOS {
+                if SettingsAssistant.supportsOS {
                     Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
                         .disabled(!assistantAvailable)
                         .settingAnchor("Apple Intelligence search")
                 }
             } header: {
                 InfoHeader("Settings window",
-                           info: Self.supportsAppleIntelligenceOS
+                           info: SettingsAssistant.supportsOS
                                ? "Keep Settings above ordinary windows while you work. Apple Intelligence lets you search Settings in a sentence using the on-device model."
                                : "Keep Settings above ordinary windows while you work.")
             } footer: {
-                if Self.supportsAppleIntelligenceOS, !assistantAvailable {
+                if SettingsAssistant.supportsOS, !assistantAvailable {
                     Footer("Needs Apple Intelligence, which is off or not ready on this Mac.")
                 }
             }
@@ -151,7 +148,7 @@ struct GeneralPane: View {
         }
         .onAppear { needsAccessibility = !Permissions.isAccessibilityTrusted }
         .task(id: appearsActive) {
-            if appearsActive, Self.supportsAppleIntelligenceOS { await AssistantAvailability.shared.refresh() }
+            if appearsActive, SettingsAssistant.supportsOS { await AssistantAvailability.shared.refresh() }
         }
         // The system owns the truth: the person may have removed Tessera from Login Items. Leaving the pane cancels
         // the read, and an edit made while it runs wins over its answer.

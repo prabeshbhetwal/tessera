@@ -132,6 +132,7 @@ struct VerifySettingsPreview {
     static func main() throws {
         guard CommandLine.arguments.count == 2 else { throw FixtureFailure(detail: "Pass a PNG output directory") }
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try verifyScreenNamesBootstrap()
         let application = NSApplication.shared
         var menuSettings = TesseraSettings.defaults
         let undoItem = NSMenuItem(title: "Undo Last Move", action: nil, keyEquivalent: "")

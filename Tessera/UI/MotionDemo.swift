@@ -47,7 +47,9 @@ struct MotionDemo: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .id(entry?.id)
+        // Keyed by the kind of example, so moving between rows that show the same sample (Speed and Duration,
+        // the morph switch and its speed) updates it in place instead of remounting and restarting it.
+        .id(motion)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
