@@ -4,6 +4,38 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.47</title>
+            <pubDate>Sun, 27 Dec 2026 04:19:04 +0000</pubDate>
+            <sparkle:version>20261227.041708</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.47</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Changed
+- **Understand searches with Apple Intelligence** is now off until you turn it on in General › Settings window. A choice you already made is kept, and local search works without it.
+- Tessera’s download is about a third smaller, and the app takes about half the disk space.
+- The Ring responds more smoothly as you move the pointer, including near display edges.
+
+### Fixed
+- Tessera restores saved splits more reliably after minimising windows, switching Spaces or reopening a window from the menu bar.
+- Rebalancing respects the configured minimum tile size and the display's tiling limit.
+- Search, shortcut summaries and display pickers update when a display is connected, disconnected or renamed, or when imported settings name a display.
+- A slow Apple Intelligence answer no longer replaces results that changed while it was thinking.
+- The Apple Intelligence switch in search results can be turned on without visiting General first, and an earlier search's picks no longer come back when you return to it.
+- App names and icons in Settings update when you come back to Tessera after installing, updating or removing an app.
+- Dragging a handle in an expanded Ring or Displays example ends cleanly when you press Esc, switch apps or the drag is interrupted, and the setting saves once.
+- **Launch at login** and the command-line tool controls show their real status after changes in System Settings, and wait for the current status instead of showing a stale one.
+- Kept the miniature Ring caption readable in **Motion &amp; Feedback** when **Reduce Motion** shows Before and After previews side by side in narrow windows.
+- **Cycles** Live Preview and VoiceOver now name columns counted from the right the way the editor does, such as “Column 1 from the right”.
+- Settings search no longer lists unrelated settings for a word with a synonym, such as **Top band** for “help”.
+- Upgrading a settings file from the first Tessera releases keeps values this version doesn’t recognise.
+- Settings stays responsive while dragging sliders, and saves the value once the drag ends.
+- The command-line tool connects again when Tessera is quit and reopened quickly.
+- `tessera --version` prints the version when the tool runs from your PATH.
+- A command-line request that times out is stopped if it hasn’t changed anything. If it has, it finishes, and the message says to check the result.
+- Many command-line requests at once can no longer tie up Tessera or let a second copy take over its connection.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.47/Tessera-0.2.0-beta.47.zip" length="6988064" type="application/octet-stream" sparkle:edSignature="caVKwNT96CPaA8ARjUViPoQKdicHfc3BlSOu+lTNHyLnERCtZ2VChBgOzm6+I5NRM1t8XPxsaXpVK3EijylMDg=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.46</title>
             <pubDate>Sat, 19 Dec 2026 16:57:40 +0000</pubDate>
             <sparkle:version>20261219.165534</sparkle:version>
@@ -425,22 +457,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - The sidebar's edge can no longer be dragged; use the sidebar button to switch.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.18/Tessera-0.2.0-beta.18.zip" length="5021319" type="application/octet-stream" sparkle:edSignature="DPSyY6R/EXJpt9VU7Bez6zy4LOz0OXmHrkSry2LBNw5jvMfs6FNgPV40+yvxTbSdxK0IM7MBBv/eTZBcHafOBg=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.17</title>
-            <pubDate>Mon, 09 Nov 2026 12:45:12 +0000</pubDate>
-            <sparkle:version>20261109.124345</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.17</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings sidebar: names or icons
-
-- A sidebar button now sits beside the **Tessera Settings** title (**⌃⌘S**). It switches the sidebar between pane names and icons only; hover an icon to see its name. Tessera remembers your choice.
-- The sidebar can no longer disappear. Dragging its edge closed now leaves the icons showing.
-- With icons only, the magnifying glass at the top (or **⌘F**) widens the sidebar for searching.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.17/Tessera-0.2.0-beta.17.zip" length="4986296" type="application/octet-stream" sparkle:edSignature="Zz7FIc+YU9AbrtLQk1rn2RbROWvWY6VCFJbLCqDoimhGXVYd+/S3OEXDnLJlZs1FpVzOwaRmjM26fuSWO4fgBQ=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ZxpeALTcjhnguFpAu1pIGOr9M6dGl81mjX2i3UXxMdJY+dRHbm8CvvgXCUsMNEqfhWpleYzVvktmTlxipj4oAg==
-length: 46892
+edSignature: sSvKB4kTNLK8ubIXVXUa3jrftqCkGDH/vHtZGDT2rnmT9EhR9VMBfa5zI6W3S+pLi/d3XhqLDBRCD72DYnsEDA==
+length: 48987
 -->
