@@ -27,6 +27,14 @@ extension Modifiers {
     }
 }
 
+extension NSEvent.EventTypeMask {
+    static let recorderClicks: Self = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+}
+
+extension NSEvent {
+    var endsRecording: Bool { NSEvent.EventTypeMask.recorderClicks.contains(NSEvent.EventTypeMask(type: type)) }
+}
+
 /// Focusable field shared by the chord and hotkey recorders (spec §6):
 /// Space or Return starts, Delete clears, click starts. Esc cancelling is handled by the owner's key monitor.
 struct RecorderField: View {
@@ -54,7 +62,8 @@ struct RecorderField: View {
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
-            .focusable(interactions: .activate)
+            // `.activate` would refuse focus, and so every key, while macOS's Keyboard navigation is off (its default).
+            .focusable(interactions: .edit)
             .focusEffectDisabled()
             .focused($focused)
             .onChange(of: requestFocus, initial: true) { _, requested in
@@ -120,8 +129,10 @@ struct HotkeyRecorder: View {
         rejected = false
         recording = true
         NotificationCenter.default.post(name: .tesseraRecorderActive, object: nil, userInfo: ["active": true])
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
-            handle(event)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged, .recorderClicks]) { event in
+            // A click anywhere ends the recording and still does its job. One on the field itself starts afresh.
+            if event.endsRecording { stop(); return event }
+            return handle(event)
         }
     }
 

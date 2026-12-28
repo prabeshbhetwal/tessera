@@ -1,35 +1,17 @@
-import Observation
-import os
 import SwiftUI
 import TesseraCore
-
-/// Live observable mirror of whether the event tap failed despite Accessibility reading as granted.
-@MainActor @Observable
-final class TapHealth {
-    static let shared = TapHealth()
-    var failed = false
-}
 
 /// Four-step first-run flow: welcome, Accessibility, tiling, try it.
 /// Optional Screen Recording is requested just-in-time in Settings › Window Preview.
 struct OnboardingView: View {
     static let stepCount = 4
-    private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "onboarding")
 
     let chord: TriggerChord
     let onFinish: () -> Void
     @State private var step: Int
-    @State private var axTrusted = Permissions.isAccessibilityTrusted
-    @State private var axObserver: NSObjectProtocol?
     @State private var showFix = false
     @State private var fixTimer: Task<Void, Never>?
-    @State private var fixFailed = false
-    /// Set by the app delegate when Accessibility reads as granted but the event tap can't be created.
-    static var tapFailed: Bool {
-        get { TapHealth.shared.failed }
-        set { TapHealth.shared.failed = newValue }
-    }
-    private var tapHealth = TapHealth.shared
+    private let access = TriggerAccess.shared
 
     init(startStep: Int = 0, chord: TriggerChord = .default, onFinish: @escaping () -> Void) {
         _step = State(initialValue: min(max(startStep, 0), Self.stepCount - 1))
@@ -57,24 +39,11 @@ struct OnboardingView: View {
         }
         .frame(width: 600, height: 500)
         .onChange(of: step, initial: true) { _, now in Self.saveStep(now) }
-        .onAppear {
-            axObserver = Permissions.observeAccessibility { trusted in
-                axTrusted = trusted
-                guard trusted else { return }
-                showFix = false
-                // Do not clear `tapFailed` or auto-advance if the event tap itself is still failing;
-                // `AppDelegate.tapRecovered()` clears `tapHealth.failed` once `coordinator.start()` succeeds.
-                if step == Self.accessibilityStep, !tapHealth.failed { step += 1 }
-            }
+        .onChange(of: access.state) { _, state in
+            if state != .missing { showFix = false }
+            if state == .working, step == Self.accessibilityStep { step += 1 }
         }
-        .onChange(of: tapHealth.failed) { _, failed in
-            if !failed, axTrusted, step == Self.accessibilityStep { step += 1 }
-        }
-        .onDisappear {
-            if let axObserver { DistributedNotificationCenter.default().removeObserver(axObserver) }
-            axObserver = nil
-            fixTimer?.cancel()
-        }
+        .onDisappear { fixTimer?.cancel() }
     }
 
     static let accessibilityStep = 1
@@ -89,13 +58,13 @@ struct OnboardingView: View {
     }
 
     /// Accessibility (and a working event tap) is required: nothing past its step is reachable until healthy.
-    private var isBlocked: Bool { step == Self.accessibilityStep && (!axTrusted || tapHealth.failed) }
+    private var isBlocked: Bool { step == Self.accessibilityStep && access.state != .working }
 
     private var footer: some View {
         HStack(spacing: 12) {
             StepIndicator(count: Self.stepCount, current: step)
             Spacer()
-            if step == Self.accessibilityStep && !axTrusted {
+            if step == Self.accessibilityStep && access.state == .missing {
                 Button("Quit Tessera") { NSApplication.shared.terminate(nil) }
             }
             if step > 0 { Button("Back") { step -= 1 } }
@@ -141,20 +110,22 @@ struct OnboardingView: View {
             symbol: "accessibility", title: "Allow Accessibility",
             text: "Tessera moves and resizes other apps’ windows through macOS Accessibility. The trigger does nothing until it’s allowed."
         ) {
-            PermissionRow(title: "Accessibility", granted: axTrusted && !tapHealth.failed, actionTitle: "Grant…") {
+            PermissionRow(title: "Accessibility", status: access.state, actionTitle: "Grant…") {
                 Permissions.promptAccessibility()
                 startFixTimer()
             }
-            if (showFix && !axTrusted) || tapHealth.failed {
+            if (showFix && access.state == .missing) || access.state == .broken || access.repairFailed {
                 VStack(spacing: 8) {
-                    Caption(tapHealth.failed
-                        ? "Allowed, but Tessera can’t read the trigger. macOS may need this permission refreshed after an update. Reset it, then allow Tessera again."
+                    Caption(access.state == .broken
+                        ? TriggerAccess.brokenMessage
                         : "Still not granted? macOS may need this permission refreshed. Reset it, then allow Tessera again.")
                         .multilineTextAlignment(.center)
-                    Button("Fix permission", action: resetPermission)
+                    Button("Fix Permission") {
+                        Task { if await access.repair() { startFixTimer() } }
+                    }
                         .controlSize(.regular)
-                    if fixFailed {
-                        Caption("Tessera couldn’t reset the permission. Open System Settings, remove Tessera from Accessibility, then allow it again.")
+                    if access.repairFailed {
+                        Caption(TriggerAccess.repairFailedMessage)
                             .multilineTextAlignment(.center)
                         Button("Open System Settings") { Permissions.openPrivacyPane("Privacy_Accessibility") }
                             .controlSize(.regular)
@@ -177,8 +148,10 @@ struct OnboardingView: View {
                 GestureHint("return", "Release to snap. To cancel, release in the middle, press Esc or right-click.")
             }
             .frame(maxWidth: 480)
-            if !axTrusted {
-                Caption("Accessibility isn’t granted yet, so the gesture won’t move other windows. Go back to Allow Accessibility to grant it.")
+            if access.state != .working {
+                Caption(access.state == .broken
+                    ? "Tessera can’t read the trigger yet, so the gesture won’t work. Go back to Allow Accessibility to fix it."
+                    : "Accessibility isn’t granted yet, so the gesture won’t move other windows. Go back to Allow Accessibility to grant it.")
             }
         }
     }
@@ -190,33 +163,7 @@ struct OnboardingView: View {
         fixTimer = Task { @MainActor in
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled else { return }
-            showFix = !Permissions.isAccessibilityTrusted
-        }
-    }
-
-    /// Runs `tccutil reset Accessibility <bundle>` and prompts again once it exits.
-    private func resetPermission() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        process.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.prabeshbhetwal.Tessera"]
-        process.terminationHandler = { finished in
-            let status = finished.terminationStatus
-            Task { @MainActor in
-                if status == 0 {
-                    Permissions.promptAccessibility(freshPrompt: true)
-                } else {
-                    Self.log.error("tccutil reset exited with status \(status)")
-                    fixFailed = true
-                }
-            }
-        }
-        do {
-            try process.run()
-            fixFailed = false
-            startFixTimer()
-        } catch {
-            Self.log.error("tccutil reset failed: \(error.localizedDescription, privacy: .private)")
-            fixFailed = true
+            showFix = access.state == .missing
         }
     }
 }
@@ -226,9 +173,10 @@ struct OnboardingView: View {
 /// One permission: symbol, name, granted or not, and the button that asks for it.
 private struct PermissionRow: View {
     let title: String
-    let granted: Bool
+    let status: TriggerAccess.State
     let actionTitle: String
     let action: () -> Void
+    private var granted: Bool { status == .working }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -239,7 +187,7 @@ private struct PermissionRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
-                Text(granted ? "Granted" : "Not granted yet")
+                Text(granted ? "Granted" : status == .broken ? "Allowed, but not working" : "Not granted yet")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

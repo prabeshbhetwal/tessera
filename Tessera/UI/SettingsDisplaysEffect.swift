@@ -145,7 +145,7 @@ struct SettingsDisplaysEffect: View {
         case "Gap":
             summary = "Changes the space between neighbouring windows on this display."
         case "Padding":
-            summary = "Changes the space between windows and this display's usable edges."
+            summary = "Changes the space between windows and this display’s usable edges."
         case "New displays gap":
             summary = "The highlighted space separates adjacent windows."
             facts.append(.init("Default gap", points(settings.defaultGap)))

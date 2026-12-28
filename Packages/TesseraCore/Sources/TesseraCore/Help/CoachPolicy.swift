@@ -23,11 +23,11 @@ public struct CoachPolicy: Sendable {
     /// nil = don't show on its own. Records per-day non-event reasons it lets through.
     public mutating func presentation(for event: HelpEvent, help: HelpSettings,
                                       previousTile: HelpEvent?, context: CoachContext) -> CoachPresentation? {
-        guard event.source.isInteractive, help.autoShow else { return nil }
+        guard event.source.isInteractive, help.autoShow, let moment = event.moment else { return nil }
         guard !(context.ringOpen || context.mouseDown || context.coachShowing) else { return nil }
         if event.source == .hand, context.secondsSinceTyping < 2 { return nil }
 
-        if !help.seenMoments.contains(event.moment.rawValue) {
+        if !help.seenMoments.contains(moment.rawValue) {
             if event.isNonEvent {
                 recordReason(event, now: context.now)
                 return .light

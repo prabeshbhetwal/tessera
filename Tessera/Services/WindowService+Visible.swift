@@ -121,8 +121,10 @@ extension WindowService {
                                requireZoomable: Bool = false, soloCandidate: WindowRef? = nil)
         async -> (found: [(window: WindowRef, frame: CGRect)], skipped: Int, unread: [CGRect]) {
         if let read = (includeCovered ? coveredWindowsOverride : nil) ?? visibleOverride {
+            // Off the actor, as a real scan is, so a check that holds it holds up nothing else.
+            let found = await Task.detached { read(display, primaryHeight, excluding, retaining) }.value
             let unread = unreadOverride?() ?? []
-            return (read(display, primaryHeight, excluding, retaining), unread.count, unread)
+            return (found, unread.count, unread)
         }
         let scan = await withOrderedOutScan {
             let result = await Self.scanVisibleWindows(

@@ -12,11 +12,19 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var onboardingStartStep: Int?
+    private(set) var settingsLevel = SettingsWindowLevel()
+    /// Replaced by the native checks.
+    var isPromptOnScreen: () -> Bool = SettingsWindowLevel.isPromptOnScreen
+    private var promptWatch: Task<Void, Never>?
 
     init(model: SettingsModel, displays: [DisplayContext] = []) {
         self.model = model
         self.displays = SettingsDisplays(displays)
         super.init()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(systemPromptWillOpen), name: Permissions.willOpenSystemPrompt, object: nil)
     }
 
     /// Call when `DisplayService` reports a change so the Displays pane lists the current screens.
@@ -37,11 +45,49 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     func updateSettingsWindowLevel() {
         guard let window = settingsWindow else { return }
-        let level: NSWindow.Level = model.settings.keepsSettingsOnTop ? .floating : .normal
+        let level = settingsLevel.level(keepsOnTop: model.settings.keepsSettingsOnTop)
         if window.level != level { window.level = level }
     }
 
+    @objc private func appActivated(_ note: Notification) {
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        activated(app?.bundleIdentifier)
+    }
+
+    func activated(_ bundleID: String?) {
+        settingsLevel.activated(bundleID)
+        updateSettingsWindowLevel()
+        watchForPrompt()
+    }
+
+    @objc private func systemPromptWillOpen() {
+        settingsLevel.systemPromptWillOpen()
+        updateSettingsWindowLevel()
+        watchForPrompt()
+    }
+
+    /// Settings goes back up once the prompt has gone, which no notification says.
+    private func watchForPrompt() {
+        promptWatch?.cancel()
+        promptWatch = Task { @MainActor [weak self] in
+            while self?.settingsLevel.isWaiting == true {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                settingsLevel.looked(promptOnScreen: isPromptOnScreen())
+                updateSettingsWindowLevel()
+            }
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard notification.object as? NSWindow === settingsWindow else { return }
+        settingsLevel.settingsBecameKey()
+        updateSettingsWindowLevel()
+    }
+
     var isSettingsVisible: Bool { settingsWindow?.isVisible == true }
+    /// A window in the Dock counts: the app must keep its Dock icon so that window can come back.
+    var hasVisibleWindow: Bool { [settingsWindow, onboardingWindow].contains { $0?.isVisible == true || $0?.isMiniaturized == true } }
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
@@ -64,6 +110,14 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             onboardingWindow = window
             present(window, activate: activate)
         }
+    }
+
+    /// Brings a setup in progress to the front, even from the Dock. False when there is none.
+    func bringSetupForward() -> Bool {
+        guard let window = onboardingWindow, window.isVisible || window.isMiniaturized else { return false }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        present(window)
+        return true
     }
 
     private func makeSettingsWindow() -> NSWindow {
@@ -149,7 +203,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             onboardingStartStep = nil
         }
         // A drag cut short by the window closing never reports its end: release the save it was holding.
-        if closing === settingsWindow { model.isAdjusting = false }
+        if closing === settingsWindow {
+            model.isAdjusting = false
+            navigation.clearSearch()
+        }
         let stillOpen = [settingsWindow, onboardingWindow].contains { $0 !== closing && $0?.isVisible == true }
         if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         // A menu-bar app spends most of its life with these closed: let the window and its SwiftUI tree go once

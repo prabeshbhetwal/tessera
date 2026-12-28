@@ -100,7 +100,8 @@ final class CoachController {
             target = Self.union(event.frames) ?? display.visibleFrame
             dimPanel?.orderOut(nil)
         }
-        showCard(step: step, index: index, count: count, target: target, display: display, appearance: appearance,
+        showCard(step: step, index: index, count: count, age: keyable ? CoachCopy.age(of: event.date) : nil,
+                 target: target, display: display, appearance: appearance,
                  canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
                  showsJournalControls: showsJournalControls, showsDontShow: showsDontShow)
         if !keyable {
@@ -110,18 +111,19 @@ final class CoachController {
         watch(step: step, index: index)
     }
 
-    func dismiss() {
+    /// `takenAway`: the Space, display or session went, so the panels leave at once and no app is brought forward.
+    func dismiss(takenAway: Bool = false) {
         guard isShowing else { return }
         stopWatching()
         isShowing = false
         generation += 1
         let current = generation
-        if keyable { restoreFocus() }
+        if takenAway { previousPID = nil } else if keyable { restoreFocus() }
         cardPanel?.ignoresMouseEvents = true  // a fading card takes no clicks
         let panels: [NSWindow] = [dimPanel, cardPanel].compactMap { $0 }.filter { $0.isVisible }
         Task { [weak self] in
             await NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.2
+                context.duration = takenAway ? 0 : 0.2
                 for panel in panels { panel.animator().alphaValue = 0 }
             }
             guard let self, self.generation == current else { return }
@@ -166,12 +168,12 @@ final class CoachController {
         fadeIn(dimPanel)
     }
 
-    private func showCard(step: CoachStep, index: Int, count: Int, target: CGRect, display: DisplayContext,
+    private func showCard(step: CoachStep, index: Int, count: Int, age: String?, target: CGRect, display: DisplayContext,
                           appearance: AppearanceMode, canBrowseEarlier: Bool, canBrowseLater: Bool,
                           showsJournalControls: Bool, showsDontShow: Bool) {
         let cardPanel = ensureCardPanel()
         let card = CoachCardView(
-            step: step, index: index, count: count, keyable: keyable,
+            step: step, index: index, count: count, age: age, keyable: keyable,
             canBrowseEarlier: canBrowseEarlier, canBrowseLater: canBrowseLater,
             showsJournalControls: showsJournalControls, showsDontShow: showsDontShow,
             onAction: { [weak self] in self?.onAction?($0) },

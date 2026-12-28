@@ -65,16 +65,17 @@ enum LenientSettingsDecoder {
         guard var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw unreadable }
         let cached = baseline
         var repairs: [String] = []
-        // Each pass repairs one value. Progress is an actual JSON mutation, not the failing path moving: two
-        // adjacent bad items fail at the same index in turn, as removing the first slides the second into place.
-        // The pass cap is only a backstop.
-        for _ in 0..<maxPasses {
+        var remainingBytes = 128 * 1024 * 1024
+        // Leave a decode after the final allowed mutation, and bound total work on large malformed documents.
+        for pass in 0...maxPasses {
             do {
                 let bytes = try JSONSerialization.data(withJSONObject: root)
+                remainingBytes -= bytes.count
+                guard remainingBytes >= 0 else { throw unreadable }
                 return (try decoder.decode(TesseraSettings.self, from: bytes), repairs, root)
             } catch let error as DecodingError {
                 var mutated = false
-                guard let path = failingPath(error),
+                guard pass < maxPasses, let path = failingPath(error),
                       let repair = repair(&root, at: path, defaults: cached.defaults, templates: cached.templates,
                                           mutated: &mutated),
                       mutated
@@ -106,6 +107,16 @@ enum LenientSettingsDecoder {
     private static func repair(_ root: inout [String: Any], at path: [any CodingKey], defaults: [String: Any],
                                templates: [String: [String: Any]], mutated: inout Bool) -> String? {
         let first = path[0].stringValue
+        if (first == "excludedBundleIDs" || first == "autoTileExcludedBundleIDs"), path.count == 2,
+           let array = root[first] as? [Any] {
+            let valid = array.compactMap { $0 as? String }
+            let removed = array.count - valid.count
+            guard removed > 0 else { return nil }
+            root[first] = valid
+            mutated = true
+            let list = plainName(path.prefix(1))
+            return "Removed \(removed) unreadable \(removed == 1 ? "entry" : "entries") from \(list)."
+        }
         if first == "soloLayouts" {
             // Every field defaults when absent. Drop only the unreadable rectangle or exception
             // inside a collection, preserving the display's other apps and preferences.

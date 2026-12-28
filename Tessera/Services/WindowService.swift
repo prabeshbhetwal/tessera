@@ -64,6 +64,7 @@ actor WindowService {
     }
 
     var undo = WindowUndoHistory()
+    var undoReports = UndoReports()
     /// Verified landings, so a close that arrives before a watch refreshes its baseline still knows where a window was.
     /// Windows confirmed closed by ordering out (`markOrderedOut`), keyed to the monotonic generation when marked,
     /// until a scan started after that mark sees them back on screen (or their app quits).
@@ -122,7 +123,10 @@ actor WindowService {
                duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil,
                destinationKey: String? = nil, requiringBatchOwnership: Bool = false) async -> ApplyResult {
         // Undo already took this batch back; its remaining moves must not land after it.
-        if let batch, cancelledBatches.contains(batch) { return .superseded }
+        if let batch, cancelledBatches.contains(batch) {
+            undoReports.taken[Self.key(for: window)] = (Date(), undoReports.stopped[batch] ?? true)
+            return .superseded
+        }
         guard !Task.isCancelled else { return .superseded }
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         guard mutationContext.isCurrent(ticket, on: [], refreshSpaces: true) else { return .failed(Self.changedMessage) }
@@ -311,10 +315,12 @@ actor WindowService {
     }
 
     /// A tag for moves that undo in one press (a Tile): pass it to `apply`, then `mergeMoves` when they are done.
-    func newBatch() -> Int {
+    /// `tileOn` is the display's storage key when the batch is a Tile, for Undo to report.
+    func newBatch(tileOn: String? = nil) -> Int {
         let batch = undo.newBatch()
         nextGeneration += 1
         batchOrders[batch] = nextGeneration
+        undoReports.tiles[batch] = tileOn
         return batch
     }
 
@@ -330,6 +336,8 @@ actor WindowService {
     @discardableResult func mergeMoves(_ batch: Int) -> Int? {
         batchOrders[batch] = nil
         cancelledBatches.remove(batch)
+        undoReports.tiles[batch] = nil
+        undoReports.stopped[batch] = nil
         return undo.merge(batch: batch)
     }
 

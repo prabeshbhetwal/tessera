@@ -12,10 +12,13 @@ final class CommandExecutor: CommandExecuting {
     }
 
     struct Failure: Error {
+        /// `failed` covers everything with a message of its own: a refusal, or a display or Space change.
+        enum Cause { case failed, overtaken, undone }
         let message: String
-        /// A newer command took over, so there is nothing the person must be told.
-        var superseded = false
-        static let overtaken = Failure(message: WindowService.overtakenMessage, superseded: true)
+        var cause = Cause.failed
+        /// A newer command (or Undo) took over, so there is nothing the person must be told.
+        var superseded: Bool { cause != .failed }
+        static let overtaken = Failure(message: WindowService.overtakenMessage, cause: .overtaken)
 
         var result: CommandResult { CommandResult(ok: false, message: message, superseded: superseded ? true : nil) }
     }
@@ -28,6 +31,8 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
+    /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
+    var snapFollowers: SnapFollowers?
     var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
     private var cycles = CycleTracker()
@@ -35,6 +40,8 @@ final class CommandExecutor: CommandExecuting {
     var tiling = false
     /// Set while that Tile is still reading windows, so Undo can call it off (see `callOffTileScan`).
     var tileScan: TileScan?
+    /// The display of the Tile in flight, as soon as it is known.
+    var tileDisplay: DisplayContext?
     /// Hotkey, ring and menu placements so far.
     var manualPlacements = 0
     /// ⌃⌥Z runs one at a time: a second press waits here for the first to finish, then takes the step before it.
@@ -161,7 +168,7 @@ final class CommandExecutor: CommandExecuting {
             try beginChanges()
             let repairs: [String]
             do { repairs = try await apply(url, false) } catch { throw Self.failure(error) }
-            let repaired = repairs.isEmpty ? "" : " (\(repairs.count) repaired)"
+            let repaired = SettingsStore.LoadResult.repairList(repairs)
             return CommandResult(ok: true, message: "Imported \(url.lastPathComponent)\(repaired)")
         }
     }
@@ -191,7 +198,8 @@ final class CommandExecutor: CommandExecuting {
             guard cycle.steps.indices.contains(index) else { break }
             let goal = TargetResolver.frame(for: cycle.steps[index], display: display, current: frame)
             if !Self.sameFrame(goal, frame) {
-                let note = try await move(window, from: frame, to: goal, destination: display, source: source)
+                let note = try await move(window, from: frame, to: goal, destination: display, source: source,
+                                          cycle: .init(name: name, step: index + 1, count: cycle.steps.count))
                 let title = appliedTitle(cycle.steps[index], on: display)
                 return CommandResult(ok: true, message: title + (note.map { " · \($0)" } ?? ""))
             }
@@ -274,9 +282,12 @@ final class CommandExecutor: CommandExecuting {
 
     /// Nil, or a note to add to the result message when the app kept a different size.
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
-              source: CommandSource) async throws(Failure) -> String? {
+              source: CommandSource, cycle: HelpEvent.CycleStep? = nil) async throws(Failure) -> String? {
         try beginChanges()
-        switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
+        let began = Date()
+        let result = await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source)
+        await reportSnap(window, result, goal: goal, began: began, source: source, cycle: cycle)
+        switch result {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
         case .superseded: throw .overtaken

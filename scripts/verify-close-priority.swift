@@ -68,6 +68,11 @@ final class ClosePriorityFixture: Sendable {
         return indices.map { ordered[$0] }
     }
 
+    /// The visible windows with their centre on `display`, as a scan of one display finds them.
+    func visible(on display: CGRect, retaining: [WindowRef]) -> ManagedWindowGroup {
+        visible(retaining: retaining).filter { display.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+    }
+
     func remove(_ index: Int, minimised: Bool = false) {
         let window = windows[index]
         state.withLock { state in

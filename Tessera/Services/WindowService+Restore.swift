@@ -41,11 +41,12 @@ extension WindowService {
             let start = resting[move.key] ?? glideStart[move.key] ?? RestingFrame()
             let (generation, permit) = claim(move.key, from: start)
             inFlight[move.key] = nil
+            undoReports.taken[move.key] = (Date(), true)
             claimed.append((move, goal, generation, permit, start))
         }
         let written = await write(claimed, ticket: ticket)
 
-        var restored = false, handedOver = false
+        var restored: [CGRect] = [], alreadyInPlace = 0, handedOver = false
         // Why the windows in `retry` stayed: their app refused, or this Undo was no longer theirs to write.
         var refusal: WindowRef?, stopped: (window: WindowRef, displays: Set<String>)?
         var retry: [WindowUndoHistory.Move] = []
@@ -77,18 +78,19 @@ extension WindowService {
                 // Even a cancelled glide that never left its starting frame confirms the newest placement.
                 if stillCurrent && (moved || verified) { rememberPlacement(actual, of: window) }
             }
-            if verified {
-                restored = true
+            if verified, let actual {
+                restored.append(CoordinateSpace.fromAX(actual, primaryHeight: ticket.topology.primaryHeight))
+                if let leaving = result.leaving, Self.matches(leaving, actual) { alreadyInPlace += 1 }
             } else if actual != nil || (error.map { !Self.isGone(window, error: $0) } ?? true) {
                 keep()
             }
         }
         // Once any window has gone back (even to be moved on from there), so does the rest of what the command did.
-        let undone = restored || handedOver
+        let undone = !restored.isEmpty || handedOver
         undo.reinstate(retry + newer, order: order, changes: undone ? nil : changes)
         let refused = retry.map(\.ref)
         let outcome: UndoOutcome
-        if restored { outcome = .restored }
+        if !restored.isEmpty { outcome = .restored }
         else if let refusal { outcome = .refused(refusal) }
         else if let window = overtaken.first { outcome = .overtaken(window) }
         else if let stopped {
@@ -98,7 +100,9 @@ extension WindowService {
         }
         else if excluded { outcome = .nothing }
         else { return nil }
-        return UndoResult(outcome: outcome, frames: frames, changes: undone ? changes : nil, refused: refused, overtaken: overtaken)
+        return UndoResult(outcome: outcome, frames: frames, restored: restored, alreadyInPlace: alreadyInPlace,
+                          leftOn: (retry + newer).first.flatMap { ticket.topology.key(containing: $0.frame) },
+                          changes: undone ? changes : nil, refused: refused, overtaken: overtaken)
     }
 
     private func write(_ claimed: [Claimed], ticket: WindowMutationContext.Ticket) async -> [RestoredFrame] {

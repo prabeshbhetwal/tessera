@@ -104,7 +104,7 @@ struct MotionPane: View {
             }
 
             ResetSection(keeps: "Keeps your tip history.",
-                         changes: "The preview transition will use the saved animation and duration from “\(model.settings.themeName)”. Other motion and feedback settings return to their app defaults.") {
+                         changes: "The preview transition will use the saved animation and duration from “\(model.settings.themeName)”. You’ll also lose your choices for Ring animation, snap speed, messages, tips and spoken feedback.") {
                 var next = model.settings
                 next.ring.selectionMotion = nil
                 next.snapSeconds = TesseraSettings.defaults.snapSeconds

@@ -87,7 +87,8 @@ struct OverlayPane: View {
 
             RingLookSections(model: model)
 
-            ResetSection(keeps: "Keeps your saved themes and preview settings.") {
+            ResetSection(keeps: "Keeps your saved themes and preview settings.",
+                         changes: "Returns to the “\(Theme.default.name)” theme and follows the system’s light or dark appearance. You’ll lose your choices for the Ring’s icons, labels, background, grid and hints.") {
                 var next = model.settings
                 next.appearance = .system
                 next.themeName = Theme.default.name

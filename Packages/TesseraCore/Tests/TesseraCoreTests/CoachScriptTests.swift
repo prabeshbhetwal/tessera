@@ -28,7 +28,7 @@ import Testing
         return HelpEvent(
             kind: kind, source: .hotkey, displayKey: "d", displayName: "CHG90",
             apps: apps, frames: frames, usable: usable, portrait: false,
-            key: key, split: withSplit ? split : nil, previousSplit: nil, groupGrid: groupGrid)
+            key: key, split: withSplit ? split : nil, previousSplit: nil, undoMarker: 1, groupGrid: groupGrid)
     }
 
     @Test func tiledWithSplitCopyAndSteps() {

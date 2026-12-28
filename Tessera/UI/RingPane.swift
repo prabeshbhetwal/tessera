@@ -74,7 +74,7 @@ struct RingPane: View {
 
             Section {
                 Toggle("Directions: flick towards a layout", isOn: ring.directions).settingAnchor("Directions: flick towards a layout")
-                Toggle("Pointing: slow down to pick a column", isOn: ring.pointing).settingAnchor("Pointing: slow down to pick a column")
+                Toggle("Pointing: slow down to pick a column", isOn: $model.pointing).settingAnchor("Pointing: slow down to pick a column")
                 Toggle("Click while pointing to span several columns", isOn: ring.clickToSpan).settingAnchor("Click while pointing to span several columns")
                     .disabled(!r.pointing)
                 Toggle("Scroll while holding to change the column count", isOn: ring.scrollChangesColumns).settingAnchor("Scroll while holding to change the column count")
@@ -124,13 +124,14 @@ struct RingPane: View {
                         .disabled(!r.pointing)
                 }
             } header: {
-                InfoHeader("Size and zones", info: "Return within \(SliderRow.points(r.cancelRadius)) of the centre to clear the window selection. "
+                InfoHeader("Size and gesture zones", info: "Return within \(SliderRow.points(r.cancelRadius)) of the centre to clear the window selection. "
                     + "Point threshold sets how far you must move before the grid can appear. "
                     + "While pointing, the top and bottom bands snap a window to half height.")
             }
 
             // The ring's look switches belong to Appearance, which resets them.
-            ResetSection(keeps: "Keeps Ring appearance and selection animation.") {
+            ResetSection(keeps: "Keeps Ring appearance and selection animation.",
+                         changes: "You’ll lose your trigger, the layouts you chose for the eight directions, and your gesture, keyboard and size choices.") {
                 var next = model.settings
                 next.ring = .default
                 next.ring.takeLook(from: model.settings.ring)
@@ -161,6 +162,7 @@ private struct WedgePicker: View {
     var body: some View {
         GeometryReader { geometry in
             DirectionDial(ring: ring, theme: theme, active: target, focused: focused, keyboardFocus: hasFocus)
+                .background { DialMaterial(ring: ring, theme: theme) }
                 .contentShape(.interaction, DialHitArea(ring: ring), eoFill: true)
                 .onTapGesture { location in
                     guard let hit = RingDiagram.wedge(at: location, size: geometry.size, ring: ring) else { return }

@@ -76,7 +76,7 @@ extension WindowService {
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
-                              minimumTileSizes: [Int: CGSize] = [:], followingOnlyOverlaps: Bool = false,
+                              minimumTileSizes: [Int: CGSize] = [:], followingOnlyOverlaps: Bool = false, tileOn: String? = nil,
                               publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
@@ -85,7 +85,8 @@ extension WindowService {
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
-                                     minimumTileSizes: minimumTileSizes, followingOnlyOverlaps: followingOnlyOverlaps, publish: publish)
+                                     minimumTileSizes: minimumTileSizes, followingOnlyOverlaps: followingOnlyOverlaps,
+                                     tileOn: tileOn, publish: publish)
         }
     }
 
@@ -93,7 +94,8 @@ extension WindowService {
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
-                                    minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, publish: GroupPublisher?) async -> GroupMoveResult {
+                                    minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, tileOn: String?,
+                                    publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         guard await mayWrite() else {
             return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false)
@@ -106,7 +108,7 @@ extension WindowService {
                 return frame(of: move.window).map { Self.matches($0, expected) } ?? true
             }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false) }
         }
-        let batch = newBatch()
+        let batch = newBatch(tileOn: tileOn)
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
                                          expected: expectedFrames)
         /// Where this move last saw each window, for `mayWrite`.

@@ -27,8 +27,21 @@ final class SettingsModel {
     }
     @ObservationIgnored var retrySave: (() -> Void)?
     @ObservationIgnored var importSettings: ((URL, Bool) async throws -> [String])?
-    @ObservationIgnored var inspectImport: ((URL, Bool) async throws -> [String])?
+    @ObservationIgnored var inspectImport: ((URL, Bool) async throws -> SettingsStore.ReviewedImport)?
+    @ObservationIgnored var applyReviewedImport: ((SettingsStore.ReviewedImport) async throws -> [String])?
     @ObservationIgnored var exportSettings: ((URL) async throws -> Void)?
+    @ObservationIgnored var onPointThresholdRaised: ((Double) -> Void)?
+
+    var pointing: Bool {
+        get { settings.ring.pointing }
+        set {
+            var next = settings
+            next.ring.setPointing(newValue)
+            let raised = next.ring.flickDistance > settings.ring.flickDistance
+            settings = next
+            if raised, settings == next { onPointThresholdRaised?(next.ring.flickDistance) }
+        }
+    }
 
     @ObservationIgnored private var storage: TesseraSettings
     @ObservationIgnored var onChange: (@MainActor (TesseraSettings) -> Void)?

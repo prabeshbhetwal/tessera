@@ -25,7 +25,7 @@ Motion & Feedback automatically demonstrates Ring selection, moving a snapped wi
 | Pane and section | Controls and persistence |
 | --- | --- |
 | General · Startup | **Launch at login** uses macOS Login Items. `launchAtLogin` mirrors registration and approval status. |
-| General · Settings window | **Keep Settings on top** puts the Settings window at the macOS floating level. Turning it off uses the normal window level. **Restore Defaults** turns it back on. `keepsSettingsOnTop` reads and writes the optional JSON field `settingsWindowOnTop`, which defaults on for older files. |
+| General · Settings window | **Keep Settings on top** puts the Settings window at the macOS floating level. It drops to the normal level while System Settings or a permission prompt is in front or being opened from Tessera. Turning it off uses the normal window level. **Restore Defaults** turns it back on. `keepsSettingsOnTop` reads and writes the optional JSON field `settingsWindowOnTop`, which defaults on for older files. |
 | General · Settings window | **Understand searches with Apple Intelligence** sets `searchUsesAppleIntelligence` (off by default; a stored choice is kept). Shown on macOS 26 or later where on-device Apple Intelligence search is supported; local search remains available everywhere. |
 | General · Menu bar | **Show the menu bar icon** sets `showMenuBarIcon`. **Icon** selects `menuBarIcon` (Tiles, Badge, Slot, Mosaic, Ring, Split, Columns, Quarters). **Show each item’s shortcut** sets `menuBarItems.shortcutKeys`. **Customise menu items** (collapsed by default) holds `menuBarItems.statusLine`, `.explain`, `.snapSubmenu`, `.columnsSubmenu`, `.shortcuts`, `.undo` and `.checkForUpdates`. Settings and Quit are always in the visible app menu, and a waiting update can bring back its menu entry. |
 
@@ -98,7 +98,7 @@ Motion & Feedback automatically demonstrates Ring selection, moving a snapped wi
 | `Theme.preview` and `preview` | Saved themes hold preview presets. The top-level `preview` is the active state. Theme selection copies preview styling while preserving the active morph and spring settings. |
 | `SettingsCompactSidebar`, `SettingsSidebarWidth`, `TesseraSettings` window frame | Local navigation preferences written by sidebar toggling or resizing and macOS window autosave. Outside import and export. |
 | `onboardingStep` and permission state | Local onboarding resume checkpoint. macOS controls Accessibility, Screen Recording, Login Items, VoiceOver, Reduce Motion and Reduce Transparency. Match System uses the OS appearance. Tessera does not grant permissions through settings-file import. |
-| Runtime state | Search text and selection, recorder state, window history and Undo, split membership by Space, temporary overlays, connected display geometry and the help journal are session-only. |
+| Runtime state | Search text and selection (cleared when Settings closes), recorder state, window history and Undo, split membership by Space, temporary overlays, connected display geometry and the help journal are session-only. |
 
 The native app and CLI target macOS 15 or later. Apple Intelligence search additionally requires a build with Foundation Models support and an available on-device model on macOS 26 or later. This routing describes the checkout. Beta.34 used the previous pane layout and Sparkle 2.10.0. This checkout pins Sparkle 2.10.1 and exercises a beta.34 export with a schema compatibility fixture.
 
@@ -118,7 +118,7 @@ The native app and CLI target macOS 15 or later. Apple Intelligence search addit
 | Cycles | Restores the stock left and right cycles. Shortcuts that refer to a removed cycle stay visible and are disabled. |
 | Displays | Clears all saved display overrides and resets automatic gap, padding and sizing. |
 | Splits | Resets learning and automatic-layout policy. Keeps learned layouts, which have separate Forget actions. |
-| Excluded Apps | Clears the excluded bundle ID list. |
+| Excluded Apps | Clears both excluded bundle ID lists. |
 | Appearance | Returns Tessera windows to Match System, selects the default palette and restores Ring look controls and pointing-hint history. Keeps saved custom themes and the active Window Preview settings. |
 | Window Preview | Resets preview styling, label and surroundings. Updates the selected custom theme's saved preview styling and keeps the palette and motion settings. |
 | Motion & Feedback | Restores the default Ring selection animation, snap duration, selected theme’s preview transition values, messages, VoiceOver selection announcements and tip options. **Show Tips Again** resets tip history separately. |

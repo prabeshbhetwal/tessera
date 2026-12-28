@@ -37,7 +37,7 @@ A short setup window walks you through four steps:
 
 > **Want window thumbnails in the preview?** Choose **Window snapshot** in **Settings › Window Preview** at any time; Tessera will ask for optional Screen Recording permission only when you turn that style on.
 
-> **Accessibility still shows "Not granted"?** An older Tessera build may have left a stale entry. Choose **Fix permission** on that step to reset it, then grant again.
+> **Accessibility still shows "Not granted"?** An older Tessera build may have left a stale entry. Choose **Fix Permission** on that step to reset it, then grant again.
 
 ### Your first snap
 
@@ -318,9 +318,9 @@ One step can cover several windows:
 
 Tessera can explain what it just did. A card appears beside the windows involved, the rest of the display dims, and those windows are outlined. The card says what happened in plain words and offers a fix where there is one.
 
-**On its own:** the first time something new happens (your first tile, your first learned split, neighbours following a resize, windows filling a closed window's space), and when something surprising happens (some windows wouldn't move, an arrangement couldn't be saved as a split). Surprises show the card without the dim. Tips appear only for things you did with the ring, a hotkey, the menu bar or a drag; never for the command line, URLs, AppleScript or Shortcuts. They never take the keyboard: keep typing and the card goes away. They also close when you click into another app, press Esc, or leave the first card untouched for 12 seconds. A "Try it" step is the exception: it waits for your drag, so typing or clicking another window doesn't close it; Esc or **Skip** does.
+**On its own:** the first time something new happens (your first tile, your first learned split, neighbours following a resize, windows filling a closed window's space), and when something surprising happens (some windows wouldn't move, an arrangement couldn't be saved as a split). Surprises show the card without the dim. Tips appear only for things you did with the ring, a hotkey, the menu bar or a drag; never for the command line, URLs, AppleScript or Shortcuts. They never take the keyboard: keep typing and the card goes away. They also close when you click into another app, press Esc, or leave the first card untouched for 12 seconds. A "Try it" step is the exception: it waits for your drag, so typing or clicking another window doesn't close it; Esc or **Skip** does. Any card closes when you switch Space, its display goes away, the Mac sleeps or Accessibility is turned off, and a first-time tip cut short this way can show again.
 
-**On request:** press **⌃⌥/** (by default), or choose **What Just Happened?** from the menu bar, to explain the latest event, whatever started it. The card then takes the keyboard: Tab moves between its buttons, Return presses the highlighted one, Esc closes it. **‹ ›** (or ← →) step through the last 10 events.
+**On request:** press **⌃⌥/** (by default), or choose **What Just Happened?** from the menu bar, to explain the latest event, whatever started it. The card then takes the keyboard: Tab moves between its buttons, Return presses the highlighted one, Esc closes it. **‹ ›** (or ← →) step through the last 30 events, and each card says how long ago its event happened. Ring and shortcut snaps, cycles and Undo are included here, but never show a card on their own.
 
 After your first **⌃⌥T** with Dia, Claude and Codex in a row:
 1. **Tiled in equal shares.** No split for these apps yet, so each got a third. Choose **Show Me More**.
@@ -541,7 +541,7 @@ Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Actio
 |---|---|
 | Holding the trigger does nothing | Allow Accessibility (the menu bar icon shows a warning triangle until you do). Also check that the front app isn't in Excluded Apps, and that Ring › Gestures or the Ring keyboard is on. |
 | "This app is excluded in Tessera settings" | Remove the app in Settings › Excluded Apps. |
-| Accessibility is on but still not granted | In setup, choose **Fix permission**, then grant again. |
+| Accessibility is on but still not granted | Choose **Fix Permission** in setup, in **Settings › General** or in the alert, then grant again. |
 | The preview is a plain box, not a picture | Choose Window snapshot in Settings › Window Preview and allow Screen Recording. macOS asks you to quit and reopen Tessera. |
 | You keep slipping into pointing | Raise the point threshold in Settings › Ring › Size and gesture zones. |
 | Tile uses an old layout you no longer want | Forget it in Settings › Splits, or use Tile Evenly. |

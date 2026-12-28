@@ -49,7 +49,7 @@ struct PreviewPane: View {
                 }
                 SliderRow(title: "Fill opacity", value: preview(\.opacity), range: 0...1, step: 0.05, format: SliderRow.percent)
                 SliderRow(title: "Border width", value: preview(\.borderWidth), range: 0...10, step: 0.5)
-                Toggle("Match the window's corner radius", isOn: preview(\.useWindowCornerRadius)).settingAnchor("Match the window's corner radius")
+                Toggle("Match the window’s corner radius", isOn: preview(\.useWindowCornerRadius)).settingAnchor("Match the window's corner radius")
                 SliderRow(title: "Corner radius", value: preview(\.cornerRadius), range: 0...30)
                     .disabled(s.useWindowCornerRadius)
             } header: {
@@ -84,7 +84,8 @@ struct PreviewPane: View {
             }
 
             ResetSection(keeps: "Keeps your theme colours and motion preferences.",
-                         changes: customIndex == nil ? nil : "This also replaces the preview saved in “\(model.settings.themeName)”.") {
+                         changes: "You’ll lose your preview style, fill, border, corner, label and surrounding-window choices."
+                             + (customIndex == nil ? "" : " This also replaces the preview saved in “\(model.settings.themeName)”.")) {
                 var next = model.settings
                 var preview = PreviewSettings.default
                 preview.morph = next.preview.morph
@@ -105,7 +106,7 @@ struct PreviewPane: View {
         switch style {
         case .tint: "A box in the preview colour. Appears instantly and looks the same every time."
         case .snapshot: "The box appears first, then a picture of the window fades in, scaled to fit."
-        case .appIcon: "The box with the moving app's icon in the middle."
+        case .appIcon: "The box with the moving app’s icon in the middle."
         }
     }
 

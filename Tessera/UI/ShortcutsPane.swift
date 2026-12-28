@@ -73,7 +73,7 @@ struct ShortcutsPane: View {
                 }
             }
 
-            ResetSection(keeps: "Keeps shortcuts you added.", changes: "Replaces edits to built-in shortcuts and enables global shortcuts.") {
+            ResetSection(keeps: "Keeps shortcuts you added.", changes: "You’ll lose the keys and actions you changed on built-in shortcuts. Any you removed come back, and global shortcuts turn on.") {
                 navigation.shortcutDraft = nil
                 navigation.newShortcutID = nil
                 let defaultIDs = Set(HotkeyBinding.defaults.map(\.id))

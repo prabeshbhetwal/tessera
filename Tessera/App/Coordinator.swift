@@ -31,8 +31,10 @@ final class Coordinator {
     private var pointingDwellTask: Task<Void, Never>?
     /// Debounced settings write and what it will write (see Coordinator+Saving).
     var importTask: Task<[String], Error>?
-    var saveTask: Task<Void, Never>?
+    var saveTask: Task<Bool, Never>?
+    var quitSaveTask: Task<Bool, Never>?
     var unsavedSettings: TesseraSettings?
+    var onSettingsSaved: (() -> Void)?
     /// The last write failed; the next failure stays quiet until one succeeds.
     var saveFailing = false
     /// Called after every settings change has been applied (the app delegate updates the menu bar item).
@@ -759,7 +761,9 @@ final class Coordinator {
             await reportNoFrontWindow(for: s.id, inputGeneration: generation)
             return
         }
+        let began = Date()
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
+        await executor.reportSnap(target, result, goal: frame, began: began, source: .ring)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")
             showHUD(WindowService.isSpecific(reason) ? reason : "Can’t move this window", always: true)

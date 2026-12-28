@@ -28,6 +28,14 @@ public enum HelpEventKind: Equatable, Sendable {
     case splitLearned
     case splitNotLearned(reason: String)
     case splitForgotten
+    /// One window went where a Ring flick, shortcut, cycle or menu item sent it. `neighbours` moved to fit around it, and
+    /// `filled` grew into the space it left on another display.
+    case snapped(app: String, frame: CGRect, neighbours: [String], filled: [String] = [], cycle: HelpEvent.CycleStep? = nil)
+    /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
+    /// windows did not go back.
+    case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
+    /// A command ended before it was done.
+    case stopped(HelpEvent.StoppedCommand, HelpEvent.StopReason)
 }
 
 public enum CoachMoment: String, CaseIterable, Sendable {
@@ -43,6 +51,30 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         public init(pid: Int32, windowID: UInt32) {
             self.pid = pid
             self.windowID = windowID
+        }
+    }
+
+    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), undo }
+
+    public enum StopReason: Equatable, Sendable {
+        /// Undo called it off before any window moved.
+        case undone
+        /// A newer command took over.
+        case overtaken
+        /// An app refused, or the display or Space changed: the command's own message.
+        case failed(String)
+    }
+
+    /// The step of a named cycle that placed a window; `step` counts from 1.
+    public struct CycleStep: Equatable, Sendable {
+        public let name: String
+        public let step: Int
+        public let count: Int
+
+        public init(name: String, step: Int, count: Int) {
+            self.name = name
+            self.step = step
+            self.count = count
         }
     }
 
@@ -122,7 +154,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         self.windows = windows
     }
 
-    public var moment: CoachMoment {
+    /// Nil for everyday changes that What Just Happened? can explain but no tip announces.
+    public var moment: CoachMoment? {
         switch kind {
         case .tiled(let usedSplit): usedSplit ? .tiledWithSplit : .tiledEqual
         case .tiledEvenly: .tiledEvenly
@@ -133,13 +166,14 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
+        case .snapped, .undone, .stopped: nil
         }
     }
 
-    /// Something that did not happen (a partial tile, a split not learned) rather than a change.
+    /// Something that did not happen (a partial tile, a split not learned, a stopped command) rather than a change.
     public var isNonEvent: Bool {
         switch kind {
-        case .tilePartial, .splitNotLearned: true
+        case .tilePartial, .splitNotLearned, .stopped: true
         default: false
         }
     }

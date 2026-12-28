@@ -73,7 +73,8 @@ struct UpdatesPane: View {
                 if Self.alwaysBeta { Footer("Pre-release builds always receive beta updates.") }
             }
 
-            ResetSection { model.settings.updates = UpdateSettings() }
+            ResetSection(changes: "Turns automatic checks on, once a week, and turns off automatic installation"
+                         + (Self.alwaysBeta ? "." : " and beta versions.")) { model.settings.updates = UpdateSettings() }
         }
         .formStyle(.grouped)
         .onAppear { updates.refreshReplacedStatus() }

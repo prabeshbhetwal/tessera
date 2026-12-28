@@ -21,6 +21,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     /// Cached off-body check: true when the app on disk differs from the build that launched.
     @Published private(set) var replacedSinceLaunch = false
+    private(set) var isRelaunchingForUpdate = false
 
     /// Pass-through: Sparkle documents no KVO for it, so views re-render when `canCheckForUpdates` flips
     /// at the end of a check. Does not instantiate Sparkle before `apply(_:)` starts it.
@@ -91,6 +92,10 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     // SPUUpdaterDelegate is `NS_SWIFT_UI_ACTOR` (main-actor isolated), so no lock is needed.
     func allowedChannels(for updater: SPUUpdater) -> Set<String> { channels }
 
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        isRelaunchingForUpdate = true
+    }
+
     static let replacedMessage =
         "Tessera was replaced while it was open. Quit Tessera and open it again, then check for updates."
 
@@ -113,6 +118,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     /// Logs why an update cycle stopped; "no update found" and a cancelled authorisation are routine.
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        isRelaunchingForUpdate = false
         let error = error as NSError
         let routine = error.domain == SUSparkleErrorDomain
             && [Int(SUError.noUpdateError.rawValue), Int(SUError.installationCanceledError.rawValue)].contains(error.code)
@@ -122,6 +128,10 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
             let detail = "\(error.domain) \(error.code): \(error.localizedDescription)"
             Self.log.error("update cycle aborted (\(detail, privacy: .public))")
         }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        isRelaunchingForUpdate = false
     }
 
     /// Read from the file: `Bundle` keeps the Info.plist it loaded at launch for the life of the process.
@@ -145,5 +155,6 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     func standardUserDriverWillFinishUpdateSession() {
         updateWaiting = false
+        isRelaunchingForUpdate = false
     }
 }

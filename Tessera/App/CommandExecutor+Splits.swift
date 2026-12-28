@@ -12,8 +12,10 @@ extension CommandExecutor {
         return (display, found)
     }
 
-    /// `windowsOnDisplay`, plus how many apps were skipped because their windows couldn't be read.
-    func windowsOnDisplayCounted(_ selector: DisplaySelector, includeCovered: Bool = false) async throws(Failure)
+    /// `windowsOnDisplay`, plus how many apps were skipped because their windows couldn't be read. `resolved` hears which
+    /// display it is before the windows are read.
+    func windowsOnDisplayCounted(_ selector: DisplaySelector, includeCovered: Bool = false,
+                                 resolved: (DisplayContext) -> Void = { _ in }) async throws(Failure)
         -> (display: DisplayContext, found: [(window: WindowRef, frame: CGRect)], skipped: Int) {
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
@@ -21,6 +23,7 @@ extension CommandExecutor {
         let front = await windows.frontmostWindow()
         let frontFrame: CGRect? = if let front { await windows.frame(of: front) } else { nil }
         let display = try resolve(selector == .current && frontFrame == nil ? .cursor : selector, windowFrame: frontFrame)
+        resolved(display)
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let read = await windows.visibleWindowsCounted(
             on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: model.settings.tilingExcludedBundleIDs,
@@ -74,15 +77,12 @@ extension CommandExecutor {
     /// Eligible windows on the display, including covered ones if enabled. Uses the display's learned split for those
     /// apps or arranges them in a line or a compact group. One ⌃⌥Z undoes the lot.
     /// `evenly` keeps the tiles the same size and its watch never learns, so the saved split survives.
-    func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
-        guard !tiling else { throw Failure(message: "Already tiling") }
-        tiling = true
-        tileScan = TileScan(placements: manualPlacements)
-        defer { tiling = false; tileScan = nil }
+    /// Run by `tile`.
+    func runTile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         let (display, candidates, skipped): (DisplayContext, ManagedWindowGroup, Int)
         do {
             (display, candidates, skipped) = try await windowsOnDisplayCounted(
-                selector, includeCovered: model.settings.tileIncludesCoveredWindows)
+                selector, includeCovered: model.settings.tileIncludesCoveredWindows, resolved: { tileDisplay = $0 })
         } catch {
             // Undo has already spoken for this Tile, whatever else went wrong with its scan.
             throw tileScan?.calledOff == true ? Self.tileUndone : error
@@ -258,7 +258,7 @@ extension CommandExecutor {
             rollbackDuration: model.rollbackSeconds,
             gap: plan.isGrid ? nil : display.profile.gap,
             minimumTileSize: GroupTiling.minimumTileSize(on: display),
-            undoingIfRefused: ordered.map(\.frame), requiringExactLandings: plan.isGrid,
+            undoingIfRefused: ordered.map(\.frame), requiringExactLandings: plan.isGrid, tileOn: display.id.storageKey,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.displays.displays.contains(display),
@@ -275,7 +275,7 @@ extension CommandExecutor {
     private func moveTileWindows(_ ordered: ManagedWindowGroup, slots: [CGRect], display: DisplayContext,
                                  source: CommandSource, ticket: WindowMutationContext.Ticket) async
         -> (landed: [CGRect?], undoMarker: Int?, batch: Int?, constrained: Int, undone: Bool) {
-        let batch = await windows.newBatch()
+        let batch = await windows.newBatch(tileOn: display.id.storageKey)
         // Start together so the windows glide at the same time, and keep all corrections in the same undo step.
         let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
             for (index, (entry, slot)) in zip(ordered, slots).enumerated() {
