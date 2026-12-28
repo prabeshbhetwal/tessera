@@ -77,10 +77,9 @@ extension QuitFixture {
             settings.orderFrontRegardless()
             Task {
                 let inFront = await eventually {
-                    let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-                    let stacking = windows.compactMap { $0[kCGWindowNumber as String] as? Int }
-                    guard let alertIndex = stacking.firstIndex(of: window.windowNumber),
-                          let settingsIndex = stacking.firstIndex(of: settings.windowNumber) else { return false }
+                    let stacking = Self.windowStack(at: window.frame)
+                    guard let alertIndex = Self.alertIndex(window, in: stacking),
+                          let settingsIndex = stacking.firstIndex(where: { $0.number == settings.windowNumber }) else { return false }
                     return alertIndex < settingsIndex
                 }
                 finish(settings.level == .floating && settings.frame.contains(window.frame) && inFront,
@@ -113,10 +112,20 @@ extension QuitFixture {
         catch { finish(false, "could not run the separate covering application: \(error)"); return }
         let peerPID = peer.processIdentifier
         let covered = await eventually {
-            NSRunningApplication(processIdentifier: peerPID)?.isActive == true
-                && Self.windowOwner(at: window.frame) == peerPID
+            let stacking = Self.windowStack(at: window.frame)
+            guard NSRunningApplication(processIdentifier: peerPID)?.isActive == true,
+                  let alertIndex = Self.alertIndex(window, in: stacking),
+                  let coverIndex = stacking.firstIndex(where: { $0.owner == peerPID }) else { return false }
+            return coverIndex < alertIndex && stacking[coverIndex].bounds.contains(stacking[alertIndex].bounds)
         }
-        guard covered else { finishCover(false, "the other application's window did not cover the alert"); return }
+        guard covered else {
+            let stacking = Self.windowStack(at: window.frame)
+            let coverActive = NSRunningApplication(processIdentifier: peerPID)?.isActive ?? false
+            let coverIndex = stacking.firstIndex { $0.owner == peerPID }
+            let alertIndex = Self.alertIndex(window, in: stacking)
+            finishCover(false, "the other application's window did not cover the alert (cover active: \(coverActive), cover and alert positions: \(coverIndex ?? -1), \(alertIndex ?? -1))")
+            return
+        }
         do { try Data().write(to: yieldRequest) }
         catch { finishCover(false, "could not request the activation hand-off"); return }
         guard await eventually({ FileManager.default.fileExists(atPath: yieldReady.path) }) else {
@@ -125,11 +134,13 @@ extension QuitFixture {
         }
         RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         let raised = await eventually {
-            NSApp.isActive && NSApp.keyWindow === window
-                && Self.windowOwner(at: window.frame) == ProcessInfo.processInfo.processIdentifier
-                && Self.keepButtons.count == 1
+            let stacking = Self.windowStack(at: window.frame)
+            guard NSApp.isActive, NSApp.keyWindow === window, Self.keepButtons.count == 1,
+                  let alertIndex = Self.alertIndex(window, in: stacking),
+                  let coverIndex = stacking.firstIndex(where: { $0.owner == peerPID }) else { return false }
+            return alertIndex < coverIndex
         }
-        let detail = "active \(NSApp.isActive), key \(NSApp.keyWindow === window), front PID \(Self.windowOwner(at: window.frame) ?? 0), Tessera PID \(ProcessInfo.processInfo.processIdentifier)"
+        let detail = "active \(NSApp.isActive), key \(NSApp.keyWindow === window)"
         finishCover(raised, "repeat Quit raised the same alert over the other application's window (\(detail))")
     }
 
@@ -142,16 +153,31 @@ extension QuitFixture {
         return false
     }
 
-    private static func windowOwner(at frame: CGRect) -> pid_t? {
+    private struct LayeredWindow {
+        let number: Int
+        let owner: pid_t
+        let layer: Int
+        let bounds: CGRect
+    }
+
+    private static func windowStack(at frame: CGRect) -> [LayeredWindow] {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]], let primary = NSScreen.screens.first else { return nil }
+                as? [[String: Any]], let primary = NSScreen.screens.first else { return [] }
         let point = CGPoint(x: frame.midX, y: primary.frame.maxY - frame.midY)
-        return windows.first { info in
+        return windows.compactMap { info in
             guard let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.width >= frame.width - 1,
-                  rect.height >= frame.height else { return false }
-            return rect.contains(point)
-        }?[kCGWindowOwnerPID as String] as? pid_t
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point),
+                  let number = info[kCGWindowNumber as String] as? Int,
+                  let owner = info[kCGWindowOwnerPID as String] as? pid_t,
+                  let layer = info[kCGWindowLayer as String] as? Int else { return nil }
+            return LayeredWindow(number: number, owner: owner, layer: layer, bounds: rect)
+        }
+    }
+
+    private static func alertIndex(_ window: NSWindow, in stacking: [LayeredWindow]) -> Int? {
+        // AppKit can composite the alert panel under a different WindowServer ID.
+        let pid = ProcessInfo.processInfo.processIdentifier
+        return stacking.firstIndex { $0.owner == pid && $0.layer == window.level.rawValue }
     }
 
     static func runCover() {
