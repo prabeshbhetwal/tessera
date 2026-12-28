@@ -27,6 +27,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
     @MainActor static func main() async {
         setlinebuf(stdout)  // a crash must not take the checks before it out of a CI log
         SplitWatchers.anyMouseButtonDown = { false }  // nobody using this Mac meanwhile holds the checks up
+        SplitWatchers.focusedWindow = { _ in nil }
         do { try await verify() }
         catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))

@@ -124,6 +124,11 @@ extension SplitWatchers {
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         guard found.count > 1, case .success = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)
         else {
+            if let group = groupInFront(of: found, at: origin),
+               case .success = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: display.profile.gap) {
+                watch(group, display: display)
+                return
+            }
             current?.stop()
             if completeRead { observeSolo(found, on: display, ticket: ticket) }
             return

@@ -109,8 +109,7 @@ extension SplitWatchers {
             await windows.frame(of: window).flatMap { displays.displays.display(at: CGPoint(x: $0.midX, y: $0.midY)) }?.id.storageKey
         }
         // No window has the focus (the desktop, or Tessera itself): the last one still counts.
-        let focused = if let focusedWindow { focusedWindow() } else { await windows.frontmostWindow() }
-        guard let window = focused else { return (lastFocus.map { [$0.display] }, lastFocus) }
+        guard let window = await Self.focusedWindow(windows) else { return (lastFocus.map { [$0.display] }, lastFocus) }
         guard let now = await display(of: window) else { return (nil, lastFocus) }
         guard let last = lastFocus else { return (nil, (window, now)) }
         let moved = last.window == window ? now : await display(of: last.window)

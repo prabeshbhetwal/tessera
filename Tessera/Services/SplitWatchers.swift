@@ -36,8 +36,8 @@ final class SplitWatchers {
     /// The re-arm still to finish covers every display, not only the ones the focus was on.
     var armsEveryDisplay = false
     var lastFocus: (window: WindowRef, display: String)?
-    /// The native checks set this to stand in for the frontmost window.
-    var focusedWindow: (() -> WindowRef?)?
+    /// The native checks replace this: their windows aren't the ones on this Mac.
+    static var focusedWindow: @MainActor (WindowService) async -> WindowRef? = { @MainActor in await $0.frontmostWindow() }
     /// Covering the space a closed window left (see `fillSoon`), keyed by `DisplayID.storageKey`.
     var pendingFills: [String: Task<Void, Never>] = [:]
     var fillIDs: [String: UUID] = [:]

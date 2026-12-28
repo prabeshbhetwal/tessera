@@ -7,7 +7,7 @@ import TesseraCore
 @MainActor
 enum VerifyIdleChecks {
     private final class Mac {
-        var away = false, idle = 0.0
+        var away = false, idle = 0.0, focused: WindowRef?
     }
 
     static func run() async throws {
@@ -71,8 +71,11 @@ enum VerifyIdleChecks {
             mutationContext: context)
         let watchers = SplitWatchers(windows: service, displays: DisplayService(settings: { model.settings }, displays: screens), model: model)
         defer { watchers.stop() }
-        var focused = refs[0]
-        watchers.focusedWindow = { focused }
+        let mac = Mac()
+        mac.focused = refs[0]
+        let usual = SplitWatchers.focusedWindow
+        SplitWatchers.focusedWindow = { _ in mac.focused }
+        defer { SplitWatchers.focusedWindow = usual }
 
         func scanned(_ begin: () -> Void) async -> [Int] {
             state.withLock { $0.reads = [] }
@@ -83,10 +86,10 @@ enum VerifyIdleChecks {
         }
         checks.expect(await scanned { watchers.armSoon() } == [0, 1, 2], "Any other change re-reads every display")
         checks.expect(await scanned { watchers.armFocusedSoon() } == [0], "A focus change re-reads only its own display")
-        focused = refs[1]
+        mac.focused = refs[1]
         checks.expect(await scanned { watchers.armFocusedSoon() } == [0, 1], "It re-reads the display the focus left, too")
         state.withLock { $0.at[1] = 2 }
-        focused = refs[0]
+        mac.focused = refs[0]
         checks.expect(await scanned { watchers.armFocusedSoon() } == [0, 1, 2], "A window dragged to a third display brings that one in")
         checks.expect(await scanned { watchers.armSoon(); watchers.armFocusedSoon() } == [0, 1, 2],
                       "A focus change doesn't cut short a full re-read still to come")

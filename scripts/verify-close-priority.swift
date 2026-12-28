@@ -192,10 +192,18 @@ enum VerifyClosePriority {
         } else {
             try await wait(for: .unexpectedPanelRecovery) { watchers.pendingFills[displayKey] == nil }
             guard fixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.unexpectedPanelRecovery }
-            // Nothing is left waiting for the panel to go: the pair is watched where it stands.
+            guard watchers.workspaceStore[workspace]?.recoveryPending == false else { throw Failure.unwatchedSurvivors }
+            // A window raised over the pair pauses its watch, as it does for any group; once it's behind them, the pair is
+            // watched where it stands and the old vacancy stays as it is.
+            fixture.state.withLock { state in
+                state.frontToBack.removeAll { $0 == background }
+                state.frontToBack.append(background)
+            }
+            watchers.armSoon(after: .zero)
+            await watchers.pendingArm?.value
             let pair = fixture.visible().filter { $0.window != background }
             guard watchers.watchers[displayKey]?.watches(pair) == true,
-                  watchers.workspaceStore[workspace]?.recoveryPending == false else { throw Failure.unwatchedSurvivors }
+                  fixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.unwatchedSurvivors }
         }
     }
 

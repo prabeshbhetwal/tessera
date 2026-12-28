@@ -30,6 +30,14 @@ extension SplitWatchers {
         }
     }
 
+    /// The group last watched here, when every other window left in `found` lies behind it. A window raised over it
+    /// stopped its watch, and shows through a space left open once it is behind again.
+    func groupInFront(of found: ManagedWindowGroup, at origin: SplitWorkspaceStore.Key) -> ManagedWindowGroup? {
+        guard let last = workspaceStore[origin]?.group, last.count > 1,
+              let group = Self.managedJoinWindows(in: found, cohort: last.map(\.window)), group.count == last.count else { return nil }
+        return group
+    }
+
     /// A window that didn't answer, standing where the group does, may still hold the space. One already known to lie
     /// behind the group doesn't count.
     func unreadWindowMayHoldSpace(_ unread: [CGRect], group: ManagedWindowGroup, origin: SplitWorkspaceStore.Key) -> Bool {
