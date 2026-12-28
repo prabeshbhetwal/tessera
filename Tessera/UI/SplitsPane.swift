@@ -85,7 +85,7 @@ struct SplitsPane: View {
                         Text("Also wherever the apps have a split").tag(SplitNewWindowScope.rememberedSplits)
                         Text("Every display").tag(SplitNewWindowScope.everyDisplay)
                     }
-                    .help("Equal shares start only when you open an app beside one window each of other apps, up to the display’s columns.")
+                    .help("Without a saved split, a layout starts only when you open an app beside one window each of other apps, and only if the display has room for all of them.")
                     .disabled(!model.settings.learnSplits || !model.settings.splitTilesNewWindow)
                     .settingAnchor("Make room on")
                     LabeledContent {
