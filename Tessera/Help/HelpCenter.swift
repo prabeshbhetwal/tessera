@@ -109,7 +109,7 @@ final class HelpCenter {
         guard event.undoMarker != nil else { return show(requested(event, canUndoMove: false)) }
         let shown = generation
         Task {
-            let canUndoMove = await executor.windows.canUndo(event.undoMarker)
+            let canUndoMove = await canUndoMove(event)
             if shown == generation { show(requested(event, canUndoMove: canUndoMove)) }
         }
     }
@@ -125,7 +125,7 @@ final class HelpCenter {
         guard let tour, tour.steps.contains(where: { $0.actions.contains(.undoMove) }) else { return }
         let shown = generation
         Task {
-            guard await !executor.windows.canUndo(tour.event.undoMarker), shown == generation else { return }
+            guard await !canUndoMove(tour.event), shown == generation else { return }
             var current = tour
             current.steps = steps(for: tour.event, canUndoMove: false)
             show(current)

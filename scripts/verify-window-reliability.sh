@@ -18,7 +18,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/Services/SplitWatchers+Manual.swift Tessera/Services/SplitWatchers+Rollback.swift \
   Tessera/Services/SplitWatchers+Configuration.swift Tessera/Services/SplitWatchers+Convergence.swift Tessera/Services/WindowLayoutPolicy.swift \
   Tessera/Services/SplitWatchers+Solo.swift Tessera/Services/SplitWatchers+Fill.swift Tessera/Services/SplitWatchers+Join.swift Tessera/Services/SplitWatchers+JoinLook.swift Tessera/Services/SplitWatchers+Presence.swift Tessera/Services/MinimisedWindows.swift \
-  Tessera/Services/WindowService+Together.swift Tessera/Help/HelpEvent+App.swift Tessera/Help/CommandExecutor+HelpEvents.swift \
+  Tessera/Services/WindowService+Together.swift Tessera/Help/HelpEvent+App.swift Tessera/Help/CommandExecutor+HelpEvents.swift Tessera/Help/HelpCenter.swift Tessera/Help/HelpCenter+Actions.swift Tessera/Help/HelpInterruptions.swift \
   Tessera/App/SettingsModel.swift Tessera/App/CommandBridge.swift Tessera/App/CommandCommit.swift Tessera/App/CommandExecutor*.swift \
   scripts/verify-window-reliability.swift scripts/verify-split-lifecycle.swift scripts/verify-pending-split-lifecycle.swift scripts/verify-display-placement.swift scripts/verify-window-context.swift scripts/verify-workspace-recovery.swift \
   scripts/verify-window-policies.swift scripts/verify-workspace-transactions.swift scripts/verify-close-priority.swift scripts/verify-close-gaps.swift scripts/verify-constrained-row.swift scripts/verify-compact-tiling.swift scripts/verify-snap-balancing.swift scripts/verify-split-reopen.swift scripts/verify-solo-layout.swift \

@@ -482,12 +482,20 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 @MainActor enum Permissions {
     static let isAccessibilityTrusted = true
 }
+enum SettingsPane { case splits }
 @MainActor final class WindowPresenter {
-    func showSettings() {}
+    func showSettings(pane: SettingsPane? = nil) {}
 }
 @MainActor enum ExcludedAppsPane {
     static func name(for bundleID: String) -> String { bundleID }
 }
 extension Target {
     var summary: String { previewSummary }
+}
+extension Hotkey {
+    var isNone: Bool { true }
+    var displayString: String { "" }
+}
+extension TesseraSettings {
+    var activeTheme: Theme { .default }
 }

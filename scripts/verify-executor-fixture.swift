@@ -14,7 +14,7 @@ final class ExecutorFixture {
     /// To the right of `display` and the same size, with `secondDisplay`.
     let second: DisplayContext?
     private let connected: OSAllocatedUnfairLock<[DisplayContext]>
-    private let displays: DisplayService
+    let displays: DisplayService
     let service: WindowService
     let executor: CommandExecutor
     var watchers: SplitWatchers { executor.splitWatcher }

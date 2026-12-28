@@ -40,28 +40,44 @@ extension HelpCenter {
 
     private func performChecked(_ action: CoachAction, tour: Tour, generation: Int, ticket: WindowMutationContext.Ticket) async {
         guard generation == self.generation, !model.isReplacingSettings else { return }
-        let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
-        let current = try? await executor.windowsOnDisplayCounted(.id(tour.event.displayKey),
-            includeCovered: tiles && model.settings.tileIncludesCoveredWindows)
-        let marker: Int?
-        if action == .undoMove { marker = await executor.windows.undoMarker() } else { marker = nil }
+        let current = await windows(for: action, event: tour.event, ticket: ticket)
         guard generation == self.generation, !model.isReplacingSettings else { return }
+        guard let current else { return showChanged(tour) }
+        await run(action, event: tour.event, current: current)
+    }
+
+    /// Whether the Undo on `event`'s card would work now, so the card offers it only then.
+    func canUndoMove(_ event: HelpEvent) async -> Bool {
+        guard event.undoMarker != nil else { return false }
+        let ticket = executor.windows.mutationContext.capture()
+        return await WindowMutationScope.$ticket.withValue(ticket) {
+            await windows(for: .undoMove, event: event, ticket: ticket) != nil
+        }
+    }
+
+    /// The windows on `event`'s display, or nil when they are no longer the ones the card describes or `action` would
+    /// no longer do what it says.
+    private func windows(for action: CoachAction, event: HelpEvent, ticket: WindowMutationContext.Ticket) async -> DisplayWindows? {
+        let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
+        let current = try? await executor.windowsOnDisplayCounted(.id(event.displayKey),
+            includeCovered: tiles && model.settings.tileIncludesCoveredWindows)
+        let canUndo = action == .undoMove ? await executor.windows.canUndo(event.undoMarker) : false
         guard let current, current.skipped == 0,
-              executor.windows.mutationContext.isCurrent(ticket, on: [tour.event.displayKey], refreshSpaces: true),
-              tour.event.stillMatches(SplitKey(current.found, on: current.display),
-                                      windows: HelpEvent.windowIdentities(current.found.map(\.window))),
-              undoes(action, event: tour.event, undoMarker: marker) else { return showChanged(tour) }
-        await run(action, event: tour.event, current: (current.display, current.found))
+              executor.windows.mutationContext.isCurrent(ticket, on: [event.displayKey], refreshSpaces: true),
+              event.stillMatches(SplitKey(current.found, on: current.display),
+                                 windows: HelpEvent.windowIdentities(current.found.map(\.window))),
+              undoes(action, event: event, canUndo: canUndo) else { return nil }
+        return (current.display, current.found)
     }
 
     /// An Undo reverses only what the card describes: the window history's latest step is still the event's own (a
     /// later move anywhere, or ‹ › to an older card, would otherwise undo something else), or the stored split is still
     /// the one the event left. Other actions need nothing more than the windows check. An event without a marker (its
     /// batch recorded no step of its own, see `WindowUndoHistory.merge`) is never undoable.
-    private func undoes(_ action: CoachAction, event: HelpEvent, undoMarker: Int?) -> Bool {
+    private func undoes(_ action: CoachAction, event: HelpEvent, canUndo: Bool) -> Bool {
         switch action {
         case .undoMove:
-            return event.undoMarker != nil && undoMarker == event.undoMarker
+            return canUndo
         case .forgetSplit, .undoSplitChange:
             guard let key = event.key else { return false }
             return SplitMemory.lookup(key, in: model.settings.learnedSplits) == event.split

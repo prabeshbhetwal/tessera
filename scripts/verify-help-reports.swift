@@ -13,6 +13,7 @@ enum VerifyHelpReports {
         await snapWhoseDisplayWent(checks)
         await tileWhoseDisplayWent(checks)
         await undoGoneFromAnOldTile(checks)
+        await undoGoneWithAMinimisedWindow(checks)
         await snapAcrossDisplays(checks)
         try checks.finish()
     }
@@ -65,24 +66,58 @@ enum VerifyHelpReports {
         }
     }
 
-    @MainActor private static func undoGoneFromAnOldTile(_ checks: CheckList) async {
+    /// The app's own `HelpCenter` over a scene whose Tile moved window 0 and couldn't fit window 1.
+    @MainActor private final class PartialTile {
         let scene = Outcomes.Scene([Fixture.rect(100, 700), Outcomes.slots[1]])
-        defer { scene.fixture.watchers.stop() }
-        scene.fixture.model.settings.learnedSplits = [
-            VerifyClosePriority.split(["fixture.0", "fixture.1"], widths: [1000, 2840], updated: 1, display: scene.fixture.key),
-        ]
-        scene.ignore([1])
-        _ = await scene.tile(evenly: false).value
-        guard let event = scene.journal.latest else { return checks.expect(false, "A partial Tile was journalled") }
-        func offersUndo() async -> Bool {
-            let canUndoMove = await scene.fixture.service.canUndo(event.undoMarker)
-            return CoachScript.steps(for: event, canUndoMove: canUndoMove).contains { $0.actions.contains(.undoMove) }
+        let help: HelpCenter
+        var offersUndo: Bool { help.tour?.steps.contains { $0.actions.contains(.undoMove) } ?? false }
+
+        init() async {
+            let fixture = scene.fixture
+            help = HelpCenter(model: fixture.model, displays: fixture.displays, executor: fixture.executor,
+                              presenter: WindowPresenter(), showHUD: { _ in }, isRingOpen: { false })
+            fixture.model.settings.help.autoShow = false
+            fixture.model.settings.splitOnMinimise = .leaveSpace
+            fixture.model.settings.learnedSplits = [
+                VerifyClosePriority.split(["fixture.0", "fixture.1"], widths: [1000, 2840], updated: 1, display: fixture.key),
+            ]
+            fixture.executor.onEvent = { [help] in help.record($0) }
+            scene.ignore([1])
+            _ = await scene.tile(evenly: false).value
+            scene.ignore([])
         }
-        let before = await offersUndo()
-        scene.ignore([])
-        _ = await scene.snap(1, to: 2500).value
-        let after = await offersUndo()
-        checks.expect(before && !after, "A partial Tile's card offers Undo only until another window has moved")
+
+        /// Opens the latest entry, as ⌃⌥/ does, and waits for its card.
+        func open() async {
+            let shown = help.generation
+            help.explainLatest()
+            await eventually { help.generation != shown }
+        }
+    }
+
+    @MainActor private static func undoGoneFromAnOldTile(_ checks: CheckList) async {
+        let tile = await PartialTile()
+        defer { tile.scene.fixture.watchers.stop() }
+        await tile.open()
+        let before = tile.offersUndo
+        _ = await tile.scene.snap(1, to: 2500).value
+        await eventually { !tile.offersUndo }
+        checks.expect(before && tile.help.tour != nil && !tile.offersUndo,
+                      "An open card for a partial Tile loses its Undo once another window has moved")
+    }
+
+    @MainActor private static func undoGoneWithAMinimisedWindow(_ checks: CheckList) async {
+        for minimised in [0, 1] {
+            let tile = await PartialTile()
+            defer { tile.scene.fixture.watchers.stop() }
+            await tile.open()
+            let before = tile.offersUndo, marker = tile.help.tour?.event.undoMarker
+            tile.scene.windows.remove(minimised, minimised: true)
+            await tile.open()
+            let stillLatest = await tile.scene.fixture.service.canUndo(marker)
+            checks.expect(before && stillLatest && tile.help.tour != nil && !tile.offersUndo,
+                          "A partial Tile's card has no Undo once window \(minimised) is minimised, though nothing moved since")
+        }
     }
 
     /// Window 0 leaves the first display, where 2 fills its space, for the second, where 1 makes room.
@@ -113,4 +148,18 @@ enum VerifyHelpReports {
         }
         checks.expect(alone, "A later snap never borrows an earlier one's windows or cycle step")
     }
+}
+
+/// Stands in for the card's panels, which would open on the real screen. What a card offers is in `HelpCenter.tour`.
+@MainActor final class CoachController {
+    var onAction: ((CoachAction) -> Void)?
+    var onClose: (() -> Void)?
+    var onBrowse: ((Int) -> Void)?
+    var onDontShow: (() -> Void)?
+    private(set) var isShowing = false
+
+    func present(step: CoachStep, index: Int, count: Int, event: HelpEvent, display: DisplayContext,
+                 presentation: CoachPresentation, keyable: Bool, theme: Theme, appearance: AppearanceMode,
+                 canBrowseEarlier: Bool, canBrowseLater: Bool, showsJournalControls: Bool, showsDontShow: Bool) { isShowing = true }
+    func dismiss(takenAway: Bool = false) { isShowing = false }
 }
