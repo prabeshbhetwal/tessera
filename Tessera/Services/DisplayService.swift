@@ -5,15 +5,9 @@ import TesseraCore
 /// Lists screens with stable IDs and their resolved grid profiles. Refreshes on screen changes.
 @MainActor
 final class DisplayService {
-    private(set) var displays: [DisplayContext] = [] {
-        didSet {
-            guard oldValue.map(\.id.storageKey) != displays.map(\.id.storageKey) || oldValue.map(\.frame) != displays.map(\.frame) else { return }
-            onScreensReplaced?()
-        }
-    }
-    /// A refresh found other screens, or the same ones moved or under other keys. Waking posts no screen notification.
-    var onScreensReplaced: (@MainActor () -> Void)?
+    private(set) var displays: [DisplayContext] = []
     var onWillChange: (@MainActor () -> Void)?
+    var onScreenParametersChange: (@MainActor () -> Void)?
     var onChange: (@MainActor () -> Void)?
 
     private struct GridSettings: Equatable {
@@ -51,8 +45,8 @@ final class DisplayService {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.onWillChange?()
-                self?.refresh()
-                self?.onChange?()
+                self?.refresh(forcePublication: true)
+                self?.onScreenParametersChange?()
             }
         }
     }
@@ -60,8 +54,8 @@ final class DisplayService {
     /// Height of the primary (menu-bar) screen, used for AX ↔ AppKit conversion. 0 when headless.
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
-    func refresh(using topology: WindowTopology? = nil) {
-        refresh(GridSettings(settings()), topology: topology)
+    func refresh(using topology: WindowTopology? = nil, forcePublication: Bool = false) {
+        refresh(GridSettings(settings()), topology: topology, forcePublication: forcePublication)
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
@@ -75,10 +69,14 @@ final class DisplayService {
         refresh(current)
     }
 
-    private func refresh(_ current: GridSettings, topology: WindowTopology? = nil) {
+    private func refresh(_ current: GridSettings, topology: WindowTopology? = nil, forcePublication: Bool = false) {
         lastGridSettings = current
-        if let suppliedSnapshots { displays = suppliedSnapshots(); return }
-        displays = Self.connectedScreens(using: current, topology: topology).map(\.context)
+        let previous = displays
+        displays = suppliedSnapshots?() ?? Self.connectedScreens(using: current, topology: topology).map(\.context)
+        let sameGeometry = previous.count == displays.count && zip(previous, displays).allSatisfy {
+            $0.id == $1.id && $0.frame == $1.frame && $0.visibleFrame == $1.visibleFrame
+        }
+        if forcePublication || !sameGeometry { onChange?() }
     }
 
     func display(containing p: CGPoint) -> DisplayContext? {

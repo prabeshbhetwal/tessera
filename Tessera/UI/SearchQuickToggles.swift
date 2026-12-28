@@ -52,7 +52,7 @@ enum SearchQuickToggles {
             "splits/Make room when a window opens": Switch(path: \.splitTilesNewWindow, enabled: learning),
             "splits/Snap back immediately when a layout won’t fit": Switch(path: \.splitInstantRollback),
             "ring/Directions: flick towards a layout": Switch(path: \.ring.directions),
-            "ring/Pointing: a longer move picks a column of the grid": Switch(path: \.ring.pointing),
+            "ring/Pointing: slow down to pick a column": Switch(path: \.ring.pointing),
             "ring/Click while pointing to span several columns": Switch(path: \.ring.clickToSpan, enabled: pointing),
             "ring/Scroll while holding to change the column count": Switch(path: \.ring.scrollChangesColumns),
             "ring/Press and release without moving to tile all windows": Switch(path: \.ring.tapTilesWindows),

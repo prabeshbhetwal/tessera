@@ -106,7 +106,7 @@ public enum SettingsCatalog {
     static let ring: [E] = [
         E("ring", "Trigger", "Chord", ["trigger keys hold open ring modifier record activate"]),
         E("ring", "Gestures", "Directions: flick towards a layout", ["flick gesture direction"]),
-        E("ring", "Gestures", "Pointing: a longer move picks a column of the grid", ["point gesture column"]),
+        E("ring", "Gestures", "Pointing: slow down to pick a column", ["point gesture column"]),
         E("ring", "Gestures", "Click while pointing to span several columns", ["span multiple columns click"]),
         E("ring", "Gestures", "Scroll while holding to change the column count", ["scroll wheel trackpad columns"]),
         E("ring", "Gestures", "Press and release without moving to tile all windows", ["tap tile all tile evenly"]),

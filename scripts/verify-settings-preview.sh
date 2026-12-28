@@ -53,7 +53,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \
   Tessera/UI/*.swift Tessera/Overlay/*.swift Tessera/App/SettingsModel{,+Cycles}.swift \
   Tessera/App/{MenuBarGlyph,MenuShortcuts}.swift \
-  Tessera/Services/{DisplayService,WindowTopology,Permissions,UpdateService}.swift \
+  Tessera/Services/{DisplayService,KeyboardLayout,WindowTopology,Permissions,UpdateService}.swift \
   Tessera/Automation/CLIInstaller.swift verify-settings-{consistency,seams,late-answers}.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift \
   "${CORE_OBJECTS[@]}" -o "$FIXTURE/MacOS/verify-settings-preview"
 "$FIXTURE/MacOS/verify-settings-preview" "$OUTPUT"

@@ -240,13 +240,15 @@ private func opened() -> TriggerMachine {
         #expect(!m.handle(.leftMouseUp(here)).suppress)
     }
 
-    @Test func testExtraModifierStillOpens() {
+    @Test func testExtraModifiersRequireAFullReleaseBeforeRearming() {
         var m = newMachine()
-        let r = m.handle(flags(chord.union([shift])))
-        #expect(r.outputs == [.open(origin: here)])
-        // Releasing only the extra modifier keeps the menu open.
+        #expect(m.handle(flags(chord.union([shift]))).outputs.isEmpty)
         #expect(m.handle(flags(chord)).outputs.isEmpty)
-        #expect(m.isOpen)
+        #expect(!m.isOpen)
+        _ = m.handle(flags([]))
+        #expect(m.handle(flags(chord)).outputs == [.open(origin: here)])
+        #expect(m.handle(flags(chord.union([shift]))).outputs.isEmpty)
+        #expect(m.handle(.keyDown(keyCode: 124, modifiers: [.shift], location: here)).outputs == [.nav(.extendRight)])
     }
 
     @Test func testClosedMachineIgnoresEverythingElse() {
