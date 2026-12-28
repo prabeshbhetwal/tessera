@@ -27,7 +27,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -j 2 
   "${SOURCES[@]}" scripts/verify-settings-quit{,-followup}.swift "${CORE_OBJECTS[@]}" -o "$APP/MacOS/quit-fixture"
 ln "$APP/MacOS/quit-fixture" "$COVER/MacOS/quit-fixture"
 STATUS=0
-for CASE in keep retry discard logout restart shutdown sparkle import update protected newest import-pending cancel-import logout-during saved-later centre front; do
+for CASE in keep retry discard logout restart shutdown sparkle import update protected newest import-pending cancel-import logout-during saved-later centre front clean deadline floating-settings active-space; do
   mkdir "$WORK/$CASE"
   if ! "$APP/MacOS/quit-fixture" "$CASE" "$WORK/$CASE" "$COVER/MacOS/quit-fixture" > "$WORK/$CASE/result.log" ||
      ! grep -q "^PASS $CASE:" "$WORK/$CASE/result.log"; then

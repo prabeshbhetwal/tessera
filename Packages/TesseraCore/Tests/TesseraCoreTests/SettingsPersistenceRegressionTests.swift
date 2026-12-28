@@ -102,12 +102,18 @@ import Testing
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
         var edited = TesseraSettings.defaults
         edited.hudSeconds = 5
-        await #expect(throws: SettingsError.invalid("Choose a regular settings file.")) {
+        let message: String
+        do {
             try await store.save(edited)
+            Issue.record("Expected an unreadable settings file")
+            return
+        } catch SettingsError.invalid(let problem) {
+            message = problem
         }
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         let copy = try #require(files.first { $0.lastPathComponent.hasPrefix("settings.unsaved-") })
         #expect(try SettingsStore.decode(Data(contentsOf: copy)).settings == edited)
+        #expect(message == "Choose a regular settings file. Saved a recovery copy as “\(copy.lastPathComponent)” in Tessera’s settings folder.")
     }
 
     @Test func repairOnlyLoadUsesTheNormalJSONFormat() async throws {

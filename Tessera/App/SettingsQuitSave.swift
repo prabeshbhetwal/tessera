@@ -15,6 +15,11 @@ enum SettingsQuitSave {
             case .timedOut: "Saving your latest changes is taking too long."
             }
         }
+
+        func resolving(pending: Bool, importFailed: Bool) -> Self {
+            if pending { return self == .failed ? .failed : .timedOut }
+            return importFailed || self == .importFailed ? .importFailed : .saved
+        }
     }
 
     static func canAskToQuit(event: NSAppleEventDescriptor?, relaunchingForUpdate: Bool) -> Bool {

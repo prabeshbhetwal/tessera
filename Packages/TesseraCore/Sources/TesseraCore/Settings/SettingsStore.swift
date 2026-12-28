@@ -220,8 +220,10 @@ public actor SettingsStore {
             throw ExternalChange(recovery: preserveConflict(edited.data, source: .changed(conflict.outside)))
         } catch let unreadable as DiskUnreadable {
             try Task.checkCancellation()
-            _ = preserveConflict(edited.data, source: .unreadable)
-            throw unreadable.problem
+            guard let copy = preserveConflict(edited.data, source: .unreadable) else { throw unreadable.problem }
+            throw SettingsError.invalid(
+                "\(unreadable.problem.localizedDescription) Saved a recovery copy as “\(copy.lastPathComponent)” in Tessera’s settings folder."
+            )
         }
     }
 

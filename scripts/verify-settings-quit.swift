@@ -64,18 +64,24 @@ final class QuitFixture: NSObject {
     func start(_ app: NSApplication) async {
         do {
             try await store.save(.defaults)
-            if mode == "protected" {
+            let refusesSave = mode == "protected" || mode == "floating-settings"
+            if refusesSave {
                 try Data(#"{"schemaVersion":999}"#.utf8).write(to: file, options: .atomic)
                 _ = await store.load()
             }
             delegate.model.settings.learnSplits = false
             let coordinator = delegate.prepareCoordinator(store: store)
             if mode == "update" { testUpdateAbort(); return }
+            if mode == "clean" {
+                finish(delegate.applicationShouldTerminate(app) == .terminateNow, "clean Quit completed in the original request")
+                return
+            }
+            if mode == "deadline" { verifyQuitAtSaveBoundary(); return }
             if mode == "import-pending" || mode == "cancel-import" {
                 try await verifyImportWithPendingEdit(coordinator)
                 return
             }
-            if mode != "protected" { NSFileCoordinator.addFilePresenter(held) }
+            if !refusesSave { NSFileCoordinator.addFilePresenter(held) }
             if mode == "import" {
                 try await testImportFailure(coordinator)
                 return
@@ -86,9 +92,10 @@ final class QuitFixture: NSObject {
             coordinator.model.onChange = nil
             coordinator.model.settings = next
             coordinator.scheduleSave(next)
+            if mode == "floating-settings" { coordinator.presenter.showSettings() }
             app.delegate = delegate
             if mode == "logout-during" { installQuitEventHandler() }
-            if mode != "keep", mode != "retry", mode != "protected", mode != "front", mode != "centre" {
+            if !["keep", "retry", "protected", "front", "centre", "floating-settings", "active-space"].contains(mode) {
                 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                        object: app, queue: .main) { [self] _ in
                     MainActor.assumeIsolated {
@@ -123,7 +130,7 @@ final class QuitFixture: NSObject {
             return
         }
         clock = .now
-        if mode == "front" || mode == "centre" || mode == "saved-later" {
+        if ["front", "centre", "saved-later", "floating-settings", "active-space"].contains(mode) {
             verifyPresentedChoice(button)
             return
         }
@@ -193,7 +200,8 @@ final class QuitFixture: NSObject {
         var retried = false
         while .now - clock < .seconds(3) {
             if mode == "retry", !retried, let error = delegate.model.saveError {
-                guard error == "Choose a regular settings file.", let retry = delegate.model.retrySave else {
+                guard error.hasPrefix("Choose a regular settings file. Saved a recovery copy as “settings.unsaved-"),
+                      let retry = delegate.model.retrySave else {
                     finish(false, "the resumed save did not offer the normal error and Retry")
                     return
                 }

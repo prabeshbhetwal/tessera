@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let coordinator = Coordinator(model: model, store: store)
         coordinator.onSettingsSaved = { [weak self] in
             guard let self, case .choosing(_, let outcome) = quitState, outcome != .importFailed else { return }
-            dismissQuitChoice()
+            finishManualQuit(NSApp)
         }
         self.coordinator = coordinator
         return coordinator
@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .idle, .approved:
             break
         }
+        guard coordinator.hasPendingSettingsWork else { return .terminateNow }
         quitState = .saving(system: system)
         let deadline = ContinuousClock.now + .seconds(2)
         Task {
@@ -164,22 +165,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     await coordinator.flushSave()
                 }
                 importFailed = importFailed || outcome == .importFailed
-                guard outcome == .saved || outcome == .importFailed,
-                      coordinator.unsavedSettings != nil || coordinator.importTask != nil else { break }
+                guard outcome == .saved || outcome == .importFailed, coordinator.hasPendingSettingsWork else { break }
                 outcome = .timedOut
             }
-            if outcome == .saved, importFailed { outcome = .importFailed }
             guard case .saving(let systemPending) = quitState else { return }
             quitState = .idle
+            let decision = outcome.resolving(pending: coordinator.hasPendingSettingsWork, importFailed: importFailed)
             if systemPending {
                 sender.reply(toApplicationShouldTerminate: true)
-            } else if outcome == .saved {
+            } else if decision == .saved {
                 finishManualQuit(sender)
-            } else if outcome == .importFailed || coordinator.unsavedSettings != nil || coordinator.importTask != nil {
-                confirmQuit(outcome, sender: sender)
+            } else {
+                confirmQuit(decision, sender: sender)
             }
         }
-        // Keeping a manual quit in AppKit's terminate-later loop delays subsequent quit Apple events.
+        // Leave the event loop open for system quit events while a manual quit saves.
         return system ? .terminateLater : .terminateCancel
     }
 
@@ -198,6 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quit.keyEquivalent = ""
         quitState = .choosing(alert, outcome)
         alert.window.styleMask.remove(.closable)
+        alert.window.level = .modalPanel
+        alert.window.collectionBehavior = [.moveToActiveSpace, .canJoinAllApplications]
         let pointer = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? sender.keyWindow?.screen ?? NSScreen.main
         if let frame = screen?.visibleFrame {
@@ -229,11 +231,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quitWithoutSaving() {
-        dismissQuitChoice()
         finishManualQuit(NSApp)
     }
 
     private func finishManualQuit(_ sender: NSApplication) {
+        dismissQuitChoice()
         quitState = .approved
         sender.terminate(nil)
         quitState = .idle

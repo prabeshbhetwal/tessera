@@ -21,9 +21,23 @@ extension QuitFixture {
         case "logout-during":
             finish(receivedEarlyLogout && !sawChoice && ContinuousClock.now - clock < .seconds(3),
                    "system quit reached the actual delegate before the manual save expired")
+        case "saved-later":
+            let saved = try? SettingsStore.decode(Data(contentsOf: file)).settings
+            finish(sawChoice && Self.keepButtons.isEmpty && saved?.hudSeconds == 7,
+                   "the late save finished the original quit after dismissing the alert")
         default:
             finish(false, "a background save quit on the user's behalf")
         }
+    }
+
+    func verifyQuitAtSaveBoundary() {
+        let timeout = SettingsQuitSave.Outcome.timedOut
+        let savedAtDeadline = timeout.resolving(pending: false, importFailed: false)
+        let stillSaving = timeout.resolving(pending: true, importFailed: false)
+        let failedImport = timeout.resolving(pending: false, importFailed: true)
+        let newerEdit = SettingsQuitSave.Outcome.saved.resolving(pending: true, importFailed: false)
+        finish(savedAtDeadline == .saved && stillSaving == .timedOut && newerEdit == .timedOut && failedImport == .importFailed,
+               "deadline uses the current save state without swallowing an import failure")
     }
 
     func verifyImportWithPendingEdit(_ coordinator: Coordinator) async throws {
@@ -53,16 +67,31 @@ extension QuitFixture {
                    "the quit choice was centred on the active screen")
         } else if mode == "saved-later" {
             editAndRelease()
-            Task {
-                while .now - clock < .seconds(3) {
-                    if let data = try? Data(contentsOf: file), (try? SettingsStore.decode(data).settings.hudSeconds) == 7,
-                       Self.keepButtons.isEmpty {
-                        finish(true, "a later save dismissed the stale alert and kept the application open")
-                    }
-                    try? await Task.sleep(for: .milliseconds(25))
-                }
-                finish(false, "the alert still claimed that settings were unsaved")
+        } else if mode == "floating-settings" {
+            guard let settings = NSApp.windows.first(where: { $0.title == "Tessera Settings" && $0.isVisible }) else {
+                finish(false, "the floating Settings window did not open")
+                return
             }
+            settings.setFrameOrigin(NSPoint(x: window.frame.midX - settings.frame.width / 2,
+                                            y: window.frame.midY - settings.frame.height / 2))
+            settings.orderFrontRegardless()
+            Task {
+                let inFront = await eventually {
+                    let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                    let stacking = windows.compactMap { $0[kCGWindowNumber as String] as? Int }
+                    guard let alertIndex = stacking.firstIndex(of: window.windowNumber),
+                          let settingsIndex = stacking.firstIndex(of: settings.windowNumber) else { return false }
+                    return alertIndex < settingsIndex
+                }
+                finish(settings.level == .floating && settings.frame.contains(window.frame) && inFront,
+                       "the quit alert stayed above the overlapping floating Settings window")
+            }
+        } else if mode == "active-space" {
+            let reply = delegate.applicationShouldTerminate(NSApp)
+            let behavior = window.collectionBehavior
+            finish(reply == .terminateCancel && Self.keepButtons.first?.window === window
+                   && behavior.contains([.moveToActiveSpace, .canJoinAllApplications]),
+                   "repeat Quit raised the same alert with active-Space and cross-app full-screen behavior")
         } else {
             Task { await verifyCoveredChoice(window) }
         }

@@ -61,13 +61,16 @@ extension Coordinator {
             model.applyImportedSettings(settings)
             model.saveError = nil
             saveFailing = false
-            onSettingsSaved?()
             return imported.repairs
         }
         importTask = task
-        defer { importTask = nil }
-        return try await task.value
+        let result = await task.result
+        importTask = nil
+        if case .success = result, !hasPendingSettingsWork { onSettingsSaved?() }
+        return try result.get()
     }
+
+    var hasPendingSettingsWork: Bool { unsavedSettings != nil || importTask != nil }
 
     /// Writes `settings` once edits pause for 300 ms; a newer change replaces it.
     func scheduleSave(_ settings: TesseraSettings) {
@@ -126,7 +129,7 @@ extension Coordinator {
             if unsavedSettings == settings { unsavedSettings = nil }
             saveFailing = false
             model.saveError = nil
-            if unsavedSettings == nil { onSettingsSaved?() }
+            if !hasPendingSettingsWork { onSettingsSaved?() }
             return true
         } catch is CancellationError {
             return false
