@@ -20,9 +20,15 @@ extension WindowService {
         let displays = ticket.topology.recoveryDisplays
         var excluded = false
         var claimed: [Claimed] = []
+        var newer: [WindowUndoHistory.Move] = []
         // Claim every window in this actor turn: an older move stops here, and a newer one takes over from `goal`.
         for move in moves {
             if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
+            // A command since then has put this window somewhere else: it stays there, and this move stays undoable.
+            if inFlight[move.key].map({ $0.order > order }) ?? false || undo.hasMove(of: move.key, after: order) {
+                newer.append(move)
+                continue
+            }
             invalidateGroupCommits(for: move.key)
             // A former display may have moved or disconnected. Undo uses the current physical display if identifiable,
             // or brings the old title bar within reach on a remaining screen.
@@ -34,12 +40,13 @@ extension WindowService {
         let written = await write(claimed, ticket: ticket)
 
         var restored = false
+        var overtaken: [WindowRef] = []
         var retry: [WindowUndoHistory.Move] = []
         var frames: [CGRect] = []
         for (claim, result) in zip(claimed, written) {
             let window = claim.move.ref
             // A newer move took this window from its restored frame, and its own undo step goes back there.
-            guard release(claim.move.key, generation: claim.generation) else { restored = true; continue }
+            guard release(claim.move.key, generation: claim.generation) else { overtaken.append(window); continue }
             guard let (error, actual) = result.attempt else { retry.append(claim.move); continue }
             let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
             let verified = stillCurrent && (actual.map { Self.matches($0, claim.goal) } ?? false)
@@ -58,10 +65,18 @@ extension WindowService {
                 retry.append(claim.move)
             }
         }
-        undo.reinstate(retry, order: order, changes: restored ? nil : changes)
-        if restored { return UndoResult(outcome: .restored, frames: frames, changes: changes) }
-        if let refused = retry.first { return UndoResult(outcome: .refused(refused.ref), frames: frames) }
-        return excluded ? UndoResult(outcome: .nothing, frames: frames) : nil
+        // Once any window has gone back (even to be moved on from there), so does the rest of what the command did.
+        let undone = restored || !overtaken.isEmpty
+        undo.reinstate(retry + newer, order: order, changes: undone ? nil : changes)
+        let refused = retry.map(\.ref)
+        overtaken += newer.map(\.ref)
+        let outcome: UndoOutcome
+        if restored { outcome = .restored }
+        else if let window = refused.first { outcome = .refused(window) }
+        else if let window = overtaken.first { outcome = .overtaken(window) }
+        else if excluded { outcome = .nothing }
+        else { return nil }
+        return UndoResult(outcome: outcome, frames: frames, changes: undone ? changes : nil, refused: refused, overtaken: overtaken)
     }
 
     private func write(_ claimed: [Claimed], ticket: WindowMutationContext.Ticket) async -> [RestoredFrame] {
@@ -69,10 +84,10 @@ extension WindowService {
             await withTaskGroup(of: (Int, RestoredFrame).self) { group in
                 for (index, claim) in claimed.enumerated() {
                     let (window, goal, permit) = (claim.move.ref, claim.goal, claim.permit)
-                    group.addTask { [readFrame, writeOverride, mutationContext] in
+                    group.addTask { [readFrame, writeOverride, enhancedUI, mutationContext] in
                         (index, await FrameWriteLane.run(for: window.pid) {
                             Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit,
-                                         readFrame: readFrame, writeOverride: writeOverride)
+                                         readFrame: readFrame, writeOverride: writeOverride, enhancedUI: enhancedUI)
                         })
                     }
                 }
@@ -89,25 +104,23 @@ extension WindowService {
     private static func putBack(_ window: WindowRef, to goal: CGRect, ticket: WindowMutationContext.Ticket,
                                 context: WindowMutationContext, permit: FrameWritePermit,
                                 readFrame: @Sendable (WindowRef) -> CGRect?,
-                                writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?) -> RestoredFrame {
+                                writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?,
+                                enhancedUI: EnhancedUI) -> RestoredFrame {
         AXUIElementSetMessagingTimeout(window.element, timeout)
         let leaving = readFrame(window)
         let touched = Set([leaving, goal].compactMap { $0 }.compactMap { ticket.topology.key(containing: $0) })
         var result = RestoredFrame(touched: touched, leaving: leaving)
         guard AX.isUsableFrame(goal), permit.isCurrent,
               context.isCurrent(ticket, on: touched, refreshSpaces: true) else { return result }
-        let error: AXError?
-        if let writeOverride {
-            error = writeOverride(goal, window, true) ? nil : .cannotComplete
+        // Off and on again within this one lane job, so it can't disturb a sibling window's glide, whose own
+        // suppression (`beginSuppressingEnhancedUI`) goes through the same lane.
+        let enhanced = enhancedUI.isOn(window.pid)
+        if enhanced { enhancedUI.set(window.pid, false) }
+        defer { if enhanced { enhancedUI.set(window.pid, true) } }
+        let error: AXError? = if let writeOverride {
+            writeOverride(goal, window, true) ? nil : .cannotComplete
         } else {
-            // Off and on again within this one lane job, so it can't disturb a sibling window's glide, whose own
-            // suppression (`beginSuppressingEnhancedUI`) goes through the same lane.
-            let app = AXUIElementCreateApplication(window.pid)
-            AXUIElementSetMessagingTimeout(app, timeout)
-            let enhanced = AX.bool(app, enhancedUI) == true
-            if enhanced { AX.setBool(app, enhancedUI, false) }
-            defer { if enhanced { AX.setBool(app, enhancedUI, true) } }
-            error = writeFrame(goal, on: window, crossingDisplays: true) { permit.isCurrent && context.isCurrent(ticket, on: touched) }
+            writeFrame(goal, on: window, crossingDisplays: true) { permit.isCurrent && context.isCurrent(ticket, on: touched) }
         }
         result.attempt = (error, readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil })
         return result

@@ -12,7 +12,10 @@ enum VerifyUndoLearning {
         await newerEditSurvives(checks)
         await watchesUnderItsOwnTicket(checks)
         await tileEvenlyNeverLearns(checks)
+        await undoneTileEvenlyLearnsAgain(checks)
+        await learningChosenSinceSurvivesUndo(checks)
         await keepsResizePreferences(checks)
+        await evictedSplitComesBack(checks)
         try checks.finish()
     }
 
@@ -34,10 +37,10 @@ enum VerifyUndoLearning {
         _ = await fixture.snap(0, to: Fixture.rect(0, 2560))
         let second = fixture.saved([0, 1])
         checks.expect(first != nil && second != nil && first != second, "Each balanced snap learns its own split")
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(fixture.saved([0, 1]) == first && fixture.frame(0).width == 1280,
                       "Undo puts back the split and frames of the snap before")
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(fixture.saved([0, 1]) == nil && fixture.frame(0).width == 1920,
                       "A second Undo removes the first learned split too")
     }
@@ -49,10 +52,10 @@ enum VerifyUndoLearning {
         let learned = fixture.saved([0, 1])
         _ = await fixture.executor.place(fixture.windows.windows[2], current: fixture.frame(2),
                                          goal: Fixture.rect(300, 700), manual: false)
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(learned != nil && fixture.saved([0, 1]) == learned && fixture.frame(2).minX == 100,
                       "Undoing a later plain move keeps an earlier snap's split")
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(fixture.saved([0, 1]) == nil && fixture.frame(0).width == 1920,
                       "Undoing the snap after that plain move removes its split")
     }
@@ -63,7 +66,7 @@ enum VerifyUndoLearning {
         _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
         let edited = VerifyClosePriority.split(["fixture.a", "fixture.b"], widths: [1000, 2840], updated: 9, display: fixture.key)
         fixture.model.settings.learnedSplits = SplitMemory.upsert(edited, into: fixture.model.settings.learnedSplits)
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(fixture.saved([0, 1]) == edited && fixture.frame(0).width == 1920,
                       "Undo leaves a split edited since the snap alone")
     }
@@ -106,5 +109,47 @@ enum VerifyUndoLearning {
         checks.expect(learned?.slots != previous.slots && previous.resizePreferences?.isEmpty == false
                           && learned?.resizePreferences == previous.resizePreferences,
                       "A learning snap carries the split's resize preferences over")
+    }
+
+    @MainActor private static func undoneTileEvenlyLearnsAgain(_ checks: CheckList) async {
+        let fixture = pair()
+        defer { fixture.watchers.stop() }
+        _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+        let tiled = (try? await fixture.executor.tile(.index(1), evenly: true, source: .automation))?.ok == true
+        let evenly = fixture.watchers.watchers[fixture.key]?.learns == false
+        _ = await fixture.undo()
+        checks.expect(tiled && evenly && fixture.frame(0).width == 1280 && fixture.watchers.noLearn.isEmpty
+                          && fixture.watchers.watchers[fixture.key]?.learns == true,
+                      "Undoing Tile Evenly lets the group learn again")
+    }
+
+    @MainActor private static func learningChosenSinceSurvivesUndo(_ checks: CheckList) async {
+        let fixture = pair()
+        defer { fixture.watchers.stop() }
+        fixture.model.settings.learnedSplits = [
+            VerifyClosePriority.split(["fixture.a", "fixture.b"], widths: [1000, 2840], updated: 1, display: fixture.key),
+        ]
+        _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+        _ = try? await fixture.executor.tile(.index(1), evenly: true, source: .automation)
+        _ = try? await fixture.executor.tile(.index(1), evenly: false, source: .automation)
+        // What Remember Split does for a group, without its Accessibility check.
+        fixture.watchers.watch(fixture.windows.visible(), display: fixture.display, learns: true)
+        _ = await fixture.undo()
+        checks.expect(fixture.frame(0).width == 1920 && fixture.watchers.noLearn.isEmpty,
+                      "Undoing a Tile keeps a newer choice to learn")
+    }
+
+    @MainActor private static func evictedSplitComesBack(_ checks: CheckList) async {
+        let fixture = pair()
+        defer { fixture.watchers.stop() }
+        let full = (0..<SplitMemory.capacity).map {
+            VerifyClosePriority.split(["fixture.\($0)", "fixture.z"], widths: [1280, 2560], updated: Double($0), display: fixture.key)
+        }
+        fixture.model.settings.learnedSplits = full
+        _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+        let evicted = fixture.saved([0, 1]) != nil && fixture.model.settings.learnedSplits.first == full[1]
+        _ = await fixture.undo()
+        checks.expect(evicted && fixture.model.settings.learnedSplits == full,
+                      "Undoing a snap brings back the split its learning pushed out")
     }
 }

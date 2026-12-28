@@ -42,7 +42,9 @@ enum WindowInspection: Sendable {
     static func reading(_ snapshot: AX.WindowSnapshot?, stillExists: () -> Bool) -> Reading {
         guard let snapshot else { return stillExists() ? .unreadable : .ineligible }
         // A full-screen window has a Space of its own: tiling or a split must not pull it out.
-        guard !snapshot.minimized, !snapshot.fullScreen, snapshot.subrole == kAXStandardWindowSubrole else { return .ineligible }
+        guard !snapshot.minimized, !snapshot.fullScreen else { return .ineligible }
+        guard !snapshot.subroleUnanswered else { return .unreadable }
+        guard snapshot.subrole == kAXStandardWindowSubrole else { return .ineligible }
         guard let bounds = snapshot.frame else { return .unreadable }
         return bounds.width >= minimumSize.width && bounds.height >= minimumSize.height ? .standard(bounds) : .ineligible
     }

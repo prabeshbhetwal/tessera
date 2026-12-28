@@ -8,6 +8,8 @@ enum UndoOutcome: Sendable {
     case nothing
     /// Every live window of the latest step refused its old frame; the step is kept for another try.
     case refused(WindowRef)
+    /// A newer command has the step's windows, so none of them went back.
+    case overtaken(WindowRef)
 }
 
 extension ApplyResult {

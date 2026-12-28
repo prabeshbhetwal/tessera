@@ -18,7 +18,7 @@ final class ExecutorFixture {
     var origin: SplitWorkspaceStore.Key { watchers.workspaceKey(key) }
 
     init(_ windows: ClosePriorityFixture, write: Write? = nil, visible: Visible? = nil,
-         onTopologyRead: @escaping @Sendable () -> Void = {}) {
+         onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
         self.windows = windows
         let model = model
         model.settings.snapSeconds = 0
@@ -35,7 +35,7 @@ final class ExecutorFixture {
         }, workspaces: { [key: 1] }, fallbackInterval: .zero)
         service = WindowService(readFrame: windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
-                                removalKind: windows.removal, mutationContext: context)
+                                removalKind: windows.removal, mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, displays: [display])
         let settingsFile = FileManager.default.temporaryDirectory.appending(path: "tessera-verify-executor.json")
         executor = CommandExecutor(model: model, displays: displays, windows: service, presenter: WindowPresenter(),
@@ -54,6 +54,11 @@ final class ExecutorFixture {
         await WindowMutationScope.$ticket.withValue(service.mutationContext.capture()) {
             await executor.place(windows.windows[index], current: frame(index), goal: goal, destinationKey: key)
         }
+    }
+
+    /// ⌃⌥Z, and whether it worked.
+    func undo() async -> Bool {
+        do { try await executor.undoLast(); return true } catch { return false }
     }
 
     func saved(_ indices: [Int]) -> LearnedSplit? {
@@ -76,4 +81,27 @@ final class CheckList {
 
     func finish() throws { if !failures.isEmpty { throw Failed(claims: failures) } }
     struct Failed: Error { let claims: [String] }
+}
+
+/// Waits for `condition` itself, however slow the Mac is. Gives up after 15 seconds, and the check that follows fails.
+@MainActor func eventually(_ condition: () async -> Bool) async {
+    let clock = ContinuousClock(), deadline = clock.now + .seconds(15)
+    while await !condition(), clock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+/// Holds whatever passes it once armed, until released. It lets go by itself after 30 seconds, so a check that finds it
+/// still `holding` knows that nothing it did meanwhile had to wait for it.
+final class Gate: Sendable {
+    private enum State { case open, armed, holding }
+    private let state = OSAllocatedUnfairLock(initialState: State.open)
+    private let semaphore = DispatchSemaphore(value: 0)
+    var holding: Bool { state.withLock { $0 == .holding } }
+    func arm() { state.withLock { $0 = .armed } }
+    func pass() {
+        guard state.withLock({ if $0 == .armed { $0 = .holding; return true } else { return false } }) else { return }
+        _ = semaphore.wait(timeout: .now() + 30)
+        state.withLock { $0 = .open }
+    }
+    func release() { semaphore.signal() }
+    @MainActor func waitUntilHolding() async { await eventually { holding } }
 }

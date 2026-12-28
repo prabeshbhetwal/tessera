@@ -13,13 +13,21 @@ struct WorkspaceChange: Sendable {
     let before: WorkspaceSnapshot
     /// Undo leaves the workspace alone once its group is no longer this one: something newer has changed it.
     let members: [WindowRef]
+    /// Which of the display's groups must not learn once the command was done.
+    let learning: LearningState
+}
+
+/// A display's groups that must not learn (Tile Evenly), and how often each group's learning was chosen outright, so
+/// choosing the same again still counts as newer.
+struct LearningState: Sendable {
+    let noLearn: Set<SplitKey>
+    let choices: [SplitKey: Int]
 }
 
 struct WorkspaceSnapshot: Sendable {
     let key: SplitWorkspaceStore.Key
     let record: SplitWorkspaceStore.Record?
-    /// The display's groups that must not learn (Tile Evenly).
-    let noLearn: Set<SplitKey>
+    let learning: LearningState
     /// The space a closed window left was still being filled.
     let recovering: Bool
 }
@@ -29,4 +37,7 @@ struct UndoResult: Sendable {
     let outcome: UndoOutcome
     var frames: [CGRect] = []
     var changes: UndoStepChanges?
+    /// Live windows of the step that did not go back: their app refused, or a newer command has them.
+    var refused: [WindowRef] = []
+    var overtaken: [WindowRef] = []
 }

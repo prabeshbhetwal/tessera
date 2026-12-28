@@ -31,6 +31,27 @@ import Testing
         #expect(SplitChange(key: after.key, before: nil, after: after).reverted(in: touched) == [other])
     }
 
+    @Test func bringsBackTheSplitThatMadeRoom() {
+        let full = (0..<SplitMemory.capacity).map { split(["app\($0)"], at: TimeInterval($0)) }, new = split(["new"], at: 99)
+        let (saved, change) = SplitChange.saving(new, into: full)
+        #expect(saved.count == SplitMemory.capacity && change.evicted == [full[0]])
+        let undone = change.reverted(in: saved)
+        #expect(undone == full)
+        // Saving it again (a Redo) makes the same room.
+        #expect(undone.map { SplitChange.saving(new, into: $0).splits } == saved)
+    }
+
+    @Test func evictedSplitDoesNotPushOutANewerOne() {
+        let full = (0..<SplitMemory.capacity).map { split(["app\($0)"], at: TimeInterval($0)) }
+        let (saved, change) = SplitChange.saving(split(["new"], at: 99), into: full)
+        let later = SplitMemory.upsert(split(["later"], at: 100), into: saved)
+        // One place is free again, and `app1` went to `later`: only the split this edit pushed out may take it.
+        #expect(change.reverted(in: later)?.first == full[0])
+        #expect(change.reverted(in: later)?.count == SplitMemory.capacity)
+        let relearned = SplitMemory.upsert(split(["app0"], at: 101), into: saved)
+        #expect(change.reverted(in: relearned)?.filter { $0.key == full[0].key }.map(\.updated) == [split(["app0"], at: 101).updated])
+    }
+
     /// An older CLI and app exchange results without the field.
     @Test func resultWithoutSupersededStillDecodes() throws {
         let old = try JSONDecoder().decode(CommandResult.self, from: Data(#"{"ok":true,"message":"Tiled"}"#.utf8))

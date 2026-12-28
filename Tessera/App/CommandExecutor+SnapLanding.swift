@@ -15,12 +15,12 @@ extension CommandExecutor {
         var changes = UndoStepChanges()
         let finals = Self.landed(group, at: result.landed.prefix(group.count))
         let watched = finals.count == group.count && splitWatcher.watch(finals, display: display)
-        if watched { changes.workspaces.append(WorkspaceChange(before: before, members: finals.map(\.window))) }
+        if watched { changes.workspaces.append(splitWatcher.change(since: before, members: finals.map(\.window))) }
         if let source, let sourceBefore {
             let left = Self.landed(source.survivors, at: result.landed.dropFirst(group.count))
             if left.count >= 2 { splitWatcher.watch(left, display: source.display) }
             else { splitWatcher.recoveredWorkspace(left, displayKey: source.display.id.storageKey) }
-            changes.workspaces.append(WorkspaceChange(before: sourceBefore, members: left.map(\.window)))
+            changes.workspaces.append(splitWatcher.change(since: sourceBefore, members: left.map(\.window)))
         }
         // Last: saving a split changes the display's layout, which retires the snap's ticket there.
         if watched { changes.split = learnFromSnap(finals, on: display) }
@@ -57,7 +57,8 @@ extension CommandExecutor {
         let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences)
         guard SplitBalancer.hasFullCoverage(split, usable: usable, gap: gap),
               previous?.matches(slots, usable: usable) != true else { return nil }
-        model.settings.learnedSplits = SplitMemory.upsert(split, into: model.settings.learnedSplits)
-        return SplitChange(key: key, before: previous, after: split)
+        let (splits, change) = SplitChange.saving(split, into: model.settings.learnedSplits)
+        model.settings.learnedSplits = splits
+        return change
     }
 }

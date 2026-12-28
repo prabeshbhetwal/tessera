@@ -25,6 +25,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 
 @main private struct VerifyWindowReliability {
     @MainActor static func main() async {
+        setlinebuf(stdout)  // a crash must not take the checks before it out of a CI log
         do { try await verify() }
         catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
@@ -394,6 +395,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 
         try await VerifyUndoLearning.run()
         try await VerifyPlacementUndo.run()
+        try await VerifyUndoRaces.run()
         try await VerifyConstrainedRow.run()
         try await VerifyCompactTiling.run()
         try await VerifySplitLifecycle.run()

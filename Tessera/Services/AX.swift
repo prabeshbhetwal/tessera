@@ -53,9 +53,11 @@ enum AX {
         let subrole: String?
         let frame: CGRect?
         let zoomButton: AXUIElement?
+        /// The app was too busy to say what the window is; a window that has no subrole answers that instead.
+        var subroleUnanswered = false
     }
 
-    private static let windowSnapshotAttributes = [
+    static let windowSnapshotAttributes = [
         kAXMinimizedAttribute,
         "AXFullScreen",
         kAXSubroleAttribute,
@@ -79,7 +81,14 @@ enum AX {
     /// Reads multiple attributes in one IPC via `AXUIElementCopyMultipleAttributeValues`, omitting missing attributes
     /// and `kAXValueAXErrorType` / `CFNull` placeholders so error wrappers are never mistaken for valid values.
     static func values(_ element: AXUIElement, _ attributes: [String]) -> [String: Any] {
-        guard !attributes.isEmpty else { return [:] }
+        answers(element, attributes).values
+    }
+
+    /// `unanswered` holds the attributes whose app timed out part-way through its reply.
+    typealias Answers = (values: [String: Any], unanswered: Set<String>)
+
+    private static func answers(_ element: AXUIElement, _ attributes: [String]) -> Answers {
+        guard !attributes.isEmpty else { return ([:], []) }
         var rawValues: CFArray?
         let error = AXUIElementCopyMultipleAttributeValues(
             element,
@@ -95,23 +104,36 @@ enum AX {
                     fallback[attribute] = v
                 }
             }
-            return fallback
+            return (fallback, [])
         }
-        guard error == .success, let array = rawValues else { return [:] }
+        guard error == .success, let array = rawValues else { return ([:], []) }
+        return parse(array, attributes)
+    }
+
+    static func parse(_ array: CFArray, _ attributes: [String]) -> Answers {
         let count = min(attributes.count, CFArrayGetCount(array))
-        var result: [String: Any] = [:]
-        result.reserveCapacity(count)
+        var result: Answers = ([:], [])
+        result.values.reserveCapacity(count)
         for index in 0..<count {
             guard let ptr = CFArrayGetValueAtIndex(array, index) else { continue }
             let raw: CFTypeRef = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue()
-            guard !isPlaceholder(raw) else { continue }
-            result[attributes[index]] = raw
+            if isPlaceholder(raw) {
+                if axValue(from: raw, type: .axError, initial: AXError.success) == .cannotComplete {
+                    result.unanswered.insert(attributes[index])
+                }
+            } else {
+                result.values[attributes[index]] = raw
+            }
         }
         return result
     }
 
     static func windowSnapshot(_ element: AXUIElement) -> WindowSnapshot? {
-        let attrs = values(element, windowSnapshotAttributes)
+        windowSnapshot(from: answers(element, windowSnapshotAttributes))
+    }
+
+    static func windowSnapshot(from answers: Answers) -> WindowSnapshot? {
+        let attrs = answers.values
         guard !attrs.isEmpty else { return nil }
         let frame: CGRect? = if let origin = axValue(from: attrs[kAXPositionAttribute], type: .cgPoint, initial: CGPoint.zero),
                                 let size = axValue(from: attrs[kAXSizeAttribute], type: .cgSize, initial: CGSize.zero) {
@@ -127,7 +149,8 @@ enum AX {
             fullScreen: bool(from: attrs["AXFullScreen"]) == true,
             subrole: attrs[kAXSubroleAttribute] as? String,
             frame: frame,
-            zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute])
+            zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute]),
+            subroleUnanswered: answers.unanswered.contains(kAXSubroleAttribute)
         )
     }
 

@@ -47,24 +47,6 @@ enum VerifyPlacementUndo {
 
     // MARK: - 6
 
-    /// Holds the writes of the window at `index` once armed, until released (or two seconds pass).
-    private final class Gate: Sendable {
-        private let armed = OSAllocatedUnfairLock(initialState: false)
-        private let reached = OSAllocatedUnfairLock(initialState: false)
-        private let semaphore = DispatchSemaphore(value: 0)
-        var entered: Bool { reached.withLock { $0 } }
-        func arm() { armed.withLock { $0 = true } }
-        func pass() {
-            guard armed.withLock({ let was = $0; $0 = false; return was }) else { return }
-            reached.withLock { $0 = true }
-            _ = semaphore.wait(timeout: .now() + 2)
-        }
-        func release() { semaphore.signal() }
-        func waitUntilEntered() async {
-            for _ in 0..<200 where !entered { try? await Task.sleep(for: .milliseconds(5)) }
-        }
-    }
-
     @MainActor private static func undoLeavesTheActorFree(_ checks: CheckList) async {
         let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(0, 1000)), ("fixture.b", Fixture.rect(1000, 1000))],
                                            frontToBack: [0, 1])
@@ -79,17 +61,16 @@ enum VerifyPlacementUndo {
             _ = await service.apply(Fixture.rect(CGFloat(x), 1000), to: windows.windows[index], primaryHeight: 1000, crossingDisplays: false)
         }
         gate.arm()
-        let first = Task { try await fixture.executor.undoLast() }
-        await gate.waitUntilEntered()
-        let second = Task { try await fixture.executor.undoLast() }
-        let clock = ContinuousClock(), asked = clock.now
+        let first = Task { await fixture.undo() }
+        await gate.waitUntilHolding()
+        let second = Task { await fixture.undo() }
         _ = await service.frame(of: windows.windows[1])
-        checks.expect(clock.now - asked < .milliseconds(500), "A slow app's Undo leaves the window service free to answer")
-        try? await Task.sleep(for: .milliseconds(50))
+        checks.expect(gate.holding, "A slow app's Undo leaves the window service free to answer")
+        await eventually { !fixture.executor.undoWaiters.isEmpty }
         let held = fixture.frame(1).minX == 2000
         gate.release()
-        let refused = [try? await first.value, try? await second.value].contains { $0 == nil }
-        checks.expect(held && !refused && fixture.frame(0).minX == 0 && fixture.frame(1).minX == 1000,
+        let bothWorked = await [first.value, second.value] == [true, true]
+        checks.expect(held && bothWorked && fixture.frame(0).minX == 0 && fixture.frame(1).minX == 1000,
                       "A second Undo waits for the first and then takes the step before it")
     }
 
@@ -109,16 +90,15 @@ enum VerifyPlacementUndo {
         _ = await move(500)
         gate.arm()
         let undo = Task { await service.undoLast() }
-        await gate.waitUntilEntered()
+        await gate.waitUntilHolding()
         let newer = Task { await move(2000) }
-        try? await Task.sleep(for: .milliseconds(50))
+        await eventually { await !service.inFlight.isEmpty }
         gate.release()
-        let undone = await undo.value.restored
+        let undone = await undo.value
         _ = await newer.value
-        // The fixture has no per-app lane for moves, so ask again for the frame the app would have ended on.
-        _ = await move(2000)
         let again = await service.undoLast().restored
-        checks.expect(undone && again && fixture.frame(0).minX == 0,
+        guard case .overtaken = undone else { return checks.expect(false, "An Undo a newer move overtook says so") }
+        checks.expect(again && fixture.frame(0).minX == 0,
                       "A move made while Undo is still writing undoes to where Undo was putting the window")
     }
 
@@ -192,7 +172,7 @@ enum VerifyPlacementUndo {
         let outcome = await join(fixture)
         let joined = outcome == "tiled" && fixture.frame(2) == Fixture.rect(2560, 1280)
             && fixture.watchers.workspaceStore[fixture.origin]?.reserved.isEmpty == true
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         let straightAway = isBeforeJoin(fixture)
         try? await Task.sleep(for: .milliseconds(500))
         checks.expect(joined && straightAway && isBeforeJoin(fixture),
@@ -236,6 +216,16 @@ enum VerifyPlacementUndo {
                           && reading(snapshot(minimised: true, frame: nil)) == .ineligible
                           && reading(snapshot(subrole: kAXDialogSubrole, frame: nil)) == .ineligible,
                       "A window that didn't answer is told apart from one that isn't for tiling")
+        /// A reply with everything but the subrole, which came back as `error`.
+        func partial(_ error: AXError) -> AX.WindowSnapshot? {
+            var error = error, origin = frame.origin, size = frame.size
+            let reply: [CFTypeRef] = [kCFBooleanFalse, kCFBooleanFalse, AXValueCreate(.axError, &error)!,
+                                      AXValueCreate(.cgPoint, &origin)!, AXValueCreate(.cgSize, &size)!, kCFNull]
+            return AX.windowSnapshot(from: AX.parse(reply as CFArray, AX.windowSnapshotAttributes))
+        }
+        checks.expect(reading(partial(.cannotComplete)) == .unreadable && reading(partial(.noValue)) == .ineligible
+                          && reading(partial(.attributeUnsupported)) == .ineligible,
+                      "A subrole its app never answered for is unread; a window that has none is still left alone")
         let here: [CGWindowID: CGRect] = [1: frame, 2: Fixture.rect(1000, 900), 3: CGRect(x: 0, y: 0, width: 40, height: 40)]
         checks.expect(WindowInspection.unreadFrames([.unreadable(1), .ineligible(2), .unreadable(3), .unreadable(9)], here: here) == [frame]
                           && WindowInspection.unreadFrames([.ineligible(1), .unreadable(nil), .unreadable(nil)], here: here) == [here[2]]
@@ -249,19 +239,20 @@ enum VerifyPlacementUndo {
         let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(0, 1000))], frontToBack: [0])
         let fixture = Fixture(windows)
         defer { fixture.watchers.stop() }
-        let first = Task { () -> String? in
+        let first = Task { () -> CommandExecutor.Failure? in
             do {
-                fixture.model.settings.snapSeconds = 0.4
+                fixture.model.settings.snapSeconds = 10  // cut short below
                 _ = try await fixture.executor.move(windows.windows[0], from: fixture.frame(0), to: Fixture.rect(500, 1000),
                                                     destination: fixture.display, source: .automation)
                 return nil
-            } catch { return (error as? CommandExecutor.Failure)?.message ?? "\(error)" }
+            } catch { return error as? CommandExecutor.Failure }
         }
-        for _ in 0..<200 where fixture.frame(0).minX == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        await eventually { fixture.frame(0).minX > 0 }
         // Straight to the service, so the first move loses its window rather than its display.
         _ = await fixture.service.apply(Fixture.rect(2000, 1000), to: windows.windows[0], primaryHeight: 1000, crossingDisplays: false)
-        let message = await first.value
-        checks.expect(message != nil && fixture.frame(0).minX == 2000, "A move a newer one took over is not reported as done")
+        let result = await first.value?.result
+        checks.expect(result?.ok == false && result?.superseded == true && fixture.frame(0).minX == 2000,
+                      "A move a newer one took over is reported as superseded, not done")
     }
 
     // MARK: - 11
@@ -277,21 +268,21 @@ enum VerifyPlacementUndo {
         defer { fixture.watchers.stop() }
         _ = await fixture.service.apply(Fixture.rect(1000, 1000), to: windows.windows[0], primaryHeight: 1000, crossingDisplays: false)
         scan.arm()
-        let tile = Task { () -> String? in
+        let tile = Task { () -> CommandExecutor.Failure? in
             do {
                 _ = try await fixture.executor.tile(.index(1), evenly: false, source: .automation)
                 return nil
-            } catch { return (error as? CommandExecutor.Failure)?.message ?? "\(error)" }
+            } catch { return error as? CommandExecutor.Failure }
         }
-        await scan.waitUntilEntered()
-        let undo = Task { try? await fixture.executor.undoLast() }
-        try? await Task.sleep(for: .milliseconds(100))
+        await scan.waitUntilHolding()
+        let undo = Task { await fixture.undo() }
+        await eventually { fixture.executor.tileScan?.calledOff == true }
         scan.release()
         _ = await undo.value
-        let message = await tile.value
-        checks.expect(message == "Tile undone" && fixture.frame(0) == Fixture.rect(1000, 1000) && fixture.frame(1) == Fixture.rect(2000, 900),
+        let result = await tile.value?.result
+        checks.expect(result?.message == "Tile undone" && result?.superseded == true && fixture.frame(0) == Fixture.rect(1000, 1000) && fixture.frame(1) == Fixture.rect(2000, 900),
                       "Undo calls off a Tile that is still reading windows and leaves the step before it")
-        try? await fixture.executor.undoLast()
+        _ = await fixture.undo()
         checks.expect(fixture.frame(0) == Fixture.rect(0, 1000), "The next Undo takes the step before the Tile")
     }
 }

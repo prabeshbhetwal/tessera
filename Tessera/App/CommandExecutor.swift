@@ -15,6 +15,8 @@ final class CommandExecutor: CommandExecuting {
         let message: String
         /// A newer command took over, so there is nothing the person must be told.
         var superseded = false
+
+        var result: CommandResult { CommandResult(ok: false, message: message, superseded: superseded ? true : nil) }
     }
 
     let model: SettingsModel
@@ -58,11 +60,7 @@ final class CommandExecutor: CommandExecuting {
     }
 
     private func executeScoped(_ command: Command, source: CommandSource) async -> CommandResult {
-        do {
-            return try await run(command, source: source)
-        } catch {
-            return CommandResult(ok: false, message: error.message, superseded: error.superseded ? true : nil)
-        }
+        do { return try await run(command, source: source) } catch { return error.result }
     }
 
     // MARK: - Shared with Coordinator
@@ -135,8 +133,8 @@ final class CommandExecutor: CommandExecuting {
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
-            return .success
+            let note = try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
+            return CommandResult(ok: true, message: note)
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")

@@ -16,9 +16,11 @@ extension CommandExecutor {
         let placements: Int
     }
 
-    func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) {
+    /// Returns what to say besides "Undone": which windows did not go back, or nil when all of them did.
+    @discardableResult
+    func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) -> String? {
         try beginChanges()
-        if expectedMarker == nil, callOffTileScan() { return }
+        if expectedMarker == nil, callOffTileScan() { return nil }
         // A press that has to wait still means the moves made before it, not one made while it waited.
         let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
         if undoing { await withCheckedContinuation { undoWaiters.append($0) } } else { undoing = true }
@@ -51,16 +53,23 @@ extension CommandExecutor {
             for key in touched { splitWatcher.workspaceStore.setFocusPaused(false, at: splitWatcher.workspaceKey(key)) }
             if expectedMarker != nil { splitWatcher.explicitLayout(on: touched, ticket: context.capture()) }
         }
+        if var changes = result.changes {
+            // A group with a window that a newer command has taken is that command's now.
+            changes.workspaces.removeAll { change in
+                !isOurs(change.before.key.display) || change.members.contains(where: result.overtaken.contains)
+            }
+            takeBack(changes)
+        }
         switch result.outcome {
         case .restored:
             lastAutoTileAction = nil
-            if var changes = result.changes {
-                changes.workspaces.removeAll { !isOurs($0.before.key.display) }
-                takeBack(changes)
-            }
+            let left = result.refused + result.overtaken
+            guard let first = left.first else { return nil }
+            return "Undone · \(left.count == 1 ? "\(HelpEvent.appName(first)) wasn’t" : "\(left.count) windows weren’t") moved back"
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
+        case .overtaken: throw Failure(message: "A newer command took over the window", superseded: true)
         }
     }
 
@@ -106,12 +115,19 @@ extension CommandExecutor {
     /// Executes `Command.undoAndSkipAutoTile`: undoes the move with any split it learned, and skips auto-tiling `bundleID`.
     func undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?) async throws(Failure) -> CommandResult {
         try requireSettingsEditable()
-        try await undoLast(expectedMarker: expectedMarker)
+        var undone: String? = "Undone"
+        do {
+            if let note = try await undoLast(expectedMarker: expectedMarker) { undone = note }
+        } catch {
+            // The move is a newer command's now, but the choice for the app still stands.
+            guard error.superseded else { throw error }
+            undone = nil
+        }
         if !model.settings.autoTileExcludedBundleIDs.contains(bundleID) {
             model.settings.autoTileExcludedBundleIDs.append(bundleID)
         }
         splitWatcher.excludeFromAutoTiling(bundleID)
         let resolvedName = appName ?? ExcludedAppsPane.name(for: bundleID)
-        return CommandResult(ok: true, message: "Undone · \(resolvedName) won’t be auto-tiled")
+        return CommandResult(ok: true, message: [undone, "\(resolvedName) won’t be auto-tiled"].compactMap { $0 }.joined(separator: " · "))
     }
 }

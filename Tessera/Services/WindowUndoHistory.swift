@@ -97,6 +97,11 @@ struct WindowUndoHistory {
         steps.last { step in step.moves.contains { $0.key == key } }?.batch == batch
     }
 
+    /// True when a command started after `order` has moved the window too.
+    func hasMove(of key: Key, after order: Int) -> Bool {
+        steps.contains { $0.order > order && $0.moves.contains { $0.key == key } }
+    }
+
     /// Removes every step tagged `batch` and returns their moves, oldest first: a batch Undo cancelled midway.
     mutating func takeBatch(_ batch: Int) -> [Move] {
         let moves = steps.filter { $0.batch == batch }.flatMap(\.moves)

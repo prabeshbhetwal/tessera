@@ -138,7 +138,8 @@ extension CommandExecutor {
         throw Failure(message: "Only \(capacity) of \(ordered.count) windows fit with this display’s group layout" + skippedNote)
     }
 
-    private static let tileUndone = Failure(message: "Tile undone")
+    /// Undo is the newer command here, and reports for itself.
+    private static let tileUndone = Failure(message: "Tile undone", superseded: true)
 
     /// `before` is the display's group as the Tile found it, for Undo to give back.
     private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, slots: [CGRect], plan: GroupTilingPlan?,
@@ -162,7 +163,7 @@ extension CommandExecutor {
             (undoMarker, batch) = (result.undoMarker, result.batch)
             constrained = 0
             if result.undone {
-                splitWatcher.putBack(WorkspaceChange(before: before, members: []))
+                splitWatcher.putBack(splitWatcher.change(since: before, members: []))
                 throw Self.tileUndone
             }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
@@ -177,7 +178,7 @@ extension CommandExecutor {
             splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
             let result = await moveTileWindows(ordered, slots: slots, display: display, source: source, ticket: ticket)
             if result.undone {
-                splitWatcher.putBack(WorkspaceChange(before: before, members: []))
+                splitWatcher.putBack(splitWatcher.change(since: before, members: []))
                 throw Self.tileUndone
             }
             (landed, undoMarker, batch, constrained) = (result.landed, result.undoMarker, result.batch, result.constrained)
@@ -198,8 +199,8 @@ extension CommandExecutor {
             if placed.count > 1 { splitWatcher.watch(placed, display: display, learns: !evenly) }
             else { splitWatcher.watchers[display.id.storageKey]?.stop() }
         }
-        let change = WorkspaceChange(before: before,
-                                     members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [])
+        let change = splitWatcher.change(since: before,
+                                         members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [])
         if let batch, await !windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch) {
             splitWatcher.putBack(change)
             throw Self.tileUndone

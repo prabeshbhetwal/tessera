@@ -9,8 +9,17 @@ extension SplitWatchers {
         // The watch knows where hand adjustments have left the group since it was recorded.
         if let settled = watchers[display]?.settledGroup.group, let group = record?.group,
            Self.sameWindows(settled.map(\.window), group.map(\.window)) { record?.group = settled }
-        return WorkspaceSnapshot(key: key, record: record, noLearn: noLearn.filter { $0.display == display },
+        return WorkspaceSnapshot(key: key, record: record, learning: learning(on: display),
                                  recovering: pendingFills[display] != nil || pendingResumes[display] != nil)
+    }
+
+    /// What a command that has just finished did to `before`'s display, leaving `members` watched there.
+    func change(since before: WorkspaceSnapshot, members: [WindowRef]) -> WorkspaceChange {
+        WorkspaceChange(before: before, members: members, learning: learning(on: before.key.display))
+    }
+
+    private func learning(on display: String) -> LearningState {
+        LearningState(noLearn: noLearn.filter { $0.display == display }, choices: learningChoices.filter { $0.key.display == display })
     }
 
     /// Puts back the group, watch and reserved slots `change` replaced, unless something newer has changed them since.
@@ -18,7 +27,12 @@ extension SplitWatchers {
     func putBack(_ change: WorkspaceChange) {
         let before = change.before, display = before.key.display
         guard Self.sameWindows(workspaceStore[before.key]?.group.map(\.window) ?? [], change.members) else { return }
-        noLearn.formUnion(before.noLearn)
+        // Only what the command itself switched, and only where nobody has chosen since.
+        for group in before.learning.noLearn.symmetricDifference(change.learning.noLearn)
+        where noLearn.contains(group) == change.learning.noLearn.contains(group)
+            && learningChoices[group] == change.learning.choices[group] {
+            if before.learning.noLearn.contains(group) { noLearn.insert(group) } else { noLearn.remove(group) }
+        }
         var record = before.record
         record?.recoveryPending = false
         record?.recovery = nil

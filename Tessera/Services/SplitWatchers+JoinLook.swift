@@ -213,7 +213,7 @@ extension SplitWatchers {
             return .tiled
         }
 
-        let change = WorkspaceChange(before: snapshotWorkspace(key, ticket: ticket), members: ordered.map(\.window))
+        let before = snapshotWorkspace(key, ticket: ticket)
         beginOwnMove()
         defer { endOwnMove() }
         // Row groups can follow the real edge of a window that lands short. Compact and reserved slots need an exact fit.
@@ -246,6 +246,7 @@ extension SplitWatchers {
                 }
             })
         // Undo can take the move back while the joined group is being published, or before its step could hold the change.
+        let change = change(since: before, members: ordered.map(\.window))
         var undone = result.undone
         if let batch = result.batch, result.outcome == .landed {
             undone = await !windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch)
