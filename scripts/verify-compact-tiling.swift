@@ -40,7 +40,7 @@ enum VerifyCompactTiling {
                                      expectsTiled: false, learnedOldRow: true)
         print("PASS: A learned six-column row falls back to today's 3x2 limit and a constrained fallback rolls back")
         try await verifyRollbackSpeed()
-        print("PASS: Instant rollback snaps windows back in one write while glide rollback eases back")
+        print("PASS: Instant rollback restores in one write and animated rollback enters the glide before settling")
     }
 
     private static func verify(count: Int, constraint: Constraint? = nil) async throws {
@@ -235,20 +235,23 @@ enum VerifyCompactTiling {
         model.settings.splitInstantRollback = true
         guard model.rollbackSeconds == 0 else { throw Failure.rollbackTiming }
 
-        func writesDuringRollback(rollbackDuration: Double?) async throws -> Int {
+        func samplesBeforeRollbackWrite(rollbackDuration: Double) async throws -> Int {
             let bounds = CGRect(x: 0, y: 0, width: 1800, height: 1050)
             let goals = [CGRect(x: 0, y: 0, width: 900, height: 1050), CGRect(x: 900, y: 0, width: 900, height: 1050)]
             let movedBefore = [CGRect(x: 200, y: 0, width: 700, height: 1050), CGRect(x: 500, y: 0, width: 1300, height: 1050)]
             let axBefore = movedBefore.map { CoordinateSpace.toAX($0, primaryHeight: bounds.height) }
-            let tracker = OSAllocatedUnfairLock(initialState: (frames: axBefore, writes: 0))
+            let tracker = OSAllocatedUnfairLock(initialState: (
+                frames: axBefore, rollback: false, samples: 0, exactWriteSamples: Optional<Int>.none,
+                leftWrites: [CGRect]()))
             let windows = movedBefore.indices.map { index in
                 let pid = pid_t(962_000 + index)
                 return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
                                  windowID: CGWindowID(300 + index), bundleID: "fixture.rollback.\(index)")
             }
             let context = WindowMutationContext(topology: {
-                WindowTopology(primary: 1, displays: [.init(number: 1, key: "rb", bounds: bounds)])
-            }, workspaces: { ["rb": 1] })
+                tracker.withLock { if $0.rollback { $0.samples += 1 } }
+                return WindowTopology(primary: 1, displays: [.init(number: 1, key: "rb", bounds: bounds)])
+            }, workspaces: { ["rb": 1] }, fallbackInterval: .zero)
             let service = WindowService(readFrame: { w in
                 tracker.withLock { $0.frames[Int(w.windowID!) - 300] }
             }, writeFrame: { goal, w, _ in
@@ -257,20 +260,39 @@ enum VerifyCompactTiling {
                     var actual = goal
                     if i == 1 { actual.size.width = max(actual.width, 1300) }
                     s.frames[i] = actual
-                    if i == 0 { s.writes += 1 }
+                    if i == 0 {
+                        if s.rollback, goal == axBefore[0], s.exactWriteSamples == nil {
+                            s.exactWriteSamples = s.samples
+                        }
+                        s.leftWrites.append(goal)
+                    }
                 }
                 return true
-            }, mutationContext: context, fullscreen: { _ in false })
+            }, mutationContext: context, fullscreen: { window in
+                if window.windowID == 300 {
+                    tracker.withLock { $0.rollback = !$0.leftWrites.isEmpty }
+                }
+                return false
+            })
+            // Only the left window needs to move back. The right one resists the requested size and
+            // is re-anchored to its original frame. An instant forward move isolates rollback.
             let result = await service.moveTogetherDetailed(
-                Array(zip(windows, goals)), primaryHeight: bounds.height, duration: 0.12,
+                Array(zip(windows, goals)), primaryHeight: bounds.height, duration: 0,
                 rollbackDuration: rollbackDuration, gap: 0, minimumTileSize: CGSize(width: 640, height: 400),
                 undoingIfRefused: movedBefore)
-            guard result.outcome == .unfitted, tracker.withLock({ $0.frames }) == axBefore else { throw Failure.rollbackTiming }
-            return tracker.withLock { $0.writes }
+            let state = tracker.withLock { $0 }
+            let leftGoal = CoordinateSpace.toAX(goals[0], primaryHeight: bounds.height)
+            guard result.outcome == .unfitted, state.frames == axBefore,
+                  state.leftWrites.first == leftGoal, state.leftWrites.last == axBefore[0],
+                  rollbackDuration > 0 || state.leftWrites == [leftGoal, axBefore[0]],
+                  let samples = state.exactWriteSamples else { throw Failure.rollbackTiming }
+            return samples
         }
-        let instantWrites = try await writesDuringRollback(rollbackDuration: 0)
-        let glideWrites = try await writesDuringRollback(rollbackDuration: 0.12)
-        // Window 0 moves during forward glide, then snaps back in 1 write when rollbackDuration == 0 vs multiple glide frames otherwise.
-        guard instantWrites < glideWrites else { throw Failure.rollbackTiming }
+        let instant = try await samplesBeforeRollbackWrite(rollbackDuration: 0)
+        let glide = try await samplesBeforeRollbackWrite(rollbackDuration: 0.12)
+        // The glide loop validates topology before checking elapsed time. It either writes its first
+        // frame after one sample, or takes two samples before the exact write if scheduled late.
+        // Compare the total validation count up to the first exact rollback write instead of frame count.
+        guard instant == 1, glide > instant else { throw Failure.rollbackTiming }
     }
 }

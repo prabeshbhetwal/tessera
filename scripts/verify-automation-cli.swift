@@ -8,6 +8,10 @@ import TesseraCore
         received.append(command)
         switch command {
         case .describeWindow: return .failure("No window to move")
+        case .tileWindows: return CommandResult(ok: false, message: "Tile undone", superseded: true)
+        case .undo:
+            try? await Task.sleep(for: .seconds(3))
+            return .success
         case .listDisplays:
             return CommandResult(ok: true, displays: [DisplayInfo(index: 1, id: "fixture", name: "Fixture", frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
                                                                  columns: 4, minColumns: 2, maxColumns: 6)])
@@ -29,20 +33,28 @@ extension VerifyAutomation {
         CommandBridge.executor = executor
         for (index, binary) in binaries.enumerated() {
             let name = index == 0 ? "this CLI" : "previous CLI"
-            func expect(_ status: Int32, _ arguments: [String], _ text: String) async throws {
+            func expect(_ status: Int32, _ arguments: [String], _ text: String, also detail: String = "") async throws {
                 let (code, output) = try await Task.detached { try run(binary, arguments, home: home) }.value
-                guard code == status, text.isEmpty || output.contains(text) else {
-                    throw Failure(message: "\(name) \(arguments): expected exit \(status) with '\(text)', got \(code): \(output)")
+                guard code == status, text.isEmpty || output.contains(text), detail.isEmpty || output.contains(detail) else {
+                    let summary = arguments.map { String($0.prefix(80)) }
+                    throw Failure(message: "\(name) \(summary): expected exit \(status) with '\(text)' '\(detail)', got \(code): \(output)")
                 }
             }
             try await expect(3, ["displays"], "isn't running")
             try await expect(2, ["not-a-command"], "unknown command")
-            let server = SocketServer(url: url)
+            let server = SocketServer(url: url, limits: .init(execution: .milliseconds(200)))
             server.start()
             try await expect(0, ["displays"], "Fixture  id:fixture  1200x800 at (0, 0)  4 columns (2–6)")
             try await expect(0, ["displays", "--json"], "\"ok\":true")
             try await expect(1, ["window"], "No window to move")
             try await expect(1, ["window", "--json"], "\"ok\":false")
+            // A newer command taking over is an error of its own, never a timeout.
+            try await expect(1, ["tile"], "Tile undone")
+            if index == 0 {
+                try await expect(1, ["tile", "--json"], "\"superseded\":true")
+                try await expect(4, ["undo"], "stopped the command")
+                try await expect(4, ["undo", "--json"], "\"errorCode\":\"timeout\"")
+            }
             executor.received = []
             try await expect(0, ["apply", "--cols", "2-4", "--band", "top", "--display", "id:fixture"], "")
             try await expect(0, ["settings", "export", "relative.json"], "")
@@ -52,6 +64,26 @@ extension VerifyAutomation {
             }
             server.stop()
             try await expect(3, ["displays"], "isn't running")
+            if index == 0 {
+                let expired = SocketServer(url: url, limits: .init(start: .zero))
+                expired.start()
+                try await expect(4, ["displays"], "didn't start the command")
+                expired.stop()
+
+                CommandBridge.executor = nil
+                let starting = SocketServer(url: url)
+                starting.start()
+                try await expect(4, ["displays", "--json"], "still starting up", also: "\"errorCode\":\"timeout\"")
+                starting.stop()
+                CommandBridge.executor = executor
+
+                // The listener never reads. This request exceeds the Unix socket's send buffer.
+                let stalled = try SocketEndpoint.listen(at: url)
+                defer { stalled.release(); close(stalled.listener) }
+                let name = String(repeating: "a", count: 60_000)
+                try await expect(4, ["cycle", name, "--json"], "didn't take the request", also: "\"errorCode\":\"timeout\"")
+                print("PASS: CLI reports cold-start and send timeouts as exit 4 with a JSON error code")
+            }
             let full = SocketServer(url: url, limits: .init(connections: 0))
             full.start()
             var answered = 0

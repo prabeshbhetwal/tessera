@@ -52,11 +52,18 @@ import Testing
         #expect(change.reverted(in: relearned)?.filter { $0.key == full[0].key }.map(\.updated) == [split(["app0"], at: 101).updated])
     }
 
-    /// An older CLI and app exchange results without the field.
-    @Test func resultWithoutSupersededStillDecodes() throws {
+    /// An older CLI and app exchange results without `errorCode` and `superseded`; each means something of its own.
+    @Test func resultFieldsSurviveTheSocket() throws {
+        func sent(_ result: CommandResult) throws -> CommandResult {
+            try JSONDecoder().decode(CommandResult.self, from: JSONEncoder().encode(result))
+        }
         let old = try JSONDecoder().decode(CommandResult.self, from: Data(#"{"ok":true,"message":"Tiled"}"#.utf8))
         #expect(old == CommandResult(ok: true, message: "Tiled"))
-        let superseded = CommandResult(ok: false, message: "m", superseded: true)
-        #expect(try JSONDecoder().decode(CommandResult.self, from: JSONEncoder().encode(superseded)) == superseded)
+        let superseded = try sent(CommandResult(ok: false, message: "m", superseded: true))
+        #expect(superseded.superseded == true && superseded.errorCode == nil)
+        let timeout = try sent(.timeout("m"))
+        #expect(timeout.errorCode == CommandResult.timeoutErrorCode && timeout.superseded == nil)
+        let both = CommandResult(ok: false, message: "m", errorCode: "x", superseded: true)
+        #expect(try sent(both) == both)
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 import TesseraIPC
 
 // `tessera` CLI (M2 spec §5): argv → Command JSON over the app's Unix socket → CommandResult.
-// Exit codes: 0 ok, 1 command error, 2 usage error, 3 app not running, 4 no answer in time.
+// Exit codes: 0 ok, 1 command error, 2 usage error, 3 app unavailable, 4 timeout.
 
 enum Exit: Int32 { case ok = 0, commandError = 1, usage = 2, notRunning = 3, timedOut = 4 }
 
@@ -15,7 +15,8 @@ let optionPrefix = arguments.firstIndex(of: "--").map { Array(arguments[..<$0]) 
 let wantsJSON = optionPrefix.contains("--json")
 
 func fail(_ message: String, _ code: Exit) -> Never {
-    if wantsJSON, let data = try? JSONEncoder().encode(CommandResult.failure(message)) {
+    let result: CommandResult = code == .timedOut ? .timeout(message) : .failure(message)
+    if wantsJSON, let data = try? JSONEncoder().encode(result) {
         print(String(decoding: data, as: UTF8.self))
     } else {
         FileHandle.standardError.write(Data("tessera: \(message)\n".utf8))
@@ -88,21 +89,26 @@ guard var request = try? JSONEncoder().encode(command) else { fail("couldn't enc
 guard request.count <= SocketLine.requestLimit else { fail("the command is too large", .commandError) }
 let fd = connectToApp(socketPath)
 request.append(UInt8(ascii: "\n"))
-let sent = SocketLine.write(request, to: fd, until: .now + .seconds(sendTimeoutSeconds))
+let write = SocketLine.write(request, to: fd, until: .now + .seconds(sendTimeoutSeconds))
 // A busy app answers and hangs up without reading the request, so a failed send can still have an answer waiting.
-let response = SocketLine.read(from: fd, limit: SocketLine.responseLimit, until: .now + .seconds(sent ? readTimeoutSeconds : 1))
+let response = SocketLine.read(from: fd, limit: SocketLine.responseLimit, until: .now + .seconds(write == .sent ? readTimeoutSeconds : 1))
 close(fd)
-if !sent {
-    guard case .line = response else { fail("lost the connection to Tessera while sending the command", .notRunning) }
-}
 let line: Data
 switch response {
 case .line(let data): line = data
-case .timedOut:
-    fail("Tessera didn't answer within \(readTimeoutSeconds) seconds. The command may still have run. Check before running it again.",
-         .timedOut)
-case .incomplete: fail("no response from Tessera", .commandError)
-case .oversized: fail("Tessera's response was too large", .commandError)
+default:
+    switch write {
+    case .timedOut: fail("Tessera didn't take the request within \(sendTimeoutSeconds) seconds.", .timedOut)
+    case .failed: fail("lost the connection to Tessera while sending the command", .notRunning)
+    case .sent: break
+    }
+    switch response {
+    case .timedOut:
+        fail("Tessera didn't answer within \(readTimeoutSeconds) seconds. The command may still have run. Check before running it again.",
+             .timedOut)
+    case .oversized: fail("Tessera's response was too large", .commandError)
+    default: fail("no response from Tessera", .commandError)
+    }
 }
 guard let result = try? JSONDecoder().decode(CommandResult.self, from: line) else {
     fail("no valid response from Tessera", .commandError)
@@ -131,7 +137,8 @@ if wantsJSON {
     if let message = result.message { print(message) }
 }
 if !result.ok {
-    if !wantsJSON { fail(result.message ?? "command failed", .commandError) }
-    exit(Exit.commandError.rawValue)
+    let code: Exit = result.errorCode == CommandResult.timeoutErrorCode ? .timedOut : .commandError
+    if !wantsJSON { fail(result.message ?? "command failed", code) }
+    exit(code.rawValue)
 }
 exit(Exit.ok.rawValue)

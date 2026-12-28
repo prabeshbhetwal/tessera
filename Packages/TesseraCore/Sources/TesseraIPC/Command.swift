@@ -130,18 +130,25 @@ public struct CommandResult: Codable, Equatable, Sendable {
     public let message: String?
     public let displays: [DisplayInfo]?
     public let window: WindowInfo?
+    /// Set when the reason has a code of its own, such as `timeoutErrorCode`.
+    public let errorCode: String?
     /// True when a newer command took the window over, so this one changed nothing that lasted (`ok` is false).
     public let superseded: Bool?
 
     public init(ok: Bool, message: String? = nil, displays: [DisplayInfo]? = nil, window: WindowInfo? = nil,
-                superseded: Bool? = nil) {
+                errorCode: String? = nil, superseded: Bool? = nil) {
         self.ok = ok
         self.message = message
         self.displays = displays
         self.window = window
+        self.errorCode = errorCode
         self.superseded = superseded
     }
 
     public static func failure(_ message: String) -> CommandResult { CommandResult(ok: false, message: message) }
+    public static let timeoutErrorCode = "timeout"
+    public static func timeout(_ message: String) -> CommandResult {
+        CommandResult(ok: false, message: message, errorCode: timeoutErrorCode)
+    }
     public static let success = CommandResult(ok: true)
 }

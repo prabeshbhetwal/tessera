@@ -54,7 +54,8 @@ extension VerifyAutomation {
         }
         for (command, cancelled) in [(Command.undo, true), (.openSettings, true)] {
             let result = try await send(command)
-            guard !result.ok, result.message?.contains("before it changed anything") == true else {
+            guard !result.ok, result.errorCode == CommandResult.timeoutErrorCode,
+                  result.message?.contains("before it changed anything") == true else {
                 throw Failure(message: "A stalled command was not reported as stopped: \(result)")
             }
             try await waitUntil("the stopped command to end") { executor.finished }
@@ -63,7 +64,8 @@ extension VerifyAutomation {
             }
         }
         let late = try await send(.explain)
-        guard !late.ok, late.message?.contains("Check the result") == true, executor.changed, !executor.finished else {
+        guard !late.ok, late.errorCode == CommandResult.timeoutErrorCode,
+              late.message?.contains("Check the result") == true, executor.changed, !executor.finished else {
             throw Failure(message: "A command already making changes was not reported as still running: \(late)")
         }
         try await waitUntil("the committed command to finish") { executor.finished }

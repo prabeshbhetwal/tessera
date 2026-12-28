@@ -3,14 +3,15 @@ name: Main
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    paths: ['**', '!**.md', '!docs/**', 'THIRD-PARTY-NOTICES.md']
 
 permissions:
   contents: read
 
 concurrency:
   group: main-trigger-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   verify:

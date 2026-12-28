@@ -63,7 +63,7 @@ enum CommandBridge {
                 guard let executor else { return .failure("Tessera is still starting up.") }
                 target = executor
             case .timedOut:
-                return .failure("Tessera is still starting up.")
+                return .timeout("Tessera is still starting up.")
             case .cancelled:
                 return .failure("Command cancelled while Tessera was starting up.")
             }
