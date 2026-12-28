@@ -27,10 +27,13 @@ enum VerifyMouseDuringMove {
     }
 
     private enum Hand: CaseIterable { case holds, drags, dragsQuickly }
+    /// What happens once a join has given up waiting for the button.
+    private enum LateHand: CaseIterable { case holds, dragsNew, dragsOld }
 
     static func run() async throws {
         let checks = CheckList()
         for hand in Hand.allCases { await verifyRetriedJoin(hand, checks) }
+        for hand in LateHand.allCases { await verifyJoinPastItsLimit(hand, checks) }
         for drags in [false, true] {
             for duration in [0, 0.2] { await verifyQueuedFirstWrite(drags: drags, duration: duration, checks) }
         }
@@ -74,6 +77,46 @@ enum VerifyMouseDuringMove {
         } else {
             checks.expect(waited && Saved.matches(fixture, [Saved.rect(400, 3440), Saved.rect(0, 400)]),
                           "A join asks a window that refused again only once the button is let go")
+        }
+    }
+
+    /// The button is held past the join's limit, and a window is dragged only after that.
+    private static func verifyJoinPastItsLimit(_ hand: LateHand, _ checks: CheckList) async {
+        let usual = HandPause.limit
+        HandPause.limit = .milliseconds(300)
+        defer { HandPause.limit = usual }
+        let fixture = ClosePriorityFixture([(Saved.editor, Saved.rect(900, 2000)), (Saved.chat, Saved.rect(0, 1200))],
+                                           frontToBack: [0], usable: Saved.usable)
+        let old = fixture.windows[0], new = fixture.windows[1], mouse = Mouse(), oldFrame = fixture.read(old)
+        let probe = SplitWatchers.ProcessProbe(
+            onScreenWindows: { [old.pid: [old.windowID!], new.pid: [new.windowID!]] }, hiddenPIDs: { [] },
+            appInfo: { ($0 == new.pid ? new.bundleID : old.bundleID, false, $0 == new.pid) })
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: Saved.usable, probe: probe) { goal, window, crossing in
+            if window == new, mouse.press(if: true) { return false }
+            return fixture.write(goal, window, crossing)
+        }
+        defer { watchers.stop() }
+        watchers.mouseDown = { mouse.held }
+        model.settings.learnedSplits = [Saved.narrowSplit(display.id.storageKey)]
+        fixture.state.withLock { $0.frontToBack = [new, old] }
+        watchers.joinSoon(pid: new.pid, launched: true)
+        await eventually { mouse.pressed }
+        try? await Task.sleep(for: .seconds(1.5))
+        let dragged = CoordinateSpace.toAX(Saved.rect(500, 1500), primaryHeight: Saved.usable.height)
+        if hand != .holds { fixture.state.withLock { $0.frames[(hand == .dragsOld ? old : new).windowID!] = dragged } }
+        try? await Task.sleep(for: .milliseconds(300))
+        mouse.release()
+        await eventually { watchers.pendingJoins.isEmpty }
+        switch hand {
+        case .holds:
+            checks.expect(Saved.matches(fixture, [Saved.rect(400, 3440), Saved.rect(0, 400)]),
+                          "A join that gave up waiting for the mouse is taken up again when no window was moved")
+        case .dragsNew:
+            checks.expect(mouse.pressed && fixture.read(new) == dragged && fixture.read(old) == oldFrame,
+                          "A new window dragged after its join gave up waiting stays where it was put")
+        case .dragsOld:
+            checks.expect(mouse.pressed && fixture.read(old) == dragged && fixture.read(new)?.width == 1200,
+                          "A window already there, dragged after a join gave up waiting, stays where it was put")
         }
     }
 

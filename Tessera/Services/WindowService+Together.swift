@@ -202,7 +202,7 @@ extension WindowService {
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
             // A window the user moved meanwhile is no longer where it was last seen, so it is left there.
-            if !Task.isCancelled, await mayPutBack() {
+            if !Task.isCancelled, await mayPutBack(seen()) {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
                     guard !isMoving(Self.key(for: moves[index].window)),

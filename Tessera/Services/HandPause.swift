@@ -73,26 +73,33 @@ extension ApplyResult {
 
 extension WindowService {
     /// True when the current move may put its windows back: no button is held, whatever else the user did meanwhile.
-    func mayPutBack() async -> Bool { await WindowMutationScope.handPause?.waitToPutBack() ?? true }
+    /// After a wait that gave up, a window no longer where the move last saw it (`seen`) was moved by hand.
+    func mayPutBack(_ seen: [(window: WindowRef, frame: CGRect?)] = []) async -> Bool {
+        guard let pause = WindowMutationScope.handPause else { return true }
+        let released = await pause.waitToPutBack()
+        if await pause.gaveUp, moved(seen) { await pause.noteHandMove() }
+        return released
+    }
+
+    private func moved(_ seen: some Sequence<(window: WindowRef, frame: CGRect?)>) -> Bool {
+        seen.contains { entry in
+            guard let before = entry.frame, let now = frame(of: entry.window) else { return false }
+            return !Self.matches(before, now)
+        }
+    }
 
     /// True when the current move may write now. `seen` is where it last saw its windows. Without a button held, only
     /// the `settled` ones count as moved by hand (a quick drag since): a window still loading also moves by itself.
     func mayWrite(_ seen: [(window: WindowRef, frame: CGRect?)] = [], settled: Set<Int> = []) async -> Bool {
         guard let pause = WindowMutationScope.handPause else { return true }
-        func moved(_ indices: some Sequence<Int>) -> Bool {
-            indices.contains { index in
-                guard let before = seen[index].frame, let now = frame(of: seen[index].window) else { return false }
-                return !Self.matches(before, now)
-            }
-        }
         switch await pause.wait() {
         case .over: return false
         case .none:
-            guard moved(settled) else { return true }
+            guard moved(settled.map { seen[$0] }) else { return true }
             await pause.noteHandMove()
             return false
         case .released:
-            let moved = moved(seen.indices)
+            let moved = moved(seen)
             if moved { await pause.noteHandMove() }
             let gaveUp = await pause.gaveUp
             return !moved && !gaveUp
