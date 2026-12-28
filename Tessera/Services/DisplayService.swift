@@ -5,7 +5,14 @@ import TesseraCore
 /// Lists screens with stable IDs and their resolved grid profiles. Refreshes on screen changes.
 @MainActor
 final class DisplayService {
-    private(set) var displays: [DisplayContext] = []
+    private(set) var displays: [DisplayContext] = [] {
+        didSet {
+            guard oldValue.map(\.id.storageKey) != displays.map(\.id.storageKey) || oldValue.map(\.frame) != displays.map(\.frame) else { return }
+            onScreensReplaced?()
+        }
+    }
+    /// A refresh found other screens, or the same ones moved or under other keys. Waking posts no screen notification.
+    var onScreensReplaced: (@MainActor () -> Void)?
     var onWillChange: (@MainActor () -> Void)?
     var onChange: (@MainActor () -> Void)?
 
@@ -54,21 +61,18 @@ final class DisplayService {
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
     func refresh(using topology: WindowTopology? = nil) {
-        let settings = settings()
-        WindowTopology.registerQualifiedFamilies(in: settings)
-        refresh(GridSettings(settings), topology: topology)
+        refresh(GridSettings(settings()), topology: topology)
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
-    /// True when the settings registered new display families, which changes connected displays' storage keys.
-    @discardableResult
-    func refreshForSettingsChange() -> Bool {
+    /// The one place display families are registered after launch: only an edit or import can bring new ones, and they
+    /// change connected displays' storage keys.
+    func refreshForSettingsChange() {
         let settings = settings()
         let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
         let current = GridSettings(settings)
-        guard newFamilies || current != lastGridSettings else { return false }
+        guard newFamilies || current != lastGridSettings else { return }
         refresh(current)
-        return newFamilies
     }
 
     private func refresh(_ current: GridSettings, topology: WindowTopology? = nil) {

@@ -25,7 +25,7 @@ extension SplitWatchers {
         snapshotActiveWorkspaces()
         windows.mutationContext.invalidateLayouts(on: affected)
         cancelLayouts(affected)
-        displays.refresh()
+        displays.refreshForSettingsChange()
         if !settings.learnSplits { stop(); return }
         if !settings.splitFillsClosedGap {
             for key in currentWorkspaceKeys() where affected.contains(key.display) {

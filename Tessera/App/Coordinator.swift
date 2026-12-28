@@ -106,6 +106,7 @@ final class Coordinator {
                                         presenter: presenter, store: store)
         displays.onWillChange = { [weak windows] in windows?.mutationContext.invalidateTopology() }
         displays.onChange = { [weak self] in self?.displaysChanged() }
+        displays.onScreensReplaced = { ScreenNames.refresh() }
         model.onChange = { [weak self] in self?.settingsChanged($0) }
         configureSettingsIO()
         // Shortcut recorders need raw keys: pause the trigger and hotkeys while one is recording.
@@ -760,8 +761,7 @@ final class Coordinator {
         if engine.ring != settings.ring { engine = SelectionEngine(ring: settings.ring) }
         executor.splitWatcher.configurationChanged(settings)
         applyInputConfig()
-        // An import can qualify display families, which renames connected displays' keys in Settings' pickers.
-        if displays.refreshForSettingsChange() { ScreenNames.refresh() }
+        displays.refreshForSettingsChange()
         presenter.updateDisplays(displays.displays)
         presenter.updateSettingsWindowLevel()
         onSettingsChange?(settings)
