@@ -161,6 +161,44 @@ import Testing
         }
     }
 
+    /// Each cycle is a name and a step; `kept` is whose unknown field each edited cycle should have.
+    struct CycleEdit: Sendable, CustomTestStringConvertible {
+        var testDescription: String
+        var before = [("a", WindowAction.leftHalf), ("b", .rightHalf), ("c", .maximize)]
+        var after: [(String, WindowAction)]
+        var kept: [String?]
+    }
+
+    @Test(arguments: [
+        CycleEdit(testDescription: "rename", after: [("a", .leftHalf), ("new", .rightHalf), ("c", .maximize)], kept: ["a", "b", "c"]),
+        CycleEdit(testDescription: "rename and reorder", after: [("c", .maximize), ("new", .leftHalf), ("b", .rightHalf)], kept: ["c", "a", "b"]),
+        CycleEdit(testDescription: "delete and add", after: [("a", .leftHalf), ("c", .maximize), ("new", .topHalf)], kept: ["a", "c", nil]),
+        CycleEdit(testDescription: "two renames", after: [("x", .leftHalf), ("y", .rightHalf), ("c", .maximize)], kept: ["a", "b", "c"]),
+        CycleEdit(testDescription: "two renames that pass a name on", after: [("x", .leftHalf), ("a", .rightHalf), ("c", .maximize)],
+                  kept: ["a", "b", "c"]),
+        CycleEdit(testDescription: "two renames of cycles with the same steps", before: [("a", .maximize), ("b", .maximize)],
+                  after: [("x", .maximize), ("y", .maximize)], kept: [nil, nil]),
+        CycleEdit(testDescription: "delete, then edit another to match", after: [("b", .leftHalf), ("c", .maximize)], kept: ["b", "c"]),
+    ])
+    func unknownFieldsFollowARenamedCycleOnlyWhenItIsClear(_ edit: CycleEdit) async throws {
+        let (folder, file) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var settings = TesseraSettings.defaults
+        settings.cycles = edit.before.map { Cycle(name: $0.0, steps: [.action($0.1)]) }
+        var json = try object(JSONEncoder().encode(settings))
+        var entries = try #require(json["cycles"] as? [[String: Any]])
+        for index in entries.indices { entries[index]["future"] = entries[index]["name"] }
+        json["cycles"] = entries
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let store = SettingsStore(fileURL: file)
+        var edited = await store.load().settings
+        edited.cycles = edit.after.map { Cycle(name: $0.0, steps: [.action($0.1)]) }
+        try await store.save(edited)
+        let output = try #require(object(Data(contentsOf: file))["cycles"] as? [[String: Any]])
+        #expect(output.map { $0["name"] as? String } == edit.after.map(\.0))
+        #expect(output.map { $0["future"] as? String } == edit.kept)
+    }
+
     @Test func pointingCanBeReenabledWithoutResizingTheRing() throws {
         var settings = TesseraSettings.defaults
         settings.ring.pointing = false
