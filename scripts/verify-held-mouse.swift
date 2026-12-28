@@ -26,7 +26,35 @@ enum VerifyHeldMouse {
             await verifyFill(press, checks)
             await verifyStartup(press, checks)
         }
+        await verifyFillGivesUpWaiting(checks)
         try checks.finish()
+    }
+
+    /// A fill's wait has a limit like its looks do; the ordinary retry takes it up after the button is let go.
+    private static func verifyFillGivesUpWaiting(_ checks: CheckList) async {
+        let usual = SplitWatchers.mouseWaitLimit
+        SplitWatchers.mouseWaitLimit = .milliseconds(500)
+        defer { SplitWatchers.mouseWaitLimit = usual }
+        let fixture = ClosePriorityFixture([(Saved.chat, Saved.rect(0, 1200)), (Saved.editor, Saved.rect(1200, 1400)),
+                                            ("fixture.third", Saved.rect(2600, 1240))], frontToBack: [0, 1, 2], usable: Saved.usable)
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: Saved.usable)
+        defer { watchers.stop() }
+        let key = display.id.storageKey, mouse = Mouse(.beforeLook)
+        model.settings.learnedSplits = [Saved.narrowSplit(key)]
+        watchers.mouseDown = { mouse.isDown() }
+        watchers.watch(fixture.visible(), display: display)
+        fixture.remove(2)
+        watchers.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[2].element)
+        try? await Task.sleep(for: .seconds(2))
+        checks.expect(watchers.pendingFills[key] == nil && fixture.state.withLock { $0.writes.isEmpty },
+                      "A fill stops waiting for a button held past its time limit")
+        mouse.held = false
+        let expected = [Saved.rect(0, 400), Saved.rect(400, 3440)]
+        await eventually {
+            watchers.checkMissingWindows()  // the regular check's timer needs a run loop
+            return Saved.matches(fixture, expected, first: 2)
+        }
+        checks.expect(Saved.matches(fixture, expected, first: 2), "The space is filled by a retry once the button is let go")
     }
 
     private static func verifyJoin(_ press: Press, _ checks: CheckList) async {

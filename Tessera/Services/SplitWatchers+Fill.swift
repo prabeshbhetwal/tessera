@@ -18,10 +18,8 @@ extension SplitWatchers {
            !(expectedRevision != nil && previous.recovery?.baselineAt == baselineAt) { return }
         let sourceTopology = topology ?? workspaceStore[origin]?.topology ?? ticket.topology
         // A close starts afresh; a retry (which names the revision it continues) doesn't.
-        if expectedRevision == nil || workspaceStore[origin]?.recovery == nil {
-            workspaceStore[origin]?.recoveryRetries = 0
-            workspaceStore[origin]?.survivors = nil
-        }
+        if expectedRevision == nil || workspaceStore[origin]?.recovery == nil { workspaceStore[origin]?.recoveryRetries = 0 }
+        if expectedRevision == nil { workspaceStore[origin]?.survivors = nil }
         let reserved = workspaceStore[origin].map { $0.project($0.reserved, into: sourceTopology) } ?? []
         let unresolved = workspaceStore[origin]?.recovery?.frames(in: sourceTopology) ?? []
         var merged = group
@@ -53,13 +51,20 @@ extension SplitWatchers {
                 }
             }
             await WindowMutationScope.$ticket.withValue(ticket) {
+                await self?.noteSurvivors(at: origin, topology: ticket.topology)
                 var group = rebased
                 // Window and AX lists can lag a process exit. Retry for up to ten seconds with a bounded backoff. Waiting for
                 // another fill's glide (slow snap speeds take seconds) doesn't use them up; `busy` only caps a stuck count.
                 var (looks, busy) = (0, 0)
+                let mouseDeadline = ContinuousClock.now + Self.mouseWaitLimit
                 while looks < 12, busy < 100 {
                     do { try await Task.sleep(for: looks < 3 ? SplitWatcher.settle : .seconds(1)) } catch { return }
-                    guard let self, await self.mouseReleased() else { return }
+                    guard let self else { return }
+                    guard await self.mouseReleased(by: mouseDeadline) else {
+                        if Task.isCancelled { return }
+                        if outcome == "timedOut" { outcome = Self.mouseHeld }
+                        break
+                    }
                     switch await self.fill(group, displayKey: displayKey, minimised: minimised, baselineAt: baselineAt) {
                     case .moved(let finals):
                         outcome = "recovered"
@@ -129,7 +134,7 @@ extension SplitWatchers {
             return abandonRecovery(left, leaving: excluded, on: display, origin: origin, revision: revision, because: "excluded app")
         }
         let moved = survivorsMoved(left, origin: origin, topology: ticket.topology)
-        guard !unreadWindowMayHoldSpace(read.unread, group: group, origin: origin) else { return .notYet }
+        guard !unreadWindowMayHoldSpace(read.unread, frames: group.map(\.frame), origin: origin) else { return .notYet }
         let absent = group.filter { entry in !left.contains { $0.window == entry.window } }
         var closed: [(window: WindowRef, frame: CGRect)] = []
         var miniRefs: [WindowRef] = []
@@ -303,6 +308,7 @@ extension SplitWatchers {
                 lifecycleLog.notice("Window recovery rebuilding managed tiles: no neighbour could fill the vacancy")
             }
         }
+        guard !unreadWindowMayHoldSpace(read.unread, frames: goals, origin: origin) else { return .notYet }
         let moves = left.indices.filter { !CommandExecutor.sameFrame(left[$0].frame, goals[$0]) }
         // A minimised window waits to be tiled back in beside the windows left (a closed one can't be watched, so
         // `add` skips it). Taken from what left, not from the event, so one minimised while the watch was down counts.

@@ -2,10 +2,14 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
-    /// Joins, fills and startup move nothing under a held mouse button: they wait here for as long as it takes, then
-    /// look afresh. False when cancelled meanwhile.
-    func mouseReleased() async -> Bool {
+    /// How long a fill waits for the mouse before it is left to a later retry.
+    static var mouseWaitLimit: Duration = .seconds(10)
+
+    /// Joins, fills and startup move nothing under a held mouse button: they wait here, then look afresh. False when
+    /// cancelled meanwhile, or still held at `deadline`; without one they wait for as long as it takes.
+    func mouseReleased(by deadline: ContinuousClock.Instant? = nil) async -> Bool {
         while mouseDown() {
+            if let deadline, .now >= deadline { return false }
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
         }
         return !Task.isCancelled

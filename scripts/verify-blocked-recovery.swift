@@ -12,21 +12,25 @@ enum VerifyBlockedRecovery {
         await dropsForAnExcludedApp(checks)
         await dropsForAWindowOnAnotherDisplay(checks)
         await waitsForUnreadWindows(checks)
+        await keepsAHandMoveBeforeTheFirstLook(checks)
+        await waitsForUnreadWindowsWhereAWindowWouldGo(checks)
+        await waitsForAHiddenGroupToReturn(checks)
         try checks.finish()
     }
 
     /// Three windows side by side; the middle one (index 1) is the one that goes.
     private struct Setup {
-        let fixture = ClosePriorityFixture([
-            ("browser", VerifyClosePriority.rect(0, 1200)), ("closing", VerifyClosePriority.rect(1200, 1440)),
-            ("workbench", VerifyClosePriority.rect(2640, 1200))
-        ], frontToBack: [2, 1, 0])
+        let fixture: ClosePriorityFixture
         let model: SettingsModel
         let unread = OSAllocatedUnfairLock(initialState: [CGRect]())
         let watchers: SplitWatchers
         let display: DisplayContext
 
-        @MainActor init() {
+        @MainActor init(lastWidth: CGFloat = 1200) {
+            fixture = ClosePriorityFixture([
+                ("browser", VerifyClosePriority.rect(0, 1200)), ("closing", VerifyClosePriority.rect(1200, 1440)),
+                ("workbench", VerifyClosePriority.rect(2640, lastWidth))
+            ], frontToBack: [2, 1, 0])
             let model = SettingsModel()
             model.settings.snapSeconds = 0
             self.model = model
@@ -62,6 +66,12 @@ enum VerifyBlockedRecovery {
             watchers.fillSoon(before, displayKey: key)
         }
 
+        /// The app says its window closed.
+        @MainActor func close() {
+            fixture.remove(1)
+            watchers.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[1].element)
+        }
+
         @MainActor func watchesOnly(_ indices: [Int]) -> Bool {
             let live = fixture.visible().filter { entry in indices.contains { fixture.windows[$0] == entry.window } }
             return live.count == indices.count && watchers.watchers[key]?.watches(live) == true
@@ -93,7 +103,8 @@ enum VerifyBlockedRecovery {
         let setup = Setup()
         defer { setup.watchers.stop() }
         setup.vanish()
-        await eventually { setup.record?.survivors != nil }
+        // A new watch ignores everything until it has settled.
+        try? await Task.sleep(for: SplitWatcher.settle + .milliseconds(100))
         setup.watchers.cancelPendingWork()
         for retry in 1...SplitWatchers.recoveryRetryLimit {
             await setup.watchers.readAndArm(setup.display)
@@ -138,8 +149,7 @@ enum VerifyBlockedRecovery {
                     999: .init(pid: 999, frame: silent, coveringMembers: [])
                 ]
             }
-            setup.fixture.remove(1)
-            setup.watchers.watchers[setup.key]?.handle(kAXUIElementDestroyedNotification, element: setup.fixture.windows[1].element)
+            setup.close()
             if known {
                 let filled = await came { !setup.untouched }
                 checks.expect(filled, "A silent window already known to lie behind the group doesn't hold up the fill")
@@ -153,5 +163,60 @@ enum VerifyBlockedRecovery {
             let filled = await came { !setup.untouched }
             checks.expect(filled, "The space is filled once that window answers")
         }
+    }
+    /// The move comes after the close and before the recovery reads the windows for the first time.
+    private static func keepsAHandMoveBeforeTheFirstLook(_ checks: CheckList) async {
+        for quits in [false, true] {
+            let setup = Setup()
+            defer { setup.watchers.stop() }
+            if quits {
+                setup.watchers.watchers[setup.key]?.stop()
+                setup.fixture.remove(1)
+                setup.watchers.applicationTerminated(setup.fixture.windows[1].pid)
+            } else {
+                setup.close()
+            }
+            try? await Task.sleep(for: SplitWatcher.settle / 2)
+            setup.fixture.state.withLock { [moved = setup.fixture.windows[0]] in $0.frames[moved.windowID!]?.size.width = 900 }
+            let done = await came { setup.watchesOnly([0, 2]) || !setup.untouched }
+            checks.expect(done && setup.untouched,
+                          "A window moved right after \(quits ? "an app quits" : "a window closes") stays where it was put")
+        }
+    }
+
+    /// The remembered split for the two windows left reaches a strip none of the three covered, where an app is silent.
+    private static func waitsForUnreadWindowsWhereAWindowWouldGo(_ checks: CheckList) async {
+        let setup = Setup(lastWidth: 900)
+        defer { setup.watchers.stop() }
+        let usable = ClosePriorityFixture.usable
+        setup.model.settings.learnedSplits = [LearnedSplit(
+            key: SplitKey(display: setup.key, bundleIDs: ["browser", "workbench"]),
+            slots: [Slot(bundleID: "browser", rect: UnitRect(VerifyClosePriority.rect(0, 1840), in: usable)),
+                    Slot(bundleID: "workbench", rect: UnitRect(VerifyClosePriority.rect(1840, 2000), in: usable))], updated: .now)]
+        setup.unread.withLock { $0 = [CGRect(x: 3600, y: 100, width: 200, height: 700)] }
+        setup.close()
+        try? await Task.sleep(for: SplitWatcher.settle * 2 + .milliseconds(400))
+        checks.expect(setup.untouched && setup.record?.recoveryPending == true,
+                      "A window that doesn't answer where a tile would go holds the fill")
+        setup.unread.withLock { $0 = [] }
+        let filled = await came { !setup.untouched }
+        checks.expect(filled, "The tiles take their places once that window answers")
+    }
+
+    private static func waitsForAHiddenGroupToReturn(_ checks: CheckList) async {
+        let setup = Setup()
+        defer { setup.watchers.stop() }
+        let members = setup.fixture.visible(), origin = setup.watchers.workspaceKey(setup.key)
+        setup.fixture.state.withLock { $0.frontToBack = [] }
+        setup.watchers.watchers[setup.key]?.stop()
+        setup.watchers.workspaceStore.remember([], at: origin, topology: setup.record!.topology, baselineAt: .now)
+        setup.watchers.workspaceStore.reserve(members, at: origin)
+        setup.watchers.workspaceStore[origin]?.recoveryPending = true
+        setup.watchers.workspaceStore[origin]?.recoveryRetries = SplitWatchers.recoveryRetryLimit
+        await setup.watchers.readAndArm(setup.display)
+        checks.expect(setup.watchers.pendingResumes[setup.key] == nil, "Out of retries, a hidden group isn't looked for at every focus change")
+        setup.fixture.state.withLock { $0.frontToBack = [members[0].window] }
+        await setup.watchers.readAndArm(setup.display)
+        checks.expect(setup.watchers.pendingResumes[setup.key] != nil, "It is looked for again once one of its windows is back")
     }
 }

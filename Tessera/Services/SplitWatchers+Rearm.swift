@@ -26,10 +26,10 @@ extension SplitWatchers {
             // An app that did not answer may hold the recovery's own windows: no evidence the space is gone.
             let displaced = !related && found.count > 1 && read.skipped == 0
             // Out of retries, the windows left are watched where they stand. A group with every window away (hidden)
-            // has none to watch: it waits for their return.
-            let exhausted = record.recoveryRetries >= Self.recoveryRetryLimit && !record.group.isEmpty
-            guard displaced || exhausted else {
-                if record.retryAfter.map({ $0 <= .now }) ?? true {
+            // has none to watch: it tries again only once one is back.
+            let spent = record.recoveryRetries >= Self.recoveryRetryLimit
+            guard displaced || (spent && !record.group.isEmpty) else {
+                if !spent || related, record.retryAfter.map({ $0 <= .now }) ?? true {
                     workspaceStore[origin]?.recoveryRetries += 1
                     resumeWorkspace(origin)
                 }

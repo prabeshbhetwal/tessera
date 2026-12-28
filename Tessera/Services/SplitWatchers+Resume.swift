@@ -27,6 +27,7 @@ extension SplitWatchers {
                 }
             }
             await WindowMutationScope.$ticket.withValue(ticket) {
+                await self?.noteSurvivors(at: origin, topology: ticket.topology)
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                 await self?.resume(origin, ticket: ticket)
             }

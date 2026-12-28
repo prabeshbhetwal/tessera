@@ -48,7 +48,7 @@ final class SplitWorkspaceStore {
         var pendingMinimised = false
         var retryAfter: ContinuousClock.Instant?
         var recoveryRetries = 0
-        /// Where the recovery last saw the windows left; nil while Tessera is moving them.
+        /// Where the recovery last saw the windows left; nil while Tessera is moving them, and once it is over.
         var survivors: (group: ManagedWindowGroup, topology: WindowTopology)?
         var focusPaused = false
         var revision: UInt64 = 0
@@ -99,6 +99,7 @@ final class SplitWorkspaceStore {
         get { records[key] }
         set {
             guard var value = newValue else { records[key] = nil; return }
+            if !value.recoveryPending { value.survivors = nil }
             let old = records[key]
             let changed = old.map { $0.topology != value.topology || !sameManagedFrames($0.group, value.group)
                 || !sameManagedFrames($0.reserved, value.reserved) || $0.closedReservations != value.closedReservations
