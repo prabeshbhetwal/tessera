@@ -195,7 +195,8 @@ extension SplitWatchers {
             SplitRestoration.frames(
                 windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
                 usable: usable, gap: display.profile.gap, portrait: display.range.isPortrait,
-                display: displayKey, splits: settings.learnedSplits, previousFrames: previousFrames)
+                display: displayKey, splits: settings.learnedSplits.map { $0.following(gap: display.profile.gap, usable: usable) },
+                previousFrames: previousFrames)
         }
         let current = left.map(\.frame)
         let previousFrames = current + closed.map(\.frame)
@@ -216,7 +217,8 @@ extension SplitWatchers {
         // Skip stale gapped learned splits when closing out of a full or corner layout so empty corners never return,
         // and never apply a solo split when closing down to a lone unreserved survivor.
         let rawLearned = protected.isEmpty && left.count > 1
-            ? SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits) : nil
+            ? SplitMemory.lookup(SplitKey(left, on: display), in: settings.learnedSplits)?
+                .following(gap: display.profile.gap, usable: usable) : nil
         let learned: [CGRect]? = if let split = rawLearned,
                                     !preCloseCovered || SplitBalancer.hasFullCoverage(split, usable: usable, gap: display.profile.gap) {
             settings.learnedFrames(for: left, display: display)
@@ -377,9 +379,10 @@ extension TesseraSettings {
     /// no split for them or it doesn't fit.
     func learnedFrames(for windows: [(window: WindowRef, frame: CGRect)], display: DisplayContext) -> [CGRect]? {
         guard let split = SplitMemory.lookup(SplitKey(windows, on: display), in: learnedSplits) else { return nil }
+        let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         return SplitApplier.frames(
-            for: split, windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
-            usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
+            for: split.following(gap: display.profile.gap, usable: usable),
+            windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) }, usable: usable,
             portrait: display.range.isPortrait, restoresOrder: splitRestoresOrder, gapPlacement: splitGapPlacement)
     }
 }

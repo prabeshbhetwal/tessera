@@ -11,6 +11,8 @@ enum VerifySavedSplits {
         let checks = CheckList()
         await verifyNarrowSplitOnOpen(checks)
         await verifyNarrowSplitAtStartup(checks)
+        verifyGapChange(checks)
+        verifyRememberedSplitIsKept(checks)
         try checks.finish()
     }
 
@@ -39,6 +41,34 @@ enum VerifySavedSplits {
         await watchers.restoreKnownGroups()
         checks.expect(matches(fixture, [rect(400, 3440), rect(0, 400)]),
                       "Starting Tessera puts stacked windows back in a remembered split with a 400 pt tile")
+    }
+
+    private static func verifyGapChange(_ checks: CheckList) {
+        let fixture = ClosePriorityFixture([(chat, rect(0, 1200)), (editor, rect(1200, 2640))], frontToBack: [0, 1], usable: usable)
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable)
+        defer { watchers.stop() }
+        _ = watchers.save(fixture.visible(), display: display)
+        let wider = DisplayContext(id: display.id, visibleFrame: display.visibleFrame, range: display.range,
+                                   profile: DisplayProfile(columns: 6, gap: 20, padding: 0))
+        let frames = model.settings.learnedFrames(for: fixture.visible(), display: wider) ?? []
+        checks.expect(frames.count == 2 && zip(frames, [rect(0, 1190), rect(1210, 2630)]).allSatisfy { WindowService.matches($0, $1) },
+                      "A split remembered with no gap opens up around the same divider when the gap becomes 20")
+        checks.expect(model.settings.learnedFrames(for: fixture.visible(), display: display)?.first?.width == 1200,
+                      "The same split is unchanged at the gap it was made with")
+    }
+
+    private static func verifyRememberedSplitIsKept(_ checks: CheckList) {
+        let fixture = ClosePriorityFixture([(chat, rect(0, 1200)), (editor, rect(1200, 2640))], frontToBack: [0, 1], usable: usable)
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable)
+        defer { watchers.stop() }
+        _ = watchers.save(fixture.visible(), display: display)
+        for index in 0...SplitMemory.capacity {
+            let other = LearnedSplit(key: SplitKey(display: display.id.storageKey, bundleIDs: ["other.\(index)"]), slots: [], updated: .now)
+            model.settings.learnedSplits = SplitMemory.upsert(other, into: model.settings.learnedSplits)
+        }
+        let kept = SplitMemory.lookup(SplitKey(fixture.visible(), on: display), in: model.settings.learnedSplits)
+        checks.expect(kept != nil && model.settings.learnedSplits.count == SplitMemory.capacity,
+                      "A split saved with Remember Split is never pushed out by splits Tessera learns itself")
     }
 
     private static func narrowSplit(_ display: String) -> LearnedSplit {

@@ -54,9 +54,10 @@ extension CommandExecutor {
               case .success(let slots) = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: gap)
         else { return nil }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-        let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences)
+        let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences,
+                                 gap: gap)
         guard SplitBalancer.hasFullCoverage(split, usable: usable, gap: gap),
-              previous?.matches(slots, usable: usable) != true else { return nil }
+              previous?.following(gap: gap, usable: usable).matches(slots, usable: usable) != true else { return nil }
         let (splits, change) = SplitChange.saving(split, into: model.settings.learnedSplits)
         model.settings.learnedSplits = splits
         return change
