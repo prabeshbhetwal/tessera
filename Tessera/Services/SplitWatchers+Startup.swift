@@ -32,7 +32,10 @@ extension SplitWatchers {
         var remaining = displays.displays[...]
         while let display = remaining.popFirst() {
             let key = display.id.storageKey
-            guard await mouseReleased(), Permissions.isAccessibilityTrusted else { return }
+            guard await mouseReleased(on: [key], ticket: ticket) else {
+                if Task.isCancelled { return } else { continue }
+            }
+            guard Permissions.isAccessibilityTrusted else { return }
             guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key) else { continue }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
             let exposed = await windows.visibleWindowsCounted(
@@ -80,7 +83,7 @@ extension SplitWatchers {
             let goals = usesSaved ? saved : GroupTiling.plan(for: before, display: display)?.frames
             guard overlaps, let goals, zip(before, goals).contains(where: { !CommandExecutor.sameFrame($0.0, $0.1) }) else { continue }
             beginOwnMove()
-            let pause = HandPause(mouseDown: mouseDown)
+            let pause = handPause(on: key, ticket: ticket)
             let (landed, _) = await WindowMutationScope.$handPause.withValue(pause) {
                 await windows.moveTogether(Array(zip(found.map(\.window), goals)),
                                            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,

@@ -208,13 +208,15 @@ actor WindowService {
         let claim = claimed ?? beginMove(of: window, from: resting, batch: batch)
         claimed = claim
         let (generation, permit) = (claim.generation, claim.permit)
+        let first = WindowMutationScope.handPause.map { FirstWrite(mouseHeld: $0.heldInLane) }
         beginSuppressingEnhancedUI(pid: window.pid)
         defer { endSuppressingEnhancedUI(pid: window.pid) }
         if duration > 0, now != goal {
             attemptedWrite = true
             // False when a newer move or Undo took over mid-flight; that one does the final write and records undo.
             guard await glide(window, from: now, to: goal, duration: duration, key: key, generation: generation,
-                              permit: permit, ticket: ticket, displayKeys: displayKeys, valid: valid) else {
+                              permit: permit, ticket: ticket, displayKeys: displayKeys, first: first, valid: valid) else {
+                if first?.wasHeld == true { return .heldByMouse }
                 return generations[key] == generation ? stopped() : .superseded
             }
         }
@@ -227,8 +229,9 @@ actor WindowService {
                 return stopped()
             }
             let error = await writeFrameAsync(goal, on: window, crossingDisplays: crossDisplay, permit: permit,
-                                              ticket: ticket, displayKeys: displayKeys)
+                                              ticket: ticket, displayKeys: displayKeys, first: first)
             guard generations[key] == generation else { return .superseded }
+            if first?.wasHeld == true { return .heldByMouse }
             attemptedWrite = true
             guard valid() else { return stopped() }
             if let error { return failed(Self.unmovableReason(of: element) ?? Self.reason(for: error)) }

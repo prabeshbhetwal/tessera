@@ -31,6 +31,10 @@ enum VerifyMouseDuringMove {
     static func run() async throws {
         let checks = CheckList()
         for hand in Hand.allCases { await verifyRetriedJoin(hand, checks) }
+        for drags in [false, true] {
+            for duration in [0, 0.2] { await verifyQueuedFirstWrite(drags: drags, duration: duration, checks) }
+        }
+        for dragsNew in [false, true] { await verifyStoppedJoinGoesBack(dragsNew: dragsNew, checks) }
         await verifyFollow(checks)
         await verifyMovedAgainBeforeFollowing(checks)
         await verifyTileDoesNotWait(checks)
@@ -73,6 +77,91 @@ enum VerifyMouseDuringMove {
         }
     }
 
+    /// Two windows of one slow app: the button goes down while the second window's first write waits behind the first's.
+    private static func verifyQueuedFirstWrite(drags: Bool, duration: Double, _ checks: CheckList) async {
+        let rect = VerifyClosePriority.rect, mouse = Mouse(), first = OSAllocatedUnfairLock(initialState: WindowRef?.none)
+        let fixture = ClosePriorityFixture([("a", rect(0, 1920)), ("b", rect(1920, 1920))], frontToBack: [0, 1], sharesApp: true)
+        let (watchers, _, _) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: fixture.usable, write: { goal, window, crossing in
+            if mouse.press(if: true) {
+                first.withLock { $0 = window }
+                Thread.sleep(forTimeInterval: 0.4)
+            } else if first.withLock({ $0 }) != window {
+                mouse.count()
+            }
+            return fixture.write(goal, window, crossing)
+        })
+        defer { watchers.stop() }
+        HandPause.anyButtonDown = { mouse.held }
+        defer { HandPause.anyButtonDown = { false } }
+        let before = fixture.windows.map { fixture.read($0)! }, goals = [rect(0, 1000), rect(1000, 2840)]
+        let moving = Task {
+            await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: { mouse.held })) {
+                await watchers.windows.moveTogetherDetailed(
+                    zip(fixture.windows, goals).map { (window: $0, goal: $1) }, primaryHeight: fixture.usable.height,
+                    duration: duration, undoingIfRefused: [rect(0, 1920), rect(1920, 1920)])
+            }
+        }
+        await eventually { mouse.pressed }
+        try? await Task.sleep(for: .seconds(1))
+        let waited = mouse.pressed && mouse.writesWhileHeld == 0
+        let moved = first.withLock { $0 } == fixture.windows[0] ? 0 : 1, queued = 1 - moved
+        let dragged = CoordinateSpace.toAX(rect(700, 1500), primaryHeight: fixture.usable.height)
+        if drags { fixture.state.withLock { $0.frames[fixture.windows[queued].windowID!] = dragged } }
+        mouse.release()
+        _ = await moving.value
+        let how = duration == 0 ? "" : " with animations on"
+        if drags {
+            checks.expect(waited && fixture.read(fixture.windows[queued]) == dragged && fixture.read(fixture.windows[moved]) == before[moved],
+                          "A window dragged while its first write is queued stays where it was put, and the other goes back\(how)")
+        } else {
+            checks.expect(waited && matches(fixture, goals), "A queued first write waits for the mouse button\(how)")
+        }
+    }
+
+    /// The new window refuses its first write after both old ones moved over, and one of the three is dragged meanwhile.
+    private static func verifyStoppedJoinGoesBack(dragsNew: Bool, _ checks: CheckList) async {
+        let third = "fixture.third", halves = [Saved.rect(0, 1920), Saved.rect(1920, 1920)]
+        let fixture = ClosePriorityFixture([(Saved.editor, halves[0]), (third, halves[1]), (Saved.chat, Saved.rect(0, 1200))],
+                                           frontToBack: [0, 1], usable: Saved.usable)
+        let new = fixture.windows[2], neighbour = fixture.windows[1], mouse = Mouse()
+        let onScreen = Dictionary(uniqueKeysWithValues: fixture.windows.map { ($0.pid, Set([$0.windowID!])) })
+        let apps = Dictionary(uniqueKeysWithValues: fixture.windows.map { ($0.pid, $0.bundleID) })
+        let probe = SplitWatchers.ProcessProbe(onScreenWindows: { onScreen }, hiddenPIDs: { [] },
+                                               appInfo: { (apps[$0] ?? nil, false, $0 == new.pid) })
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: Saved.usable, probe: probe) { goal, window, crossing in
+            if window == new, mouse.press(if: true) { return false }
+            if window != new, goal.width == 1920 { mouse.count() }  // a way back
+            return fixture.write(goal, window, crossing)
+        }
+        defer { watchers.stop() }
+        watchers.mouseDown = { mouse.held }
+        let key = display.id.storageKey, rects = [Saved.rect(840, 1500), Saved.rect(2340, 1500), Saved.rect(0, 840)]
+        model.settings.learnedSplits = [LearnedSplit(
+            key: SplitKey(display: key, bundleIDs: [Saved.editor, third, Saved.chat]),
+            slots: zip(fixture.windows, rects).map { Slot(bundleID: $0.bundleID!, rect: UnitRect($1, in: Saved.usable)) }, updated: .now)]
+        watchers.watch(fixture.visible(), display: display)
+        fixture.state.withLock { $0.frontToBack.insert(new, at: 0) }
+        watchers.joinSoon(pid: new.pid, launched: true)
+        await eventually { mouse.pressed && fixture.state.withLock { $0.writes.count } == 2 }
+        try? await Task.sleep(for: .seconds(1))
+        let hand = fixture.windows[dragsNew ? 2 : 0]
+        let dragged = CoordinateSpace.toAX(Saved.rect(500, 1700), primaryHeight: Saved.usable.height)
+        fixture.state.withLock { $0.frames[hand.windowID!] = dragged }
+        try? await Task.sleep(for: .milliseconds(300))
+        let waited = mouse.pressed && mouse.writesWhileHeld == 0
+        mouse.release()
+        await eventually { watchers.pendingJoins.isEmpty }
+        func stands(_ window: WindowRef, _ frame: CGRect) -> Bool {
+            fixture.read(window).map { WindowService.matches($0, CoordinateSpace.toAX(frame, primaryHeight: Saved.usable.height)) } == true
+        }
+        let back = stands(neighbour, halves[1]) && (!dragsNew || stands(fixture.windows[0], halves[0]))
+        checks.expect(waited && fixture.read(hand) == dragged && back,
+                      "\(dragsNew ? "Both windows go" : "The other window goes") back once the button is up when a hand move stops a join, not the one moved")
+        let watched = watchers.watchers[key]?.watched ?? []
+        checks.expect(dragsNew ? watched.count == 2 && !watched.contains(new) : watched.isEmpty,
+                      dragsNew ? "The group is still watched when a hand move stops a join" : "A group whose own window was moved during a join is let go")
+    }
+
     /// The neighbour keeps more than its share, so the dragged edge has to come back: a second round of writes.
     private static func verifyFollow(_ checks: CheckList) async {
         let mouse = Mouse()
@@ -110,6 +199,8 @@ enum VerifyMouseDuringMove {
                                                            frontToBack: [0, 1]))
         defer { fixture.watchers.stop() }
         fixture.watchers.mouseDown = { true }
+        HandPause.anyButtonDown = { true }
+        defer { HandPause.anyButtonDown = { false } }
         let began = ContinuousClock.now
         let tiled = (try? await fixture.executor.tile(.index(1), evenly: true, source: .automation))?.ok == true
         checks.expect(tiled && fixture.frame(0).width == 1920 && fixture.frame(1).width == 1920 && ContinuousClock.now - began < HandPause.limit / 2,

@@ -11,7 +11,7 @@ extension SplitWatchers {
         /// Seconds since anyone last used the keyboard, mouse or trackpad.
         var idleSeconds: @MainActor () -> TimeInterval
 
-        static let live = Attendance(
+        @MainActor static var live = Attendance(
             isAway: {
                 guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
                 return session["CGSSessionScreenIsLocked"] as? Bool == true
@@ -61,6 +61,12 @@ extension SplitWatchers {
             forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: back))
         notificationTokens.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: back))
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            notificationTokens.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopMouseWaits() }
+            })
+        }
     }
 
     /// Background windows can be ⌘-dragged side by side without a focus change, so a display used since its last read is

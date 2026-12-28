@@ -201,7 +201,8 @@ extension WindowService {
             var wasCancelled = Task.isCancelled || results.contains { $0.outcome == .superseded }
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
-            if !Task.isCancelled, await mayWrite(seen()) {
+            // A window the user moved meanwhile is no longer where it was last seen, so it is left there.
+            if !Task.isCancelled, await mayPutBack() {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
                     guard !isMoving(Self.key(for: moves[index].window)),
@@ -310,9 +311,16 @@ extension WindowService {
 
     private func applyObserved(_ goal: CGRect, to window: WindowRef, primaryHeight: CGFloat, duration: Double,
                                batch: Int, expected: CGRect?, requiringBatchOwnership: Bool) async -> Attempt {
-        let outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
+        var outcome: ApplyResult
+        repeat {
+            outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
                                   duration: duration, batch: batch, expectedFrame: expected,
                                   requiringBatchOwnership: requiringBatchOwnership)
+            // A window dragged by the time the button is up stays the user's.
+            guard outcome == .heldByMouse else { break }
+            let goOn = requiringBatchOwnership ? await mayPutBack() : await mayWrite([(window, expected)])
+            if !goOn { outcome = .superseded }
+        } while outcome == .heldByMouse
         return Attempt(outcome: outcome, observed: outcome.failed ? frame(of: window) : outcome.landed)
     }
 

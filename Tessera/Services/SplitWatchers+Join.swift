@@ -373,7 +373,10 @@ extension SplitWatchers {
     /// event's display layout; each display is checked against the event's Space in `join`.
     private func look(_ request: JoinRequest) async -> (JoinLook, String) {
         while true {
-            guard await mouseReleased() else { return (.notFound, "cancelled") }
+            let displays = displays.displays.map(\.id.storageKey).filter { request.displaysOnly?.contains($0) != false }
+            guard await mouseReleased(on: displays, ticket: windows.mutationContext.capture()) else {
+                return Task.isCancelled ? (.notFound, "cancelled") : (.stopped, "mouseWaitEnded")
+            }
             let ticket = windows.mutationContext.capture()
             guard ticket.topologyVersion == request.origin.topologyVersion else { return (.notFound, "displaysChanged") }
             var attempt = request

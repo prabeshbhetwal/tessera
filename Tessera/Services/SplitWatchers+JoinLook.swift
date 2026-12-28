@@ -237,7 +237,7 @@ extension SplitWatchers {
         let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
             && settings.splitJoinOverflowAction == .arrangeInGrid
             ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
-        let pause = HandPause(mouseDown: mouseDown)
+        let pause = handPause(on: key, ticket: ticket)
         let result = await WindowMutationScope.$handPause.withValue(pause) { await windows.moveTogetherDetailed(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
@@ -278,6 +278,7 @@ extension SplitWatchers {
             frame.map { (entry.window, $0) }
         }
         guard finals.count == ordered.count else {
+            if pause.handMoved || pause.gaveUp { await settleGroup(before: ordered, on: display.id.storageKey, ticket: ticket) }
             if pause.handMoved { return .handMoved }
             if pause.gaveUp { return .retryable(Self.mouseHeld) }
             return result.outcome == .unfitted ? .unfitted : .retryable("moveRefused")

@@ -40,6 +40,8 @@ final class SplitWatchers {
     var lastScans: [String: ContinuousClock.Instant] = [:]
     /// The native checks replace this: their windows aren't the ones on this Mac.
     static var focusedWindow: @MainActor (WindowService) async -> WindowRef? = { @MainActor in await $0.frontmostWindow() }
+    /// See `mouseReleased(on:ticket:)`, by `DisplayID.storageKey`.
+    var mouseWaits: [String: MouseWait] = [:]
     /// Covering the space a closed window left (see `fillSoon`), keyed by `DisplayID.storageKey`.
     var pendingFills: [String: Task<Void, Never>] = [:]
     var fillIDs: [String: UUID] = [:]
@@ -175,6 +177,7 @@ final class SplitWatchers {
         convergenceTask?.cancel(); convergenceTask = nil; convergenceID = nil
         startupRestore?.cancel()
         startupRestore = nil
+        stopMouseWaits()
         lifecycleTimer?.invalidate()
         lifecycleTimer = nil
         for task in pendingObserves.values { task.cancel() }

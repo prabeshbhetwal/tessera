@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 /// While a mouse button is held, nothing joins, fills or starts up into place; it happens once the button is let go.
@@ -27,7 +28,64 @@ enum VerifyHeldMouse {
             await verifyStartup(press, checks)
         }
         await verifyFillGivesUpWaiting(checks)
+        for end in End.allCases { await verifyOneWait(end, checks) }
         try checks.finish()
+    }
+
+    private enum End: String, CaseIterable {
+        case lock = "locking the Mac", sleep = "sleep", command = "a newer command", space = "a Space change", release
+    }
+
+    /// Three apps open while the button is down: they share one wait for the display, and nothing moves once it is off.
+    private static func verifyOneWait(_ end: End, _ checks: CheckList) async {
+        let fixture = ClosePriorityFixture([(Saved.chat, Saved.rect(0, 1920)), (Saved.editor, Saved.rect(1920, 1920)),
+                                            ("c", Saved.rect(100, 1200)), ("d", Saved.rect(200, 1200)), ("e", Saved.rect(300, 1200))],
+                                           frontToBack: [0, 1], usable: Saved.usable)
+        let new = fixture.windows[2...].prefix(end == .release ? 1 : 3), apps = Dictionary(uniqueKeysWithValues: fixture.windows.map { ($0.pid, $0.bundleID) })
+        let onScreen = Dictionary(uniqueKeysWithValues: fixture.windows.map { ($0.pid, Set([$0.windowID!])) })
+        let probe = SplitWatchers.ProcessProbe(onScreenWindows: { onScreen }, hiddenPIDs: { [] }, appInfo: { [last = new.last!.pid] in (apps[$0] ?? nil, false, $0 == last) })
+        let space = OSAllocatedUnfairLock(initialState: UInt64(1))
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: Saved.usable, probe: probe,
+                                                                    space: { space.withLock { $0 } })
+        defer { watchers.stop() }
+        let key = display.id.storageKey
+        model.settings.learnedSplits = [LearnedSplit(
+            key: SplitKey(display: key, bundleIDs: [Saved.chat, Saved.editor, "c"]), slots: (0..<3).map {
+                Slot(bundleID: fixture.windows[$0].bundleID!, rect: UnitRect(Saved.rect(CGFloat($0) * 1280, 1280), in: Saved.usable))
+            }, updated: .now)]
+        var held = true, asked = 0
+        let away = OSAllocatedUnfairLock(initialState: false)
+        watchers.mouseDown = { asked += 1; return held }
+        watchers.attendance = .init(isAway: { away.withLock { $0 } }, idleSeconds: { 0 })
+        watchers.watch(fixture.visible(), display: display)
+        fixture.state.withLock { $0.frontToBack.insert(contentsOf: new, at: 0) }
+        for window in new { watchers.joinSoon(pid: window.pid, launched: true) }
+        try? await Task.sleep(for: .seconds(1.5))
+        asked = 0
+        try? await Task.sleep(for: .seconds(1))
+        if end == .lock {
+            checks.expect(watchers.pendingJoins.count == 3 && watchers.mouseWaits.count == 1 && asked <= 10,
+                          "Three joins held up by the mouse button share one light wait (asked \(asked) times in a second)")
+        }
+        switch end {
+        case .lock: away.withLock { $0 = true }
+        case .sleep: NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)  // this process only
+        case .command: watchers.windows.mutationContext.supersedeLayouts(on: [key])
+        case .space: space.withLock { $0 = 2 }
+        case .release: held = false
+        }
+        guard end != .release else {
+            await eventually { watchers.pendingJoins.isEmpty && !fixture.state.withLock { $0.writes.isEmpty } }
+            checks.expect(watchers.mouseWaits.isEmpty && !fixture.state.withLock { $0.writes.isEmpty },
+                          "A join held up by the mouse button goes on once it is let go")
+            return
+        }
+        await eventually { watchers.mouseWaits.isEmpty && watchers.pendingJoins.isEmpty }
+        let ended = held && watchers.mouseWaits.isEmpty && watchers.pendingJoins.isEmpty
+        held = false
+        try? await Task.sleep(for: .seconds(1))
+        checks.expect(ended && fixture.state.withLock { $0.writes.isEmpty },
+                      "Waiting for the mouse button ends with \(end.rawValue), and nothing moves afterwards")
     }
 
     /// A fill's wait has a limit like its looks do; the ordinary retry takes it up after the button is let go.

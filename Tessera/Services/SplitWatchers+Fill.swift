@@ -336,7 +336,7 @@ extension SplitWatchers {
         workspaceStore[origin]?.survivors = nil
         beginOwnMove()
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
-        let (landed, undoMarker) = await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseDown)) {
+        let (landed, undoMarker) = await WindowMutationScope.$handPause.withValue(handPause(on: displayKey, ticket: ticket)) {
             await windows.moveTogether(
                 left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
                 duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,

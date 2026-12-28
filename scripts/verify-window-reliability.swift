@@ -27,6 +27,8 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
     @MainActor static func main() async {
         setlinebuf(stdout)  // a crash must not take the checks before it out of a CI log
         SplitWatchers.anyMouseButtonDown = { false }  // nobody using this Mac meanwhile holds the checks up
+        HandPause.anyButtonDown = { false }
+        SplitWatchers.Attendance.live = .init(isAway: { false }, idleSeconds: { 0 })  // nor does locking it
         SplitWatchers.focusedWindow = { _ in nil }
         do { try await verify() }
         catch {

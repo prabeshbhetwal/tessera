@@ -17,11 +17,12 @@ final class ClosePriorityFixture: Sendable {
     let state: OSAllocatedUnfairLock<State>
     static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1000)
 
-    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:], usable: CGRect = ClosePriorityFixture.usable) {
+    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:], usable: CGRect = ClosePriorityFixture.usable,
+         sharesApp: Bool = false) {
         self.usable = usable
         let windows = slots.enumerated().map { index, slot in
             let pid = pid_t(981_000 + index)
-            return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+            return WindowRef(element: AXUIElementCreateApplication(pid), pid: sharesApp ? 981_000 : pid,
                              windowID: CGWindowID(380_000 + index), bundleID: slot.0)
         }
         self.windows = windows
