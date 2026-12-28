@@ -25,7 +25,7 @@ struct RingDemo: View {
         }
         let keys = ModifierKey.names(settings.trigger.keyCodes)
         let trigger = keys.isEmpty ? "No trigger set" : "Trigger " + keys.joined(separator: " ")
-        return "\(trigger) · flick past \(Int(settings.ring.flickDistance)) pt to point at a column"
+        return "\(trigger) · slow down past \(Int(settings.ring.flickDistance)) pt to point"
     }
 
     /// Display points per ring point on the stage (`MockDesktop.ringScale` view points, at the stage's scale).
@@ -63,8 +63,8 @@ struct RingDemo: View {
                 story.frames[i].badge = "Point threshold \(Int(ring.flickDistance)) pt"
             }
             guard ring.pointing, story.frames.count > 2 else { return story }
-            // Rest on the moment it crosses the circle, which is what the threshold decides.
-            story.frames[2].caption = "Past the dashed circle, you point at a column."
+            // Show the grid after the pointer slows beyond the threshold.
+            story.frames[2].caption = "Slow down or pause past the dashed circle to point at a column."
             return Story(frames: Array(story.frames.prefix(3)))
         }
         if cue == .pointing || !ring.directions, ring.pointing {
@@ -105,7 +105,7 @@ struct RingDemo: View {
         point.wedge = nil
         point.preview = target
         point.selection = .span(display: display.id, span: span)
-        point.caption = "Keep going past the icons to point at column \(column + 1)."
+        point.caption = "Slow down past the icons to point at column \(column + 1)."
         var release = point
         release.windows = [DemoWindow(id: 0, frame: target, live: true)]
         release.ring = nil

@@ -78,7 +78,7 @@ struct SettingsExpandedDemo: View {
             case "Radius": .ringSize("Radius")
             case "Thickness": .ringSize("Thickness")
             case "Point threshold": .flickDistance
-            case "Pointing: a longer move picks a column of the grid": .pointing
+            case "Pointing: slow down to pick a column": .pointing
             case "Press and release without moving to tile all windows": .tapTiles
             default: .wedge(navigation.ringIndex)
             }

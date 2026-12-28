@@ -73,6 +73,9 @@ public struct HotkeyBinding: Codable, Equatable, Sendable, Identifiable {
         self.enabled = enabled
     }
 
+    static let defaultColumnsPlus = Hotkey(keyCode: 24, modifiers: [.control, .option])
+    static let defaultColumnsMinus = Hotkey(keyCode: 27, modifiers: [.control, .option])
+
     /// Defaults from M2 spec §4. Ids are stable so "restore defaults" can match them.
     public static let defaults: [HotkeyBinding] = {
         let co: Modifiers = [.control, .option]
@@ -83,9 +86,9 @@ public struct HotkeyBinding: Codable, Equatable, Sendable, Identifiable {
                           command: .apply(.action(.maximize), display: .current)),
             HotkeyBinding(id: "center", hotkey: Hotkey(keyCode: 125, modifiers: co),
                           command: .apply(.action(.center), display: .current)),
-            HotkeyBinding(id: "columns-plus", hotkey: Hotkey(keyCode: 24, modifiers: co),
+            HotkeyBinding(id: "columns-plus", hotkey: defaultColumnsPlus,
                           command: .columns(.delta(1), display: .current)),
-            HotkeyBinding(id: "columns-minus", hotkey: Hotkey(keyCode: 27, modifiers: co),
+            HotkeyBinding(id: "columns-minus", hotkey: defaultColumnsMinus,
                           command: .columns(.delta(-1), display: .current)),
             HotkeyBinding(id: "display-next", hotkey: Hotkey(keyCode: 45, modifiers: co), command: .moveToDisplay(.next)),
             HotkeyBinding(id: "display-previous", hotkey: Hotkey(keyCode: 35, modifiers: co), command: .moveToDisplay(.previous)),

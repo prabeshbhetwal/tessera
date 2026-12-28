@@ -28,6 +28,7 @@ final class Coordinator {
     private var engine: SelectionEngine
     private var session: Session?
     private var sessionCounter = 0
+    private var pointingDwellTask: Task<Void, Never>?
     /// Debounced settings write and what it will write (see Coordinator+Saving).
     var importTask: Task<[String], Error>?
     var saveTask: Task<Void, Never>?
@@ -67,7 +68,10 @@ final class Coordinator {
         var selection: Selection = .none
         /// The cursor moved or something was selected: releasing back in the middle then cancels, it isn't a tap.
         var leftDeadZone = false
-        var displays: [DisplayContext]
+        var grid: RingColumnDraft
+        var displays: [DisplayContext] { grid.displays }
+        var stroke: RingStroke
+        var pointerTime: TimeInterval
         var cursor: CGPoint
         var anchor: SpanAnchor?
         var neighbours: [CGRect] = []
@@ -84,8 +88,6 @@ final class Coordinator {
         var navCursor: CGPoint?
         /// Last label posted to VoiceOver, so unchanged selections aren't re-announced.
         var announced: String?
-        /// The cursor selection was a grid span last time (boundary hysteresis).
-        var pointing = false
         /// Background preview context tasks (neighbour frames, window snapshot); cancelled when the session ends.
         var contextTasks: [Task<Void, Never>] = []
     }
@@ -106,6 +108,9 @@ final class Coordinator {
                                         presenter: presenter, store: store)
         displays.onWillChange = { [weak windows] in windows?.mutationContext.invalidateTopology() }
         displays.onChange = { [weak self] in self?.displaysChanged() }
+        displays.onScreenParametersChange = { [weak self] in
+            self?.executor.splitWatcher.contextsChanged(spaceNotification: false)
+        }
         model.onChange = { [weak self] in self?.settingsChanged($0) }
         configureSettingsIO()
         // Shortcut recorders need raw keys: pause the trigger and hotkeys while one is recording.
@@ -124,13 +129,17 @@ final class Coordinator {
             }
         }
         executor.splitWatcher.onSpaceChange = { [weak self] in self?.workspaceChanged() }
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            wakeObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.displaysChanged() }
+            })
+        }
+        keyboardLayoutObserver = NotificationCenter.default.addObserver(
+            forName: .tesseraKeyboardLayoutChanged, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
-                self?.cancelSession(markHint: false)
-            }
+            MainActor.assumeIsolated { self?.input?.updateColumnKeys(KeyNames.columnKeys) }
         }
         previewObserver = NotificationCenter.default.addObserver(
             forName: .tesseraPreviewOverlay, object: nil, queue: .main
@@ -143,7 +152,8 @@ final class Coordinator {
 
     private var recorderObserver: NSObjectProtocol?
     private var activationObserver: NSObjectProtocol?
-    private var wakeObserver: NSObjectProtocol?
+    private var wakeObservers: [NSObjectProtocol] = []
+    private var keyboardLayoutObserver: NSObjectProtocol?
     private var previewObserver: NSObjectProtocol?
     private var isRecording = false
     private var sampleTask: Task<Void, Never>?
@@ -209,7 +219,8 @@ final class Coordinator {
     }
 
     private func allowsRingTarget(_ window: WindowRef?) -> Bool {
-        !isRecording && !model.isReplacingSettings && !isExcluded(window?.bundleID) && !frontmostIsExcluded
+        input?.userSessionActive != false && !isRecording && !model.isReplacingSettings
+            && !isExcluded(window?.bundleID) && !frontmostIsExcluded
     }
 
     private func setRecording(_ active: Bool) {
@@ -235,7 +246,7 @@ final class Coordinator {
         guard input == nil else { return true }
         guard Permissions.isAccessibilityTrusted else { return false }
         let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        let pendingOutputs = OSAllocatedUnfairLock(initialState: [TriggerOutput]())
+        let pendingOutputs = OSAllocatedUnfairLock(initialState: [(output: TriggerOutput, epoch: Int)]())
         let settings = model.settings
         let chord = isRecording ? TriggerChord(keyCodes: []) : settings.trigger
         let generation = inputGeneration
@@ -244,9 +255,13 @@ final class Coordinator {
                 guard let self, self.inputGeneration == generation else { return }
                 self.onPermissionLost?()
             }
-        }) { output in
+        }, onSessionChange: { [weak self] in
+            guard let self, inputGeneration == generation else { return }
+            cancelSession(markHint: false)
+            updateFrontmostExcluded()
+        }) { output, epoch in
             let shouldWake = pendingOutputs.withLock { pending in
-                pending.append(output)
+                pending.append((output, epoch))
                 return pending.count == 1
             }
             if shouldWake { continuation.yield(()) }
@@ -254,6 +269,7 @@ final class Coordinator {
         service.updatePrimaryHeight(DisplayService.primaryHeight)
         service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
                               ringKeyNavigation: settings.ringKeyNavigation)
+        service.updateColumnKeys(KeyNames.columnKeys)
         service.setFrontmostExcluded(frontmostIsExcluded)
         guard service.start() else {
             continuation.finish()
@@ -271,9 +287,11 @@ final class Coordinator {
                     pending = []
                     return batch
                 }
-                for (index, output) in batch.enumerated() {
+                for (index, item) in batch.enumerated() {
                     guard let self, !Task.isCancelled, self.inputGeneration == generation else { return }
-                    await self.handle(output, inputGeneration: generation, present: batch.presentsOutput(at: index))
+                    guard service.inputEpoch == item.epoch else { continue }
+                    let present = index + 1 == batch.count || !item.output.canSkipPresentation(before: batch[index + 1].output)
+                    await self.handle(item.output, inputGeneration: generation, epoch: item.epoch, present: present)
                 }
             }
         }
@@ -343,12 +361,14 @@ final class Coordinator {
 
     // MARK: - Trigger outputs
 
-    private func handle(_ output: TriggerOutput, inputGeneration generation: Int, present: Bool) async {
+    private func handle(_ output: TriggerOutput, inputGeneration generation: Int, epoch: Int, present: Bool) async {
         switch output {
-        case let .open(origin): open(at: origin, inputGeneration: generation)
-        case let .move(point):
+        case let .open(origin, time): open(at: origin, time: time, inputGeneration: generation)
+        case let .move(point, physical, time):
             guard var s = session else { return }
-            s.cursor = point
+            s.cursor = physical ?? point
+            s.stroke.move(to: point, at: time, ring: engine.ring)
+            s.pointerTime = time
             // The mouse takes selection back only when it can select something itself.
             let ring = model.settings.ring
             if ring.directions || ring.pointing, let from = s.navCursor,
@@ -358,27 +378,39 @@ final class Coordinator {
             }
             session = s
             refreshSelection(present: present)
+            schedulePointingDwell()
         case let .anchor(point):
             // The tap still swallows the click while the ring is open, so a disabled gesture clicks nothing.
-            guard model.settings.ring.clickToSpan, model.settings.ring.pointing, var s = session,
-                  s.nav == nil, s.pointing, let anchor = engine.anchor(at: point, displays: s.displays) else { return }
+            let ring = engine.ring
+            guard ring.clickToSpan, ring.pointing, var s = session, s.nav == nil,
+                  let anchor = engine.anchor(at: point, displays: s.displays) else { return }
+            if point != s.cursor {
+                let from = s.stroke.cursor
+                let translated = CGPoint(x: from.x + (point.x - s.cursor.x), y: from.y + (point.y - s.cursor.y))
+                s.stroke.move(to: translated, at: s.pointerTime, ring: ring)
+            }
+            guard s.stroke.distance >= ring.flickDistance || s.stroke.isPointing(at: s.pointerTime, ring: ring)
+            else { return }
+            s.stroke.beginPointing()
             s.anchor = anchor
             s.cursor = point
-            s.nav = nil
-            s.navCursor = nil
             session = s
             refreshSelection()
         case let .step(delta):
             // Scroll only; the ring's = and − keys go through `navigate` and stay available.
             if model.settings.ring.scrollChangesColumns { step(delta) }
         case .apply: apply(allowTapToTile: true)
+        case let .release(time):
+            session?.pointerTime = time
+            refreshSelection(present: false)
+            apply(allowTapToTile: true)
         case .cancel: cancelSession()
         case let .nav(key): await navigate(key)
         case let .command(command):
             // Not awaited: a command can glide a window for up to a second, and this loop is the only
             // consumer of trigger outputs. Awaiting it would hold up the next ring open or hotkey.
             Task {
-                guard inputGeneration == generation, model.settings.hotkeysEnabled,
+                guard inputGeneration == generation, input?.inputEpoch == epoch, model.settings.hotkeysEnabled,
                       allowsRingTarget(nil) else { return }
                 await run(command, source: .hotkey)
             }
@@ -388,7 +420,7 @@ final class Coordinator {
     /// Draws the ring the moment the trigger fires. The front window is looked up in parallel: an
     /// Accessibility round trip to the front app can take tens of milliseconds, and nothing on screen, nor any
     /// mouse move, waits for it.
-    private func open(at origin: CGPoint, inputGeneration generation: Int) {
+    private func open(at origin: CGPoint, time: TimeInterval, inputGeneration generation: Int) {
         hotkeyFeedbackGeneration += 1
         shortcutReceipt.hide()
         overlay.hideHUD()
@@ -421,7 +453,8 @@ final class Coordinator {
         let reduceMotion = OverlayAccessibility.shared.reduceMotion
         session = Session(id: id, mutationTicket: mutationTicket, origin: origin, lookup: lookup,
                           reduceMotion: reduceMotion,
-                          displays: all, cursor: origin, hint: model.settings.ring.pointingHintDue)
+                          grid: RingColumnDraft(displays: all), stroke: RingStroke(origin: origin, at: time),
+                          pointerTime: time, cursor: origin, hint: model.settings.ring.pointingHintDue)
         overlay.show(origin: origin, displays: all, ring: model.settings.ring, theme: model.settings.activeTheme,
                      reduceMotion: reduceMotion)
         refreshSelection()  // the cursor starts in the middle: show the cancel mark lit
@@ -436,8 +469,7 @@ final class Coordinator {
                 loadContext(for: id, target: found.window)
             case .unavailable where allowsRingTarget(nil):
                 guard let s = session else { return }
-                if canTapToTile(s) {
-                    // Tile uses the display under the pointer and does not need a front window.
+                if canContinueWithoutFrontWindow(s) {
                     session?.frontWindowUnavailable = true
                 } else {
                     cancelForNoFrontWindow()
@@ -526,7 +558,7 @@ final class Coordinator {
             }
         }
         if s.nav == nil { s.nav = KeyNavigator.start(windowFrame: s.current, displays: s.displays) }
-        s.navCursor = s.cursor
+        s.navCursor = s.stroke.cursor
         session = s
         switch key {
         case .columnsPlus: step(1)
@@ -544,10 +576,9 @@ final class Coordinator {
         if let nav = s.nav {
             selection = KeyNavigator.selection(nav, displays: s.displays)
         } else {
-            selection = engine.select(origin: s.origin, cursor: s.cursor, displays: s.displays,
-                                      anchor: s.anchor, pointing: s.pointing, edgeDirections: true)
-            if case .span = selection { s.pointing = true } else { s.pointing = false }
-            if s.pointing { s.pointed = true }
+            selection = engine.select(stroke: s.stroke, cursor: s.cursor, displays: s.displays,
+                                      anchor: s.anchor, at: s.pointerTime)
+            if case .span = selection { s.pointed = true }
         }
         let spanDisplay: DisplayContext?
         if case let .span(id, _) = selection {
@@ -560,10 +591,10 @@ final class Coordinator {
         s.targetFrame = frame
         s.selection = selection
         // Any real move ends the tap, even when no gesture is on to turn it into a selection.
-        if selection != .none || hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) > SelectionEngine.jitterTolerance {
+        if selection != .none || s.stroke.distance > SelectionEngine.jitterTolerance {
             s.leftDeadZone = true
         }
-        if s.frontWindowUnavailable, !canTapToTile(s) {
+        if s.frontWindowUnavailable, !canContinueWithoutFrontWindow(s) {
             cancelForNoFrontWindow()
             return
         }
@@ -572,8 +603,8 @@ final class Coordinator {
         var pointMode = false
         if case .span = selection { pointMode = true }
         let cancelling = s.nav == nil
-            && hypot(s.cursor.x - s.origin.x, s.cursor.y - s.origin.y) < settings.ring.cancelRadius
-        let tapToTile = !s.leftDeadZone && settings.ring.tapTilesWindows
+            && s.stroke.distance < settings.ring.cancelRadius
+        let tapToTile = canTapToTile(s)
         // Announcing is an accessibility round trip; only do it when someone can hear it.
         if settings.announceSelection {
             let announcement: String? = if let frame {
@@ -602,6 +633,25 @@ final class Coordinator {
                        tapToTile: tapToTile, hasMoved: s.leftDeadZone, reduceMotion: s.reduceMotion)
     }
 
+    private func schedulePointingDwell() {
+        guard pointingDwellTask == nil, let s = session, s.nav == nil,
+              s.stroke.pointingDeadline(ring: engine.ring) != nil else { return }
+        let id = s.id
+        pointingDwellTask = Task { [weak self] in
+            while let self, let s = session, s.id == id, s.nav == nil,
+                  let deadline = s.stroke.pointingDeadline(ring: engine.ring) {
+                let now = Double(DispatchTime.now().uptimeNanoseconds) / 1e9
+                if deadline <= now {
+                    session?.pointerTime = now
+                    refreshSelection()
+                    break
+                }
+                do { try await Task.sleep(for: .seconds(deadline - now)) } catch { return }
+            }
+            if self?.session?.id == id { self?.pointingDwellTask = nil }
+        }
+    }
+
     private func targetFrame(for selection: Selection, in s: Session) -> CGRect? {
         switch selection {
         case .none:
@@ -619,7 +669,7 @@ final class Coordinator {
 
     /// Column count ±1 on the keyboard-selected display, else the one under the cursor.
     private func step(_ delta: Int) {
-        guard let s = session, allowsRingTarget(s.target) else { return }
+        guard var s = session, allowsRingTarget(s.target) else { return }
         let ordered = DisplayResolver.ordered(s.displays)
         let navDisplay = s.nav.flatMap { ordered.indices.contains($0.displayIndex) ? ordered[$0.displayIndex] : nil }
         guard let display = navDisplay ?? s.displays.display(at: s.cursor) else { return }
@@ -627,40 +677,56 @@ final class Coordinator {
             showHUD(CommandExecutor.ambiguousDisplayColumnsMessage, always: true)
             return
         }
-        guard executor.setColumns(.delta(delta), on: display) != nil else { return }
-        // setColumns mutated settings → settingsChanged already refreshed `displays`.
-        session?.displays = displays.displays
-        // The column change bumped this display's layout version; the ring's own move may still use it.
-        guard let ticket = windows.mutationContext.acceptingLayoutChange(s.mutationTicket, on: [display.id.storageKey]) else {
-            input?.abortSession(); cancelSession(); return
-        }
-        session?.mutationTicket = ticket
-        session?.anchor = nil
+        guard s.grid.step(delta, on: display.id) else { return }
+        s.anchor = nil
         if let nav = s.nav {
-            session?.nav = KeyNavigator.reduce(nav, delta > 0 ? .columnsPlus : .columnsMinus, displays: displays.displays)
+            s.nav = KeyNavigator.reduce(nav, delta > 0 ? .columnsPlus : .columnsMinus, displays: s.displays)
         }
+        session = s
         refreshSelection()
     }
 
     private func canTapToTile(_ s: Session) -> Bool {
-        s.selection == .none && !s.leftDeadZone && model.settings.ring.tapTilesWindows
+        s.selection == .none && !s.leftDeadZone && s.grid.changedDisplays.isEmpty && model.settings.ring.tapTilesWindows
+    }
+
+    private func canContinueWithoutFrontWindow(_ s: Session) -> Bool {
+        canTapToTile(s) || !s.grid.changedDisplays.isEmpty
     }
 
     private func apply(allowTapToTile: Bool) {
-        guard let s = session else { return }
-        guard allowsRingTarget(s.target) else { cancelSession(markHint: false); return }
+        guard var s = session else { return }
+        let changed = s.grid.changedDisplays
+        guard allowsRingTarget(s.target), s.selection != .none || !s.leftDeadZone || !changed.isEmpty else {
+            cancelSession(markHint: false)
+            return
+        }
         let generation = inputGeneration
+        let epoch = input?.inputEpoch
         // A chord tap can tile, but Return without a keyboard selection never does.
         let tiles = allowTapToTile && canTapToTile(s)
-        if s.frontWindowUnavailable, !tiles {
+        if s.frontWindowUnavailable, !tiles, changed.isEmpty {
             cancelForNoFrontWindow()
             return
         }
         end(s)
+        if !changed.isEmpty {
+            let context = windows.mutationContext
+            guard context.isCurrent(s.mutationTicket, on: changed, refreshSpaces: true) else {
+                s.lookup.cancel()
+                return
+            }
+            model.settings.displayOverrides = s.grid.applying(to: model.settings.displayOverrides)
+            guard let updated = context.acceptingLayoutChange(s.mutationTicket, on: changed) else {
+                s.lookup.cancel()
+                return
+            }
+            s.mutationTicket = updated
+        }
         if tiles {
             s.lookup.cancel()
             Task {
-                guard inputGeneration == generation, allowsRingTarget(s.target) else { return }
+                guard inputGeneration == generation, input?.inputEpoch == epoch, allowsRingTarget(s.target) else { return }
                 await WindowMutationScope.$ticket.withValue(s.mutationTicket) {
                     await run(.tileWindows(display: .cursor), source: .ring)
                 }
@@ -671,12 +737,12 @@ final class Coordinator {
         // Not awaited: a glide must never hold up the next ring or hotkey.
         Task {
             await WindowMutationScope.$ticket.withValue(s.mutationTicket) {
-                await applyReleased(s, inputGeneration: generation)
+                await applyReleased(s, inputGeneration: generation, epoch: epoch)
             }
         }
     }
 
-    private func applyReleased(_ s: Session, inputGeneration generation: Int) async {
+    private func applyReleased(_ s: Session, inputGeneration generation: Int, epoch: Int?) async {
         var resolved = s
         if resolved.target == nil {
             switch await s.lookup.value {
@@ -688,7 +754,7 @@ final class Coordinator {
             case .cancelled: return
             }
         }
-        guard inputGeneration == generation, allowsRingTarget(resolved.target) else { return }
+        guard inputGeneration == generation, input?.inputEpoch == epoch, allowsRingTarget(resolved.target) else { return }
         guard let target = resolved.target, let frame = resolved.targetFrame else {
             await reportNoFrontWindow(for: s.id, inputGeneration: generation)
             return
@@ -730,6 +796,8 @@ final class Coordinator {
     private func end(_ s: Session, markHint: Bool = true) {
         for task in s.contextTasks { task.cancel() }
         session = nil
+        pointingDwellTask?.cancel()
+        pointingDwellTask = nil
         overlay.hide()
         if markHint, s.hint, s.pointed {
             model.settings.ring.pointingHintsSeen = (model.settings.ring.pointingHintsSeen ?? 0) + 1
@@ -739,7 +807,6 @@ final class Coordinator {
     // MARK: - Changes
 
     private func displaysChanged() {
-        executor.splitWatcher.contextsChanged(spaceNotification: false)
         input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
         presenter.updateDisplays(displays.displays)
         cancelSession(markHint: false) // spec §7: display unplugged mid-session

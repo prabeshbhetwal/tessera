@@ -75,7 +75,7 @@ public struct RingSettings: Codable, Equatable, Sendable {
     // Gestures.
     /// A short move picks a wedge. Off: any move past the dead zone points at the grid.
     public var directions = true
-    /// A longer move points at a column. Off: the wedges reach any distance.
+    /// Slow movement or a pause beyond the point threshold selects a column.
     public var pointing = true
     public var clickToSpan = true
     public var scrollChangesColumns = true
