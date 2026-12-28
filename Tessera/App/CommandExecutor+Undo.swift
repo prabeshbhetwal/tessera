@@ -73,6 +73,7 @@ extension CommandExecutor {
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
         case .overtaken: throw .overtaken
         case .changed: throw Failure(message: WindowService.changedMessage)
+        case .layoutChanged: throw Failure(message: WindowService.layoutChangedMessage)
         }
     }
 

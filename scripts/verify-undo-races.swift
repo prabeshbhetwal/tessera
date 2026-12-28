@@ -195,13 +195,13 @@ enum VerifyUndoRaces {
                       "A Tile that Undo stops while it is putting windows back says it was superseded")
     }
 
-    private enum Interruption { case newerSnap, spaceChange, refusal }
+    private enum Interruption { case newerSnap, spaceChange, forgottenSplit, refusal }
 
     /// Undo waits behind a slow app while something else happens on its display.
     @MainActor private static func stoppedUndoSaysWhy(_ checks: CheckList) async {
         for (interruption, reason) in [
             (.newerSnap, WindowService.overtakenMessage), (.spaceChange, WindowService.changedMessage),
-            (.refusal, "Couldn’t restore"),
+            (.forgottenSplit, WindowService.layoutChangedMessage), (.refusal, "Couldn’t restore"),
         ] as [(Interruption, String)] {
             let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(0, 800)), ("fixture.b", Fixture.rect(2800, 800))],
                                                frontToBack: [0, 1])
@@ -210,6 +210,8 @@ enum VerifyUndoRaces {
                 refuses.withLock { $0 } ? false : windows.write(frame, window, crossing)
             })
             fixture.model.settings.splitRebalancesOnSnap = false
+            fixture.model.settings.learnedSplits = [LearnedSplit(key: SplitKey(display: fixture.key, bundleIDs: ["other.a", "other.b"]),
+                                                                 slots: [], updated: .distantPast)]
             defer { fixture.watchers.stop() }
             _ = await move(fixture, 0, 500)
             gate.arm()
@@ -220,7 +222,8 @@ enum VerifyUndoRaces {
             await eventually { await fixture.service.generations[key] != nil }
             switch interruption {
             case .newerSnap: _ = await fixture.snap(1, to: Fixture.rect(2200, 800))
-            case .spaceChange: fixture.service.mutationContext.invalidateLayouts(on: [fixture.key])
+            case .spaceChange: fixture.space.withLock { $0 = 2 }
+            case .forgottenSplit: fixture.model.settings.learnedSplits = []
             case .refusal: refuses.withLock { $0 = true }
             }
             gate.release()

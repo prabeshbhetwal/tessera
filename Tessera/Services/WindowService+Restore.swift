@@ -92,7 +92,9 @@ extension WindowService {
         else if let refusal { outcome = .refused(refusal) }
         else if let window = overtaken.first { outcome = .overtaken(window) }
         else if let stopped {
-            outcome = mutationContext.isOvertaken(ticket, on: stopped.displays) ? .overtaken(stopped.window) : .changed
+            outcome = if mutationContext.isOvertaken(ticket, on: stopped.displays) { .overtaken(stopped.window) }
+                else if mutationContext.acceptingLayoutChange(ticket, on: stopped.displays) != nil { .layoutChanged }
+                else { .changed }
         }
         else if excluded { outcome = .nothing }
         else { return nil }

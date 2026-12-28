@@ -10,6 +10,8 @@ final class ExecutorFixture {
 
     let windows: ClosePriorityFixture
     let model = SettingsModel()
+    /// The Space on the display; change it to switch Spaces.
+    let space = OSAllocatedUnfairLock(initialState: UInt64(1))
     let display: DisplayContext
     let service: WindowService
     let executor: CommandExecutor
@@ -32,7 +34,7 @@ final class ExecutorFixture {
         let context = WindowMutationContext(topology: {
             onTopologyRead()
             return WindowTopology(primary: 1, displays: [.init(number: 1, key: key, bounds: display.frame)])
-        }, workspaces: { [key: 1] }, fallbackInterval: .zero)
+        }, workspaces: { [space] in [key: space.withLock { $0 }] }, fallbackInterval: .zero)
         service = WindowService(readFrame: windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
                                 removalKind: windows.removal, mutationContext: context, enhancedUI: enhancedUI)
