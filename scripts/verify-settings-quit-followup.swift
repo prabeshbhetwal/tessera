@@ -116,7 +116,7 @@ extension QuitFixture {
             guard NSRunningApplication(processIdentifier: peerPID)?.isActive == true,
                   let alertIndex = Self.alertIndex(window, in: stacking),
                   let coverIndex = stacking.firstIndex(where: { $0.owner == peerPID }) else { return false }
-            return coverIndex < alertIndex && stacking[coverIndex].bounds.contains(stacking[alertIndex].bounds)
+            return coverIndex < alertIndex && stacking[coverIndex].bounds.contains(Self.windowServerRect(window.frame))
         }
         guard covered else {
             let stacking = Self.windowStack(at: window.frame)
@@ -162,8 +162,8 @@ extension QuitFixture {
 
     private static func windowStack(at frame: CGRect) -> [LayeredWindow] {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]], let primary = NSScreen.screens.first else { return [] }
-        let point = CGPoint(x: frame.midX, y: primary.frame.maxY - frame.midY)
+                as? [[String: Any]] else { return [] }
+        let target = windowServerRect(frame), point = CGPoint(x: target.midX, y: target.midY)
         return windows.compactMap { info in
             guard let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point),
@@ -172,6 +172,12 @@ extension QuitFixture {
                   let layer = info[kCGWindowLayer as String] as? Int else { return nil }
             return LayeredWindow(number: number, owner: owner, layer: layer, bounds: rect)
         }
+    }
+
+    /// AppKit measures up from the bottom of the first screen, WindowServer down from its top. An alert's own
+    /// WindowServer bounds can't stand in for its frame: they can include a wide margin around it.
+    private static func windowServerRect(_ frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - frame.maxY, width: frame.width, height: frame.height)
     }
 
     private static func alertIndex(_ window: NSWindow, in stacking: [LayeredWindow]) -> Int? {
