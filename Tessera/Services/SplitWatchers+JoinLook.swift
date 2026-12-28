@@ -209,6 +209,7 @@ extension SplitWatchers {
             guard publishJoinedGroup(ordered, joined: newMembers, replacing: reopened,
                                      display: display, ticket: ticket, revision: revision)
             else { return .retryable("moveRefused") }
+            if usedSplit { self.usedSplit(SplitKey(ordered, on: display)) }
             armSoon(after: .zero)
             return .tiled
         }
@@ -271,6 +272,7 @@ extension SplitWatchers {
             : groupGrid
         let kind = HelpEventKind.windowJoined(joined: joined.map { HelpEvent.appName($0.window) },
                                               usedSplit: usedSplit, restored: restored)
+        if usedSplit { self.usedSplit(SplitKey(ordered, on: display)) }
         let split = usedSplit ? SplitMemory.lookup(SplitKey(ordered, on: display), in: settings.learnedSplits) : nil
         if let undoMarker = result.undoMarker {
             let joinedBundles = Set(joined.compactMap(\.window.bundleID))

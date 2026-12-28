@@ -222,10 +222,7 @@ extension CommandExecutor {
         let moved = n - stuck.count
         let splitKey = SplitKey(ordered, on: display)
         let split = SplitMemory.lookup(splitKey, in: model.settings.learnedSplits)
-        if learned, moved > 0, split != nil {
-            let promoted = SplitMemory.touch(splitKey, in: model.settings.learnedSplits)
-            if promoted != model.settings.learnedSplits { model.settings.learnedSplits = promoted }
-        }
+        if learned, moved > 0 { splitWatcher.usedSplit(splitKey) }
         let kind: HelpEventKind = if moved < n {
             .tilePartial(moved: moved, total: n,
                          stuck: stuck.map { HelpEvent.appName(ordered[$0].window) })

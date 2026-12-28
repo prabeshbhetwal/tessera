@@ -11,8 +11,10 @@ enum VerifySavedSplits {
         let checks = CheckList()
         await verifyNarrowSplitOnOpen(checks)
         await verifyNarrowSplitAtStartup(checks)
+        await verifyCloseCountsAsUse(checks)
         verifyGapChange(checks)
         verifyRememberedSplitIsKept(checks)
+        verifyOwnWritesKeepLayouts(checks)
         try checks.finish()
     }
 
@@ -25,10 +27,11 @@ enum VerifySavedSplits {
             appInfo: { ($0 == new.pid ? new.bundleID : old.bundleID, false, $0 == new.pid) })
         let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable, probe: probe)
         defer { watchers.stop() }
-        model.settings.learnedSplits = [narrowSplit(display.id.storageKey)]
+        model.settings.learnedSplits = [narrowSplit(display.id.storageKey), otherSplit(display.id.storageKey)]
         fixture.state.withLock { $0.frontToBack = [new, old] }
         watchers.joinSoon(pid: new.pid, launched: true)
         await eventually { watchers.pendingJoins.isEmpty }
+        checks.expect(model.settings.learnedSplits.last?.key.apps == [chat, editor], "Using a split for a window that opens counts as a use")
         checks.expect(matches(fixture, [rect(400, 3440), rect(0, 400)]),
                       "A window that opens takes its 400 pt place in a remembered split")
     }
@@ -37,10 +40,27 @@ enum VerifySavedSplits {
         let fixture = ClosePriorityFixture([(editor, rect(1000, 2840)), (chat, rect(0, 2000))], frontToBack: [1, 0], usable: usable)
         let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable)
         defer { watchers.stop() }
-        model.settings.learnedSplits = [narrowSplit(display.id.storageKey)]
+        model.settings.learnedSplits = [narrowSplit(display.id.storageKey), otherSplit(display.id.storageKey)]
         await watchers.restoreKnownGroups()
+        checks.expect(model.settings.learnedSplits.last?.key.apps == [chat, editor], "Using a split at startup counts as a use")
         checks.expect(matches(fixture, [rect(400, 3440), rect(0, 400)]),
                       "Starting Tessera puts stacked windows back in a remembered split with a 400 pt tile")
+    }
+
+    private static func verifyCloseCountsAsUse(_ checks: CheckList) async {
+        let fixture = ClosePriorityFixture([(chat, rect(0, 1200)), (editor, rect(1200, 1400)), ("fixture.third", rect(2600, 1240))],
+                                           frontToBack: [0, 1, 2], usable: usable)
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable)
+        defer { watchers.stop() }
+        let key = display.id.storageKey
+        model.settings.learnedSplits = [narrowSplit(key), otherSplit(key)]
+        watchers.watch(fixture.visible(), display: display)
+        fixture.remove(2)
+        watchers.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[2].element)
+        await eventually { matches(fixture, [rect(0, 400), rect(400, 3440)], first: 2) && watchers.pendingFills[key] == nil }
+        checks.expect(matches(fixture, [rect(0, 400), rect(400, 3440)], first: 2)
+                          && model.settings.learnedSplits.last?.key.apps == [chat, editor],
+                      "Using a split after a window closes counts as a use")
     }
 
     private static func verifyGapChange(_ checks: CheckList) {
@@ -71,6 +91,27 @@ enum VerifySavedSplits {
                       "A split saved with Remember Split is never pushed out by splits Tessera learns itself")
     }
 
+    /// Work under way holds a ticket. Learning must not retire it; forgetting or importing splits must.
+    private static func verifyOwnWritesKeepLayouts(_ checks: CheckList) {
+        let fixture = ExecutorFixture(ClosePriorityFixture([(chat, ExecutorFixture.rect(0, 1200)), (editor, ExecutorFixture.rect(1200, 2640))],
+                                                           frontToBack: [0, 1]))
+        defer { fixture.watchers.stop() }
+        let (model, watchers, context, key) = (fixture.model, fixture.watchers, fixture.service.mutationContext, fixture.key)
+        let group = fixture.windows.visible()
+        watchers.watch(group, display: fixture.display)
+        let before = model.settings, ticket = context.capture()
+        _ = watchers.watchers[key]?.save(group, display: fixture.display, onlyIfChanged: true, resizedByHand: group[0].window)
+        checks.expect(fixture.saved([0, 1]) != nil && context.isCurrent(ticket, on: [key]) && watchers.layoutSettingsMatch(before, on: key),
+                      "Learning a split leaves the display's other work going")
+        model.settings.learnedSplits = []
+        checks.expect(!context.isCurrent(ticket, on: [key]), "Forgetting a split stops work planned with it")
+        let later = context.capture()
+        var imported = model.settings
+        imported.learnedSplits = before.learnedSplits + [narrowSplit(key)]
+        model.applyImportedSettings(imported)
+        checks.expect(!context.isCurrent(later, on: [key]), "Importing splits stops work planned without them")
+    }
+
     private static func narrowSplit(_ display: String) -> LearnedSplit {
         LearnedSplit(key: SplitKey(display: display, bundleIDs: [chat, editor]),
                      slots: [Slot(bundleID: chat, rect: UnitRect(rect(0, 400), in: usable)),
@@ -78,8 +119,12 @@ enum VerifySavedSplits {
                      updated: Date(timeIntervalSinceReferenceDate: 1))
     }
 
-    private static func matches(_ fixture: ClosePriorityFixture, _ expected: [CGRect]) -> Bool {
-        zip(fixture.windows, expected).allSatisfy {
+    private static func otherSplit(_ display: String) -> LearnedSplit {
+        LearnedSplit(key: SplitKey(display: display, bundleIDs: ["fixture.other"]), slots: [], updated: Date(timeIntervalSinceReferenceDate: 2))
+    }
+
+    private static func matches(_ fixture: ClosePriorityFixture, _ expected: [CGRect], first count: Int = .max) -> Bool {
+        zip(fixture.windows.prefix(count), expected).allSatisfy {
             WindowService.matches(CoordinateSpace.fromAX(fixture.read($0)!, primaryHeight: usable.height), $1)
         }
     }

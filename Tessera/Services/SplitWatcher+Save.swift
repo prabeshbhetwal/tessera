@@ -37,7 +37,8 @@ extension SplitWatcher {
             }
             let splits = SplitMemory.upsert(split, into: model.settings.learnedSplits)
             guard SplitMemory.lookup(key, in: splits)?.slots == slots else { return .failure(.memoryFull) }
-            model.settings.learnedSplits = splits
+            // Remember Split is the user's own change, so it replaces what was planned for the display.
+            if onlyIfChanged { model.learn(splits) } else { model.settings.learnedSplits = splits }
             return .success((key, true))
         }
     }

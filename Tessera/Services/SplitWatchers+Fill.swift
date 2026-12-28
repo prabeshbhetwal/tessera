@@ -294,6 +294,7 @@ extension SplitWatchers {
             }
         }
         revision = workspaceStore[origin]?.revision
+        if usedLearned { usedSplit(SplitKey(left, on: display)) }
         if moves.isEmpty {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(left, displayKey: displayKey)

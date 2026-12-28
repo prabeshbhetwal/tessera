@@ -2,6 +2,11 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
+    /// The split for `key` was just used, so it is the last to be dropped to make room for another.
+    func usedSplit(_ key: SplitKey) {
+        model.learn(SplitMemory.touch(key, in: model.settings.learnedSplits))
+    }
+
     func layoutSettingsMatch(_ settings: TesseraSettings, on display: String) -> Bool {
         WindowLayoutPolicy.matches(settings, model.settings, display: display)
     }
@@ -9,7 +14,12 @@ extension SplitWatchers {
     func configurationChanged(_ settings: TesseraSettings) {
         let affected = Set(displays.displays.map { $0.id.storageKey }.filter {
             !WindowLayoutPolicy.matches(lastLayoutSettings, settings, display: $0)
+                || (!model.isLearningSplits && !WindowLayoutPolicy.sameSplits(lastLayoutSettings, settings, display: $0))
         })
+        if model.isLearningSplits {
+            for key in watchers.keys where fillGroups[key]?.isEmpty != false
+                && !WindowLayoutPolicy.sameSplits(lastLayoutSettings, settings, display: key) { snapshotSettledGroup(on: key) }
+        }
         lastLayoutSettings = settings
         guard !affected.isEmpty else { return }
         snapshotActiveWorkspaces()

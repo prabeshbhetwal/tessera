@@ -82,7 +82,7 @@ extension CommandExecutor {
         guard let split = changes.split, !model.isReplacingSettings,
               let splits = split.reverted(in: model.settings.learnedSplits) else { return }
         splitWatcher.cancelLearning(on: split.key.display)
-        model.settings.learnedSplits = splits
+        model.learn(splits)
     }
 
     /// A Tile that is still reading windows has nothing to put back yet, but it is the latest command unless a window
