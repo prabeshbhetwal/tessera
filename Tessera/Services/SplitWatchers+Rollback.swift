@@ -27,12 +27,7 @@ extension SplitWatchers {
     func putBack(_ change: WorkspaceChange) {
         let before = change.before, display = before.key.display
         guard Self.sameWindows(workspaceStore[before.key]?.group.map(\.window) ?? [], change.members) else { return }
-        // Only what the command itself switched, and only where nobody has chosen since.
-        for group in before.learning.noLearn.symmetricDifference(change.learning.noLearn)
-        where noLearn.contains(group) == change.learning.noLearn.contains(group)
-            && learningChoices[group] == change.learning.choices[group] {
-            if before.learning.noLearn.contains(group) { noLearn.insert(group) } else { noLearn.remove(group) }
-        }
+        restoreLearning(change)
         var record = before.record
         record?.recoveryPending = false
         record?.recovery = nil
@@ -49,6 +44,22 @@ extension SplitWatchers {
             watchers[display]?.stop()
             return
         }
+    }
+
+    /// Puts back whether the display's groups learn, and who chose that, wherever nobody has chosen since `change`.
+    func restoreLearning(_ change: WorkspaceChange) {
+        let before = change.before.learning, after = change.learning
+        for group in before.noLearn.union(after.noLearn).union(before.choices.keys).union(after.choices.keys)
+        where noLearn.contains(group) == after.noLearn.contains(group) && learningChoices[group] == after.choices[group] {
+            if before.noLearn.contains(group) { noLearn.insert(group) } else { noLearn.remove(group) }
+            learningChoices[group] = before.choices[group]
+        }
+    }
+
+    /// A Tile that moved nothing leaves no undo step. If it also chose what was already chosen, it isn't a newer choice:
+    /// undoing the Tile before it still takes that one back.
+    func forgetRepeatedChoice(_ change: WorkspaceChange) {
+        if change.before.learning.noLearn == change.learning.noLearn { restoreLearning(change) }
     }
 
     /// A refused move changed nothing, so the recovery and focus pause it interrupted carry on. Displays a newer

@@ -15,6 +15,7 @@ final class CommandExecutor: CommandExecuting {
         let message: String
         /// A newer command took over, so there is nothing the person must be told.
         var superseded = false
+        static let overtaken = Failure(message: WindowService.overtakenMessage, superseded: true)
 
         var result: CommandResult { CommandResult(ok: false, message: message, superseded: superseded ? true : nil) }
     }
@@ -266,7 +267,7 @@ final class CommandExecutor: CommandExecuting {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard ticket.topology.contains(display),
               windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-            throw Failure(message: "Displays are changing; try again")
+            throw failure(ticket, on: display, reason: "Displays are changing; try again")
         }
         return display
     }
@@ -278,7 +279,7 @@ final class CommandExecutor: CommandExecuting {
         switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
-        case .superseded: throw Failure(message: "A newer command took over the window", superseded: true)
+        case .superseded: throw .overtaken
         case .applied: return nil
         }
     }

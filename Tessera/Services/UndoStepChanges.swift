@@ -17,8 +17,8 @@ struct WorkspaceChange: Sendable {
     let learning: LearningState
 }
 
-/// A display's groups that must not learn (Tile Evenly), and how often each group's learning was chosen outright, so
-/// choosing the same again still counts as newer.
+/// A display's groups that must not learn (Tile Evenly), and which choice (a Tile, Remember Split) decided that for each,
+/// so choosing the same again still counts as newer.
 struct LearningState: Sendable {
     let noLearn: Set<SplitKey>
     let choices: [SplitKey: Int]

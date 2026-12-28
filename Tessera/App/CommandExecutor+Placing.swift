@@ -36,7 +36,7 @@ extension CommandExecutor {
         }
         let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-            return .failed(WindowService.changedMessage)
+            return stopped(original, on: relevant)
         }
         splitWatcher.explicitLayout(on: relevant, ticket: next)
         return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: next,
@@ -58,13 +58,24 @@ extension CommandExecutor {
                                              destinationKey: destinationKey)
             if result.landed != nil {
                 // A display a newer command has taken since is no longer this move's to change.
-                let left = leaving.filter { windows.mutationContext.isCurrent(ticket, on: [$0]) }
+                let left = leaving.filter { windows.mutationContext.isCurrent(ticket, on: [$0], refreshSpaces: true) }
                 if !left.isEmpty { splitWatcher.relinquish(left, windows: [window]) }
             } else if result.failed {
                 splitWatcher.resumeInterrupted(interrupted, ticket: ticket)
             }
-            return result
+            return result == .failed(WindowService.overtakenMessage) ? .superseded : result
         }
+    }
+
+    /// A move whose `ticket` no longer holds: a newer command has the display, or the display or Space changed.
+    func stopped(_ ticket: WindowMutationContext.Ticket, on displays: Set<String>, reason: String = WindowService.changedMessage) -> ApplyResult {
+        windows.mutationContext.isOvertaken(ticket, on: displays) ? .superseded : .failed(reason)
+    }
+
+    /// `stopped`, for the commands that throw.
+    func failure(_ ticket: WindowMutationContext.Ticket, on display: DisplayContext, reason: String) -> Failure {
+        if case .superseded = stopped(ticket, on: [display.id.storageKey]) { return .overtaken }
+        return Failure(message: reason)
     }
 
     /// "Slack kept its minimum size", for a move whose window landed at a different size from `goal`.

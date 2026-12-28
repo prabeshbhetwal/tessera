@@ -14,6 +14,9 @@ enum VerifyUndoLearning {
         await tileEvenlyNeverLearns(checks)
         await undoneTileEvenlyLearnsAgain(checks)
         await learningChosenSinceSurvivesUndo(checks)
+        await learningFollowsEachUndo(checks)
+        await choiceMadeBetweenUndosStays(checks)
+        await repeatedTileEvenlyIsNoNewerChoice(checks)
         await keepsResizePreferences(checks)
         await evictedSplitComesBack(checks)
         try checks.finish()
@@ -137,6 +140,61 @@ enum VerifyUndoLearning {
         _ = await fixture.undo()
         checks.expect(fixture.frame(0).width == 1920 && fixture.watchers.noLearn.isEmpty,
                       "Undoing a Tile keeps a newer choice to learn")
+    }
+
+    /// Every run of Tiles, taken back one at a time, leaves learning as each of them found it.
+    @MainActor private static func learningFollowsEachUndo(_ checks: CheckList) async {
+        for evenly in [[true, false], [true, false, true], [true, true, false, true], [false, true, true]] {
+            let fixture = pair()
+            defer { fixture.watchers.stop() }
+            _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+            var learned = [fixture.watchers.noLearn.isEmpty], tiled = true
+            for even in evenly {
+                tiled = await tile(fixture, evenly: even) && tiled
+                learned.append(fixture.watchers.noLearn.isEmpty)
+            }
+            var undone: [Bool] = []
+            for _ in evenly {
+                tiled = await fixture.undo() && tiled
+                undone.append(fixture.watchers.noLearn.isEmpty)
+            }
+            checks.expect(tiled && undone == learned.dropLast().reversed() && fixture.watchers.learningChoices.isEmpty
+                              && fixture.watchers.watchers[fixture.key]?.learns == true,
+                          "Undoing \(evenly.map { $0 ? "Tile Evenly" : "Tile" }.joined(separator: ", ")) leaves no choice behind")
+        }
+    }
+
+    /// Remember Split between two Undos is the latest choice, and stays.
+    @MainActor private static func choiceMadeBetweenUndosStays(_ checks: CheckList) async {
+        for learns in [true, false] {
+            let fixture = pair()
+            defer { fixture.watchers.stop() }
+            _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+            for even in [learns, !learns] { _ = await tile(fixture, evenly: even) }
+            _ = await fixture.undo()
+            fixture.watchers.watch(fixture.windows.visible(), display: fixture.display, learns: learns)
+            _ = await fixture.undo()
+            checks.expect(fixture.watchers.noLearn.isEmpty == learns && fixture.frame(0).width == 1280,
+                          "A choice \(learns ? "" : "not ")to learn made between two Undos stays")
+        }
+    }
+
+    /// Tile Evenly on windows that are already even moves nothing, so one Undo takes back both.
+    @MainActor private static func repeatedTileEvenlyIsNoNewerChoice(_ checks: CheckList) async {
+        let fixture = pair()
+        defer { fixture.watchers.stop() }
+        _ = await fixture.snap(0, to: Fixture.rect(0, 1280))
+        for _ in 0..<2 { _ = try? await fixture.executor.tile(.index(1), evenly: true, source: .automation) }
+        let off = !fixture.watchers.noLearn.isEmpty
+        _ = await fixture.undo()
+        checks.expect(off && fixture.frame(0).width == 1280 && fixture.watchers.noLearn.isEmpty,
+                      "Undo takes back a Tile Evenly that was pressed again with nothing left to move")
+    }
+
+    /// Moves the first window aside, then tiles, so the Tile always has something to undo.
+    @MainActor private static func tile(_ fixture: Fixture, evenly: Bool) async -> Bool {
+        _ = fixture.windows.write(fixture.windows.read(fixture.windows.windows[0])!.offsetBy(dx: 8, dy: 0), fixture.windows.windows[0], false)
+        return (try? await fixture.executor.tile(.index(1), evenly: evenly, source: .automation))?.ok == true
     }
 
     @MainActor private static func evictedSplitComesBack(_ checks: CheckList) async {

@@ -65,8 +65,9 @@ final class SplitWatchers {
     var unhidden: [pid_t: Date] = [:]
     /// Groups last arranged by Tile Evenly: a re-arm keeps them from learning, so the stored split survives.
     var noLearn: Set<SplitKey> = []
-    /// See `LearningState`.
-    private(set) var learningChoices: [SplitKey: Int] = [:]
+    /// See `LearningState`. Numbers are never reused, so an undone choice can't be taken for a later one.
+    var learningChoices: [SplitKey: Int] = [:]
+    private var lastLearningChoice = 0
     /// Minimised out of a group whose space the rest covered; tiled back in when restored (see `joinSoon`).
     let minimisedWindows = MinimisedWindows()
     /// By bundle ID: an app whose window closed out of a group whose space the rest covered, with the windows it left
@@ -138,7 +139,10 @@ final class SplitWatchers {
         missingAttempts[display.id.storageKey] = nil
         lifecycle.remember(group.map(\.window))
         let key = SplitKey(group, on: display)
-        if learns != nil { learningChoices[key, default: 0] += 1 }
+        if learns != nil {
+            lastLearningChoice += 1
+            learningChoices[key] = lastLearningChoice
+        }
         let learns = learns ?? !noLearn.contains(key)
         if learns { noLearn.remove(key) } else { noLearn.insert(key) }
         let watcher = watcher(for: display)

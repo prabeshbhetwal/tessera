@@ -120,10 +120,12 @@ struct WindowUndoHistory {
     }
 
     /// Keeps only the unresolved members of an Undo at the original command order. `changes` goes back with them when
-    /// Undo restored nothing, so the next try takes it back.
+    /// Undo restored nothing, so the next try takes it back. The step goes in before any newer one: `latestMoveBelongs`
+    /// and `merge` read the order of the writes from the order of the steps.
     mutating func reinstate(_ moves: [Move], order: Int, changes: UndoStepChanges?) {
         guard !moves.isEmpty else { return }
         marker += 1
-        steps.append(Step(moves: moves, batch: nil, order: order, changes: changes))
+        steps.insert(Step(moves: moves, batch: nil, order: order, changes: changes),
+                     at: steps.firstIndex { $0.order > order } ?? steps.endIndex)
     }
 }

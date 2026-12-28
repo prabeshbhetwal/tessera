@@ -28,7 +28,7 @@ extension CommandExecutor {
         let (found, skipped) = (read.found, read.skipped)
         // The windows were read on the Space and display layout the command started on, or not at all.
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
-              displays.displays.contains(display) else { throw Failure(message: "Display or Space changed; try again") }
+              displays.displays.contains(display) else { throw failure(ticket, on: display, reason: WindowService.changedMessage) }
         return (display, found, skipped)
     }
 
@@ -75,8 +75,14 @@ extension CommandExecutor {
         tiling = true
         tileScan = TileScan(placements: manualPlacements)
         defer { tiling = false; tileScan = nil }
-        let (display, candidates, skipped) = try await windowsOnDisplayCounted(
-            selector, includeCovered: model.settings.tileIncludesCoveredWindows)
+        let (display, candidates, skipped): (DisplayContext, ManagedWindowGroup, Int)
+        do {
+            (display, candidates, skipped) = try await windowsOnDisplayCounted(
+                selector, includeCovered: model.settings.tileIncludesCoveredWindows)
+        } catch {
+            // Undo has already spoken for this Tile, whatever else went wrong with its scan.
+            throw tileScan?.calledOff == true ? Self.tileUndone : error
+        }
         guard tileScan?.calledOff != true else { throw Self.tileUndone }
         tileScan = nil
         let found: [(window: WindowRef, frame: CGRect)]
@@ -114,7 +120,7 @@ extension CommandExecutor {
         try beginChanges()
         let before = splitWatcher.snapshotWorkspace(display.id.storageKey, ticket: original)
         guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
-            throw Failure(message: "Display, Space or saved split changed; try again")
+            throw failure(original, on: display, reason: "Display, Space or saved split changed; try again")
         }
         let tile: (slots: [CGRect], plan: GroupTilingPlan?)
         if let prepared { tile = prepared }
@@ -137,9 +143,6 @@ extension CommandExecutor {
         let capacity = GroupTiling.capacity(on: display)
         throw Failure(message: "Only \(capacity) of \(ordered.count) windows fit with this display’s group layout" + skippedNote)
     }
-
-    /// Undo is the newer command here, and reports for itself.
-    private static let tileUndone = Failure(message: "Tile undone", superseded: true)
 
     /// `before` is the display's group as the Tile found it, for Undo to give back.
     private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, slots: [CGRect], plan: GroupTilingPlan?,
@@ -167,7 +170,7 @@ extension CommandExecutor {
                 throw Self.tileUndone
             }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-                throw Failure(message: "Layout changed during tiling")
+                throw await stoppedTile(batch, on: display, since: before, ticket: ticket)
             }
             guard landed.allSatisfy({ $0 != nil }) else {
                 splitWatcher.resumeInterrupted([before], ticket: ticket)
@@ -189,7 +192,7 @@ extension CommandExecutor {
             observed[index] = await windows.frame(of: ordered[index].window)
         }
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-            throw Failure(message: "Layout changed during tiling")
+            throw await stoppedTile(batch, on: display, since: before, ticket: ticket)
         }
         let n = ordered.count
         let placed: ManagedWindowGroup = zip(ordered, observed).compactMap { entry, frame in
@@ -201,9 +204,10 @@ extension CommandExecutor {
         }
         let change = splitWatcher.change(since: before,
                                          members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [])
-        if let batch, await !windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch) {
-            splitWatcher.putBack(change)
-            throw Self.tileUndone
+        if let batch {
+            guard await keep(change, with: batch) else { throw Self.tileUndone }
+        } else {
+            splitWatcher.forgetRepeatedChoice(change)
         }
         let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed, exact: groupGrid != nil)
         let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }

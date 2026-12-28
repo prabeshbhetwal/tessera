@@ -25,7 +25,7 @@ extension CommandExecutor {
             }
             let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
             guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-                return .failed(WindowService.changedMessage)
+                return stopped(original, on: relevant)
             }
             splitWatcher.explicitLayout(on: relevant, ticket: next)
             splitWatcher.pauseForFocus(on: destKey, ticket: next)
@@ -115,7 +115,7 @@ extension CommandExecutor {
         let sourceBefore = sourceInfo.map { splitWatcher.snapshotWorkspace($0.display.id.storageKey, ticket: original) }
         var interrupted = [destBefore] + (sourceBefore.map { [$0] } ?? [])
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-            return .failed(WindowService.changedMessage)
+            return stopped(original, on: relevant)
         }
         splitWatcher.explicitLayout(on: relevant, ticket: next)
 
@@ -132,16 +132,15 @@ extension CommandExecutor {
         if result.outcome == .preflightRefused {
             // If a neighbour shifted in the narrow window after `canBeginGroupMove` while `next` is still current,
             // fall back cleanly to single-window placement under `next` instead of hard-failing or stranding the epoch.
-            guard !Task.isCancelled, windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else {
-                return .superseded
-            }
+            guard !Task.isCancelled else { return .superseded }
+            guard windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else { return stopped(next, on: relevant) }
             let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: next)
             let extra = overrides.subtracting(relevant)
             var fallbackTicket = next
             if !extra.isEmpty {
                 interrupted += extra.map { splitWatcher.snapshotWorkspace($0, ticket: next) }
                 guard let expanded = windows.mutationContext.overridingLayouts(next, on: extra) else {
-                    return .failed(WindowService.changedMessage)
+                    return stopped(next, on: relevant.union(extra))
                 }
                 fallbackTicket = expanded
                 splitWatcher.explicitLayout(on: extra, ticket: expanded)
@@ -155,7 +154,7 @@ extension CommandExecutor {
 
         guard let targetLanded = result.landed.first ?? nil else {
             splitWatcher.resumeInterrupted(interrupted, ticket: next)
-            return .failed("Couldn’t move window")
+            return stopped(next, on: relevant, reason: "Couldn’t move window")
         }
 
         if result.outcome == .landed {

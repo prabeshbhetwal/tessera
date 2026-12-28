@@ -43,10 +43,11 @@ enum WindowInspection: Sendable {
         guard let snapshot else { return stillExists() ? .unreadable : .ineligible }
         // A full-screen window has a Space of its own: tiling or a split must not pull it out.
         guard !snapshot.minimized, !snapshot.fullScreen else { return .ineligible }
-        guard !snapshot.subroleUnanswered else { return .unreadable }
-        guard snapshot.subrole == kAXStandardWindowSubrole else { return .ineligible }
+        guard snapshot.subrole == kAXStandardWindowSubrole || snapshot.unanswered.contains(kAXSubroleAttribute) else { return .ineligible }
         guard let bounds = snapshot.frame else { return .unreadable }
-        return bounds.width >= minimumSize.width && bounds.height >= minimumSize.height ? .standard(bounds) : .ineligible
+        guard bounds.width >= minimumSize.width, bounds.height >= minimumSize.height else { return .ineligible }
+        // One "no" settles it, but only a complete set of answers makes a "yes". The zoom button is asked for later.
+        return snapshot.unanswered.subtracting([kAXZoomButtonAttribute]).isEmpty ? .standard(bounds) : .unreadable
     }
 
     /// Frames of an app's windows on the display (`here`, from Core Graphics) that couldn't be read. An element without
@@ -84,9 +85,9 @@ extension WindowService {
         // A window Tessera can't resize (Finder's error alert, an About box) is never tiled, joined or watched.
         let settable = AX.sizeSettable(element), resizable = settable == true
         if settable == false { Self.log.debug("skipped \(bundleID ?? "?", privacy: .public) window: size not settable") }
-        let canZoom = requireZoomable && resizable ? AX.canZoom(button: snapshot?.zoomButton, timeout: Self.timeout) : true
+        let canZoom = requireZoomable && resizable ? AX.canZoom(snapshot, timeout: Self.timeout) : true
         let scanned = ScannedWindow(window: WindowRef(element: element, pid: pid, windowID: id, bundleID: bundleID),
-                                    frame: frame, resizable: resizable, canZoom: canZoom)
-        return settable == nil ? .unreadable(id, cover: scanned) : .eligible(scanned)
+                                    frame: frame, resizable: resizable, canZoom: canZoom == true)
+        return settable == nil || canZoom == nil ? .unreadable(id, cover: scanned) : .eligible(scanned)
     }
 }

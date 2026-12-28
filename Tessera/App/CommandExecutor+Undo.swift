@@ -54,6 +54,8 @@ extension CommandExecutor {
             if expectedMarker != nil { splitWatcher.explicitLayout(on: touched, ticket: context.capture()) }
         }
         if var changes = result.changes {
+            // Learning first: it says for itself whether anyone has chosen since, whoever has the display now.
+            for change in changes.workspaces { splitWatcher.restoreLearning(change) }
             // A group with a window that a newer command has taken is that command's now.
             changes.workspaces.removeAll { change in
                 !isOurs(change.before.key.display) || change.members.contains(where: result.overtaken.contains)
@@ -69,7 +71,7 @@ extension CommandExecutor {
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
-        case .overtaken: throw Failure(message: "A newer command took over the window", superseded: true)
+        case .overtaken: throw .overtaken
         }
     }
 
@@ -88,6 +90,24 @@ extension CommandExecutor {
         guard let scan = tileScan, !scan.calledOff, scan.placements == manualPlacements else { return false }
         tileScan?.calledOff = true
         return true
+    }
+
+    /// Undo is the newer command here, and reports for itself.
+    static let tileUndone = Failure(message: "Tile undone", superseded: true)
+
+    /// Leaves what the Tile did to the group with its undo step. When Undo has already taken that step, takes the rest
+    /// back here and returns false.
+    func keep(_ change: WorkspaceChange, with batch: Int) async -> Bool {
+        if await windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch) { return true }
+        splitWatcher.putBack(change)
+        return false
+    }
+
+    /// Why a Tile stopped once its windows had moved: Undo took it back, a newer command has the display, or it changed.
+    func stoppedTile(_ batch: Int?, on display: DisplayContext, since before: WorkspaceSnapshot,
+                             ticket: WindowMutationContext.Ticket) async -> Failure {
+        if let batch, await !keep(splitWatcher.change(since: before, members: []), with: batch) { return Self.tileUndone }
+        return failure(ticket, on: display, reason: "Layout changed during tiling")
     }
 
     // MARK: - Undo and Don’t Auto-Tile

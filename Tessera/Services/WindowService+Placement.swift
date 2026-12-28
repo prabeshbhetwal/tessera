@@ -45,12 +45,32 @@ struct EnhancedUI: Sendable {
     }
 }
 
+/// Where a window being moved was last seen at rest: what Undo puts it back to. Shared by the moves and restores that
+/// take the window over from each other, and empty until one of them has read it. Only frames that were read go in,
+/// never one a restore was still aiming for.
+final class RestingFrame: Sendable {
+    typealias Value = (frame: CGRect, placement: WindowPlacementSnapshot)
+    private let state = OSAllocatedUnfairLock<Value?>(initialState: nil)
+    var value: Value? { state.withLock { $0 } }
+
+    /// Keeps the first frame read: whatever a later look finds may be mid-glide.
+    @discardableResult func found(_ frame: CGRect, in topology: WindowTopology) -> Value {
+        state.withLock { state in
+            let value = state ?? (frame, topology.placement(frame))
+            state = value
+            return value
+        }
+    }
+
+    /// A verified restore: the window rests here now.
+    func landed(_ frame: CGRect, in topology: WindowTopology) { state.withLock { $0 = (frame, topology.placement(frame)) } }
+}
+
 /// One move's hold on its window, and what Undo needs to reverse it.
 struct MoveClaim {
     let generation: Int
     let permit: FrameWritePermit
-    let before: CGRect
-    let placement: WindowPlacementSnapshot
+    let resting: RestingFrame
     let order: Int
 }
 
@@ -120,14 +140,14 @@ extension WindowService {
     }
 
     /// Claims the window for a move, from the frame Undo puts it back to.
-    func beginMove(of window: WindowRef, from before: CGRect, batch: Int?, topology: WindowTopology) -> MoveClaim {
-        let key = Self.key(for: window), placement = topology.placement(before)
+    func beginMove(of window: WindowRef, from resting: RestingFrame, batch: Int?) -> MoveClaim {
+        let key = Self.key(for: window)
         invalidateGroupCommits(for: key)
-        let (generation, permit) = claim(key, from: before)
+        let (generation, permit) = claim(key, from: resting)
         // A Tile's moves all take the order of the Tile, so a move started after it undoes first.
         let order = batch.flatMap { batchOrders[$0] } ?? generation
-        inFlight[key] = (window, before, placement, batch, generation, order)
-        return MoveClaim(generation: generation, permit: permit, before: before, placement: placement, order: order)
+        inFlight[key] = (window, resting, batch, generation, order)
+        return MoveClaim(generation: generation, permit: permit, resting: resting, order: order)
     }
 
     func endMove(_ key: UndoKey, _ claim: MoveClaim) {

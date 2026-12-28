@@ -15,7 +15,6 @@ enum VerifyPlacementUndo {
         await undoAfterJoin(checks)
         await refusedSnapKeepsGroup(checks)
         unreadableWindowsAreCounted(checks)
-        await supersededMoveIsReported(checks)
         await undoCallsOffScanningTile(checks)
         try checks.finish()
     }
@@ -226,33 +225,29 @@ enum VerifyPlacementUndo {
         checks.expect(reading(partial(.cannotComplete)) == .unreadable && reading(partial(.noValue)) == .ineligible
                           && reading(partial(.attributeUnsupported)) == .ineligible,
                       "A subrole its app never answered for is unread; a window that has none is still left alone")
+        // The same for every attribute that decides what the window is. The zoom button (last) is only asked for a join.
+        let answers: [CFTypeRef] = {
+            var origin = frame.origin, size = frame.size
+            return [kCFBooleanFalse, kCFBooleanFalse, kAXStandardWindowSubrole as CFString,
+                    AXValueCreate(.cgPoint, &origin)!, AXValueCreate(.cgSize, &size)!, kCFNull]
+        }()
+        func missing(_ indices: Set<Int>, fullScreen: Bool = false) -> AX.WindowSnapshot? {
+            var error = AXError.cannotComplete
+            var reply = answers
+            if fullScreen { reply[1] = kCFBooleanTrue }
+            for index in indices { reply[index] = AXValueCreate(.axError, &error)! }
+            return AX.windowSnapshot(from: AX.parse(reply as CFArray, AX.windowSnapshotAttributes))
+        }
+        checks.expect(reading(missing([])) == .standard(frame) && (0..<5).allSatisfy { reading(missing([$0])) == .unreadable }
+                          && reading(missing([5])) == .standard(frame) && reading(missing([0, 2], fullScreen: true)) == .ineligible,
+                      "A window is unread when its app timed out on anything that decides whether to tile it")
+        checks.expect(AX.canZoom(missing([]), timeout: 0.1) == true && AX.canZoom(missing([5]), timeout: 0.1) == nil,
+                      "A zoom button its app never answered for doesn't count as one that isn't there")
         let here: [CGWindowID: CGRect] = [1: frame, 2: Fixture.rect(1000, 900), 3: CGRect(x: 0, y: 0, width: 40, height: 40)]
         checks.expect(WindowInspection.unreadFrames([.unreadable(1), .ineligible(2), .unreadable(3), .unreadable(9)], here: here) == [frame]
                           && WindowInspection.unreadFrames([.ineligible(1), .unreadable(nil), .unreadable(nil)], here: here) == [here[2]]
                           && WindowInspection.unreadFrames([.ineligible(1), .ineligible(2), .unreadable(nil)], here: here).isEmpty,
                       "Only unanswered windows on the display make a read incomplete")
-    }
-
-    // MARK: - 10
-
-    @MainActor private static func supersededMoveIsReported(_ checks: CheckList) async {
-        let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(0, 1000))], frontToBack: [0])
-        let fixture = Fixture(windows)
-        defer { fixture.watchers.stop() }
-        let first = Task { () -> CommandExecutor.Failure? in
-            do {
-                fixture.model.settings.snapSeconds = 10  // cut short below
-                _ = try await fixture.executor.move(windows.windows[0], from: fixture.frame(0), to: Fixture.rect(500, 1000),
-                                                    destination: fixture.display, source: .automation)
-                return nil
-            } catch { return error as? CommandExecutor.Failure }
-        }
-        await eventually { fixture.frame(0).minX > 0 }
-        // Straight to the service, so the first move loses its window rather than its display.
-        _ = await fixture.service.apply(Fixture.rect(2000, 1000), to: windows.windows[0], primaryHeight: 1000, crossingDisplays: false)
-        let result = await first.value?.result
-        checks.expect(result?.ok == false && result?.superseded == true && fixture.frame(0).minX == 2000,
-                      "A move a newer one took over is reported as superseded, not done")
     }
 
     // MARK: - 11

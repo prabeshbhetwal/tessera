@@ -48,7 +48,8 @@ extension WindowService {
         if let unfinished = takeUnfinishedMoves(upTo: ceiling) {
             // Called off before any window moved: that was the latest command, so the step before it stays.
             guard !unfinished.moves.isEmpty else { return UndoResult(outcome: .restored) }
-            if let result = await restore(unfinished.moves, order: unfinished.order, changes: nil, excluding: excluding) { return result }
+            if let result = await restore(unfinished.moves, order: unfinished.order, changes: nil, resting: unfinished.resting,
+                                            excluding: excluding) { return result }
             if expectedMarker != nil { return UndoResult(outcome: .nothing) }
         }
         while let step = undo.popStep(upTo: ceiling) {
@@ -61,7 +62,8 @@ extension WindowService {
     /// The latest command when it hasn't finished: a move still gliding, or a batch (a Tile) with moves still under way,
     /// not yet merged or not yet begun. Its moves stop and come back with what the batch already landed; the batch is
     /// cancelled so nothing more of it lands. Nil when the latest command is finished, so Undo pops the latest step.
-    private func takeUnfinishedMoves(upTo ceiling: Int) -> (moves: [WindowUndoHistory.Move], order: Int)? {
+    private func takeUnfinishedMoves(upTo ceiling: Int)
+        -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame])? {
         let latestInFlight = inFlight.values.filter { $0.order <= ceiling }.max { $0.order < $1.order }
         let latestBatch = batchOrders.filter { $0.value <= ceiling && !cancelledBatches.contains($0.key) }.max { $0.value < $1.value }
         let finished = undo.lastOrder(upTo: ceiling)
@@ -82,7 +84,8 @@ extension WindowService {
         var moves = batch.map { undo.takeBatch($0) } ?? []
         let stopping = inFlight.filter { batch != nil ? $0.value.batch == batch : $0.value.order == order }
         for (key, move) in stopping.sorted(by: { $0.value.generation < $1.value.generation }) {
-            moves.append((key, move.window, move.before, move.placement))
+            // Nil only while the move waits for its first look at the window: it has written nothing to put back.
+            if let before = move.resting.value { moves.append((key, move.window, before.frame, before.placement)) }
             // Dropping its generation makes its glide or re-check stop (see `glide` and `apply`).
             writePermits.removeValue(forKey: key)?.revoke()
             generations[key] = nil
@@ -90,6 +93,6 @@ extension WindowService {
             inFlight[key] = nil
         }
         var seen = Set<UndoKey>()
-        return (moves.filter { seen.insert($0.key).inserted }, order)
+        return (moves.filter { seen.insert($0.key).inserted }, order, stopping.mapValues(\.resting))
     }
 }

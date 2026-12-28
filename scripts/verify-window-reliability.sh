@@ -22,6 +22,6 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/App/SettingsModel.swift Tessera/App/CommandBridge.swift Tessera/App/CommandCommit.swift Tessera/App/CommandExecutor*.swift \
   scripts/verify-window-reliability.swift scripts/verify-split-lifecycle.swift scripts/verify-pending-split-lifecycle.swift scripts/verify-display-placement.swift scripts/verify-window-context.swift scripts/verify-workspace-recovery.swift \
   scripts/verify-window-policies.swift scripts/verify-workspace-transactions.swift scripts/verify-close-priority.swift scripts/verify-close-gaps.swift scripts/verify-constrained-row.swift scripts/verify-compact-tiling.swift scripts/verify-snap-balancing.swift scripts/verify-split-reopen.swift scripts/verify-solo-layout.swift \
-  scripts/verify-executor-fixture.swift scripts/verify-undo-learning.swift scripts/verify-placement-undo.swift scripts/verify-undo-races.swift \
+  scripts/verify-executor-fixture.swift scripts/verify-undo-learning.swift scripts/verify-placement-undo.swift scripts/verify-undo-races.swift scripts/verify-command-takeover.swift \
   "${CORE_OBJECTS[@]}" -o "$SCRATCH/verify-window-reliability"
 "$SCRATCH/verify-window-reliability"

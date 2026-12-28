@@ -53,8 +53,8 @@ enum AX {
         let subrole: String?
         let frame: CGRect?
         let zoomButton: AXUIElement?
-        /// The app was too busy to say what the window is; a window that has no subrole answers that instead.
-        var subroleUnanswered = false
+        /// What the app was too busy to say; a window that has no subrole, say, answers that instead.
+        var unanswered: Set<String> = []
     }
 
     static let windowSnapshotAttributes = [
@@ -72,10 +72,12 @@ enum AX {
         return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) != .invalidUIElement
     }
 
-    static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? { answer(element, attribute).value }
+
+    private static func answer(_ element: AXUIElement, _ attribute: String) -> (value: CFTypeRef?, timedOut: Bool) {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        return (error == .success ? value : nil, error == .cannotComplete)
     }
 
     /// Reads multiple attributes in one IPC via `AXUIElementCopyMultipleAttributeValues`, omitting missing attributes
@@ -97,14 +99,13 @@ enum AX {
             &rawValues
         )
         if error == .notImplemented {
-            var fallback: [String: Any] = [:]
-            fallback.reserveCapacity(attributes.count)
+            var fallback: Answers = ([:], [])
             for attribute in attributes {
-                if let v = value(element, attribute), !isPlaceholder(v) {
-                    fallback[attribute] = v
-                }
+                let (value, timedOut) = answer(element, attribute)
+                if let value, !isPlaceholder(value) { fallback.values[attribute] = value }
+                if timedOut { fallback.unanswered.insert(attribute) }
             }
-            return (fallback, [])
+            return fallback
         }
         guard error == .success, let array = rawValues else { return ([:], []) }
         return parse(array, attributes)
@@ -150,15 +151,18 @@ enum AX {
             subrole: attrs[kAXSubroleAttribute] as? String,
             frame: frame,
             zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute]),
-            subroleUnanswered: answers.unanswered.contains(kAXSubroleAttribute)
+            unanswered: answers.unanswered
         )
     }
 
-    /// True unless the window exposes a zoom button whose `AXEnabled` attribute explicitly answers `false`.
-    static func canZoom(button: AXUIElement?, timeout: Float) -> Bool {
-        guard let button else { return true }
+    /// True unless the window exposes a zoom button whose `AXEnabled` attribute explicitly answers `false`. Nil when the
+    /// app didn't answer.
+    static func canZoom(_ window: WindowSnapshot?, timeout: Float) -> Bool? {
+        guard let window, !window.unanswered.contains(kAXZoomButtonAttribute) else { return nil }
+        guard let button = window.zoomButton else { return true }
         AXUIElementSetMessagingTimeout(button, timeout)
-        return bool(button, kAXEnabledAttribute) != false
+        let (value, timedOut) = answer(button, kAXEnabledAttribute)
+        return timedOut ? nil : bool(from: value) != false
     }
 
     static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {

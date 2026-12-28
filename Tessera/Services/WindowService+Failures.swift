@@ -27,6 +27,11 @@ extension ApplyResult {
 
 /// Why a move failed, in words short enough for the HUD. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
+    /// Why a command whose `ticket` no longer holds on `displays` had to stop.
+    nonisolated func stoppedMessage(_ ticket: WindowMutationContext.Ticket, on displays: Set<String>) -> String {
+        mutationContext.isOvertaken(ticket, on: displays) ? Self.overtakenMessage : Self.changedMessage
+    }
+
     static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "windows")
 
     /// How far under its target a window may land before it counts as constrained. Apps that resize in
