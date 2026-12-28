@@ -115,21 +115,14 @@ extension QuitFixture {
         do { try peer.run() }
         catch { finish(false, "could not run the separate covering application: \(error)"); return }
         let peerPID = peer.processIdentifier
-        let covered = await eventually {
-            let stacking = Self.windowStack(at: window.frame)
-            guard NSRunningApplication(processIdentifier: peerPID)?.isActive == true,
-                  let alertIndex = Self.alertIndex(window, in: stacking),
-                  let coverIndex = stacking.firstIndex(where: { $0.owner == peerPID }) else { return false }
-            return coverIndex < alertIndex && stacking[coverIndex].bounds.contains(Self.windowServerRect(window.frame))
-        }
-        guard covered else {
-            let stacking = Self.windowStack(at: window.frame)
-            let coverActive = NSRunningApplication(processIdentifier: peerPID)?.isActive ?? false
-            let coverIndex = stacking.firstIndex { $0.owner == peerPID }
-            let alertIndex = Self.alertIndex(window, in: stacking)
-            finishCover(false, "the other application's window did not cover the alert (cover active: \(coverActive), cover and alert positions: \(coverIndex ?? -1), \(alertIndex ?? -1))")
+        guard await eventually({ Self.isCovered(window, by: peerPID) }) else {
+            finishCover(false, "the other application's window did not cover the alert (\(Self.describeStack(window)))")
             return
         }
+        // Whether macOS lets an app come forward here at all: with nobody at the Mac it can refuse. Settled before the
+        // repeat Quit, so an alert that should have taken the keyboard and didn't still fails.
+        let peerActive = await eventually { NSRunningApplication(processIdentifier: peerPID)?.isActive == true }
+        let activationWorks = peerActive || NSApp.isActive
         do { try Data().write(to: yieldRequest) }
         catch { finishCover(false, "could not request the activation hand-off"); return }
         guard await eventually({ FileManager.default.fileExists(atPath: yieldReady.path) }) else {
@@ -138,27 +131,53 @@ extension QuitFixture {
         }
         RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         let raised = await eventually {
-            NSApp.isActive && NSApp.keyWindow === window && Self.keepButtons.count == 1
-                && Self.windowStack(at: window.frame).contains { $0.owner == peerPID } && Self.isFrontmost(window)
+            Self.isOnlyChoice(window) && Self.windowStack(at: window.frame).contains { $0.owner == peerPID }
+                && Self.topWindow(over: window) == window.windowNumber
+                && (!activationWorks || NSApp.isActive && NSApp.keyWindow === window)
         }
-        let detail = "active \(NSApp.isActive), key \(NSApp.keyWindow === window), frontmost \(Self.isFrontmost(window))"
         guard raised else {
-            finishCover(false, "repeat Quit raised the same alert over the other application's window (\(detail))")
+            let focus = "active \(NSApp.isActive), key \(NSApp.keyWindow === window), activation works \(activationWorks)"
+            finishCover(false, "repeat Quit did not raise the same alert over the other application's window (\(focus), \(Self.describeStack(window)))")
             return
         }
         // The check itself: a third app's window over the raised alert has to count as covering it.
         do { try third.run() }
         catch { finishCover(false, "could not run the third application: \(error)"); return }
-        let noticed = await eventually { !Self.isFrontmost(window) }
-        finishCover(noticed, noticed ? "repeat Quit raised the same alert over the other application's window (\(detail))"
-                                     : "a third application's window over the alert went unnoticed")
+        guard await eventually({ Self.isCovered(window, by: third.processIdentifier) }) else {
+            finishCover(false, "a third application's window over the open alert went unnoticed (\(Self.describeStack(window)))")
+            return
+        }
+        if !activationWorks {
+            print("NOTE front: keyboard focus wasn't checked, because macOS didn't let an app come forward in this session")
+            fflush(stdout)
+        }
+        finishCover(true, "repeat Quit raised the same alert over the other application's window"
+                        + (activationWorks ? " and gave it the keyboard" : ""))
     }
 
-    /// Whether the alert's own window is the first one at its centre, whichever app the others belong to. The window
-    /// list can't say: on macOS 27 a second window, with its own number, draws the alert.
-    private static func isFrontmost(_ window: NSWindow) -> Bool {
-        let centre = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        return NSWindow.windowNumber(at: centre, belowWindowWithWindowNumber: 0) == window.windowNumber
+    /// The first window at the alert's centre, whichever app it belongs to. The window list can't say whether that is
+    /// the alert: on macOS 27 a second window, with its own number, draws it.
+    private static func topWindow(over window: NSWindow) -> Int {
+        NSWindow.windowNumber(at: NSPoint(x: window.frame.midX, y: window.frame.midY), belowWindowWithWindowNumber: 0)
+    }
+
+    private static func isOnlyChoice(_ window: NSWindow) -> Bool {
+        window.isVisible && keepButtons.count == 1 && keepButtons.first?.window === window
+    }
+
+    /// Whether the alert is still open, with that application's window in front of all of it.
+    private static func isCovered(_ window: NSWindow, by owner: pid_t) -> Bool {
+        let stacking = windowStack(at: window.frame)
+        guard isOnlyChoice(window), let alertIndex = alertIndex(window, in: stacking),
+              let coverIndex = stacking.firstIndex(where: { $0.owner == owner }) else { return false }
+        return coverIndex < alertIndex && stacking[coverIndex].bounds.contains(windowServerRect(window.frame))
+            && topWindow(over: window) == stacking[coverIndex].number
+    }
+
+    private static func describeStack(_ window: NSWindow) -> String {
+        let windows = windowStack(at: window.frame).map { "\($0.number) of \($0.owner) at level \($0.layer) \($0.bounds)" }
+        let alert = "alert \(window.windowNumber) of \(ProcessInfo.processInfo.processIdentifier) \(windowServerRect(window.frame))"
+        return "\(alert), first at its centre \(topWindow(over: window)), front to back: \(windows.joined(separator: "; "))"
     }
 
     private func eventually(_ check: () -> Bool) async -> Bool {
@@ -210,6 +229,7 @@ extension QuitFixture {
         let window = NSWindow(contentRect: NSRectFromString(CommandLine.arguments[2]),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.level = NSWindow.Level(rawValue: Int(CommandLine.arguments[3]) ?? 0)
+        window.animationBehavior = .none
         app.activate()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
@@ -224,7 +244,7 @@ extension QuitFixture {
                 try? Data().write(to: ready)
             }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(0) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { exit(0) }
         withExtendedLifetime(window) { app.run() }
     }
 }
