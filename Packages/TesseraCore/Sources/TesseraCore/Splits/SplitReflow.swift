@@ -123,7 +123,7 @@ public enum SplitReflow {
         case minX, maxX, minY, maxY
 
         var isHigh: Bool { self == .maxX || self == .maxY }
-        private var isX: Bool { self == .minX || self == .maxX }
+        var isX: Bool { self == .minX || self == .maxX }
 
         var opposite: Side {
             switch self {

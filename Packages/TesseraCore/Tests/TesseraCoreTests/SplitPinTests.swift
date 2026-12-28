@@ -49,7 +49,7 @@ import Testing
     @Test func olderSplitsAreUnchanged() throws {
         let json = #"{"key":{"display":"d","apps":["a"]},"slots":[{"bundleID":"a","rect":{"x":0,"y":0,"width":1,"height":1}}],"updated":5}"#
         let old = try JSONDecoder().decode(LearnedSplit.self, from: Data(json.utf8))
-        #expect(old.gap == nil && old.pinned == nil && old.slots.count == 1)
+        #expect(old.gap == nil && old.usableWidth == nil && old.usableHeight == nil && old.pinned == nil && old.slots.count == 1)
         let written = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         #expect(Set(written.keys) == ["key", "slots", "updated"])
     }
@@ -61,10 +61,12 @@ import Testing
         var root = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
         var entry = try #require((root["learnedSplits"] as? [[String: Any]])?.first)
         entry["gap"] = "wide"
+        entry["usableWidth"] = "wide"
+        entry["usableHeight"] = [1]
         entry["pinned"] = 7
         root["learnedSplits"] = [entry]
         let (loaded, repairs, _) = try LenientSettingsDecoder.decode(JSONSerialization.data(withJSONObject: root))
         #expect(loaded.learnedSplits == [split("a")])
-        #expect(repairs.count == 2)
+        #expect(repairs.count == 4)
     }
 }

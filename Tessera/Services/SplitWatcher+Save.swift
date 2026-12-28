@@ -25,7 +25,8 @@ extension SplitWatcher {
             let key = SplitKey(found, on: display)
             let stored = SplitMemory.lookup(key, in: model.settings.learnedSplits)
             var split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: stored?.resizePreferences,
-                                     gap: display.profile.gap, pinned: onlyIfChanged ? nil : true)
+                                     gap: display.profile.gap, usableSize: usable.size,
+                                     pinned: onlyIfChanged ? nil : true)
             if let resizedByHand, let bundleID = resizedByHand.bundleID,
                let frame = found.first(where: { $0.window == resizedByHand })?.frame {
                 let slot = Slot(bundleID: bundleID, rect: UnitRect(frame.intersection(usable), in: usable))
