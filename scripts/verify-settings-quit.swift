@@ -4,7 +4,7 @@ import os
 import Sparkle
 import TesseraCore
 
-private final class HeldSettingsFile: NSObject, NSFilePresenter, @unchecked Sendable {
+final class HeldSettingsFile: NSObject, NSFilePresenter, @unchecked Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue = OperationQueue()
     let release = DispatchSemaphore(value: 0)
@@ -21,7 +21,7 @@ private final class HeldSettingsFile: NSObject, NSFilePresenter, @unchecked Send
 }
 
 @main @MainActor
-private final class QuitFixture: NSObject {
+final class QuitFixture: NSObject {
     let mode: String
     let file: URL
     let blockedCopy: URL
@@ -30,6 +30,8 @@ private final class QuitFixture: NSObject {
     let held: HeldSettingsFile
     var sawChoice = false
     var clock = ContinuousClock.now
+    var editedDuringQuit = false
+    var receivedEarlyLogout = false
 
     init(mode: String, folder: URL) {
         self.mode = mode
@@ -40,6 +42,7 @@ private final class QuitFixture: NSObject {
     }
 
     static func main() {
+        if CommandLine.arguments[1] == "cover" { runCover(); return }
         let fixture = QuitFixture(mode: CommandLine.arguments[1], folder: URL(fileURLWithPath: CommandLine.arguments[2]))
         let mode = fixture.mode
         DispatchQueue.global().asyncAfter(deadline: .now() + 14) {
@@ -47,7 +50,7 @@ private final class QuitFixture: NSObject {
             exit(1)
         }
         let app = NSApplication.shared
-        _ = app.setActivationPolicy(.prohibited)
+        _ = app.setActivationPolicy(mode == "front" ? .accessory : .prohibited)
         app.finishLaunching()
         let windowTimer = Timer(timeInterval: 0.025, repeats: true) { [fixture] _ in
             MainActor.assumeIsolated { fixture.observeChoice() }
@@ -65,8 +68,13 @@ private final class QuitFixture: NSObject {
                 try Data(#"{"schemaVersion":999}"#.utf8).write(to: file, options: .atomic)
                 _ = await store.load()
             }
+            delegate.model.settings.learnSplits = false
             let coordinator = delegate.prepareCoordinator(store: store)
             if mode == "update" { testUpdateAbort(); return }
+            if mode == "import-pending" || mode == "cancel-import" {
+                try await verifyImportWithPendingEdit(coordinator)
+                return
+            }
             if mode != "protected" { NSFileCoordinator.addFilePresenter(held) }
             if mode == "import" {
                 try await testImportFailure(coordinator)
@@ -79,12 +87,15 @@ private final class QuitFixture: NSObject {
             coordinator.model.settings = next
             coordinator.scheduleSave(next)
             app.delegate = delegate
-            if mode != "keep", mode != "retry", mode != "protected" {
+            if mode == "logout-during" { installQuitEventHandler() }
+            if mode != "keep", mode != "retry", mode != "protected", mode != "front", mode != "centre" {
                 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                        object: app, queue: .main) { [self] _ in
                     MainActor.assumeIsolated {
                         let closedInTime = sawChoice && Self.keepButtons.isEmpty && ContinuousClock.now - clock < .seconds(4)
-                        if mode == "discard" {
+                        if mode == "newest" || mode == "logout-during" || mode == "saved-later" {
+                            verifyTermination()
+                        } else if mode == "discard" {
                             let saved = try? SettingsStore.decode(Data(contentsOf: file)).settings
                             finish(closedInTime && saved == .defaults, "Quit Without Saving left the file unchanged")
                         } else {
@@ -94,14 +105,28 @@ private final class QuitFixture: NSObject {
                 }
             }
             // Enter AppKit's termination loop from a run-loop source, like a menu command.
+            clock = .now
             RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         } catch { finish(false, String(describing: error)) }
     }
 
     func observeChoice() {
+        if (mode == "newest" || mode == "logout-during"), held.reached, !editedDuringQuit {
+            editedDuringQuit = true
+            if mode == "newest" { editAndRelease() }
+            else { Self.sendSystemQuit(reason: kAEReallyLogOut) }
+        }
         guard mode != "import", !sawChoice, let button = Self.keepButtons.first else { return }
         sawChoice = true
+        if mode == "newest" || mode == "logout-during" {
+            finish(false, "quit asked after a newer save or an in-flight logout")
+            return
+        }
         clock = .now
+        if mode == "front" || mode == "centre" || mode == "saved-later" {
+            verifyPresentedChoice(button)
+            return
+        }
         if mode == "protected" {
             let correctCopy = Self.containsText("Tessera couldn’t finish writing your settings.", in: button.window?.contentView)
             finish(correctCopy && delegate.model.retrySave == nil, "save refusal did not invite a retry")
@@ -143,8 +168,7 @@ private final class QuitFixture: NSObject {
                 let updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil).updater
                 UpdateService.shared.updaterWillRelaunchApplication(updater)
             }
-            NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(receiveQuit(_:reply:)),
-                                                          forEventClass: kCoreEventClass, andEventID: kAEQuitApplication)
+            installQuitEventHandler()
             Self.sendSystemQuit(reason: reason)
             let timeout = Timer(timeInterval: 4, repeats: false) { [self] _ in
                 MainActor.assumeIsolated { finish(false, "quit did not get past the displayed quit choice") }
@@ -154,7 +178,13 @@ private final class QuitFixture: NSObject {
         }
     }
 
+    private func installQuitEventHandler() {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(receiveQuit(_:reply:)),
+                                                      forEventClass: kCoreEventClass, andEventID: kAEQuitApplication)
+    }
+
     @objc private func receiveQuit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        receivedEarlyLogout = !sawChoice && ContinuousClock.now - clock < .seconds(2)
         // Enter AppKit while its manager is dispatching the synthetic quit Apple event.
         NSApp.terminate(nil)
     }
@@ -196,7 +226,7 @@ private final class QuitFixture: NSObject {
         NSFileCoordinator.removeFilePresenter(held)
         let result = await applying.result
         if case .success = result { finish(false, "fixture import did not fail") }
-        finish(!(await quit.value), "quit waited for the import and reported its failure")
+        finish(await quit.value == .importFailed, "quit waited for the import and reported its failure")
     }
 
     private func testUpdateAbort() {
@@ -211,7 +241,7 @@ private final class QuitFixture: NSObject {
                "Sparkle cleared the relaunch flag on abort \(abortReset) and at cycle end \(!service.isRelaunchingForUpdate)")
     }
 
-    private static func sendSystemQuit(reason: UInt32?) {
+    static func sendSystemQuit(reason: UInt32?) {
         let process = ProcessInfo.processInfo.processIdentifier
         // Sending an Apple event to our own PID dispatches on the sending thread.
         RunLoop.main.perform(inModes: [.default]) {
@@ -234,11 +264,11 @@ private final class QuitFixture: NSObject {
         return view?.subviews.contains { containsText(text, in: $0) } == true
     }
 
-    private static var keepButtons: [NSButton] {
+    static var keepButtons: [NSButton] {
         NSApp.windows.filter(\.isVisible).compactMap { button("Keep Tessera Open", in: $0.contentView) }
     }
 
-    private func finish(_ passed: Bool, _ description: String) {
+    func finish(_ passed: Bool, _ description: String) {
         FileHandle.standardOutput.write(Data("\(passed ? "PASS" : "FAIL") \(mode): \(description)\n".utf8))
         exit(passed ? 0 : 1)
     }

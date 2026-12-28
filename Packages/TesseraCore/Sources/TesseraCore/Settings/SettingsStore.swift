@@ -15,7 +15,7 @@ public actor SettingsStore {
     private var readBaseline = false
     private var liveBytes: Data?
     private var document: Document?
-    private var conflictCopy: (outside: Data?, saved: Data, url: URL)?
+    private var conflictCopy: (source: RecoverySource, saved: Data, url: URL)?
 
     /// `now` is only used to name quarantined files and repair copies; it is injectable for tests.
     public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -144,6 +144,15 @@ public actor SettingsStore {
         let outside: Data?
     }
 
+    private struct DiskUnreadable: Error {
+        let problem: SettingsError
+    }
+
+    private enum RecoverySource: Equatable {
+        case changed(Data?)
+        case unreadable
+    }
+
     private static func decodeInternal(_ data: Data) throws -> DecodedPayload {
         try checkSize(Int64(data.count))
         let current = SettingsValidation.currentSchemaVersion
@@ -208,7 +217,11 @@ public actor SettingsStore {
             try commit(edited)
         } catch let conflict as DiskChanged {
             try Task.checkCancellation()
-            throw ExternalChange(recovery: preserveConflict(edited.data, outside: conflict.outside))
+            throw ExternalChange(recovery: preserveConflict(edited.data, source: .changed(conflict.outside)))
+        } catch let unreadable as DiskUnreadable {
+            try Task.checkCancellation()
+            _ = preserveConflict(edited.data, source: .unreadable)
+            throw unreadable.problem
         }
     }
 
@@ -244,6 +257,8 @@ public actor SettingsStore {
             }
         } catch is DiskChanged {
             throw ExternalChange(recovery: nil)
+        } catch let unreadable as DiskUnreadable {
+            throw unreadable.problem
         }
     }
 
@@ -356,9 +371,9 @@ public actor SettingsStore {
         do {
             outside = try Self.readIfPresent(url)
         } catch let problem as SettingsError {
-            throw problem
+            throw DiskUnreadable(problem: problem)
         } catch {
-            throw SettingsError.invalid(Self.readErrorMessage(for: error, fileName: url.lastPathComponent))
+            throw DiskUnreadable(problem: .invalid(Self.readErrorMessage(for: error, fileName: url.lastPathComponent)))
         }
         guard outside == liveBytes else { throw DiskChanged(outside: outside) }
     }
@@ -388,19 +403,19 @@ public actor SettingsStore {
         conflictCopy = nil
     }
 
-    private func preserveConflict(_ bytes: Data, outside: Data?) -> URL? {
+    private func preserveConflict(_ bytes: Data, source: RecoverySource) -> URL? {
         // Only replace the recovery file this session wrote, and only while it still holds our copy.
-        if let copy = conflictCopy, copy.outside == outside, (try? Self.read(copy.url)) == copy.saved {
+        if let copy = conflictCopy, copy.source == source, (try? Self.read(copy.url)) == copy.saved {
             if copy.saved != bytes {
                 guard (try? bytes.write(to: copy.url, options: .atomic)) != nil else { return nil }
-                conflictCopy = (outside, bytes, copy.url)
+                conflictCopy = (source, bytes, copy.url)
             }
             return copy.url
         }
         let url = fileURL.deletingLastPathComponent()
             .appendingPathComponent("settings.unsaved-\(UUID().uuidString).json")
         guard (try? bytes.write(to: url, options: .withoutOverwriting)) != nil else { return nil }
-        conflictCopy = (outside, bytes, url)
+        conflictCopy = (source, bytes, url)
         return url
     }
 

@@ -5,12 +5,13 @@ import Carbon
 @MainActor
 enum SettingsQuitSave {
     enum Outcome: Equatable, Sendable {
-        case saved, failed, timedOut
+        case saved, failed, importFailed, timedOut
 
         var message: String {
             switch self {
             case .saved: ""
             case .failed: "Tessera couldn’t finish writing your settings."
+            case .importFailed: "Tessera couldn’t complete the settings import."
             case .timedOut: "Saving your latest changes is taking too long."
             }
         }
@@ -26,11 +27,10 @@ enum SettingsQuitSave {
         }
     }
 
-    static func run(timeout: Duration = .seconds(2), save: @escaping @MainActor () async -> Bool) async -> Outcome {
+    static func run(timeout: Duration = .seconds(2), save: @escaping @MainActor () async -> Outcome) async -> Outcome {
         let (outcomes, continuation) = AsyncStream.makeStream(of: Outcome.self, bufferingPolicy: .bufferingOldest(1))
         let flush = Task {
-            let saved = await save()
-            continuation.yield(saved ? .saved : .failed)
+            continuation.yield(await save())
         }
         let deadline = Task {
             do { try await Task.sleep(for: timeout) } catch { return }

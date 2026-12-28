@@ -100,10 +100,14 @@ import Testing
         let original = folder.appendingPathComponent("original")
         try FileManager.default.moveItem(at: file, to: original)
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        var edited = TesseraSettings.defaults
+        edited.hudSeconds = 5
         await #expect(throws: SettingsError.invalid("Choose a regular settings file.")) {
-            try await store.save(.defaults)
+            try await store.save(edited)
         }
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["original", "settings.json"])
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let copy = try #require(files.first { $0.lastPathComponent.hasPrefix("settings.unsaved-") })
+        #expect(try SettingsStore.decode(Data(contentsOf: copy)).settings == edited)
     }
 
     @Test func repairOnlyLoadUsesTheNormalJSONFormat() async throws {

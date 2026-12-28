@@ -8,7 +8,9 @@ import TesseraCore
     let store: SettingsStore
     var importTask: Task<[String], Error>?
     var saveTask: Task<Bool, Never>?
+    var quitSaveTask: Task<Bool, Never>?
     var unsavedSettings: TesseraSettings?
+    var onSettingsSaved: (() -> Void)?
     var saveFailing = false
     var notices: [String] = []
 
@@ -72,11 +74,11 @@ func verifySettingsPersistence() throws {
         try require(failed == .failed && coordinator.unsavedSettings == .defaults, "Failed quit flush discarded pending edits")
         try require(try Data(contentsOf: live) == newer, "Failed quit flush overwrote protected settings")
 
-        var resumeStalledSave: CheckedContinuation<Bool, Never>?
+        var resumeStalledSave: CheckedContinuation<SettingsQuitSave.Outcome, Never>?
         let timedOut = await SettingsQuitSave.run(timeout: .milliseconds(50)) {
             await withCheckedContinuation { resumeStalledSave = $0 }
         }
-        resumeStalledSave?.resume(returning: true)
+        resumeStalledSave?.resume(returning: .saved)
         try require(timedOut == .timedOut && resumeStalledSave != nil, "Quit waited for a stalled save")
 
         for reason in [kAEReallyLogOut, kAERestart, kAEShutDown, kAEQuitAll] {

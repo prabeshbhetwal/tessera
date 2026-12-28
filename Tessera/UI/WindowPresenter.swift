@@ -42,6 +42,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     }
 
     var isSettingsVisible: Bool { settingsWindow?.isVisible == true }
+    var hasVisibleWindow: Bool { isSettingsVisible || onboardingWindow?.isVisible == true }
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {

@@ -44,7 +44,7 @@ extension Coordinator {
             // A drag the import interrupts ends here, so its pending value is saved or replaced like any other edit.
             model.isAdjusting = false
             cancelSessionBeforeImport()
-            saveTask?.cancel()
+            cancelDebouncedSave()
             _ = await saveTask?.value
             // Login Items status is XPC: read it off main, at the same point in the sequence as before.
             let loginStatus = await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
@@ -61,6 +61,7 @@ extension Coordinator {
             model.applyImportedSettings(settings)
             model.saveError = nil
             saveFailing = false
+            onSettingsSaved?()
             return imported.repairs
         }
         importTask = task
@@ -73,7 +74,7 @@ extension Coordinator {
         unsavedSettings = settings
         // A drag in progress is saved once, when it ends (quitting still flushes it).
         if model.isAdjusting {
-            saveTask?.cancel()
+            cancelDebouncedSave()
         } else {
             enqueueSave(after: .milliseconds(300))
         }
@@ -84,11 +85,15 @@ extension Coordinator {
         enqueueSave(after: .zero)
     }
 
+    private func cancelDebouncedSave() {
+        if saveTask != quitSaveTask { saveTask?.cancel() }
+    }
+
     // Debounce and quit use the same queue, including a cancelled write that hasn't left file coordination yet.
     @discardableResult
     private func enqueueSave(after delay: Duration) -> Task<Bool, Never> {
         let previous = saveTask
-        previous?.cancel()
+        cancelDebouncedSave()
         let next = Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
             _ = await previous?.value
@@ -100,14 +105,18 @@ extension Coordinator {
     }
 
     /// Writes any change still waiting on the debounce, after a write already under way finishes.
-    func flushSave() async -> Bool {
-        if let importTask, case .failure = await importTask.result { return false }
+    func flushSave() async -> SettingsQuitSave.Outcome {
+        var importFailed = false
+        if let importTask, case .failure = await importTask.result { importFailed = true }
         while !Task.isCancelled, unsavedSettings != nil {
             let write = enqueueSave(after: .zero)
+            quitSaveTask = write
             let saved = await withTaskCancellationHandler { await write.value } onCancel: { write.cancel() }
-            guard saved else { return false }
+            if quitSaveTask == write { quitSaveTask = nil }
+            guard saved else { return .failed }
         }
-        return !Task.isCancelled
+        if Task.isCancelled { return .timedOut }
+        return importFailed ? .importFailed : .saved
     }
 
     private func writeUnsaved() async -> Bool {
@@ -117,6 +126,7 @@ extension Coordinator {
             if unsavedSettings == settings { unsavedSettings = nil }
             saveFailing = false
             model.saveError = nil
+            if unsavedSettings == nil { onSettingsSaved?() }
             return true
         } catch is CancellationError {
             return false

@@ -21,11 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// CLI endpoint; started only after the single-instance and settings-directory guards succeed.
     private var socketServer: SocketServer?
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
-    /// Quit is held for the settings flush (see `applicationShouldTerminate`).
-    private var awaitingSave = false
-    private var quitCanAsk = true
-    private var quitAlert: NSAlert?
-    private var quittingWithoutSaving = false
+    private enum QuitState {
+        case idle
+        case saving(system: Bool)
+        case choosing(NSAlert, SettingsQuitSave.Outcome)
+        case approved
+    }
+    private var quitState: QuitState = .idle
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
     private var tapFailing = false
     /// Last Accessibility state handled by `permissionChanged`, avoiding repeated untrusted prompts.
@@ -124,39 +126,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func prepareCoordinator(store: SettingsStore) -> Coordinator {
         let coordinator = Coordinator(model: model, store: store)
+        coordinator.onSettingsSaved = { [weak self] in
+            guard let self, case .choosing(_, let outcome) = quitState, outcome != .importFailed else { return }
+            dismissQuitChoice()
+        }
         self.coordinator = coordinator
         return coordinator
     }
 
     /// Writes a settings change still waiting on its debounce (an edit just before Quit or a Sparkle relaunch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !quittingWithoutSaving, let coordinator else { return .terminateNow }
-        let canAsk = SettingsQuitSave.canAskToQuit(event: NSAppleEventManager.shared().currentAppleEvent,
-                                                  relaunchingForUpdate: UpdateService.shared.isRelaunchingForUpdate)
-        if awaitingSave {
-            quitCanAsk = quitCanAsk && canAsk
+        if case .approved = quitState { return .terminateNow }
+        guard let coordinator else { return .terminateNow }
+        let system = !SettingsQuitSave.canAskToQuit(event: NSAppleEventManager.shared().currentAppleEvent,
+                                                    relaunchingForUpdate: UpdateService.shared.isRelaunchingForUpdate)
+        switch quitState {
+        case .saving(let systemPending):
+            guard system || systemPending else { return .terminateCancel }
+            quitState = .saving(system: true)
             return .terminateLater
-        }
-        if quitAlert != nil {
-            if canAsk { return .terminateCancel }
+        case .choosing(let alert, _):
+            if !system {
+                raiseQuitChoice(alert, sender: sender)
+                return .terminateCancel
+            }
             dismissQuitChoice()
+        case .idle, .approved:
+            break
         }
-        quitCanAsk = canAsk
-        awaitingSave = true
+        quitState = .saving(system: system)
+        let deadline = ContinuousClock.now + .seconds(2)
         Task {
-            let outcome = await SettingsQuitSave.run { await coordinator.flushSave() }
-            awaitingSave = false
-            let canQuit = outcome == .saved || !quitCanAsk
-            sender.reply(toApplicationShouldTerminate: canQuit)
-            if !canQuit { confirmQuit(outcome, sender: sender) }
+            var outcome = SettingsQuitSave.Outcome.timedOut
+            var importFailed = false
+            while .now < deadline {
+                outcome = await SettingsQuitSave.run(timeout: ContinuousClock.now.duration(to: deadline)) {
+                    await coordinator.flushSave()
+                }
+                importFailed = importFailed || outcome == .importFailed
+                guard outcome == .saved || outcome == .importFailed,
+                      coordinator.unsavedSettings != nil || coordinator.importTask != nil else { break }
+                outcome = .timedOut
+            }
+            if outcome == .saved, importFailed { outcome = .importFailed }
+            guard case .saving(let systemPending) = quitState else { return }
+            quitState = .idle
+            if systemPending {
+                sender.reply(toApplicationShouldTerminate: true)
+            } else if outcome == .saved {
+                finishManualQuit(sender)
+            } else if outcome == .importFailed || coordinator.unsavedSettings != nil || coordinator.importTask != nil {
+                confirmQuit(outcome, sender: sender)
+            }
         }
-        return .terminateLater
+        // Keeping a manual quit in AppKit's terminate-later loop delays subsequent quit Apple events.
+        return system ? .terminateLater : .terminateCancel
     }
 
     private func confirmQuit(_ outcome: SettingsQuitSave.Outcome, sender: NSApplication) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Your settings haven’t been saved"
+        alert.messageText = outcome == .importFailed ? "Settings import couldn’t finish" : "Your settings haven’t been saved"
         alert.informativeText = outcome.message
         let keep = alert.addButton(withTitle: "Keep Tessera Open")
         let quit = alert.addButton(withTitle: "Quit Without Saving")
@@ -166,15 +196,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quit.target = self
         quit.action = #selector(quitWithoutSaving)
         quit.keyEquivalent = ""
-        quitAlert = alert
+        quitState = .choosing(alert, outcome)
         alert.window.styleMask.remove(.closable)
-        sender.activate()
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? sender.keyWindow?.screen ?? NSScreen.main
+        if let frame = screen?.visibleFrame {
+            let size = alert.window.frame.size
+            alert.window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+        }
+        raiseQuitChoice(alert, sender: sender)
+    }
+
+    private func raiseQuitChoice(_ alert: NSAlert, sender: NSApplication) {
+        if sender.activationPolicy() == .accessory { sender.setActivationPolicy(.regular) }
         alert.window.makeKeyAndOrderFront(nil)
+        alert.window.orderFrontRegardless()
+        sender.activate()
     }
 
     private func dismissQuitChoice() {
-        quitAlert?.window.orderOut(nil)
-        quitAlert = nil
+        guard case .choosing(let alert, _) = quitState else { return }
+        alert.window.orderOut(nil)
+        quitState = .idle
+        if NSApp.activationPolicy() == .regular, coordinator?.presenter.hasVisibleWindow == false {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     @objc private func keepTesseraOpen() {
@@ -184,9 +230,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quitWithoutSaving() {
         dismissQuitChoice()
-        quittingWithoutSaving = true
-        NSApp.terminate(nil)
-        quittingWithoutSaving = false
+        finishManualQuit(NSApp)
+    }
+
+    private func finishManualQuit(_ sender: NSApplication) {
+        quitState = .approved
+        sender.terminate(nil)
+        quitState = .idle
     }
 
     func applicationWillTerminate(_ notification: Notification) {

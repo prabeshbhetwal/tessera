@@ -14,17 +14,22 @@ plutil -insert CFBundleIdentifier -string "local.tessera.quit-check.$(uuidgen)" 
 plutil -insert CFBundleExecutable -string quit-fixture "$APP/Info.plist"
 plutil -insert CFBundlePackageType -string APPL "$APP/Info.plist"
 plutil -insert LSUIElement -bool true "$APP/Info.plist"
+COVER="$WORK/QuitCoverFixture.app/Contents"
+mkdir -p "$COVER/MacOS"
+cp "$APP/Info.plist" "$COVER/Info.plist"
+plutil -replace CFBundleIdentifier -string "local.tessera.quit-cover.$(uuidgen)" "$COVER/Info.plist"
 SOURCES=()
 for SOURCE in Tessera/{App,Automation,Help,Intents,Overlay,Services,UI}/*.swift; do
   if [[ "$SOURCE" != Tessera/App/TesseraApp.swift ]]; then SOURCES+=("$SOURCE"); fi
 done
 xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -j 2 -I "$MODULES" \
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \
-  "${SOURCES[@]}" scripts/verify-settings-quit.swift "${CORE_OBJECTS[@]}" -o "$APP/MacOS/quit-fixture"
+  "${SOURCES[@]}" scripts/verify-settings-quit{,-followup}.swift "${CORE_OBJECTS[@]}" -o "$APP/MacOS/quit-fixture"
+ln "$APP/MacOS/quit-fixture" "$COVER/MacOS/quit-fixture"
 STATUS=0
-for CASE in keep retry discard logout restart shutdown sparkle import update protected; do
+for CASE in keep retry discard logout restart shutdown sparkle import update protected newest import-pending cancel-import logout-during saved-later centre front; do
   mkdir "$WORK/$CASE"
-  if ! "$APP/MacOS/quit-fixture" "$CASE" "$WORK/$CASE" > "$WORK/$CASE/result.log" ||
+  if ! "$APP/MacOS/quit-fixture" "$CASE" "$WORK/$CASE" "$COVER/MacOS/quit-fixture" > "$WORK/$CASE/result.log" ||
      ! grep -q "^PASS $CASE:" "$WORK/$CASE/result.log"; then
     STATUS=1
   fi
