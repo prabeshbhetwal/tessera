@@ -10,6 +10,7 @@ func verifySettingsBehaviour(in output: URL) throws {
     try verifySettingsStepsAside()
     try verifyRecorderStopsOnClick()
     try verifySearchEnds()
+    try verifyRevealedRowFocus()
     try verifyTipInterruptions()
     try verifyTriggerAccess(in: output)
     try verifyRepairLeavesAWorkingTriggerAlone()
@@ -134,16 +135,8 @@ private func verifySearchEnds() throws {
     let fixture = SettingsFixture(.general, appearance: .aqua)
     defer { fixture.window.close() }
     let navigation = fixture.navigation
-    // macOS gives switches and buttons the keyboard only while Keyboard navigation is on; a recorder always takes it.
-    // The answer is replaced in this process only: the Mac's own setting is never written.
-    guard let getter = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isFullKeyboardAccessEnabled))
-    else { throw FixtureFailure(detail: "Keyboard navigation can’t be read") }
-    let system = method_getImplementation(getter)
-    defer { method_setImplementation(getter, system) }
-    for (id, keyboardNavigation) in ["ring/Chord", "excludedApps/Never auto-tile"].flatMap({ [($0, true), ($0, false)] }) {
-        let answer: @convention(block) (AnyObject) -> Bool = { _ in keyboardNavigation }
-        method_setImplementation(getter, imp_implementationWithBlock(unsafeBitCast(answer, to: AnyObject.self)))
-        try require(NSApp.isFullKeyboardAccessEnabled == keyboardNavigation, "Keyboard navigation could not be set for the check")
+    // Whichever way this Mac's Keyboard navigation is set; `verifyRevealedRowFocus` covers a row whose controls can't have it.
+    for id in ["ring/Chord", "excludedApps/Never auto-tile"] {
         navigation.query = "gap"
         navigation.resultsOpen = true
         _ = try fixture.window.bitmap()
@@ -154,7 +147,7 @@ private func verifySearchEnds() throws {
         _ = try fixture.window.bitmap(after: 1.2)
         let responder = fixture.window.firstResponder
         try require(responder != nil && responder !== fixture.window,
-                    "Choosing \(id) left the keyboard nowhere with Keyboard navigation \(keyboardNavigation ? "on" : "off")")
+                    "Choosing \(id) left the keyboard nowhere with Keyboard navigation \(NSApp.isFullKeyboardAccessEnabled ? "on" : "off")")
         try require(navigation.highlight != nil && navigation.focusRequest != nil, "The highlight for \(id) cleared too early to check")
     }
     navigation.clearSearch()
@@ -162,6 +155,31 @@ private func verifySearchEnds() throws {
                 "Settings would reopen at the last result")
     try require(navigation.query.isEmpty && !navigation.resultsOpen && !navigation.showsResults,
                 "Settings kept its last search after closing")
+}
+
+/// macOS gives switches and buttons the keyboard only while Keyboard navigation is on, and SwiftUI offers no way to set that
+/// for one process. Text stands for a row whose controls can't have the keyboard, and a text field for one whose can.
+@MainActor
+private func verifyRevealedRowFocus() throws {
+    guard let entry = SettingsCatalog.entries.first(where: { $0.id == "excludedApps/Never auto-tile" })
+    else { throw FixtureFailure(detail: "No Never auto-tile result") }
+    for takesKeyboard in [false, true] {
+        let navigation = SettingsNavigation()
+        navigation.reveal(entry)
+        let row = Group { if takesKeyboard { TextField("Fixture", text: .constant("")) } else { Text("Fixture") } }
+            .settingAnchor(entry.anchor)
+            .environment(\.settingsPaneKey, "excludedApps")
+            .environment(\.settingsHighlight, navigation.highlight)
+            .environment(\.settingsInspector, navigation)
+        let window = FixtureWindow.holding(row.padding(40), size: CGSize(width: 300, height: 120))
+        defer { window.close() }
+        window.makeFirstResponder(nil)
+        _ = try window.bitmap(after: 1.2)
+        try require(window.firstResponder !== window, "A revealed row left the keyboard nowhere")
+        let named = (window.firstResponder as? NSView)?.accessibilityLabel() == entry.title
+        try require(named != takesKeyboard, takesKeyboard ? "A revealed row took the keyboard from its own text field"
+                                                          : "VoiceOver can't tell which row was revealed")
+    }
 }
 
 @MainActor
