@@ -97,15 +97,19 @@ extension QuitFixture {
     }
 
     private func verifyCoveredChoice(_ window: NSWindow) async {
-        let peer = Process()
         let folder = file.deletingLastPathComponent()
         let yieldRequest = folder.appendingPathComponent("yield-request")
         let yieldReady = folder.appendingPathComponent("yield-ready")
-        peer.executableURL = URL(fileURLWithPath: CommandLine.arguments[3])
-        peer.arguments = ["cover", NSStringFromRect(window.frame.insetBy(dx: -12, dy: -12)),
-                          String(window.level.rawValue), String(ProcessInfo.processInfo.processIdentifier), folder.path]
+        func cover(at level: Int) -> Process {
+            let peer = Process()
+            peer.executableURL = URL(fileURLWithPath: CommandLine.arguments[3])
+            peer.arguments = ["cover", NSStringFromRect(window.frame.insetBy(dx: -12, dy: -12)),
+                              String(level), String(ProcessInfo.processInfo.processIdentifier), folder.path]
+            return peer
+        }
+        let peer = cover(at: window.level.rawValue), third = cover(at: window.level.rawValue + 1)
         func finishCover(_ passed: Bool, _ message: String) {
-            if peer.isRunning { peer.terminate() }
+            for process in [peer, third] where process.isRunning { process.terminate() }
             finish(passed, message)
         }
         do { try peer.run() }
@@ -134,14 +138,27 @@ extension QuitFixture {
         }
         RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         let raised = await eventually {
-            let stacking = Self.windowStack(at: window.frame)
-            guard NSApp.isActive, NSApp.keyWindow === window, Self.keepButtons.count == 1,
-                  let alertIndex = Self.alertIndex(window, in: stacking),
-                  let coverIndex = stacking.firstIndex(where: { $0.owner == peerPID }) else { return false }
-            return alertIndex < coverIndex
+            NSApp.isActive && NSApp.keyWindow === window && Self.keepButtons.count == 1
+                && Self.windowStack(at: window.frame).contains { $0.owner == peerPID } && Self.isFrontmost(window)
         }
-        let detail = "active \(NSApp.isActive), key \(NSApp.keyWindow === window)"
-        finishCover(raised, "repeat Quit raised the same alert over the other application's window (\(detail))")
+        let detail = "active \(NSApp.isActive), key \(NSApp.keyWindow === window), frontmost \(Self.isFrontmost(window))"
+        guard raised else {
+            finishCover(false, "repeat Quit raised the same alert over the other application's window (\(detail))")
+            return
+        }
+        // The check itself: a third app's window over the raised alert has to count as covering it.
+        do { try third.run() }
+        catch { finishCover(false, "could not run the third application: \(error)"); return }
+        let noticed = await eventually { !Self.isFrontmost(window) }
+        finishCover(noticed, noticed ? "repeat Quit raised the same alert over the other application's window (\(detail))"
+                                     : "a third application's window over the alert went unnoticed")
+    }
+
+    /// Whether the alert's own window is the first one at its centre, whichever app the others belong to. The window
+    /// list can't say: on macOS 27 a second window, with its own number, draws the alert.
+    private static func isFrontmost(_ window: NSWindow) -> Bool {
+        let centre = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        return NSWindow.windowNumber(at: centre, belowWindowWithWindowNumber: 0) == window.windowNumber
     }
 
     private func eventually(_ check: () -> Bool) async -> Bool {
