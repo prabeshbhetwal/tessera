@@ -82,6 +82,7 @@ enum SettingNames {
         "preview": "the preview section",
         "preview.previewStyle": "the preview fill",
         "preview.outlineCurrent": "the outline of the current frame",
+        "preview.outlineNeighbourGoals": "the outline of where neighbours will move",
         "preview.showLabel": "the preview label",
         "preview.labelShowsSize": "the size in the label",
         "preview.labelShowsSlot": "the slot name in the label",

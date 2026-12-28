@@ -4,12 +4,13 @@ import Testing
 
 @Suite struct OverlayOptionsTests {
     /// Files written before the preview style and outline options existed load as the tinted box,
-    /// with no current-window outline and no boundary circle — even if they had `showThumbnail: true`.
+    /// with both outlines on and no boundary circle — even if they had `showThumbnail: true`.
     @Test func testOldPreviewAndRingKeysDecodeToNewDefaults() throws {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(TesseraSettings.defaults)) as! [String: Any]
         var preview = object["preview"] as! [String: Any]
         preview["previewStyle"] = nil
         preview["outlineCurrent"] = nil
+        preview["outlineNeighbourGoals"] = nil
         preview["showThumbnail"] = true
         object["preview"] = preview
         var ring = object["ring"] as! [String: Any]
@@ -18,9 +19,23 @@ import Testing
         let data = try JSONSerialization.data(withJSONObject: object)
         let decoded = try JSONDecoder().decode(TesseraSettings.self, from: data)
         #expect(decoded.preview.style == .tint)
-        #expect(!decoded.preview.showCurrentOutline)
+        #expect(decoded.preview.showCurrentOutline && decoded.preview.showNeighbourGoals)
         #expect(!decoded.ring.showBoundary && decoded.ring.showColumnNumbers && decoded.ring.showPointingHint)
         try SettingsValidation.validate(decoded)
+    }
+
+    /// Someone who switched an outline off, or on, keeps that. Leaving it alone writes no key, so a default never looks
+    /// like a choice.
+    @Test func testOutlineChoicesAreKept() throws {
+        for choice in [true, false] {
+            var s = TesseraSettings.defaults
+            s.preview.showCurrentOutline = choice
+            s.preview.showNeighbourGoals = !choice
+            let back = try JSONDecoder().decode(TesseraSettings.self, from: JSONEncoder().encode(s))
+            #expect(back == s && back.preview.showCurrentOutline == choice && back.preview.showNeighbourGoals == !choice)
+        }
+        let untouched = String(decoding: try JSONEncoder().encode(TesseraSettings.defaults), as: UTF8.self)
+        #expect(!untouched.contains("outlineCurrent") && !untouched.contains("outlineNeighbourGoals"))
     }
 
     @Test func testStyleRoundTrips() throws {

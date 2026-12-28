@@ -186,6 +186,7 @@ public enum SettingsCatalog {
         E("preview", "Around the preview", "Dim the windows the preview covers", ["dim neighbours darken"]),
         E("preview", "Around the preview", "Dim strength", ["dim amount darkness"]),
         E("preview", "Around the preview", "Outline where the window is now (dashed)", ["current frame outline dashed"]),
+        E("preview", "Around the preview", "Outline where neighbours will move", ["neighbour preview make room new position other windows"]),
         E("preview", "", "Restore Defaults", ["reset window preview"]),
     ]
 

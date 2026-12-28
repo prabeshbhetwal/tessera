@@ -153,12 +153,21 @@ import Testing
         #expect(layers.dimRects == [inside])
     }
 
+    @Test func testNeighbourGoalsFollowTheirSwitch() {
+        let goal = CGRect(x: 756, y: 0, width: 756, height: 949)
+        let input = PreviewInput(target: .zero, current: nil, neighbours: [], neighbourGoals: [goal], selection: .none, reduceMotion: false)
+        var settings = PreviewSettings()
+        #expect(PreviewModel.layers(input, settings: settings).neighbourGoals == [goal])
+        settings.showNeighbourGoals = false
+        #expect(PreviewModel.layers(input, settings: settings).neighbourGoals.isEmpty)
+    }
+
     // MARK: From outline and frame
 
     @Test func testFromOutlineAndFrame() {
         let current = CGRect(x: 5, y: 5, width: 40, height: 40)
         let target = CGRect(x: 0, y: 0, width: 756, height: 949)
-        #expect(PreviewModel.layers(input(target: target, current: current), settings: PreviewSettings()).fromOutline == nil)
+        #expect(PreviewModel.layers(input(target: target, current: current), settings: PreviewSettings()).fromOutline == current)
 
         var s = PreviewSettings()
         s.showCurrentOutline = true
