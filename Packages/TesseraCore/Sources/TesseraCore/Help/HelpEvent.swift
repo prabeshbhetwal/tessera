@@ -28,8 +28,9 @@ public enum HelpEventKind: Equatable, Sendable {
     case splitLearned
     case splitNotLearned(reason: String)
     case splitForgotten
-    /// One window went where a Ring flick, shortcut, cycle or menu item sent it; `neighbours` were rebalanced around it.
-    case snapped(app: String, frame: CGRect, neighbours: [String])
+    /// One window went where a Ring flick, shortcut, cycle or menu item sent it. `neighbours` moved to fit around it, and
+    /// `filled` grew into the space it left on another display.
+    case snapped(app: String, frame: CGRect, neighbours: [String], filled: [String] = [], cycle: HelpEvent.CycleStep? = nil)
     /// Undo put this many windows back.
     case undone(windows: Int)
 }
@@ -47,6 +48,19 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         public init(pid: Int32, windowID: UInt32) {
             self.pid = pid
             self.windowID = windowID
+        }
+    }
+
+    /// The step of a named cycle that placed a window; `step` counts from 1.
+    public struct CycleStep: Equatable, Sendable {
+        public let name: String
+        public let step: Int
+        public let count: Int
+
+        public init(name: String, step: Int, count: Int) {
+            self.name = name
+            self.step = step
+            self.count = count
         }
     }
 

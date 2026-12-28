@@ -145,6 +145,23 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
                      "Current coach card did not restore its own move and report the affected frames")
         print("PASS: Coach Undo validates its step inside the window actor")
 
+        // Undo of a move whose window is already back where it began (a glide stopped before its first frame ends the
+        // same way): restored, with no frame changed, and still the last thing that happened.
+        let undoDisplay = DisplayContext(id: DisplayID(vendor: 1, model: 1, serial: 1, uuid: "undo"),
+                                         visibleFrame: CGRect(x: 0, y: 0, width: 4000, height: 1000),
+                                         range: ColumnRange(minCols: 1, maxCols: 4, defaultCols: 4, maxRows: 2, isPortrait: false),
+                                         profile: DisplayProfile(columns: 4))
+        _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
+        coachFixture.state.withLock { $0.frame = target }
+        let still = await coachService.undoLastWithFrames(excluding: [], expectedMarker: nil)
+        let stillEvent = HelpEvent.undone(still.restored, displays: [undoDisplay])
+        precondition(still.outcome.restored && still.frames.isEmpty && stillEvent?.kind == .undone(windows: 1),
+                     "An Undo that moved nothing went unrecorded")
+        _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
+        let moved = await coachService.undoLastWithFrames(excluding: [], expectedMarker: nil)
+        precondition(moved.frames.count == 2 && moved.restored.count == 1, "Undo counted frames, not restored windows")
+        print("PASS: Every restored window is counted once, whether or not it had to move")
+
         fixture.state.withLock { $0.minimumHeight = 700 }
         let height: CGFloat = 1000
         _ = await service.apply(CGRect(x: 0,y: 0,width: 500,height: 500), to: window,

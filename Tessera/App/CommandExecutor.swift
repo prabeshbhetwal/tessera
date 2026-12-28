@@ -24,6 +24,8 @@ final class CommandExecutor: CommandExecuting {
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
     var snapLearnRecord: SnapLearnRecord?
+    /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
+    var snapFollowers: SnapFollowers?
     var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
     private var cycles = CycleTracker()
@@ -185,7 +187,8 @@ final class CommandExecutor: CommandExecuting {
             guard cycle.steps.indices.contains(index) else { break }
             let goal = TargetResolver.frame(for: cycle.steps[index], display: display, current: frame)
             if !Self.sameFrame(goal, frame) {
-                let note = try await move(window, from: frame, to: goal, destination: display, source: source)
+                let note = try await move(window, from: frame, to: goal, destination: display, source: source,
+                                          cycle: .init(name: name, step: index + 1, count: cycle.steps.count))
                 let title = appliedTitle(cycle.steps[index], on: display)
                 return CommandResult(ok: true, message: title + (note.map { " · \($0)" } ?? ""))
             }
@@ -267,10 +270,10 @@ final class CommandExecutor: CommandExecuting {
 
     /// Nil, or a note to add to the result message when the app kept a different size.
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
-                      source: CommandSource) async throws(Failure) -> String? {
+                      source: CommandSource, cycle: HelpEvent.CycleStep? = nil) async throws(Failure) -> String? {
         try beginChanges()
         let result = await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source)
-        reportSnap(window, result, source: source)
+        reportSnap(window, result, source: source, cycle: cycle)
         switch result {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)

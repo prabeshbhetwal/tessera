@@ -238,7 +238,7 @@ extension CommandExecutor {
         guard let targetLanded = result.landed.first ?? nil else {
             return .failed("Couldn’t move window")
         }
-
+        snapFollowers = SnapFollowers(allMoves, before: beforeFrames, result: result)
         if result.outcome == .landed {
             let destFinals: ManagedWindowGroup = zip(candidates, result.landed.prefix(candidates.count)).compactMap { entry, frame in
                 frame.map { (entry.window, $0) }

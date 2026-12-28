@@ -129,7 +129,8 @@ struct RecorderField: View {
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
-            .focusable(interactions: .activate)
+            // `.activate` would refuse focus, and so every key, while macOS's Keyboard navigation is off (its default).
+            .focusable(interactions: .edit)
             .focusEffectDisabled()
             .focused($focused)
             .onChange(of: requestFocus, initial: true) { _, requested in

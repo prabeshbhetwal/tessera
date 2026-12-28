@@ -63,6 +63,8 @@ actor WindowService {
     var orderedOutGeneration: UInt64 = 0
     /// Where the last ⌃⌥Z put windows back (AppKit frames), so only those displays' automatic work is superseded.
     var lastUndoneFrames: [CGRect] = []
+    /// Where each window that ⌃⌥Z verifiably restored now sits, including one that never had to move.
+    var lastRestored: [CGRect] = []
     var placements: [UndoKey: (placement: WindowPlacementSnapshot, at: ContinuousClock.Instant)] = [:]
     /// The generation of each window's latest move, so a glide still running gives way to the newer
     /// move. Generations come from one monotonic counter, so a value never repeats after a reset.

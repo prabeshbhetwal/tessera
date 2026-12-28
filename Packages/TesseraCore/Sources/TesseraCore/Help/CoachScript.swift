@@ -175,15 +175,17 @@ public enum CoachScript {
                 actions: [.tileAll, .done])]
         case .splitForgotten:
             return [forgotten(event, tileShortcut: tileShortcut)]
-        case .snapped(let app, let frame, let neighbours):
-            let place = CoachCopy.placement(frame, usable: event.usable, display: event.displayName)
-            guard !neighbours.isEmpty else {
-                return [CoachStep(title: "\(app) snapped", body: "\(app) now takes up \(place).", actions: [.done])]
+        case .snapped(let app, let frame, let neighbours, let filled, let cycle):
+            let step = cycle.map { "Step \($0.step) of \($0.count) in your “\($0.name)” cycle: " } ?? ""
+            var body = "\(step)\(app) now takes up \(CoachCopy.placement(frame, usable: event.usable, display: event.displayName))"
+            if !neighbours.isEmpty { body += ", and Tessera fitted \(CoachCopy.list(neighbours)) around it" }
+            body += "."
+            if !filled.isEmpty { body += " \(CoachCopy.list(filled)) filled the space it left." }
+            guard !neighbours.isEmpty || !filled.isEmpty else {
+                return [CoachStep(title: "\(app) snapped", body: body, actions: [.done])]
             }
-            return [CoachStep(
-                title: "\(app) snapped",
-                body: "\(app) now takes up \(place), and Tessera fitted \(CoachCopy.list(neighbours)) around it. You can turn this off in Settings › Splits.",
-                actions: [.done, .openSplitsSettings])]
+            return [CoachStep(title: "\(app) snapped", body: body + " You can turn this off in Settings › Splits.",
+                              actions: [.done, .openSplitsSettings])]
         case .undone(let windows):
             return [CoachStep(
                 title: "Last move undone",

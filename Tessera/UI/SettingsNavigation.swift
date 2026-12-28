@@ -119,10 +119,12 @@ final class SettingsNavigation {
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
-    /// The Settings window closed: it opens again without the last search or its results.
+    /// The Settings window closed: it opens again without the last search, its results or the row it revealed.
     func clearSearch() {
         query = ""
         resultsOpen = false
+        highlight = nil
+        focusRequest = nil
     }
 
     static func shortcutAnchor(_ id: String) -> String { "Hotkey \(id)" }

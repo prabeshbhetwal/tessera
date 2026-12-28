@@ -12,7 +12,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var onboardingStartStep: Int?
-    private var settingsLevel = SettingsWindowLevel()
+    private(set) var settingsLevel = SettingsWindowLevel()
+    /// Replaced by the native checks.
+    var isPromptOnScreen: () -> Bool = SettingsWindowLevel.isPromptOnScreen
+    private var promptWatch: Task<Void, Never>?
 
     init(model: SettingsModel, displays: [DisplayContext] = []) {
         self.model = model
@@ -55,6 +58,15 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     @objc private func systemPromptWillOpen() {
         settingsLevel.systemPromptWillOpen()
         updateSettingsWindowLevel()
+        promptWatch?.cancel()
+        promptWatch = Task { @MainActor [weak self] in
+            while self?.settingsLevel.isWaiting == true {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                settingsLevel.looked(promptOnScreen: isPromptOnScreen())
+                updateSettingsWindowLevel()
+            }
+        }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

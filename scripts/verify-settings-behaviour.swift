@@ -12,6 +12,7 @@ func verifySettingsBehaviour(in output: URL) throws {
     try verifySearchEnds()
     try verifyTipInterruptions()
     try verifyTriggerAccess(in: output)
+    try verifyRepairLeavesAWorkingTriggerAlone()
     print("PASS app picker, window level, recorder clicks, search focus, tip interruptions and trigger access checks")
 }
 
@@ -50,6 +51,37 @@ private func verifySettingsStepsAside() throws {
     try require(level.level(keepsOnTop: true) == .normal, "Settings floated over a permission prompt")
     level.settingsBecameKey()
     try require(level.level(keepsOnTop: true) == .floating, "Going back to Settings did not restore its level")
+
+    // Nothing ever comes forward: the prompt never appears, or it goes again without a change of app.
+    let asked = Date()
+    level.systemPromptWillOpen(now: asked)
+    level.looked(promptOnScreen: false, now: asked.addingTimeInterval(SettingsWindowLevel.patience - 1))
+    try require(level.yielding, "Settings gave up on a prompt that may still be opening")
+    level.looked(promptOnScreen: false, now: asked.addingTimeInterval(SettingsWindowLevel.patience))
+    try require(!level.yielding && !level.isWaiting, "A prompt that never appeared kept Settings down")
+    level.systemPromptWillOpen(now: asked)
+    level.looked(promptOnScreen: true, now: asked.addingTimeInterval(60))
+    try require(level.yielding, "Settings floated over a prompt still on screen")
+    level.looked(promptOnScreen: false, now: asked.addingTimeInterval(61))
+    try require(!level.yielding, "Settings stayed down after the prompt went")
+
+    let presenter = WindowPresenter(model: SettingsModel())
+    var onScreen = true
+    var looks = 0
+    presenter.isPromptOnScreen = { looks += 1; return onScreen }
+    NotificationCenter.default.post(name: Permissions.willOpenSystemPrompt, object: nil)
+    try require(presenter.settingsLevel.yielding, "Settings did not step aside for a prompt")
+    try spin("The window never looked for the prompt") { looks > 0 }
+    onScreen = false
+    try spin("Settings never went back up") { !presenter.settingsLevel.yielding }
+}
+
+/// Runs the main run loop until `done`, so a slow machine only takes longer.
+@MainActor
+private func spin(_ failure: String, until done: () -> Bool) throws {
+    let deadline = Date().addingTimeInterval(20)
+    while !done(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+    try require(done(), failure)
 }
 
 @MainActor
@@ -70,6 +102,8 @@ private func verifyRecorderStopsOnClick() throws {
           let click = NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0,
                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
     else { throw FixtureFailure(detail: "Could not make recorder events") }
+    // Holds whether or not macOS's Keyboard navigation is on; a fresh Mac, and the CI runner, has it off.
+    try require(window.firstResponder !== window, "A new shortcut's recorder did not take the keyboard")
     window.sendEvent(space)
     _ = try window.bitmap()
     try require(states == [true], "Space did not start the recorder: \(states)")
@@ -84,30 +118,44 @@ private func verifySearchEnds() throws {
     let fixture = SettingsFixture(.general, appearance: .aqua)
     defer { fixture.window.close() }
     let navigation = fixture.navigation
-    navigation.query = "gap"
-    navigation.resultsOpen = true
-    _ = try fixture.window.bitmap()
-    guard let entry = SettingsSearch.results(for: "filter excluded apps never auto-tile").first(where: { $0.pane == "excludedApps" })
-            ?? SettingsCatalog.entries.first(where: { $0.id == "excludedApps/Never auto-tile" })
-    else { throw FixtureFailure(detail: "No result to choose") }
-    navigation.reveal(entry)
-    navigation.closeResults()
-    fixture.window.makeFirstResponder(nil)
-    _ = try fixture.window.bitmap(after: 1.2)
-    let responder = fixture.window.firstResponder
-    try require(responder != nil && responder !== fixture.window, "Choosing a result left the keyboard nowhere")
+    // macOS gives switches and buttons the keyboard only while Keyboard navigation is on; a recorder always takes it.
+    let mode = CFPreferencesCopyValue("AppleKeyboardUIMode" as CFString, kCFPreferencesAnyApplication,
+                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? Int ?? 0
+    let keyboardNavigation = mode & 2 != 0
+    for id in ["ring/Chord"] + (keyboardNavigation ? ["excludedApps/Never auto-tile"] : []) {
+        navigation.query = "gap"
+        navigation.resultsOpen = true
+        _ = try fixture.window.bitmap()
+        guard let entry = SettingsCatalog.entries.first(where: { $0.id == id }) else { throw FixtureFailure(detail: "No result \(id)") }
+        navigation.reveal(entry)
+        navigation.closeResults()
+        fixture.window.makeFirstResponder(nil)
+        _ = try fixture.window.bitmap(after: 1.2)
+        let responder = fixture.window.firstResponder
+        try require(responder != nil && responder !== fixture.window, "Choosing \(id) left the keyboard nowhere")
+        try require(navigation.highlight != nil && navigation.focusRequest != nil, "The highlight for \(id) cleared too early to check")
+    }
     navigation.clearSearch()
+    try require(navigation.highlight == nil && navigation.focusRequest == nil,
+                "Settings would reopen at the last result")
     try require(navigation.query.isEmpty && !navigation.resultsOpen && !navigation.showsResults,
                 "Settings kept its last search after closing")
+}
+
+@MainActor
+private final class ConnectedScreens {
+    var frames: [CGDirectDisplayID: CGRect]
+    init(_ frames: [CGDirectDisplayID: CGRect]) { self.frames = frames }
 }
 
 @MainActor
 private func verifyTipInterruptions() throws {
     let workspace = NotificationCenter(), app = NotificationCenter()
     let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
-    var screens = [display, CGRect(x: 1512, y: 0, width: 1920, height: 1080)]
+    let beside = CGRect(x: 1512, y: 0, width: 1512, height: 982)
+    let connected = ConnectedScreens([1: display, 2: beside])
     var count = 0
-    let interruptions = HelpInterruptions(workspace: workspace, app: app, screens: { screens }, onInterrupt: { count += 1 })
+    let interruptions = HelpInterruptions(workspace: workspace, app: app, screens: { connected.frames }, onInterrupt: { count += 1 })
     let events = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.willSleepNotification,
                   NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification]
     for event in events { workspace.post(name: event, object: nil) }
@@ -115,12 +163,35 @@ private func verifyTipInterruptions() throws {
     interruptions.displayFrame = display
     for event in events { workspace.post(name: event, object: nil) }
     try require(count == events.count, "A Space switch or sleep left the tip up: \(count)")
-    screens.removeLast()
+    connected.frames[2] = nil
     app.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
     try require(count == events.count, "Unplugging another display closed the tip")
-    screens = []
+    // A display of the same size moves into the unplugged one's place.
+    connected.frames = [2: display]
     app.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
-    try require(count == events.count + 1, "Unplugging the tip's display left the tip up")
+    try require(count == events.count + 1, "Another display took the tip's place and the tip stayed up")
+    connected.frames = [:]
+    app.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    try require(count == events.count + 2, "Unplugging the tip's display left the tip up")
+}
+
+/// The trigger can recover while Fix Permission is on offer; pressing it must not reset the permission then.
+@MainActor
+private func verifyRepairLeavesAWorkingTriggerAlone() throws {
+    var resets = 0
+    // A refused reset, so the check never reaches the real permission prompt.
+    let access = TriggerAccess(state: .broken) { await MainActor.run { resets += 1 }; return 1 }
+    var recovers = true
+    access.recheck = { if recovers { access.state = .working } }
+    var answers: [Bool] = []
+    Task { @MainActor in answers.append(await access.repair()) }
+    try spin("Fix Permission never finished") { answers.count == 1 }
+    try require(resets == 0 && answers == [true] && !access.repairFailed, "Fix Permission reset access that works again")
+    recovers = false
+    access.state = .broken
+    Task { @MainActor in answers.append(await access.repair()) }
+    try spin("Fix Permission never finished") { answers.count == 2 }
+    try require(resets == 1 && answers == [true, false] && access.repairFailed, "Fix Permission skipped a dead trigger")
 }
 
 /// Setup only moves on, and General only stops warning, once the trigger itself works.

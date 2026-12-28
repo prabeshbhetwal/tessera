@@ -29,6 +29,33 @@ extension HelpEvent {
         return event
     }
 
+    /// A command placed `window`. The windows a balanced snap moved with it are named by where they are: around it, or
+    /// on the display it left.
+    @MainActor
+    static func snapped(_ window: WindowRef, landed: CGRect, followers: SnapFollowers?, cycle: CycleStep?,
+                        source: CommandSource, displays: [DisplayContext]) -> HelpEvent? {
+        guard let display = DisplayResolver.display(containing: landed, in: displays) else { return nil }
+        let moved = followers.flatMap { $0.window == window && $0.landed == landed ? $0.moved : nil } ?? []
+        let isBeside = { (frame: CGRect) in DisplayResolver.display(containing: frame, in: displays)?.id == display.id }
+        let group = onScreenOrder([(window, landed)] + moved.filter { isBeside($0.frame) }, portrait: display.range.isPortrait)
+        let filled = onScreenOrder(moved.filter { !isBeside($0.frame) }, portrait: false)
+        return make(kind: .snapped(app: appName(window), frame: landed,
+                                   neighbours: group.filter { $0.window != window }.map { appName($0.window) },
+                                   filled: filled.map { appName($0.window) }, cycle: cycle),
+                    source: source, display: display, group: group, split: nil, previous: nil)
+    }
+
+    /// Undo put windows back; `restored` is where each one now sits.
+    @MainActor
+    static func undone(_ restored: [CGRect], displays: [DisplayContext]) -> HelpEvent? {
+        guard let last = restored.last, let display = DisplayResolver.display(containing: last, in: displays) else { return nil }
+        return HelpEvent(
+            kind: .undone(windows: restored.count), source: .coach, displayKey: display.id.storageKey,
+            displayName: displayName(display), apps: [], frames: [],
+            usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
+            portrait: display.range.isPortrait, key: nil, split: nil, previousSplit: nil)
+    }
+
     /// "CHG90", or "this display".
     @MainActor
     static func displayName(_ display: DisplayContext) -> String {
@@ -44,6 +71,24 @@ extension HelpEvent {
                   identities.insert(WindowIdentity(pid: window.pid, windowID: id)).inserted else { return nil }
         }
         return identities
+    }
+}
+
+/// The windows a balanced snap moved along with the one the person placed, on either display.
+struct SnapFollowers {
+    let window: WindowRef
+    let landed: CGRect
+    let moved: [(window: WindowRef, frame: CGRect)]
+
+    /// `moves` and `before` are what the group move was given, the placed window first. Nil unless they all landed.
+    init?(_ moves: [(window: WindowRef, goal: CGRect)], before: [CGRect], result: GroupMoveResult) {
+        guard result.outcome == .landed, let placed = moves.first?.window, let landed = result.landed.first ?? nil else { return nil }
+        window = placed
+        self.landed = landed
+        moved = moves.indices.dropFirst().compactMap { index in
+            guard let frame = result.landed[index], !WindowService.matches(frame, before[index]) else { return nil }
+            return (moves[index].window, frame)
+        }
     }
 }
 

@@ -290,7 +290,7 @@ extension CommandExecutor {
         switch result.outcome {
         case .restored:
             rollbackSplitLearning(for: targetMarker)
-            reportUndo(result.frames)
+            reportUndo(result.restored)
             return
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")

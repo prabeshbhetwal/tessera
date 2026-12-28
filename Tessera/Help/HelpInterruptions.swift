@@ -5,12 +5,17 @@ import AppKit
 @MainActor
 final class HelpInterruptions: NSObject {
     /// The frame of the display the tip is on; nil while none is showing.
-    var displayFrame: CGRect?
-    private let screens: () -> [CGRect]
+    var displayFrame: CGRect? {
+        didSet { display = displayFrame.flatMap { frame in screens().first { $0.value == frame }?.key } }
+    }
+    /// Which display that is: another one can move into its frame when it goes.
+    private var display: CGDirectDisplayID?
+    private let screens: @MainActor () -> [CGDirectDisplayID: CGRect]
     private let onInterrupt: () -> Void
 
     init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter, app: NotificationCenter = .default,
-         screens: @escaping () -> [CGRect] = { NSScreen.screens.map(\.frame) }, onInterrupt: @escaping () -> Void) {
+         screens: @escaping @MainActor () -> [CGDirectDisplayID: CGRect] = HelpInterruptions.connectedScreens,
+         onInterrupt: @escaping () -> Void) {
         self.screens = screens
         self.onInterrupt = onInterrupt
         super.init()
@@ -27,6 +32,12 @@ final class HelpInterruptions: NSObject {
     }
 
     @objc private func screensChanged() {
-        if let displayFrame, !screens().contains(displayFrame) { onInterrupt() }
+        if let displayFrame, display.flatMap({ screens()[$0] }) != displayFrame { onInterrupt() }
+    }
+
+    private static func connectedScreens() -> [CGDirectDisplayID: CGRect] {
+        Dictionary(NSScreen.screens.compactMap { screen in
+            (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { ($0.uint32Value, screen.frame) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 }

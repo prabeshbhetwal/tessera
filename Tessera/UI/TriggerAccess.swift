@@ -21,16 +21,24 @@ final class TriggerAccess {
 
     var state: State
     private(set) var repairFailed = false
+    /// Tries the trigger again and writes `state`. Set by `AppDelegate`.
+    @ObservationIgnored var recheck: () -> Void = {}
+    @ObservationIgnored private let reset: @Sendable () async -> Int32
 
-    init(state: State = Permissions.isAccessibilityTrusted ? .working : .missing) {
+    init(state: State = Permissions.isAccessibilityTrusted ? .working : .missing,
+         reset: @escaping @Sendable () async -> Int32 = TriggerAccess.resetAccessibility) {
         self.state = state
+        self.reset = reset
     }
 
     /// Clears a stale Accessibility entry, then asks for the permission again. False when macOS refused the reset.
+    /// Leaves the permission alone when the trigger has started working since Fix Permission was offered.
     @discardableResult
     func repair() async -> Bool {
         repairFailed = false
-        let status = await Self.resetAccessibility()
+        recheck()
+        guard state != .working else { return true }
+        let status = await reset()
         guard status == 0 else {
             Self.log.error("Accessibility reset failed with status \(status)")
             repairFailed = true
@@ -41,7 +49,7 @@ final class TriggerAccess {
     }
 
     /// Runs `tccutil reset Accessibility <bundle>` and answers with its exit status, or −1 if it couldn't start.
-    private static func resetAccessibility() async -> Int32 {
+    private nonisolated static func resetAccessibility() async -> Int32 {
         await withCheckedContinuation { done in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")

@@ -83,9 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CommandBridge.executor = coordinator.executor
 
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
-            let observer = Permissions.observeAccessibility { [weak self] in self?.permissionChanged($0) }
-            permissionObserver = observer
-            Permissions.syncAccessibilityTrust(trusted, for: observer)
+            observePermission(trusted: trusted)
 
             // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
             // picks up at the step it was on.

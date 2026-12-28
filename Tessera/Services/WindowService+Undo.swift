@@ -24,6 +24,7 @@ extension WindowService {
     /// by excluded apps stops Undo there, preserving older unrelated steps.
     func undoLast(excluding: Set<String> = [], expectedMarker: Int? = nil, expectedDisplay: String? = nil) -> UndoOutcome {
         lastUndoneFrames = []
+        lastRestored = []
         if let expectedDisplay {
             guard let ticket = WindowMutationScope.ticket,
                   mutationContext.isCurrent(ticket, on: [expectedDisplay], refreshSpaces: true) else { return .nothing }
@@ -44,9 +45,9 @@ extension WindowService {
     }
 
     /// The outcome and display frames must belong to the same actor operation.
-    func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?, expectedDisplay: String? = nil) -> (outcome: UndoOutcome, frames: [CGRect]) {
+    func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?, expectedDisplay: String? = nil) -> (outcome: UndoOutcome, frames: [CGRect], restored: [CGRect]) {
         let outcome = undoLast(excluding: excluding, expectedMarker: expectedMarker, expectedDisplay: expectedDisplay)
-        return (outcome, lastUndoneFrames)
+        return (outcome, lastUndoneFrames, lastRestored)
     }
 
     /// The latest command when it hasn't finished: a move still gliding, or a batch (a Tile) with moves still under way
@@ -133,6 +134,7 @@ extension WindowService {
             }
             if verified {
                 restored = true
+                lastRestored += [actual].compactMap { $0 }.map { CoordinateSpace.fromAX($0, primaryHeight: topology.primaryHeight) }
             } else if actual != nil || (error.map { !Self.isGone(move.ref, error: $0) } ?? true) {
                 retry.append(move)
             }

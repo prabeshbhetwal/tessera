@@ -52,6 +52,11 @@ import Testing
         let quarter = CGRect(x: 0, y: 500, width: 1915, height: 495)
         #expect(body(.snapped(app: "Safari", frame: quarter, neighbours: ["Notes", "Dia"]))
             == "Safari now takes up half of the width and half of the height of CHG90, and Tessera fitted Notes and Dia around it. You can turn this off in Settings › Splits.")
+        #expect(body(.snapped(app: "Safari", frame: Self.left, neighbours: [], filled: ["Mail", "Dia"]))
+            == "Safari now takes up half of CHG90’s width. Mail and Dia filled the space it left. You can turn this off in Settings › Splits.")
+        #expect(body(.snapped(app: "Safari", frame: Self.left, neighbours: ["Notes"], filled: ["Mail"],
+                              cycle: .init(name: "Halves", step: 2, count: 3)))
+            == "Step 2 of 3 in your “Halves” cycle: Safari now takes up half of CHG90’s width, and Tessera fitted Notes around it. Mail filled the space it left. You can turn this off in Settings › Splits.")
         #expect(body(.undone(windows: 1)) == "Tessera put the window back where it was.")
         #expect(body(.undone(windows: 3)) == "Tessera put 3 windows back where they were.")
     }

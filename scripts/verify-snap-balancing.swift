@@ -5,7 +5,7 @@ import TesseraCore
 enum VerifySnapBalancing {
     private enum Failure: Error {
         case cornerExpand, cornerRestore, staleGappedRestore, screenshotRecovery
-        case neverAutoTile, openCornerJoin, pinnedRollback, focusPause, preflightVsCancel
+        case neverAutoTile, openCornerJoin, pinnedRollback, focusPause, preflightVsCancel, followers
     }
 
     @MainActor static func run() async throws {
@@ -16,6 +16,7 @@ enum VerifySnapBalancing {
         try await verifyPinnedNeighbourRollback()
         try await verifyConstrainedSnapPreservesPeerMinimum()
         try await verifyPreflightRefusalVsUndoCancellation()
+        try await verifySnapNamesWindowsOnBothDisplays()
         try await verifyFocusPause()
     }
 
@@ -305,6 +306,42 @@ enum VerifySnapBalancing {
               restoredA.map({ WindowService.matches($0, beforeA) }) == true,
               restoredB.map({ WindowService.matches($0, beforeB) }) == true else { throw Failure.preflightVsCancel }
         print("PASS: Group move distinguishes preflight refusal (.preflightRefused) from Undo cancellation (.cancelled)")
+    }
+
+    /// A snap to another display names the window fitted beside it there and the one that filled the space it left.
+    @MainActor private static func verifySnapNamesWindowsOnBothDisplays() async throws {
+        let left = CGRect(x: 0, y: 0, width: 2000, height: 1000), right = left.offsetBy(dx: 2000, dy: 0)
+        let displays = [left, right].enumerated().map { index, frame in
+            DisplayContext(id: DisplayID(vendor: 1, model: 1, serial: UInt32(index), uuid: "snap-\(index)"), visibleFrame: frame,
+                           range: ColumnRange(minCols: 1, maxCols: 4, defaultCols: 4, maxRows: 2, isPortrait: false),
+                           profile: DisplayProfile(columns: 4))
+        }
+        let halves = [left, right].map { $0.divided(atDistance: 1000, from: .minXEdge) }
+        // 0 leaves the left display for the right one, where 1 makes room and 3 already fits; 2 fills the left display.
+        let before = [halves[0].slice, right, halves[0].remainder, CGRect(x: 3500, y: 0, width: 500, height: 1000)]
+        let goals = [halves[1].slice, CGRect(x: 3000, y: 0, width: 500, height: 1000), left, before[3]]
+        let fixture = ClosePriorityFixture(before.enumerated().map { ("fixture.\($0)", $1) }, frontToBack: [0, 1, 2, 3],
+                                           usable: left.union(right))
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: "left", bounds: left), .init(number: 2, key: "right", bounds: right)])
+        }, workspaces: { ["left": 1, "right": 2] })
+        let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        let moves = zip(fixture.windows, goals).map { (window: $0, goal: $1) }
+        let result = await service.moveTogetherDetailed(moves, primaryHeight: 1000, duration: 0, rollbackDuration: 0, gap: nil,
+                                                        undoingIfRefused: before, pinnedIndices: [0], rollbackNeighboursOnly: true)
+        let followers = SnapFollowers(moves, before: before, result: result)
+        let cycle = HelpEvent.CycleStep(name: "Halves", step: 2, count: 3)
+        func event(_ window: WindowRef) -> HelpEvent? {
+            HelpEvent.snapped(window, landed: goals[0], followers: followers, cycle: cycle, source: .hotkey, displays: displays)
+        }
+        guard result.outcome == .landed, followers?.moved.map(\.window) == [fixture.windows[1], fixture.windows[2]],
+              case let .snapped(_, frame, neighbours, filled, step) = event(fixture.windows[0])?.kind,
+              frame == goals[0], neighbours.count == 1, filled.count == 1, step == cycle,
+              event(fixture.windows[0])?.frames == [goals[0], goals[1]],
+              // Another window's snap never borrows them.
+              case let .snapped(_, _, others, none, _) = event(fixture.windows[3])?.kind, others.isEmpty, none.isEmpty
+        else { throw Failure.followers }
+        print("PASS: A cross-display snap names the windows moved on both displays, and its cycle step")
     }
 
     /// Focus moves (`Maximize` / `Center`) pause auto-recovery without losing the watched cohort.

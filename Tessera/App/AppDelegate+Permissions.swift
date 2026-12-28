@@ -3,6 +3,13 @@ import os
 
 /// Accessibility and the event tap: `TriggerAccess` and the menu bar are only ever told what happened here.
 extension AppDelegate {
+    func observePermission(trusted: Bool) {
+        let observer = Permissions.observeAccessibility { [weak self] in self?.permissionChanged($0) }
+        permissionObserver = observer
+        Permissions.syncAccessibilityTrust(trusted, for: observer)
+        TriggerAccess.shared.recheck = { [weak self] in self?.recheckAccessibility() }
+    }
+
     func setTriggerAccess(_ state: TriggerAccess.State) {
         if TriggerAccess.shared.state != state { TriggerAccess.shared.state = state }
         statusItem?.accessibilityGranted = state == .working
