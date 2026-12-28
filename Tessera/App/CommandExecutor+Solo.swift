@@ -91,8 +91,7 @@ extension CommandExecutor {
 
         if action == .undo {
             guard let marker = previous.marker, marker == live.marker else { throw changed }
-            try await undoLast(expectedMarker: marker, expectedDisplay: key)
-            return .success
+            return CommandResult(ok: true, message: try await undoLast(expectedMarker: marker, expectedDisplay: key))
         }
         if action == .centreThird {
             var third = SoloLayout()

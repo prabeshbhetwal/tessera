@@ -1,83 +1,8 @@
 import AppKit
 import TesseraCore
 
-/// Snapshot of a learned split written by a balanced snap so `Undo Last Move` can restore the prior split.
-struct SnapLearnRecord: Equatable {
-    let undoMarker: Int
-    let key: SplitKey
-    let previous: LearnedSplit?
-}
-
-/// Latest auto-tiled app eligible for the dynamic menu bar action (`Undo and Don’t Auto-Tile <App>`).
-struct LastAutoTileAction: Equatable {
-    let bundleID: String
-    let appName: String
-    let undoMarker: Int
-    let learnedKey: SplitKey?
-    let previousSplit: LearnedSplit?
-}
-
+/// A Ring or hotkey snap that moves the neighbours to make room. `CommandExecutor+SnapLanding.swift` records the result.
 extension CommandExecutor {
-    /// Returns the active auto-tile action only while its undo marker still matches the latest undoable step
-    /// and the app has not already been excluded.
-    func activeAutoTileAction() async -> LastAutoTileAction? {
-        guard let action = lastAutoTileAction else { return nil }
-        guard !model.settings.tilingExcludedBundleIDs.contains(action.bundleID) else {
-            lastAutoTileAction = nil
-            return nil
-        }
-        guard await windows.latestUndoMarker == action.undoMarker else {
-            lastAutoTileAction = nil
-            return nil
-        }
-        return action
-    }
-
-    func recordAutoTile(bundleID: String, appName: String, undoMarker: Int,
-                        learnedKey: SplitKey?, previousSplit: LearnedSplit?) {
-        guard !model.settings.tilingExcludedBundleIDs.contains(bundleID) else { return }
-        lastAutoTileAction = LastAutoTileAction(
-            bundleID: bundleID, appName: appName, undoMarker: undoMarker,
-            learnedKey: learnedKey, previousSplit: previousSplit)
-    }
-
-    /// Reverts any learned split written by the undone step.
-    func rollbackSplitLearning(for undoneMarker: Int?) {
-        if let record = snapLearnRecord, undoneMarker == nil || record.undoMarker == undoneMarker {
-            restoreSavedSplit(key: record.key, previous: record.previous)
-            snapLearnRecord = nil
-        }
-        if let action = lastAutoTileAction, undoneMarker == nil || action.undoMarker == undoneMarker {
-            if let key = action.learnedKey { restoreSavedSplit(key: key, previous: action.previousSplit) }
-            lastAutoTileAction = nil
-        }
-    }
-
-    private func restoreSavedSplit(key: SplitKey, previous: LearnedSplit?) {
-        guard !model.isReplacingSettings else { return }
-        splitWatcher.cancelLearning(on: key.display)
-        if let previous {
-            model.settings.learnedSplits = SplitMemory.upsert(previous, into: model.settings.learnedSplits)
-        } else {
-            model.settings.learnedSplits = SplitMemory.forget(key, in: model.settings.learnedSplits)
-        }
-    }
-
-    /// Executes `Command.undoAndSkipAutoTile`: undoes the move, restores any altered split, and skips auto-tiling `bundleID`.
-    func undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?) async throws(Failure) -> CommandResult {
-        try requireSettingsEditable()
-        let action = lastAutoTileAction?.bundleID == bundleID ? lastAutoTileAction : nil
-        try await undoLast(expectedMarker: expectedMarker)
-        if let key = action?.learnedKey { restoreSavedSplit(key: key, previous: action?.previousSplit) }
-        lastAutoTileAction = nil
-        if !model.settings.autoTileExcludedBundleIDs.contains(bundleID) {
-            model.settings.autoTileExcludedBundleIDs.append(bundleID)
-        }
-        splitWatcher.excludeFromAutoTiling(bundleID)
-        let resolvedName = appName ?? ExcludedAppsPane.name(for: bundleID)
-        return CommandResult(ok: true, message: "Undone · \(resolvedName) won’t be auto-tiled")
-    }
-
     /// Attempts a balanced Ring/shortcut snap. Returns `nil` when standard single-window placement should run instead.
     func placeWithRebalance(_ window: WindowRef, current: CGRect?, goal: CGRect,
                             destinationKey: String?, ticket original: WindowMutationContext.Ticket) async -> ApplyResult? {
@@ -98,18 +23,13 @@ extension CommandExecutor {
             if let current, let src = original.topology.key(containing: CoordinateSpace.toAX(current, primaryHeight: original.topology.primaryHeight)) {
                 relevant.insert(src)
             }
+            let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
             guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-                return .failed(WindowService.changedMessage)
+                return stopped(original, on: relevant)
             }
             splitWatcher.explicitLayout(on: relevant, ticket: next)
             splitWatcher.pauseForFocus(on: destKey, ticket: next)
-            return await WindowMutationScope.$ticket.withValue(next) {
-                splitWatcher.beginOwnMove()
-                defer { splitWatcher.endOwnMove() }
-                return await windows.apply(goal, to: window, primaryHeight: next.topology.primaryHeight,
-                                           crossingDisplays: false, duration: model.glideSeconds, batch: nil,
-                                           destinationKey: destinationKey)
-            }
+            return await placeAlone(window, goal: goal, destinationKey: destinationKey, ticket: next, interrupted: interrupted)
         }
 
         // Gather the destination candidate cohort and remember which apps were already watched before this snap.
@@ -147,7 +67,7 @@ extension CommandExecutor {
             assumeLoose: assumeLoose) else { return nil }
 
         // Check whether the snapped window left a different tiled display that should also rebalance in the same undo step.
-        var sourceInfo: (display: DisplayContext, survivors: ManagedWindowGroup, goals: [CGRect])?
+        var sourceInfo: SnapSource?
         if let current,
            let sourceDisplay = displays.displays.display(at: CGPoint(x: current.midX, y: current.midY)),
            sourceDisplay.id.storageKey != destKey, original.topology.contains(sourceDisplay),
@@ -191,8 +111,11 @@ extension CommandExecutor {
 
         var relevant: Set<String> = [destKey]
         if let srcKey = sourceInfo?.display.id.storageKey { relevant.insert(srcKey) }
+        let destBefore = splitWatcher.snapshotWorkspace(destKey, ticket: original)
+        let sourceBefore = sourceInfo.map { splitWatcher.snapshotWorkspace($0.display.id.storageKey, ticket: original) }
+        var interrupted = [destBefore] + (sourceBefore.map { [$0] } ?? [])
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-            return .failed(WindowService.changedMessage)
+            return stopped(original, on: relevant)
         }
         splitWatcher.explicitLayout(on: relevant, ticket: next)
 
@@ -209,84 +132,37 @@ extension CommandExecutor {
         if result.outcome == .preflightRefused {
             // If a neighbour shifted in the narrow window after `canBeginGroupMove` while `next` is still current,
             // fall back cleanly to single-window placement under `next` instead of hard-failing or stranding the epoch.
-            guard !Task.isCancelled, windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else {
-                return .superseded
-            }
+            guard !Task.isCancelled else { return .superseded }
+            guard windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else { return stopped(next, on: relevant) }
             let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: next)
             let extra = overrides.subtracting(relevant)
             var fallbackTicket = next
             if !extra.isEmpty {
+                interrupted += extra.map { splitWatcher.snapshotWorkspace($0, ticket: next) }
                 guard let expanded = windows.mutationContext.overridingLayouts(next, on: extra) else {
-                    return .failed(WindowService.changedMessage)
+                    return stopped(next, on: relevant.union(extra))
                 }
                 fallbackTicket = expanded
                 splitWatcher.explicitLayout(on: extra, ticket: expanded)
             }
-            if !overrides.isEmpty { splitWatcher.relinquish(overrides, windows: [window]) }
-            return await WindowMutationScope.$ticket.withValue(fallbackTicket) {
-                splitWatcher.beginOwnMove()
-                defer { splitWatcher.endOwnMove() }
-                return await windows.apply(goal, to: window, primaryHeight: fallbackTicket.topology.primaryHeight,
-                                           crossingDisplays: false, duration: model.glideSeconds, batch: nil,
-                                           destinationKey: destinationKey)
-            }
+            return await placeAlone(window, goal: goal, destinationKey: destinationKey, ticket: fallbackTicket,
+                                    leaving: overrides, interrupted: interrupted)
         }
         if result.outcome == .cancelled {
             return .superseded
         }
 
         guard let targetLanded = result.landed.first ?? nil else {
-            return .failed("Couldn’t move window")
+            splitWatcher.resumeInterrupted(interrupted, ticket: next)
+            return stopped(next, on: relevant, reason: "Couldn’t move window")
         }
 
         if result.outcome == .landed {
-            let destFinals: ManagedWindowGroup = zip(candidates, result.landed.prefix(candidates.count)).compactMap { entry, frame in
-                frame.map { (entry.window, $0) }
+            let undone = await WindowMutationScope.$ticket.withValue(next) {
+                await settleBalancedSnap(result, group: candidates, display: destDisplay, before: destBefore,
+                                         watchedBundles: preSnapWatchedBundles, source: sourceInfo, sourceBefore: sourceBefore)
             }
-            if destFinals.count == candidates.count {
-                splitWatcher.watch(destFinals, display: destDisplay)
-                var savedKey: SplitKey?
-                var savedPrevious: LearnedSplit?
-                if settings.splitLearnsFromSnaps, !model.isReplacingSettings,
-                   case .success(let slots) = SplitLearner.learn(destFinals.map { ($0.window.bundleID, $0.frame) },
-                                                                 usable: usable, gap: destDisplay.profile.gap) {
-                    let key = SplitKey(destFinals, on: destDisplay)
-                    let split = LearnedSplit(key: key, slots: slots, updated: Date())
-                    if SplitBalancer.hasFullCoverage(split, usable: usable, gap: destDisplay.profile.gap) {
-                        let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-                        if previous?.matches(slots, usable: usable) != true {
-                            model.settings.learnedSplits = SplitMemory.upsert(split, into: model.settings.learnedSplits)
-                            savedKey = key
-                            savedPrevious = previous
-                            if let marker = result.undoMarker {
-                                snapLearnRecord = SnapLearnRecord(undoMarker: marker, key: key, previous: previous)
-                            }
-                        }
-                    }
-                }
-                // Surface `Undo and Don’t Auto-Tile <App>` only if this snap pulled in exactly one previously unwatched app.
-                if let marker = result.undoMarker {
-                    let pulled = destFinals.dropFirst().filter { entry in
-                        entry.window.bundleID.map { !preSnapWatchedBundles.contains($0) } ?? false
-                    }
-                    let pulledBundles = Set(pulled.compactMap(\.window.bundleID))
-                    if pulledBundles.count == 1, let bundleID = pulledBundles.first, let ref = pulled.first?.window {
-                        recordAutoTile(bundleID: bundleID, appName: HelpEvent.appName(ref), undoMarker: marker,
-                                       learnedKey: savedKey, previousSplit: savedPrevious)
-                    }
-                }
-            }
-            if let sourceInfo {
-                let srcLanded = result.landed.dropFirst(candidates.count)
-                let srcFinals: ManagedWindowGroup = zip(sourceInfo.survivors, srcLanded).compactMap { entry, frame in
-                    frame.map { (entry.window, $0) }
-                }
-                if srcFinals.count >= 2 {
-                    splitWatcher.watch(srcFinals, display: sourceInfo.display)
-                } else {
-                    splitWatcher.recoveredWorkspace(srcFinals, displayKey: sourceInfo.display.id.storageKey)
-                }
-            }
+            if undone { return .superseded }
         }
         return CommandExecutor.sameFrame(targetLanded, goal) ? .applied(targetLanded) : .constrained(targetLanded)
     }

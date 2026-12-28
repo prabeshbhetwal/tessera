@@ -23,4 +23,9 @@ import Testing
         #expect(right.steps == [.action(.rightHalf), .span(columns: -1...(-1), band: .full),
                                 .span(columns: -2...(-1), band: .full)])
     }
+
+    @Test func portraitSpansReadAsRows() {
+        #expect(ColumnSpan(columns: 0...0, band: .top).rowSummary == "Row 1")
+        #expect(ColumnSpan(columns: 1...2, band: .full).rowSummary == "Rows 2…3")
+    }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import os
+import TesseraCore
 
 /// A newer command or Undo revokes a queued write before the next AX request.
 final class FrameWritePermit: Sendable {
@@ -19,46 +20,80 @@ enum FrameWriteLane {
     static func queue(for pid: pid_t) -> DispatchQueue {
         queues[Int(UInt32(bitPattern: pid) % UInt32(queues.count))]
     }
+
+    /// Runs `work` after everything already queued for `pid`, without blocking the caller's actor.
+    static func run<T: Sendable>(for pid: pid_t, _ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue(for: pid).async { continuation.resume(returning: work()) }
+        }
+    }
+}
+
+/// An app's `AXEnhancedUserInterface`, which makes it animate every frame write. Read and set on its `FrameWriteLane`.
+struct EnhancedUI: Sendable {
+    let isOn: @Sendable (pid_t) -> Bool
+    let set: @Sendable (pid_t, Bool) -> Void
+
+    static let live = EnhancedUI(isOn: { AX.bool(app($0), attribute) == true }, set: { AX.setBool(app($0), attribute, $1) })
+    static let off = EnhancedUI(isOn: { _ in false }, set: { _, _ in })
+
+    private static let attribute = "AXEnhancedUserInterface"
+    private static func app(_ pid: pid_t) -> AXUIElement {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, WindowService.timeout)
+        return app
+    }
+}
+
+/// Where a window being moved was last seen at rest: what Undo puts it back to. Shared by the moves and restores that
+/// take the window over from each other, and empty until one of them has read it. Only frames that were read go in,
+/// never one a restore was still aiming for.
+final class RestingFrame: Sendable {
+    typealias Value = (frame: CGRect, placement: WindowPlacementSnapshot)
+    private let state = OSAllocatedUnfairLock<Value?>(initialState: nil)
+    var value: Value? { state.withLock { $0 } }
+
+    /// Keeps the first frame read: whatever a later look finds may be mid-glide.
+    @discardableResult func found(_ frame: CGRect, in topology: WindowTopology) -> Value {
+        state.withLock { state in
+            let value = state ?? (frame, topology.placement(frame))
+            state = value
+            return value
+        }
+    }
+
+    /// A verified restore: the window rests here now.
+    func landed(_ frame: CGRect, in topology: WindowTopology) { state.withLock { $0 = (frame, topology.placement(frame)) } }
+}
+
+/// One move's hold on its window, and what Undo needs to reverse it.
+struct MoveClaim {
+    let generation: Int
+    let permit: FrameWritePermit
+    let resting: RestingFrame
+    let order: Int
 }
 
 /// Writing frames: the exact write and the glide toward it. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
-    /// Writes an AX frame with Enhanced UI temporarily off. Nil if any write was accepted; otherwise the first
-    /// write's error, which is logged. Stops before the next write once `valid` fails (a display or Space changed).
-    /// `positionOnly` moves without resizing (re-anchoring a size-constrained window).
-    func setFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, valid: () -> Bool = { true },
-                  positionOnly: Bool = false) -> AXError? {
-        guard valid() else { return .cannotComplete }
-        if let writeOverride { return writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
-        let app = AXUIElementCreateApplication(window.pid)
-        AXUIElementSetMessagingTimeout(app, Self.timeout)
-        AXUIElementSetMessagingTimeout(window.element, Self.timeout)
-        beginSuppressingEnhancedUI(pid: window.pid, app: app)
-        defer { endSuppressingEnhancedUI(pid: window.pid, app: app) }
-        return FrameWriteLane.queue(for: window.pid).sync {
-            Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly, valid: valid)
-        }
-    }
-
     func writeFrameAsync(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool = false,
                          permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>) async -> AXError? {
-        if let writeOverride { return writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                FrameWriteLane.queue(for: window.pid).async { [mutationContext] in
-                    let result = Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly) {
-                        permit.isCurrent && mutationContext.isCurrent(ticket, on: displayKeys)
-                    }
-                    continuation.resume(returning: result)
-                }
+            await FrameWriteLane.run(for: window.pid) { [mutationContext, writeOverride] in
+                let valid = { permit.isCurrent && mutationContext.isCurrent(ticket, on: displayKeys) }
+                if let writeOverride { return valid() && writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
+                return Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly, valid: valid)
             }
         } onCancel: {
             permit.revoke()
         }
     }
 
-    private static func writeFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool,
-                                   valid: () -> Bool) -> AXError? {
+    /// Nil if any write was accepted; otherwise the first write's error, which is logged. Stops before the next write
+    /// once `valid` fails (a newer move, or a display or Space changed). `positionOnly` moves without resizing
+    /// (re-anchoring a size-constrained window). Runs on the app's `FrameWriteLane`.
+    static func writeFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool = false,
+                           valid: () -> Bool) -> AXError? {
         let element = window.element
         let writes: [() -> AXError] = positionOnly ? [{ AX.setPosition(element, goal.origin) }]
             : crossingDisplays
@@ -104,21 +139,39 @@ extension WindowService {
         }
     }
 
-    func beginSuppressingEnhancedUI(pid: pid_t, app: AXUIElement) {
+    /// Claims the window for a move, from the frame Undo puts it back to.
+    func beginMove(of window: WindowRef, from resting: RestingFrame, batch: Int?) -> MoveClaim {
+        let key = Self.key(for: window)
+        invalidateGroupCommits(for: key)
+        let (generation, permit) = claim(key, from: resting)
+        // A Tile's moves all take the order of the Tile, so a move started after it undoes first.
+        let order = batch.flatMap { batchOrders[$0] } ?? generation
+        inFlight[key] = (window, resting, batch, generation, order)
+        return MoveClaim(generation: generation, permit: permit, resting: resting, order: order)
+    }
+
+    func endMove(_ key: UndoKey, _ claim: MoveClaim) {
+        release(key, generation: claim.generation)
+        if inFlight[key]?.generation == claim.generation { inFlight[key] = nil }
+    }
+
+    /// Both ends run on the app's lane, in order with its writes, and neither waits for it.
+    func beginSuppressingEnhancedUI(pid: pid_t) {
         if var active = enhancedUISuppressions[pid] {
             active.count += 1
             enhancedUISuppressions[pid] = active
             return
         }
-        let wasEnabled = FrameWriteLane.queue(for: pid).sync {
-            let enabled = AX.bool(app, Self.enhancedUI) == true
-            if enabled { AX.setBool(app, Self.enhancedUI, false) }
-            return enabled
-        }
+        let wasEnabled = OSAllocatedUnfairLock(initialState: false)
         enhancedUISuppressions[pid] = (count: 1, wasEnabled: wasEnabled)
+        FrameWriteLane.queue(for: pid).async { [enhancedUI] in
+            guard enhancedUI.isOn(pid) else { return }
+            enhancedUI.set(pid, false)
+            wasEnabled.withLock { $0 = true }
+        }
     }
 
-    func endSuppressingEnhancedUI(pid: pid_t, app: AXUIElement) {
+    func endSuppressingEnhancedUI(pid: pid_t) {
         guard var active = enhancedUISuppressions[pid] else { return }
         active.count -= 1
         if active.count > 0 {
@@ -126,6 +179,8 @@ extension WindowService {
             return
         }
         enhancedUISuppressions[pid] = nil
-        if active.wasEnabled { FrameWriteLane.queue(for: pid).sync { AX.setBool(app, Self.enhancedUI, true) } }
+        FrameWriteLane.queue(for: pid).async { [enhancedUI, wasEnabled = active.wasEnabled] in
+            if wasEnabled.withLock({ $0 }) { enhancedUI.set(pid, true) }
+        }
     }
 }

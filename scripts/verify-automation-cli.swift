@@ -8,6 +8,7 @@ import TesseraCore
         received.append(command)
         switch command {
         case .describeWindow: return .failure("No window to move")
+        case .tileWindows: return CommandResult(ok: false, message: "Tile undone", superseded: true)
         case .undo:
             try? await Task.sleep(for: .seconds(3))
             return .success
@@ -47,7 +48,10 @@ extension VerifyAutomation {
             try await expect(0, ["displays", "--json"], "\"ok\":true")
             try await expect(1, ["window"], "No window to move")
             try await expect(1, ["window", "--json"], "\"ok\":false")
+            // A newer command taking over is an error of its own, never a timeout.
+            try await expect(1, ["tile"], "Tile undone")
             if index == 0 {
+                try await expect(1, ["tile", "--json"], "\"superseded\":true")
                 try await expect(4, ["undo"], "stopped the command")
                 try await expect(4, ["undo", "--json"], "\"errorCode\":\"timeout\"")
             }
