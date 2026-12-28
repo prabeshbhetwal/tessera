@@ -45,12 +45,24 @@ extension HelpEvent {
                     source: source, display: display, group: group, split: nil, previous: nil)
     }
 
-    /// Undo put windows back; `restored` is where each one now sits.
+    /// An Undo that put windows back, or stopped a Tile before there were any to put back.
     @MainActor
-    static func undone(_ restored: [CGRect], displays: [DisplayContext]) -> HelpEvent? {
-        guard let last = restored.last, let display = DisplayResolver.display(containing: last, in: displays) else { return nil }
-        return HelpEvent(
-            kind: .undone(windows: restored.count), source: .coach, displayKey: display.id.storageKey,
+    static func undone(_ result: UndoResult, displays: [DisplayContext]) -> HelpEvent? {
+        let tile = result.stoppedTile, moved = result.restored.count - result.alreadyInPlace
+        guard let display = displays.first(where: { $0.id.storageKey == tile })
+                ?? result.restored.last.flatMap({ DisplayResolver.display(containing: $0, in: displays) }) else { return nil }
+        let left = (result.refused + result.overtaken).map(appName)
+        if tile != nil, moved == 0, left.isEmpty { return windowless(.stopped(.tile, .undone), source: .coach, display: display) }
+        // A stopped Tile's other windows had not begun to move, so only a finished move counts those already in place.
+        return windowless(.undone(windows: tile == nil || moved == 0 ? result.restored.count : moved, stoppedTile: tile != nil,
+                                  left: left), source: .coach, display: display)
+    }
+
+    /// An event with no windows to spotlight.
+    @MainActor
+    static func windowless(_ kind: HelpEventKind, source: CommandSource, date: Date = Date(), display: DisplayContext) -> HelpEvent {
+        HelpEvent(
+            kind: kind, source: source, date: date, displayKey: display.id.storageKey,
             displayName: displayName(display), apps: [], frames: [],
             usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
             portrait: display.range.isPortrait, key: nil, split: nil, previousSplit: nil)

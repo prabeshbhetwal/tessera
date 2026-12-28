@@ -693,8 +693,9 @@ final class Coordinator {
             await reportNoFrontWindow(for: s.id, inputGeneration: generation)
             return
         }
+        let began = Date()
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
-        executor.reportSnap(target, result, source: .ring)
+        await executor.reportSnap(target, result, goal: frame, began: began, source: .ring)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")
             showHUD(WindowService.isSpecific(reason) ? reason : "Can’t move this window", always: true)

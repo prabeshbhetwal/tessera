@@ -155,7 +155,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
         coachFixture.state.withLock { $0.frame = target }
         let still = await coachService.undoLastWithFrames(excluding: [], expectedMarker: nil)
-        let stillEvent = HelpEvent.undone(still.restored, displays: [undoDisplay])
+        let stillEvent = HelpEvent.undone(still, displays: [undoDisplay])
         precondition(still.outcome.restored && still.frames.isEmpty && stillEvent?.kind == .undone(windows: 1),
                      "An Undo that moved nothing went unrecorded")
         _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
@@ -414,6 +414,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifyPlacementUndo.run()
         try await VerifyUndoRaces.run()
         try await VerifyCommandTakeover.run()
+        try await VerifyHelpOutcomes.run()
         try await VerifyConstrainedRow.run()
         try await VerifyCompactTiling.run()
         try await VerifySplitLifecycle.run()

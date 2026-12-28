@@ -12,10 +12,13 @@ final class CommandExecutor: CommandExecuting {
     }
 
     struct Failure: Error {
+        /// `failed` covers everything with a message of its own: a refusal, or a display or Space change.
+        enum Cause { case failed, overtaken, undone }
         let message: String
-        /// A newer command took over, so there is nothing the person must be told.
-        var superseded = false
-        static let overtaken = Failure(message: WindowService.overtakenMessage, superseded: true)
+        var cause = Cause.failed
+        /// A newer command (or Undo) took over, so there is nothing the person must be told.
+        var superseded: Bool { cause != .failed }
+        static let overtaken = Failure(message: WindowService.overtakenMessage, cause: .overtaken)
 
         var result: CommandResult { CommandResult(ok: false, message: message, superseded: superseded ? true : nil) }
     }
@@ -37,6 +40,8 @@ final class CommandExecutor: CommandExecuting {
     var tiling = false
     /// Set while that Tile is still reading windows, so Undo can call it off (see `callOffTileScan`).
     var tileScan: TileScan?
+    /// The display of the Tile in flight, as soon as it is known.
+    var tileDisplay: DisplayContext?
     /// Hotkey, ring and menu placements so far.
     var manualPlacements = 0
     /// ⌃⌥Z runs one at a time: a second press waits here for the first to finish, then takes the step before it.
@@ -279,8 +284,9 @@ final class CommandExecutor: CommandExecuting {
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
               source: CommandSource, cycle: HelpEvent.CycleStep? = nil) async throws(Failure) -> String? {
         try beginChanges()
+        let began = Date()
         let result = await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source)
-        reportSnap(window, result, source: source, cycle: cycle)
+        await reportSnap(window, result, goal: goal, began: began, source: source, cycle: cycle)
         switch result {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)

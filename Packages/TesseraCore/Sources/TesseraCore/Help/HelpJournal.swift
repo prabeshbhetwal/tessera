@@ -9,8 +9,14 @@ public struct HelpJournal: Sendable {
 
     public init() {}
 
+    /// A command that a newer one took over can report after it, so its entry goes in by when it began: the newer
+    /// command stays the latest.
     public mutating func record(_ event: HelpEvent) {
-        events.append(event)
+        var index = events.endIndex
+        if case .stopped(_, .overtaken) = event.kind {
+            index = events.lastIndex { $0.date <= event.date }.map { $0 + 1 } ?? 0
+        }
+        events.insert(event, at: index)
         if events.count > Self.capacity { events.removeFirst(events.count - Self.capacity) }
     }
 

@@ -16,10 +16,25 @@ extension CommandExecutor {
         let placements: Int
     }
 
+    /// Runs a Tile, and journals why when it stops early. When Undo stopped it, that entry is Undo's.
+    func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
+        guard !tiling else { throw Failure(message: "Already tiling") }
+        let began = Date()
+        tiling = true
+        tileScan = TileScan(placements: manualPlacements)
+        tileDisplay = DisplayResolver.resolve(selector, displays: displays.displays, windowFrame: nil, cursor: NSEvent.mouseLocation)
+        defer { tiling = false; tileScan = nil; tileDisplay = nil }
+        do { return try await runTile(selector, evenly: evenly, source: source) } catch {
+            if error.cause != .undone { reportStop(.tile, error.stopReason, on: tileDisplay, began: began, source: source) }
+            throw error
+        }
+    }
+
     /// Returns what to say besides "Undone": which windows did not go back, or nil when all of them did.
     @discardableResult
     func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) -> String? {
         try beginChanges()
+        let began = Date()
         if expectedMarker == nil, callOffTileScan() { return nil }
         // A press that has to wait still means the moves made before it, not one made while it waited.
         let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
@@ -65,15 +80,16 @@ extension CommandExecutor {
         switch result.outcome {
         case .restored:
             lastAutoTileAction = nil
-            reportUndo(result.restored)
+            reportUndo(result)
             let left = result.refused + result.overtaken
             guard let first = left.first else { return nil }
             return "Undone · \(left.count == 1 ? "\(HelpEvent.appName(first)) wasn’t" : "\(left.count) windows weren’t") moved back"
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
-        case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
-        case .overtaken: throw .overtaken
-        case .changed: throw Failure(message: WindowService.changedMessage)
+        case let .refused(window):
+            throw stoppedUndo(Failure(message: "Couldn’t restore \(HelpEvent.appName(window))"), result, began: began)
+        case .overtaken: throw stoppedUndo(.overtaken, result, began: began)
+        case .changed: throw stoppedUndo(Failure(message: WindowService.changedMessage), result, began: began)
         }
     }
 
@@ -91,11 +107,13 @@ extension CommandExecutor {
     private func callOffTileScan() -> Bool {
         guard let scan = tileScan, !scan.calledOff, scan.placements == manualPlacements else { return false }
         tileScan?.calledOff = true
+        // Now, not when the scan ends: whatever happens until then is newer.
+        reportStop(.tile, .undone, on: tileDisplay ?? displays.displays.display(at: NSEvent.mouseLocation), source: .coach)
         return true
     }
 
     /// Undo is the newer command here, and reports for itself.
-    static let tileUndone = Failure(message: "Tile undone", superseded: true)
+    static let tileUndone = Failure(message: "Tile undone", cause: .undone)
 
     /// Leaves what the Tile did to the group with its undo step. When Undo has already taken that step, takes the rest
     /// back here and returns false.

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import TesseraCore
 
 /// What a command changed besides window frames. It travels with the command's undo step, so undoing that step (and a
@@ -55,8 +56,24 @@ struct UndoResult: Sendable {
     var frames: [CGRect] = []
     /// Where each window it verifiably put back now sits (AppKit frames), including one that never had to move.
     var restored: [CGRect] = []
+    /// How many of `restored` never had to move.
+    var alreadyInPlace = 0
+    /// The display (storage key) of the unfinished Tile it stopped.
+    var stoppedTile: String?
+    /// The display (storage key) of the first window that did not go back.
+    var leftOn: String?
     var changes: UndoStepChanges?
     /// Live windows of the step that did not go back: their app refused, or a newer command has them.
     var refused: [WindowRef] = []
     var overtaken: [WindowRef] = []
+}
+
+/// What the window actor remembers so that What Just Happened? can say what Undo stopped. Undo itself never reads it.
+struct UndoReports {
+    /// The display (storage key) of each Tile under way, by batch.
+    var tiles: [Int: String] = [:]
+    /// The batches Undo has stopped, and whether it found anything to put back.
+    var stopped: [Int: Bool] = [:]
+    /// When Undo last took each window, and whether it found anything to put back.
+    var taken: [WindowUndoHistory.Key: (at: Date, moved: Bool)] = [:]
 }

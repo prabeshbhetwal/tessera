@@ -12,6 +12,11 @@ public enum CoachCopy {
         }
     }
 
+    /// A command's message as a sentence: "Display or Space changed; try again.".
+    public static func sentence(_ message: String) -> String {
+        message.last.map { ".?!".contains($0) } ?? true ? message : message + "."
+    }
+
     private static let named: [(value: Double, word: String)] = [
         (1.0 / 4, "a quarter"), (1.0 / 3, "a third"), (1.0 / 2, "half"),
         (2.0 / 3, "two thirds"), (3.0 / 4, "three quarters"),
