@@ -77,6 +77,8 @@ final class Coordinator {
         var cursor: CGPoint
         var anchor: SpanAnchor?
         var neighbours: [CGRect] = []
+        /// The windows a snap may move, read once for the neighbour preview.
+        var around: SnapPreviewContext?
         /// Window snapshot or app icon, per `PreviewSettings.style`.
         var image: CGImage?
         /// Pointing labels carry the "click to add columns" hint this session.
@@ -184,8 +186,11 @@ final class Coordinator {
         let left = GridGeometry.frame(for: .leftHalf, display: display, current: .zero)
         let current = left.insetBy(dx: min(60, left.width * 0.15), dy: min(80, left.height * 0.15))
         let target = GridGeometry.frame(for: action, display: display, current: current)
+        let nearby = SnapSurroundings(current: current, nearby: [GridGeometry.frame(for: .rightHalf, display: display, current: .zero)],
+                                      on: display)
         let layers = PreviewModel.layers(
-            PreviewInput(target: target, current: current, neighbours: [], selection: selection,
+            PreviewInput(target: target, current: current, neighbours: [],
+                         neighbourGoals: nearby.neighbourGoals(for: target, displays: [display]), selection: selection,
                          reduceMotion: reduceMotion),
             settings: settings.preview)
         let sampleImage: CGImage? = if settings.preview.style == .appIcon {
@@ -498,6 +503,19 @@ final class Coordinator {
             }
             session?.contextTasks.append(task)
         }
+        if preview.showNeighbourGoals, let s = session, let current = s.current {
+            let task = Task { [weak self, executor] in
+                // The display the ring opened on first: flicks act there.
+                let ordered = s.displays.filter { $0.frame.contains(s.origin) } + s.displays.filter { !$0.frame.contains(s.origin) }
+                await executor.readSnapSurroundings(of: target, current: current, displays: ordered,
+                                                    ticket: s.mutationTicket) { [weak self] around in
+                    guard let self, allowsPreview(for: id, target: target) else { return }
+                    session?.around = around
+                    refreshSelection()
+                }
+            }
+            session?.contextTasks.append(task)
+        }
         switch preview.style {
         case .tint:
             break
@@ -622,10 +640,13 @@ final class Coordinator {
             }
         }
         session = s
+        let neighbourGoals = if let frame, let around = s.around {
+            executor.previewedNeighbours(for: frame, in: around, displays: s.displays, changed: s.grid.changedDisplays)
+        } else { [CGRect]() }
         let layers = frame.map {
             PreviewModel.layers(
-                PreviewInput(target: $0, current: s.current, neighbours: s.neighbours, selection: selection,
-                             reduceMotion: s.reduceMotion, portrait: portrait),
+                PreviewInput(target: $0, current: s.current, neighbours: s.neighbours,
+                             neighbourGoals: neighbourGoals, selection: selection, reduceMotion: s.reduceMotion, portrait: portrait),
                 settings: settings.preview, hint: s.hint && s.nav == nil // clicks span columns; keys don't
             )
         }

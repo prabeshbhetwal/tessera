@@ -71,6 +71,8 @@ actor WindowService {
     var orderedOut: [CGWindowID: UInt64] = [:]
     var orderedOutGeneration: UInt64 = 0
     var placements: [UndoKey: (placement: WindowPlacementSnapshot, at: ContinuousClock.Instant)] = [:]
+    /// The sizes windows have refused, for the snap preview (`WindowService+SizeLimits.swift`).
+    var sizes = WindowSizeHistory()
     /// The generation of each window's latest move or Undo while it runs, so a glide still running gives way to the newer
     /// move. Generations come from one monotonic counter, so a value never repeats after a reset.
     var generations: [UndoKey: Int] = [:]
@@ -283,6 +285,7 @@ actor WindowService {
         guard !mustReach || topology.key(containing: actual) == destination else {
             return failed("The app didn’t move the window to the requested display")
         }
+        sizes.learn(window, asked: goal.size, landed: actual.size)
         // Acknowledged but never moved, or resized and left somewhere else: not placed.
         let unmoved = Self.matches(actual, now) && !Self.matches(now, goal)
             && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2

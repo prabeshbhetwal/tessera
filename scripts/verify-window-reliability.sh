@@ -8,7 +8,7 @@ SCRATCH="${TESSERA_RELIABILITY_SCRATCH:-$CORE_SCRATCH}"
 build_core "$SCRATCH" --jobs 2
 xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/Services/WindowService.swift Tessera/Services/WindowService+Anchoring.swift Tessera/Services/WindowService+Undo.swift Tessera/Services/WindowService+Restore.swift Tessera/Services/UndoStepChanges.swift Tessera/Services/WindowService+PlacementHistory.swift \
-  Tessera/Services/WindowService+Placement.swift Tessera/Services/WindowService+Visible.swift Tessera/Services/WindowService+Inspect.swift Tessera/Services/WindowService+Failures.swift Tessera/Services/WindowMutationContext.swift Tessera/Services/WindowTopology.swift \
+  Tessera/Services/WindowService+Placement.swift Tessera/Services/WindowService+Visible.swift Tessera/Services/WindowService+Inspect.swift Tessera/Services/WindowService+Failures.swift Tessera/Services/WindowService+SizeLimits.swift Tessera/Services/WindowMutationContext.swift Tessera/Services/WindowTopology.swift \
   Tessera/Services/SPI+Workspaces.swift \
   Tessera/Services/WindowLifecycleMonitor.swift Tessera/Services/AX.swift Tessera/Services/AXWindowObservation.swift Tessera/Services/WindowUndoHistory.swift Tessera/Services/SPI.swift \
   Tessera/Services/DisplayService.swift Tessera/Services/SplitWatcher.swift Tessera/Services/SplitWatcher+Baseline.swift Tessera/Services/SplitWatcher+Save.swift \
@@ -22,6 +22,6 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/App/SettingsModel.swift Tessera/App/CommandBridge.swift Tessera/App/CommandCommit.swift Tessera/App/CommandExecutor*.swift \
   scripts/verify-window-reliability.swift scripts/verify-split-lifecycle.swift scripts/verify-pending-split-lifecycle.swift scripts/verify-display-placement.swift scripts/verify-window-context.swift scripts/verify-workspace-recovery.swift \
   scripts/verify-window-policies.swift scripts/verify-workspace-transactions.swift scripts/verify-close-priority.swift scripts/verify-close-gaps.swift scripts/verify-constrained-row.swift scripts/verify-compact-tiling.swift scripts/verify-snap-balancing.swift scripts/verify-split-reopen.swift scripts/verify-solo-layout.swift \
-  scripts/verify-executor-fixture.swift scripts/verify-undo-learning.swift scripts/verify-placement-undo.swift scripts/verify-undo-races.swift scripts/verify-command-takeover.swift scripts/verify-saved-splits.swift scripts/verify-blocked-recovery.swift scripts/verify-held-mouse.swift scripts/verify-mouse-during-move.swift scripts/verify-drag-limits.swift scripts/verify-idle-checks.swift scripts/verify-help-outcomes.swift scripts/verify-help-reports.swift \
+  scripts/verify-executor-fixture.swift scripts/verify-snap-preview.swift scripts/verify-undo-learning.swift scripts/verify-placement-undo.swift scripts/verify-undo-races.swift scripts/verify-command-takeover.swift scripts/verify-saved-splits.swift scripts/verify-blocked-recovery.swift scripts/verify-held-mouse.swift scripts/verify-mouse-during-move.swift scripts/verify-drag-limits.swift scripts/verify-idle-checks.swift scripts/verify-help-outcomes.swift scripts/verify-help-reports.swift \
   "${CORE_OBJECTS[@]}" -o "$SCRATCH/verify-window-reliability"
 "$SCRATCH/verify-window-reliability"
