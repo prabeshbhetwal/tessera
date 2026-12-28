@@ -1,9 +1,30 @@
 
-// Appended to the unchanged InputService source. Events are values sent straight to TapSession.handle.
+import AppKit
+import CoreGraphics
+import os
+import TesseraCore
+
+// Events are values sent straight to TapSession.handle.
 private final class InputOutputs: Sendable {
     private let values = OSAllocatedUnfairLock(initialState: [TriggerOutput]())
     func append(_ output: TriggerOutput) { values.withLock { $0.append(output) } }
     func take() -> [TriggerOutput] { values.withLock { value in defer { value.removeAll() }; return value } }
+}
+
+private final class FixtureTimers {
+    private var pending: [(delay: TimeInterval, run: @Sendable () -> Void)] = []
+
+    func schedule(_ delay: TimeInterval, run: @escaping @Sendable () -> Void) {
+        pending.append((delay, run))
+    }
+
+    func fireModifierPoll() {
+        let expectedInterval = 0.090
+        guard let index = pending.firstIndex(where: { abs($0.delay - expectedInterval) < 0.000_001 }) else {
+            preconditionFailure("No watchdog scheduled at the 90 ms interval")
+        }
+        pending.remove(at: index).run()
+    }
 }
 
 private final class InputFixture {
@@ -11,6 +32,7 @@ private final class InputFixture {
     let tap: TapSession
     private let outputs: InputOutputs
     private var time: TimeInterval = 10
+    private let modifierState = OSAllocatedUnfairLock(initialState: CGEventFlags())
 
     // Native CG flags include the physical side bits as well as the side-agnostic modifier flags.
     static let chordFlags = CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | CGEventFlags.maskAlternate.rawValue
@@ -20,13 +42,15 @@ private final class InputFixture {
     static let undo = HotkeyBinding(id: "undo", hotkey: Hotkey(keyCode: 6, modifiers: [.control, .option]), command: .undo)
 
     init(height: CGFloat, displayBounds: [CGRect]? = nil,
-         liveModifiers: @escaping () -> CGEventFlags = { [] }) {
+         liveModifiers: (() -> CGEventFlags)? = nil, scheduleTimer: TapSession.TimerScheduler? = nil) {
         let outputs = InputOutputs()
         self.outputs = outputs
         let service = InputService(chord: .default) { output, _ in outputs.append(output) }
         service.updatePrimaryHeight(height, bounds: displayBounds)
         let (config, generation) = service.currentConfig()
-        self.tap = TapSession(service: service, config: config, generation: generation, liveModifiers: liveModifiers)
+        self.tap = TapSession(service: service, config: config, generation: generation,
+                              liveModifiers: liveModifiers ?? { [modifierState] in modifierState.withLock { $0 } },
+                              scheduleTimer: scheduleTimer)
         self.service = service
     }
 
@@ -46,6 +70,7 @@ private final class InputFixture {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
         event.type = .flagsChanged
         event.flags = flags
+        modifierState.withLock { $0 = flags }
         event.location = point
         precondition(event.getIntegerValueField(.keyboardEventKeycode) == Int64(code))
         time += 0.001
@@ -53,9 +78,9 @@ private final class InputFixture {
         if settle { advance(TapSession.settleTime + 0.001) }
     }
 
-    func advance(_ seconds: TimeInterval) {
+    func advance(_ seconds: TimeInterval, settle: Bool = true) {
         time += seconds
-        tap.settleCandidate(at: time)
+        if settle { tap.settleCandidate(at: time) }
     }
 
     @discardableResult
@@ -95,6 +120,7 @@ private final class InputFixture {
         verifyKeypad(on: bounds)
         verifyActiveKeyboardLayout(on: bounds)
         verifySingleModifierShortcutBoundary(on: bounds)
+        verifyLostReleaseDuringSettle(on: bounds)
         verifyLostRelease(on: bounds)
         verifyExclusions(on: bounds)
         verifyEdges(on: bounds)
@@ -125,7 +151,9 @@ private final class InputFixture {
         fixture.verify([.open(origin: origin), .move(CGPoint(x: origin.x + 120, y: origin.y)), .apply],
                        "A clean quick flick is replayed and applies without waiting for the timer")
         fixture.modifiers(InputFixture.hotkeyFlags, at: point, settle: false)
-        fixture.advance(TapSession.settleTime + 0.001)
+        fixture.advance(0.034)
+        fixture.verify([], "A stable chord remains pending after 34 ms")
+        fixture.advance(0.002)
         fixture.verify([.open(origin: origin)], "A stable chord opens by the end of the 35 ms settle interval")
         fixture.modifiers(InputFixture.hotkeyFlags.union(.maskShift), at: point)
         precondition(fixture.key(124, flags: InputFixture.hotkeyFlags.union(.maskShift)))
@@ -145,6 +173,7 @@ private final class InputFixture {
         fixture.verify([.cancel], "Session resignation cancels without applying")
         precondition(!fixture.mouse(.leftMouseDown, at: point))
         center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        fixture.advance(0) // Deliver the tap's resync before the next physical key press.
         fixture.modifiers(InputFixture.chordFlags, at: point)
         fixture.verify([.open(origin: origin)], "A fresh chord after reactivation opens normally")
         center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
@@ -200,11 +229,36 @@ private final class InputFixture {
         print("PASS single Command shortcut timing boundary")
     }
 
+    private static func verifyLostReleaseDuringSettle(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        precondition(TapSession.settleTime == 0.035)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { [] })
+        fixture.modifiers(InputFixture.chordFlags, at: point, settle: false)
+        fixture.advance(0.034)
+        fixture.verify([], "A physical chord waits at 34 ms")
+        fixture.advance(0.002)
+        fixture.verify([], "A physical chord whose release was lost during settling must never open")
+        precondition(!fixture.mouse(.leftMouseDown, at: point), "Lost release swallowed a click")
+        precondition(!fixture.scroll(80), "Lost release swallowed a scroll")
+        fixture.modifiers(InputFixture.chordFlags, at: point, settle: false)
+        fixture.advance(0.036, settle: false)
+        precondition(!fixture.scroll(80), "Input arriving before the settle callback opened a released chord")
+        fixture.verify([], "Late scroll did not replay an unheld chord")
+        fixture.modifiers(InputFixture.chordFlags, at: point, settle: false)
+        fixture.advance(0.039, settle: false)
+        fixture.modifiers([], at: point, settle: false, code: 55)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        fixture.verify([.open(origin: origin), .apply], "A delivered release still applies when the settle callback is late")
+        print("PASS missed release during chord settle passes clicks and scrolling through")
+    }
+
     private static func verifyLostRelease(on bounds: CGRect) {
         let point = CGPoint(x: bounds.midX, y: bounds.midY)
         let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
         let state = OSAllocatedUnfairLock(initialState: InputFixture.chordFlags)
-        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { state.withLock { $0 } })
+        let timers = FixtureTimers()
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds],
+                                   liveModifiers: { state.withLock { $0 } }, scheduleTimer: timers.schedule)
         fixture.modifiers(InputFixture.chordFlags, at: point)
         fixture.verify([.open(origin: origin)], "Held chord before a missing release")
         state.withLock { $0 = [] }
@@ -213,10 +267,13 @@ private final class InputFixture {
         state.withLock { $0 = InputFixture.chordFlags }
         fixture.modifiers(InputFixture.chordFlags, at: point)
         fixture.verify([.open(origin: origin)], "A complete physical release also rearms")
+        // The callback for the old Ring may still run. It must not count against the new Ring.
         state.withLock { $0 = [] }
-        fixture.tap.checkModifierState()
+        timers.fireModifierPoll()
+        fixture.verify([], "An old Ring's timer cannot cancel the next Ring")
+        timers.fireModifierPoll()
         fixture.verify([], "An isolated state mismatch may be an in-flight genuine flagsChanged")
-        fixture.tap.checkModifierState()
+        timers.fireModifierPoll()
         fixture.verify([.cancel], "The watchdog cancels even without mouse or keyboard events")
 
         state.withLock { $0 = InputFixture.chordFlags }
@@ -226,7 +283,7 @@ private final class InputFixture {
         fixture.modifiers(.maskShift, at: point, code: 56)
         fixture.verify([.cancel], "An unrelated modifier event must not become a forged chord release")
 
-        let virtual = InputFixture(height: bounds.height, displayBounds: [bounds])
+        let virtual = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { [] })
         let generic: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
         virtual.modifiers(generic, at: point)
         virtual.tap.checkModifierState()

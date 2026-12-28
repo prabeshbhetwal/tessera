@@ -49,7 +49,8 @@ public struct SelectionEngine: Sendable {
     public func select(stroke: RingStroke, cursor: CGPoint, displays: [DisplayContext], anchor: SpanAnchor?,
                        at time: TimeInterval) -> Selection {
         guard stroke.distance >= ring.cancelRadius else { return .none }
-        if stroke.isPointing(at: time, ring: ring) {
+        let spanning = ring.pointing && anchor != nil && stroke.distance >= ring.flickDistance
+        if spanning || stroke.isPointing(at: time, ring: ring) {
             guard let display = displays.display(at: cursor) ?? displays.display(at: stroke.origin) else { return .none }
             return span(at: cursor, in: display, anchor: anchor)
         }

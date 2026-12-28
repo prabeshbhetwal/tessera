@@ -4,21 +4,24 @@ public struct ColumnKeys: Equatable, Sendable {
     public let fewer: [Hotkey]
 
     public init(character: (UInt16, Bool) -> String?) {
-        func keys(for symbols: [String], keypad: [UInt16]) -> [Hotkey] {
+        func keys(for symbols: [String], fallback: Hotkey, keypad: [UInt16]) -> [Hotkey] {
             let numberPad: Set<UInt16> = [65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
             let mainKeys = (UInt16(0)...126).filter { !numberPad.contains($0) }
             var found: [Hotkey] = []
             for shift in [false, true] {
                 for code in mainKeys {
+                    // The unshifted number row belongs to column jumps, including the built-in global shortcuts.
+                    if !shift, KeyCodes.digits.contains(code) { continue }
                     if let text = character(code, shift), symbols.contains(text) {
                         found.append(Hotkey(keyCode: code, modifiers: shift ? .shift : []))
                     }
                 }
             }
+            if found.isEmpty { found.append(Hotkey(keyCode: fallback.keyCode, modifiers: [])) }
             return found + keypad.map { Hotkey(keyCode: $0, modifiers: []) }
         }
-        more = keys(for: ["="], keypad: [69, 81])
-        fewer = keys(for: ["-", "−"], keypad: [78])
+        more = keys(for: ["="], fallback: HotkeyBinding.defaultColumnsPlus, keypad: [69, 81])
+        fewer = keys(for: ["-", "−"], fallback: HotkeyBinding.defaultColumnsMinus, keypad: [78])
     }
 
     static let ansi = ColumnKeys { code, shift in

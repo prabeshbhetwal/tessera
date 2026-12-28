@@ -197,9 +197,10 @@ public struct TriggerMachine: Sendable {
     private mutating func keyDown(_ keyCode: UInt16, _ modifiers: Modifiers, isRepeat: Bool) -> TriggerResult {
         // A chord that includes Shift can't use it to extend selections. A layout can still need it for = or −.
         let shift = modifiers.contains(.shift)
+        let extraShift = shift && chord.isDisjoint(with: [56, 60])
+        let columnShift = shift && (extraShift || !KeyCodes.digits.contains(keyCode))
         let nav = isOpen && ringKeyNavigation
-            ? columnKeys.navigation(for: keyCode, shift: shift)
-                ?? Self.navKey(keyCode, shift: shift && chord.isDisjoint(with: [56, 60]))
+            ? columnKeys.navigation(for: keyCode, shift: columnShift) ?? Self.navKey(keyCode, shift: extraShift)
             : nil
         // Autorepeat only keeps swallowing a prior interception or repeats navigation.
         if isRepeat, nav == nil || nav == .apply {

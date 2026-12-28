@@ -88,6 +88,48 @@ import Testing
         #expect(cancelled == .none)
     }
 
+    @Test func aNormalReleaseAfterAFlickKeepsTheDirection() {
+        let flick = Self.stroke(origin: .zero, speed: 1300, rate: .trackpad)
+        #expect(!flick.isPointing(at: 0.449, ring: Self.ring))
+        #expect(flick.isPointing(at: 0.450, ring: Self.ring))
+    }
+
+    @Test func returningFromPointingToTheUpIconRestoresMaximise() {
+        let origin = CGPoint(x: 200, y: 450)
+        var stroke = RingStroke(origin: origin, at: 0)
+        stroke.move(to: CGPoint(x: 200, y: 560), at: 0.50, ring: Self.ring)
+        #expect(stroke.isPointing(at: 0.50, ring: Self.ring))
+        stroke.move(to: CGPoint(x: 200, y: 535), at: 0.6, ring: Self.ring)
+        #expect(stroke.isPointing(at: 0.6, ring: Self.ring))
+        stroke.move(to: CGPoint(x: 200, y: 505), at: 0.70, ring: Self.ring)
+        let selection = SelectionEngine(ring: Self.ring).select(
+            stroke: stroke, cursor: stroke.cursor, displays: [Self.display()], anchor: nil, at: 0.71
+        )
+        #expect(selection == .wedge(index: 0, action: .maximize))
+    }
+
+    @Test func equalTimestampsPreserveFlickDistanceForTheNextInterval() {
+        var stroke = RingStroke(origin: .zero, at: 0)
+        stroke.move(to: CGPoint(x: 45, y: 0), at: 0, ring: Self.ring)
+        stroke.move(to: CGPoint(x: 125, y: 0), at: 0, ring: Self.ring)
+        stroke.move(to: CGPoint(x: 135, y: 0), at: 0.04, ring: Self.ring)
+        #expect(!stroke.isPointing(at: 0.08, ring: Self.ring))
+    }
+
+    @Test(arguments: [350.0, 405.0])
+    func slowMotionMustStayBelow400PointsPerSecondFor45Milliseconds(speed: Double) {
+        #expect(RingStroke.slowSpeed == 400)
+        #expect(RingStroke.slowTime == 0.045)
+        var flick = RingStroke(origin: .zero, at: 0)
+        flick.move(to: CGPoint(x: 180, y: 0), at: 0.10, ring: Self.ring)
+        for time in [0.25, 0.290, 0.294] {
+            flick.move(to: CGPoint(x: 180 + (time - 0.10) * speed, y: 0), at: time, ring: Self.ring)
+        }
+        #expect(!flick.isPointing(at: 0.294, ring: Self.ring))
+        flick.move(to: CGPoint(x: 180 + 0.196 * speed, y: 0), at: 0.296, ring: Self.ring)
+        #expect(flick.isPointing(at: 0.296, ring: Self.ring) == (speed == 350))
+    }
+
     @Test func customThresholdAndDisabledModesRetainTheirSelectionRules() {
         let display = Self.display()
         let origin = CGPoint(x: 200, y: 450)
@@ -140,7 +182,7 @@ import Testing
         stroke.move(to: virtual, at: 0.035, ring: Self.ring)
         #expect(engine.select(stroke: stroke, cursor: edge, displays: [display], anchor: nil, at: 0.040)
             == .wedge(index: 6, action: Self.ring.wedges[6]))
-        #expect(engine.select(stroke: stroke, cursor: edge, displays: [display], anchor: nil, at: 0.16)
+        #expect(engine.select(stroke: stroke, cursor: edge, displays: [display], anchor: nil, at: 0.30)
             == .span(display: display.id, span: ColumnSpan(columns: 0...0, band: .full)))
     }
 

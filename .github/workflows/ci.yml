@@ -93,6 +93,8 @@ jobs:
           bash scripts/verify-app-packaging.sh "$APP"
           python3 scripts/verify-native-automation.py "$APP"
           echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Ring coordinator regression checks
+        run: bash scripts/verify-ring-coordinator.sh "$APP"
       # Compiles the Settings sources itself; the app only lends its version and Sparkle framework.
       - name: Production Settings checks
         run: bash scripts/verify-settings-preview.sh "$APP" "$RUNNER_TEMP/settings-previews"

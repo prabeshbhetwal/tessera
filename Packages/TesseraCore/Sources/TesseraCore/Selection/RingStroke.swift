@@ -7,11 +7,12 @@ public struct RingStroke: Sendable {
     public static let slowSpeed = 400.0
     public static let speedWindow = 0.032
     public static let slowTime = 0.045
-    public static let dwellTime = 0.120
+    public static let dwellTime = 0.250
 
     public let origin: CGPoint
     public private(set) var cursor: CGPoint
     private var timestamp: TimeInterval
+    private var sampledDistance: Double = 0
     private var speed = 0.0
     private var lastMotion: TimeInterval
     private var motionOrigin: CGPoint
@@ -31,13 +32,12 @@ public struct RingStroke: Sendable {
     public mutating func move(to point: CGPoint, at time: TimeInterval, ring: RingSettings) {
         let time = max(timestamp, time)
         let elapsed = time - timestamp
-        let previousDistance = distance
-        let wasBeyondThreshold = previousDistance >= ring.flickDistance
+        let wasBeyondThreshold = sampledDistance >= ring.flickDistance
         if let deadline = pointingDeadline(ring: ring), time >= deadline { pointing = true }
         cursor = point
         timestamp = time
 
-        if distance < ring.cancelRadius {
+        if distance < max(ring.cancelRadius, ring.flickDistance - SelectionEngine.pointHysteresis) {
             pointing = false
             slowSince = nil
         }
@@ -45,12 +45,11 @@ public struct RingStroke: Sendable {
             lastMotion = time
             motionOrigin = point
         }
-        if elapsed > 0 {
-            // Use outward progress so a sustained bend or reversal slows a flick. Weight by elapsed time
-            // so fast and coalesced event streams smooth over the same interval.
-            let weight = 1 - exp(-elapsed / Self.speedWindow)
-            speed += ((distance - previousDistance) / elapsed - speed) * weight
-        }
+        // Samples with identical timestamps still contribute their distance to the next interval.
+        guard elapsed > 0 else { return }
+        let weight = 1 - exp(-elapsed / Self.speedWindow)
+        speed += ((distance - sampledDistance) / elapsed - speed) * weight
+        sampledDistance = distance
         guard !pointing, distance >= ring.flickDistance else { return }
         if !wasBeyondThreshold, speed < Self.flickSpeed {
             pointing = true
@@ -62,6 +61,8 @@ public struct RingStroke: Sendable {
             slowSince = nil
         }
     }
+
+    public mutating func beginPointing() { pointing = true }
 
     public func pointingDeadline(ring: RingSettings) -> TimeInterval? {
         guard ring.directions, ring.pointing, !pointing, distance >= ring.flickDistance else { return nil }

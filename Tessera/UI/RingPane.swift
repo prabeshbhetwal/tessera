@@ -54,7 +54,7 @@ struct RingPane: View {
                 if recordingChord {
                     Footer("Hold the keys you want, then let go. Esc cancels.")
                 } else if model.settings.trigger.keyCodes.count == 1 {
-                    Footer("With one key, the Ring opens every time you press it.")
+                    Footer("A single-key trigger can open the Ring during other shortcuts.")
                 }
             }
 
@@ -74,14 +74,14 @@ struct RingPane: View {
 
             Section {
                 Toggle("Directions: flick towards a layout", isOn: ring.directions).settingAnchor("Directions: flick towards a layout")
-                Toggle("Pointing: a longer move picks a column of the grid", isOn: ring.pointing).settingAnchor("Pointing: a longer move picks a column of the grid")
+                Toggle("Pointing: slow down to pick a column", isOn: ring.pointing).settingAnchor("Pointing: slow down to pick a column")
                 Toggle("Click while pointing to span several columns", isOn: ring.clickToSpan).settingAnchor("Click while pointing to span several columns")
                     .disabled(!r.pointing)
                 Toggle("Scroll while holding to change the column count", isOn: ring.scrollChangesColumns).settingAnchor("Scroll while holding to change the column count")
                 Toggle("Press and release without moving to tile all windows", isOn: ring.tapTilesWindows).settingAnchor("Press and release without moving to tile all windows")
             } header: {
-                InfoHeader("Gestures", info: "Keep going past the icons to point at a column. "
-                    + "To cancel, let go in the middle of the Ring or right-click.")
+                InfoHeader("Gestures", info: "Move past the icons and slow down or pause to point at a column. "
+                    + "Return to the middle to clear the window selection. Press Esc or right-click to cancel.")
             } footer: {
                 if r.tapTilesWindows && (r.directions || r.pointing) {
                     Footer("Pressing and letting go without moving tiles every window on that display.")
@@ -124,8 +124,8 @@ struct RingPane: View {
                         .disabled(!r.pointing)
                 }
             } header: {
-                InfoHeader("Size and zones", info: "Letting go within \(SliderRow.points(r.cancelRadius)) of the centre cancels. "
-                    + "Raise Point threshold if quick flicks pick a column by mistake. "
+                InfoHeader("Size and zones", info: "Return within \(SliderRow.points(r.cancelRadius)) of the centre to clear the window selection. "
+                    + "Point threshold sets how far you must move before the grid can appear. "
                     + "While pointing, the top and bottom bands snap a window to half height.")
             }
 

@@ -25,7 +25,7 @@ enum VisualSettingEffect {
             case "Directions: flick towards a layout":
                 if r.directions { return "A short movement towards an icon selects its layout." }
                 return r.pointing ? "A move outside the centre goes straight to the grid." : "Enable a pointer gesture to choose a layout by moving."
-            case "Pointing: a longer move picks a column of the grid":
+            case "Pointing: slow down to pick a column":
                 if r.pointing { return "Move beyond the direction area to select a column or portrait row." }
                 return r.directions ? "A longer movement continues to select direction layouts." : "Enable a pointer gesture to choose a layout by moving."
             case "Click while pointing to span several columns":

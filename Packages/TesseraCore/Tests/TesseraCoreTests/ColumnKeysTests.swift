@@ -29,6 +29,51 @@ import Testing
             == [.command(.columns(.delta(-1), display: .current))])
     }
 
+    @Test(arguments: [nil, "=", "−"] as [String?])
+    func keepsTheDefaultKeyPositionForEachMissingSymbol(existingSymbol: String?) {
+        let keys = ColumnKeys { code, shift in code == 43 && !shift ? existingSymbol : nil }
+        var machine = TriggerMachine(chord: .default, hotkeys: HotkeyBinding.defaults)
+        machine.updateColumnKeys(keys)
+        for (code, nav, step) in [
+            (existingSymbol == "=" ? UInt16(43) : 24, NavKey.columnsPlus, 1),
+            (existingSymbol == "−" ? UInt16(43) : 27, NavKey.columnsMinus, -1)
+        ] {
+            let command = machine.handle(.keyDown(keyCode: code, modifiers: [.control, .option], location: .zero))
+            #expect(command.outputs == [.command(.columns(.delta(step), display: .current))])
+            _ = machine.handle(.keyUp(keyCode: code))
+            _ = machine.handle(.flagsChanged(pressedModifiers: TriggerChord.default.keyCodes, location: .zero))
+            let navigation = machine.handle(.keyDown(keyCode: code, modifiers: [], location: .zero))
+            #expect(navigation.outputs == [.nav(nav)])
+            _ = machine.handle(.flagsChanged(pressedModifiers: [], location: .zero))
+        }
+    }
+
+    @Test func plainNumberPositionsKeepTheirNavigationAndDefaultShortcuts() {
+        let keys = ColumnKeys { code, shift in
+            switch (code, shift) {
+            case (19, false), (22, false): "−"
+            case (28, false), (19, true): "="
+            default: nil
+            }
+        }
+        var machine = TriggerMachine(chord: .default, hotkeys: HotkeyBinding.defaults)
+        machine.updateColumnKeys(keys)
+        let digits: [(UInt16, Int)] = [(19, 2), (22, 6), (28, 8)]
+        for (code, digit) in digits {
+            let result = machine.handle(.keyDown(keyCode: code, modifiers: [.control, .option], location: .zero))
+            #expect(result.outputs == [.command(.apply(.span(columns: digit...digit, band: .full), display: .current))])
+        }
+        _ = machine.handle(.flagsChanged(pressedModifiers: TriggerChord.default.keyCodes, location: .zero))
+        for (code, digit) in digits {
+            let result = machine.handle(.keyDown(keyCode: code, modifiers: [], location: .zero))
+            #expect(result.outputs == [.nav(.column(digit))])
+        }
+        let shiftedSymbol = machine.handle(.keyDown(keyCode: 19, modifiers: .shift, location: .zero))
+        #expect(shiftedSymbol.outputs == [.nav(.columnsPlus)])
+        let fallback = machine.handle(.keyDown(keyCode: 27, modifiers: [], location: .zero))
+        #expect(fallback.outputs == [.nav(.columnsMinus)])
+    }
+
     @Test func recordedCustomColumnShortcutStaysOnItsSavedKey() {
         let binding = HotkeyBinding(id: "columns-plus", hotkey: Hotkey(keyCode: 44, modifiers: [.command]),
                                    command: .columns(.delta(1), display: .current))

@@ -71,21 +71,17 @@ You can change what each direction does in **Settings › Ring › Directions**.
 
 ### Point: slow down to pick a column
 
-Move past the **point threshold** (90 pt by default), then slow down or pause. The display’s grid shows the column under the cursor, even at the screen edge. Move back to the ring’s empty middle to start a new flick.
+Move past the **point threshold** (90 pt by default), then slow down or pause. The display’s grid shows the column under the cursor, even at the screen edge. Move back towards the icons to pick a direction again.
 
 - **Height bands:** with the cursor near the top of the screen (the top 30%), the window takes the top half of the column. Near the bottom 30%, it takes the bottom half. Anywhere in between, it takes the full height.
-- **Span several columns:** click while pointing, then move to another column. The window spans every column between the two.
-- **Change the column count:** scroll while holding the trigger. The grid uses the pending count. Apply to save it for that display.
+- **Span several columns:** move past the point threshold, click the first column, then move to another column. The window spans every column between the two.
+- **Change the column count:** scroll while holding the trigger. The grid uses the pending count. Release the trigger to save it for that display.
 
 **Example: a 49" ultrawide with 5 columns.** Hold the trigger, move far left until column 1 lights up, click, then move to column 2. Let go. The window fills the two left-most columns, about 40% of the screen.
 
 ### Cancelling
 
-Cancelling leaves the window and saved column counts as they were.
-
-- After moving away, return to the ring’s empty middle and release the trigger.
-- Press **Esc**.
-- Right-click.
+Press **Esc** or right-click to leave the window and saved column counts as they were. Return to the ring’s empty middle and release the trigger to leave the window in place and save any pending column changes.
 
 ### The preview
 

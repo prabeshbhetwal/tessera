@@ -53,7 +53,7 @@ enum VisualSettingExamples {
         let anchor = entry?.anchor ?? ""
         let single = ColumnSpan(columns: 1...1, band: .full)
         switch anchor {
-        case "Pointing: a longer move picks a column of the grid":
+        case "Pointing: slow down to pick a column":
             if sample.ring.pointing { sample.span = single }
         case "Click while pointing to span several columns":
             sample.enablePointing()

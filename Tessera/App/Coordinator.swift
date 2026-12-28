@@ -379,12 +379,19 @@ final class Coordinator {
             schedulePointingDwell()
         case let .anchor(point):
             // The tap still swallows the click while the ring is open, so a disabled gesture clicks nothing.
-            guard model.settings.ring.clickToSpan, model.settings.ring.pointing, var s = session,
-                  s.nav == nil, case .span = s.selection, let anchor = engine.anchor(at: point, displays: s.displays) else { return }
+            let ring = engine.ring
+            guard ring.clickToSpan, ring.pointing, var s = session, s.nav == nil,
+                  let anchor = engine.anchor(at: point, displays: s.displays) else { return }
+            if point != s.cursor {
+                let from = s.stroke.cursor
+                let translated = CGPoint(x: from.x + (point.x - s.cursor.x), y: from.y + (point.y - s.cursor.y))
+                s.stroke.move(to: translated, at: s.pointerTime, ring: ring)
+            }
+            guard s.stroke.distance >= ring.flickDistance || s.stroke.isPointing(at: s.pointerTime, ring: ring)
+            else { return }
+            s.stroke.beginPointing()
             s.anchor = anchor
             s.cursor = point
-            s.nav = nil
-            s.navCursor = nil
             session = s
             refreshSelection()
         case let .step(delta):
@@ -682,12 +689,13 @@ final class Coordinator {
     }
 
     private func canContinueWithoutFrontWindow(_ s: Session) -> Bool {
-        canTapToTile(s) || (!s.leftDeadZone && !s.grid.changedDisplays.isEmpty)
+        canTapToTile(s) || !s.grid.changedDisplays.isEmpty
     }
 
     private func apply(allowTapToTile: Bool) {
         guard var s = session else { return }
-        guard allowsRingTarget(s.target), s.selection != .none || !s.leftDeadZone else {
+        let changed = s.grid.changedDisplays
+        guard allowsRingTarget(s.target), s.selection != .none || !s.leftDeadZone || !changed.isEmpty else {
             cancelSession(markHint: false)
             return
         }
@@ -695,7 +703,6 @@ final class Coordinator {
         let epoch = input?.inputEpoch
         // A chord tap can tile, but Return without a keyboard selection never does.
         let tiles = allowTapToTile && canTapToTile(s)
-        let changed = s.grid.changedDisplays
         if s.frontWindowUnavailable, !tiles, changed.isEmpty {
             cancelForNoFrontWindow()
             return
