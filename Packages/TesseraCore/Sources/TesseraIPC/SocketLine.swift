@@ -38,22 +38,28 @@ public enum SocketLine {
         return .timedOut
     }
 
+    public enum WriteResult { case sent, timedOut, failed }
+
     /// Sends pre-framed bytes. Suppress SIGPIPE even if the peer disconnected before we admitted it.
-    public static func write(_ data: Data, to fd: Int32, until deadline: ContinuousClock.Instant) -> Bool {
+    public static func write(_ data: Data, to fd: Int32, until deadline: ContinuousClock.Instant) -> WriteResult {
         data.withUnsafeBytes { raw in
             var offset = 0
             while offset < raw.count {
-                guard ContinuousClock.now < deadline else { return false }
+                guard ContinuousClock.now < deadline else { return .timedOut }
                 let n = send(fd, raw.baseAddress?.advanced(by: offset), raw.count - offset, MSG_DONTWAIT | MSG_NOSIGNAL)
                 if n < 0 {
                     if errno == EINTR { continue }
-                    guard wouldBlock, wait(fd, for: Int16(POLLOUT), until: deadline) == .ready else { return false }
-                    continue
+                    guard wouldBlock else { return .failed }
+                    switch wait(fd, for: Int16(POLLOUT), until: deadline) {
+                    case .ready: continue
+                    case .timedOut: return .timedOut
+                    case .failed: return .failed
+                    }
                 }
-                guard n > 0 else { return false }
+                guard n > 0 else { return .failed }
                 offset += n
             }
-            return true
+            return .sent
         }
     }
 

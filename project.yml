@@ -47,6 +47,8 @@ targets:
         Release:
           DEAD_CODE_STRIPPING: YES
           ONLY_ACTIVE_ARCH: NO
+          ENABLE_HARDENED_RUNTIME: YES
+          CODE_SIGN_ENTITLEMENTS: scripts/Tessera.release.entitlements
           # No SWIFT_LTO: with Xcode 27.3, ThinLTO doesn't link for x86_64, and for arm64 alone it makes the app larger.
     postBuildScripts:
       # The tessera CLI (TesseraCLI package target), embedded at Contents/Helpers/tessera.
@@ -64,7 +66,7 @@ targets:
           run_swift() {
             env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
               xcrun swift build -c "$CONF" $ARCH_FLAGS --package-path "$SRCROOT/Packages/TesseraCore" \
-              --product tessera --scratch-path "$SCRATCH" "$@"
+              --product tessera --scratch-path "$SCRATCH" --jobs "${TESSERA_BUILD_JOBS:-3}" "$@"
           }
           run_swift
           BIN="$(run_swift --show-bin-path)"
@@ -79,7 +81,8 @@ targets:
           fi
           # scripts/build-app.sh turns signing off here and signs the finished app once.
           if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ]; then
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$DEST/tessera"
+            if [ "$CONF" = "release" ]; then set -- --options runtime; else set --; fi
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$@" "$DEST/tessera"
           fi
     info:
       path: Tessera/Info.plist
@@ -105,6 +108,7 @@ targets:
         SUPublicEDKey: J1+WnkXMOEmTWcGGT+hKa4HWcHbbGehiUy5Q5v49Iag=
         SUEnableAutomaticChecks: true
         SUVerifyUpdateBeforeExtraction: true
+        SURequireSignedFeed: true
 schemes:
   Tessera:
     build:

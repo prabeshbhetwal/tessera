@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Inside-out code signing for Tessera.app (replaces deprecated `codesign --deep`).
-# Preserves nested Sparkle 2 XPC/helper bundle signatures cleanly and enables Hardened Runtime +
-# secure timestamp automatically when signing with a Developer ID Application certificate.
+# Preserves Sparkle's XPC entitlements. Release builds use Hardened Runtime across app and helpers.
 #
 #   scripts/sign-app.sh <path/to/Tessera.app> <identity> [--hardened]
 set -euo pipefail
@@ -9,16 +8,22 @@ set -euo pipefail
 APP="${1:?Usage: scripts/sign-app.sh /path/to/Tessera.app <identity> [--hardened]}"
 SIGN_ID="${2:?Usage: scripts/sign-app.sh /path/to/Tessera.app <identity> [--hardened]}"
 HARDENED=0
-if [[ "${3:-}" == "--hardened" || "$SIGN_ID" == "Developer ID Application"* ]]; then
-  HARDENED=1
-fi
+case "${3:-}" in
+  --hardened) HARDENED=1 ;;
+  "") ;;
+  *) echo "Unknown signing option: $3" >&2; exit 2 ;;
+esac
+[[ "$SIGN_ID" != "Developer ID Application"* ]] || HARDENED=1
 
 sign_item() {
   local target="$1"
   shift || true
   local cmd=(/usr/bin/codesign --force --sign "$SIGN_ID")
   if (( HARDENED )); then
-    cmd+=(--options runtime --timestamp)
+    cmd+=(--options runtime)
+    if [[ "$SIGN_ID" == "Developer ID Application"* ]]; then cmd+=(--timestamp)
+    else cmd+=(--timestamp=none)
+    fi
   fi
   if (( $# > 0 )); then
     cmd+=("$@")
@@ -62,4 +67,9 @@ if [[ -f "$CLI" ]]; then
 fi
 
 # 4. Sign the outer app bundle last.
-sign_item "$APP"
+if (( HARDENED )); then
+  # With no Team ID, even our own re-signed Sparkle framework fails library validation.
+  sign_item "$APP" --entitlements "$(dirname "$0")/Tessera.release.entitlements"
+else
+  sign_item "$APP"
+fi

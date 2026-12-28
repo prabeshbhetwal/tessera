@@ -22,8 +22,8 @@ from pathlib import Path
 NOT_BUILT = re.compile(r"(.*\.md|docs/.*|appcast\.xml)")
 BUILD_INPUTS = re.compile(
     r"(\.github/.*|project\.yml|Packages/TesseraCore/Package\.swift|Tessera/Info\.plist|"
-    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-symbols)\.sh|"
-    r"scripts/ci_scope\.py)")
+    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-(signature|symbols))\.sh|"
+    r"scripts/(ci_scope|release_ci|verify-release-launch)\.py|scripts/Tessera\.release\.entitlements|THIRD-PARTY-NOTICES\.md)")
 
 
 def changed_files(event, base, repo="."):
@@ -48,7 +48,7 @@ def scope(event, ref, files):
     # A release branch usually points at a commit main has already tested, so it may change nothing at all.
     if event == "workflow_dispatch" or ref.startswith("refs/heads/release/v") or not files:
         return True, True
-    native = any(not NOT_BUILT.fullmatch(path) for path in files)
+    native = any(path == "THIRD-PARTY-NOTICES.md" or not NOT_BUILT.fullmatch(path) for path in files)
     if event == "pull_request":
         return native, any(BUILD_INPUTS.fullmatch(path) for path in files)
     return native, native
@@ -59,13 +59,17 @@ def self_test():
     cases = [
         ("pull_request", pull, ["appcast.xml"], (False, False)),
         ("pull_request", pull, ["README.md", "docs/a.png"], (False, False)),
+        ("pull_request", pull, ["THIRD-PARTY-NOTICES.md"], (True, True)),
         ("pull_request", pull, ["docs/DESIGN.md", "Tessera/App/AppDelegate.swift"], (True, False)),
         ("pull_request", pull, ["appcast.xml", "scripts/build-app.sh"], (True, True)),
         ("pull_request", pull, ["project.yml"], (True, True)),
+        ("pull_request", pull, ["scripts/Tessera.release.entitlements"], (True, True)),
+        ("pull_request", pull, ["scripts/release_ci.py", "scripts/verify-release-launch.py"], (True, True)),
         ("pull_request", pull, [".github/workflows/ci.yml"], (True, True)),
         ("pull_request", pull, ["LICENSE"], (True, False)),  # ships in the bundle
         ("pull_request", pull, None, (True, True)),
         ("push", main, ["appcast.xml"], (False, False)),
+        ("push", main, ["THIRD-PARTY-NOTICES.md"], (True, True)),
         ("push", main, ["Tessera/App/AppDelegate.swift"], (True, True)),
         ("push", main, None, (True, True)),
         ("push", release, [], (True, True)),

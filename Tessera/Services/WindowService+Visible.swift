@@ -69,14 +69,7 @@ extension WindowService {
         let bundleID: String?
         let ids: Set<CGWindowID>
         let isHere: Bool
-        let framesHere: [CGRect]
-    }
-
-    private struct ScannedWindow: Sendable {
-        let window: WindowRef
-        let frame: CGRect
-        let resizable: Bool
-        let canZoom: Bool
+        let framesHere: [CGWindowID: CGRect]
     }
 
     private struct ScanSharedState: Sendable {
@@ -107,7 +100,7 @@ extension WindowService {
     /// `joiningPID` (not in `existingWindowIDs`) that its expanded survivor may cover. `keepingCoveredByNewcomer`
     /// judges the other windows as if the joining app's new windows were not there (a display with no group, where a
     /// newcomer opens over the only other window); what was already buried stays out. `patient` asks one silent app
-    /// again with a longer timeout. `skipped` counts only apps with a window on this display. Front-most first.
+    /// again with a longer timeout. Front-most first.
     func visibleWindows(on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>, retaining: [WindowRef] = [],
                         includingNewWindowsOf joiningPID: pid_t? = nil, existingWindowIDs: Set<CGWindowID> = [])
         async -> [(window: WindowRef, frame: CGRect)] {
@@ -115,7 +108,8 @@ extension WindowService {
                                     includingNewWindowsOf: joiningPID, existingWindowIDs: existingWindowIDs).found
     }
 
-    /// `visibleWindows`, plus how many apps were skipped because their Accessibility read failed.
+    /// `visibleWindows`, plus how much of this display couldn't be read: `skipped` counts each app that didn't answer
+    /// and each window that didn't in an app that did, and `unread` has their frames.
     /// Explicit Tile commands may include fully covered windows on this display with `includeCovered`.
     /// Passing `requireZoomable: true` checks each candidate's zoom button off-MainActor during the background scan.
     func visibleWindowsCounted(on display: CGRect, primaryHeight: CGFloat, excluding: Set<String>,
@@ -204,7 +198,7 @@ extension WindowService {
                     var windowsByPID: [pid_t: Set<CGWindowID>] = [:]
                     var pidsHere: Set<pid_t> = []
                     var unknownDisplayPIDs: Set<pid_t> = []
-                    var framesHere: [pid_t: [CGRect]] = [:]
+                    var framesHere: [pid_t: [CGWindowID: CGRect]] = [:]
                     var depth: [CGWindowID: Int] = [:]
                     var onScreenIDs: [CGWindowID] = []
                     onScreenIDs.reserveCapacity(list.count)
@@ -219,7 +213,7 @@ extension WindowService {
                             let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
                             if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
                                 pidsHere.insert(pid)
-                                framesHere[pid, default: []].append(frame)
+                                framesHere[pid, default: [:]][id] = frame
                             }
                         } else {
                             unknownDisplayPIDs.insert(pid)
@@ -242,7 +236,7 @@ extension WindowService {
                               !excluding.contains(app.bundleIdentifier ?? "") else { continue }
                         targets.append(PIDScanTarget(
                             pid: pid, bundleID: app.bundleIdentifier, ids: ids,
-                            isHere: pidsHere.contains(pid), framesHere: framesHere[pid] ?? []
+                            isHere: pidsHere.contains(pid), framesHere: framesHere[pid] ?? [:]
                         ))
                     }
 
@@ -309,9 +303,9 @@ extension WindowService {
             // Core Graphics can narrow the positive case to one known ID. AX still verifies eligibility.
             // Ambiguous results use the regular scan, including when the CG count is greater than one.
             if let soloCandidate, let id = soloCandidate.windowID, target.pid == soloCandidate.pid, target.ids == [id],
-               let entry = inspectWindow(soloCandidate.element, pid: target.pid, bundleID: target.bundleID,
-                                         knownID: id, display: display, primaryHeight: primaryHeight,
-                                         requireZoomable: requireZoomable),
+               case let .eligible(entry) = inspectWindow(
+                   soloCandidate.element, pid: target.pid, bundleID: target.bundleID, knownID: id, display: display,
+                   primaryHeight: primaryHeight, requireZoomable: requireZoomable),
                entry.resizable, entry.canZoom {
                 localWindows.append(entry)
                 continue
@@ -333,17 +327,23 @@ extension WindowService {
                 }
             }
             guard let windows = answer else {
-                if target.isHere { localSkipped += 1; localUnread += target.framesHere }
+                if target.isHere { localSkipped += 1; localUnread += target.framesHere.values }
                 Self.log.notice("skipped \(target.bundleID ?? "?", privacy: .public): its windows couldn't be read")
                 continue
             }
+            var inspected: [WindowInspection] = []
             for element in windows {
                 guard !cancellation.isCancelled else { break }
-                if let scanned = inspectWindow(element, pid: target.pid, bundleID: target.bundleID, allowedIDs: target.ids,
+                inspected.append(inspectWindow(element, pid: target.pid, bundleID: target.bundleID, allowedIDs: target.ids,
                                                display: display, primaryHeight: primaryHeight,
-                                               requireZoomable: requireZoomable) {
-                    localWindows.append(scanned)
-                }
+                                               requireZoomable: requireZoomable))
+            }
+            localWindows += inspected.compactMap(\.scanned)
+            let unreadable = WindowInspection.unreadFrames(inspected, here: target.framesHere)
+            if !unreadable.isEmpty {
+                localSkipped += unreadable.count
+                localUnread += unreadable
+                Self.log.notice("skipped \(unreadable.count) of \(target.bundleID ?? "?", privacy: .public)’s windows: they couldn't be read")
             }
         }
 
@@ -355,30 +355,6 @@ extension WindowService {
             state.skipped += skippedCount
             state.unread += unreadFrames
         }
-    }
-
-    private static func inspectWindow(
-        _ element: AXUIElement, pid: pid_t, bundleID: String?, knownID: CGWindowID? = nil,
-        allowedIDs: Set<CGWindowID>? = nil, display: CGRect, primaryHeight: CGFloat, requireZoomable: Bool
-    ) -> ScannedWindow? {
-        AXUIElementSetMessagingTimeout(element, Self.timeout)
-        // A full-screen window has a Space of its own: tiling or a split must not pull it out.
-        guard let id = knownID ?? SPI.windowID(of: element),
-              allowedIDs.map({ $0.contains(id) }) ?? true,
-              let snapshot = AX.windowSnapshot(element),
-              !snapshot.minimized, !snapshot.fullScreen,
-              snapshot.subrole == kAXStandardWindowSubrole,
-              let bounds = snapshot.frame, bounds.width >= 120, bounds.height >= 80 else { return nil }
-        let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
-        guard display.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
-        // A window Tessera can't resize (Finder's error alert, an About box) is never tiled, joined or watched.
-        let resizable = AX.sizeSettable(element)
-        if !resizable { Self.log.debug("skipped \(bundleID ?? "?", privacy: .public) window: size not settable") }
-        let canZoom = requireZoomable && resizable ? AX.canZoom(button: snapshot.zoomButton, timeout: Self.timeout) : true
-        return ScannedWindow(
-            window: WindowRef(element: element, pid: pid, windowID: id, bundleID: bundleID),
-            frame: frame, resizable: resizable, canZoom: canZoom
-        )
     }
 
     private static func selectVisible(
@@ -483,9 +459,9 @@ extension WindowService {
                         }
                         let info = appState(ref.pid)
                         guard info.eligible, let id = ref.windowID,
-                              let scanned = inspectWindow(ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id,
-                                                          display: display, primaryHeight: primaryHeight,
-                                                          requireZoomable: false),
+                              case let .eligible(scanned) = inspectWindow(
+                                  ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id, display: display,
+                                  primaryHeight: primaryHeight, requireZoomable: false),
                               scanned.resizable else {
                             cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
                             return
@@ -523,7 +499,7 @@ extension WindowService {
                         for element in elements where !cancellation.isCancelled {
                             if let scanned = inspectWindow(element, pid: pid, bundleID: info.bundleID, allowedIDs: ids,
                                                            display: display, primaryHeight: primaryHeight,
-                                                           requireZoomable: false) {
+                                                           requireZoomable: false).scanned {
                                 combined.append(scanned)
                             }
                         }

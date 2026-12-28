@@ -496,7 +496,7 @@ tessera settings import ~/tessera.json
 | 1 | The command failed, or Tessera's reply couldn't be read. Also: the socket path is too long for a Unix socket, or the socket couldn't be created. |
 | 2 | Usage error: the command or its arguments weren't understood. The usage is printed. |
 | 3 | Tessera isn't running, or the connection to it dropped. |
-| 4 | Tessera didn't answer within 60 seconds. The command may still have run, so check before running it again. |
+| 4 | A connection, request, app startup, command or reply timed out. Read the message before retrying because a command can still finish after a timeout. With `--json`, the reply includes `"errorCode":"timeout"`. |
 
 ### URL scheme
 

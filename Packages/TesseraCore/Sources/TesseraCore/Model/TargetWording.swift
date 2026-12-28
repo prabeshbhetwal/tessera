@@ -23,3 +23,12 @@ extension Target {
         column < 0 ? "\(column.magnitude) from the right" : "\(column)"
     }
 }
+
+extension ColumnSpan {
+    /// "Row 1" or "Rows 1…2", counted from the top, for a portrait display: its spans are full-width rows and the band
+    /// has no effect there.
+    public var rowSummary: String {
+        let low = columns.lowerBound + 1, high = columns.upperBound + 1
+        return low == high ? "Row \(low)" : "Rows \(low)…\(high)"
+    }
+}

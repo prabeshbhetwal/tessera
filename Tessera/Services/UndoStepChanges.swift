@@ -1,0 +1,60 @@
+import CoreGraphics
+import TesseraCore
+
+/// What a command changed besides window frames. It travels with the command's undo step, so undoing that step (and a
+/// later Redo of it) never has to guess which change belonged to it.
+struct UndoStepChanges: Sendable {
+    var split: SplitChange?
+    var workspaces: [WorkspaceChange] = []
+}
+
+/// A display's tiled group as it was before a command, and the members the command left watched there.
+struct WorkspaceChange: Sendable {
+    let before: WorkspaceSnapshot
+    /// Undo leaves the workspace alone once its group is no longer this one: something newer has changed it.
+    let members: [WindowRef]
+    /// What the command itself changed about which groups learn, oldest first (see `LearningEdits`).
+    let learning: [LearningEdit]
+}
+
+/// A display's groups that must not learn (Tile Evenly), and which choice (a Tile, Remember Split) decided that for each,
+/// so choosing the same again still counts as newer.
+struct LearningState: Sendable, Equatable {
+    let noLearn: Set<SplitKey>
+    let choices: [SplitKey: Int]
+}
+
+/// One change a command made, read as it made it.
+struct LearningEdit: Sendable {
+    let before: LearningState
+    let after: LearningState
+}
+
+/// A command's own changes to which groups learn. Someone else can choose while its windows move, so it never compares
+/// the start with the end: that would take their choice for its own.
+@MainActor final class LearningEdits {
+    private(set) var all: [LearningEdit] = []
+
+    /// Joined to the edit before it unless someone chose in between.
+    func add(_ edit: LearningEdit) {
+        if let last = all.last, last.after == edit.before { all[all.count - 1] = LearningEdit(before: last.before, after: edit.after) }
+        else { all.append(edit) }
+    }
+}
+
+struct WorkspaceSnapshot: Sendable {
+    let key: SplitWorkspaceStore.Key
+    let record: SplitWorkspaceStore.Record?
+    /// The space a closed window left was still being filled.
+    let recovering: Bool
+}
+
+/// What one Undo did: the outcome, both ends of every window it moved (AppKit frames), and the restored step's changes.
+struct UndoResult: Sendable {
+    let outcome: UndoOutcome
+    var frames: [CGRect] = []
+    var changes: UndoStepChanges?
+    /// Live windows of the step that did not go back: their app refused, or a newer command has them.
+    var refused: [WindowRef] = []
+    var overtaken: [WindowRef] = []
+}

@@ -47,7 +47,6 @@ extension SplitWatchers {
         if current?.isReservingMinimised == true { return }
         let revision = current?.revision
         if !completeRead || found.count != 1 { stopSolo(on: display.id.storageKey) }
-        let key = SplitKey(found, on: display)
         let origin = workspaceKey(display.id.storageKey, ticket: ticket)
         // A focus move (`Maximize` / `Center`) covers its peers without closing them; keep the cohort intact until
         // the user snaps back, undoes or arranges a non-overlapping layout.
@@ -125,6 +124,6 @@ extension SplitWatchers {
             return
         }
         missingAttempts[display.id.storageKey] = nil
-        watch(found, display: display, learns: !noLearn.contains(key))
+        watch(found, display: display)
     }
 }

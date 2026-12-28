@@ -53,9 +53,11 @@ enum AX {
         let subrole: String?
         let frame: CGRect?
         let zoomButton: AXUIElement?
+        /// What the app was too busy to say; a window that has no subrole, say, answers that instead.
+        var unanswered: Set<String> = []
     }
 
-    private static let windowSnapshotAttributes = [
+    static let windowSnapshotAttributes = [
         kAXMinimizedAttribute,
         "AXFullScreen",
         kAXSubroleAttribute,
@@ -70,16 +72,25 @@ enum AX {
         return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) != .invalidUIElement
     }
 
-    static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+    static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? { answer(element, attribute).value }
+
+    private static func answer(_ element: AXUIElement, _ attribute: String) -> (value: CFTypeRef?, timedOut: Bool) {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        return (error == .success ? value : nil, error == .cannotComplete)
     }
 
     /// Reads multiple attributes in one IPC via `AXUIElementCopyMultipleAttributeValues`, omitting missing attributes
     /// and `kAXValueAXErrorType` / `CFNull` placeholders so error wrappers are never mistaken for valid values.
     static func values(_ element: AXUIElement, _ attributes: [String]) -> [String: Any] {
-        guard !attributes.isEmpty else { return [:] }
+        answers(element, attributes).values
+    }
+
+    /// `unanswered` holds the attributes whose app timed out part-way through its reply.
+    typealias Answers = (values: [String: Any], unanswered: Set<String>)
+
+    private static func answers(_ element: AXUIElement, _ attributes: [String]) -> Answers {
+        guard !attributes.isEmpty else { return ([:], []) }
         var rawValues: CFArray?
         let error = AXUIElementCopyMultipleAttributeValues(
             element,
@@ -88,30 +99,42 @@ enum AX {
             &rawValues
         )
         if error == .notImplemented {
-            var fallback: [String: Any] = [:]
-            fallback.reserveCapacity(attributes.count)
+            var fallback: Answers = ([:], [])
             for attribute in attributes {
-                if let v = value(element, attribute), !isPlaceholder(v) {
-                    fallback[attribute] = v
-                }
+                let (value, timedOut) = answer(element, attribute)
+                if let value, !isPlaceholder(value) { fallback.values[attribute] = value }
+                if timedOut { fallback.unanswered.insert(attribute) }
             }
             return fallback
         }
-        guard error == .success, let array = rawValues else { return [:] }
+        guard error == .success, let array = rawValues else { return ([:], []) }
+        return parse(array, attributes)
+    }
+
+    static func parse(_ array: CFArray, _ attributes: [String]) -> Answers {
         let count = min(attributes.count, CFArrayGetCount(array))
-        var result: [String: Any] = [:]
-        result.reserveCapacity(count)
+        var result: Answers = ([:], [])
+        result.values.reserveCapacity(count)
         for index in 0..<count {
             guard let ptr = CFArrayGetValueAtIndex(array, index) else { continue }
             let raw: CFTypeRef = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue()
-            guard !isPlaceholder(raw) else { continue }
-            result[attributes[index]] = raw
+            if isPlaceholder(raw) {
+                if axValue(from: raw, type: .axError, initial: AXError.success) == .cannotComplete {
+                    result.unanswered.insert(attributes[index])
+                }
+            } else {
+                result.values[attributes[index]] = raw
+            }
         }
         return result
     }
 
     static func windowSnapshot(_ element: AXUIElement) -> WindowSnapshot? {
-        let attrs = values(element, windowSnapshotAttributes)
+        windowSnapshot(from: answers(element, windowSnapshotAttributes))
+    }
+
+    static func windowSnapshot(from answers: Answers) -> WindowSnapshot? {
+        let attrs = answers.values
         guard !attrs.isEmpty else { return nil }
         let frame: CGRect? = if let origin = axValue(from: attrs[kAXPositionAttribute], type: .cgPoint, initial: CGPoint.zero),
                                 let size = axValue(from: attrs[kAXSizeAttribute], type: .cgSize, initial: CGSize.zero) {
@@ -127,15 +150,19 @@ enum AX {
             fullScreen: bool(from: attrs["AXFullScreen"]) == true,
             subrole: attrs[kAXSubroleAttribute] as? String,
             frame: frame,
-            zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute])
+            zoomButton: Self.element(from: attrs[kAXZoomButtonAttribute]),
+            unanswered: answers.unanswered
         )
     }
 
-    /// True unless the window exposes a zoom button whose `AXEnabled` attribute explicitly answers `false`.
-    static func canZoom(button: AXUIElement?, timeout: Float) -> Bool {
-        guard let button else { return true }
+    /// True unless the window exposes a zoom button whose `AXEnabled` attribute explicitly answers `false`. Nil when the
+    /// app didn't answer.
+    static func canZoom(_ window: WindowSnapshot?, timeout: Float) -> Bool? {
+        guard let window, !window.unanswered.contains(kAXZoomButtonAttribute) else { return nil }
+        guard let button = window.zoomButton else { return true }
         AXUIElementSetMessagingTimeout(button, timeout)
-        return bool(button, kAXEnabledAttribute) != false
+        let (value, timedOut) = answer(button, kAXEnabledAttribute)
+        return timedOut ? nil : bool(from: value) != false
     }
 
     static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
@@ -170,10 +197,14 @@ enum AX {
     }
 
     /// Whether the window's size can be set. AppKit answers from the window's resizability, so a fixed-size alert says
-    /// no. Fail-safe: an unreadable answer counts as no, since a size Tessera can't set is one it can't tile.
-    static func sizeSettable(_ element: AXUIElement) -> Bool {
+    /// no. Nil when the app didn't answer: a size Tessera can't be sure of setting is one it doesn't tile.
+    static func sizeSettable(_ element: AXUIElement) -> Bool? {
         var settable: DarwinBoolean = false
-        return AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
+        switch AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) {
+        case .success: return settable.boolValue
+        case .cannotComplete: return nil
+        default: return false
+        }
     }
 
     static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
