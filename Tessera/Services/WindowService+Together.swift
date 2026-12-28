@@ -76,7 +76,8 @@ extension WindowService {
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
-                              minimumTileSizes: [Int: CGSize] = [:], tileOn: String? = nil, publish: GroupPublisher? = nil) async -> GroupMoveResult {
+                              minimumTileSizes: [Int: CGSize] = [:], followingOnlyOverlaps: Bool = false, tileOn: String? = nil,
+                              publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
@@ -84,7 +85,8 @@ extension WindowService {
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
-                                     minimumTileSizes: minimumTileSizes, tileOn: tileOn, publish: publish)
+                                     minimumTileSizes: minimumTileSizes, followingOnlyOverlaps: followingOnlyOverlaps,
+                                     tileOn: tileOn, publish: publish)
         }
     }
 
@@ -92,8 +94,12 @@ extension WindowService {
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
-                                    minimumTileSizes: [Int: CGSize], tileOn: String?, publish: GroupPublisher?) async -> GroupMoveResult {
+                                    minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, tileOn: String?,
+                                    publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
+        guard await mayWrite() else {
+            return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false)
+        }
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
         if let expectedFrames {
@@ -105,10 +111,15 @@ extension WindowService {
         let batch = newBatch(tileOn: tileOn)
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
                                          expected: expectedFrames)
+        /// Where this move last saw each window, for `mayWrite`.
+        func seen() -> [(window: WindowRef, frame: CGRect?)] {
+            moves.indices.map { (moves[$0].window, results[$0].observed ?? expectedFrames?[$0]) }
+        }
         for _ in 0..<2 {
             // Only a refusal is asked again: a move a newer one took over, or Undo cancelled, stays theirs.
             let refused = retrying.filter { results.indices.contains($0) && results[$0].outcome.failed }.sorted()
-            guard !refused.isEmpty, !Task.isCancelled, (try? await Task.sleep(for: .milliseconds(400))) != nil else { break }
+            guard !refused.isEmpty, !Task.isCancelled, (try? await Task.sleep(for: .milliseconds(400))) != nil,
+                  await mayWrite(seen(), settled: Set(moves.indices).subtracting(retrying)) else { break }
             // A window gone unreadable, or dragged to another display during the pause, is not pulled back.
             let topology = (WindowMutationScope.ticket ?? mutationContext.capture()).topology
             let retries = refused.compactMap { index -> (index: Int, frame: CGRect)? in
@@ -123,7 +134,11 @@ extension WindowService {
                                            duration: duration, batch: batch, expected: retries.map(\.frame))
             for (retry, result) in zip(retries, again) { results[retry.index] = result }
         }
-        if let gap, results.allSatisfy({ $0.outcome.landed != nil }) {
+        // A window that kept more than its goal lies over its neighbours; one that kept less only leaves a space.
+        let overlaps = zip(results, moves).contains { result, move in
+            result.outcome.landed.map { $0.width > move.goal.width + 2 || $0.height > move.goal.height + 2 } ?? false
+        }
+        if let gap, overlaps || !followingOnlyOverlaps, results.allSatisfy({ $0.outcome.landed != nil }) {
             results = await follow(moves, results: results, gap: gap, minimumTileSize: minimumTileSize,
                                    primaryHeight: primaryHeight, duration: duration, batch: batch,
                                    pinnedIndices: pinnedIndices)
@@ -141,7 +156,7 @@ extension WindowService {
             let primaryAllLanded = primaryLanded.allSatisfy { $0 != nil }
             accepted = before.count == moves.count && fits(primaryLanded, goals: moves.map(\.goal), exact: requiringExactLandings)
             if !accepted, primaryAllLanded, !Task.isCancelled, !cancelledBatches.contains(batch),
-               let fallback = fallbackGoals, fallback.count == moves.count {
+               let fallback = fallbackGoals, fallback.count == moves.count, await mayWrite(seen()) {
                 results = await applyResults(zip(moves, fallback).map { (window: $0.window, goal: $1) },
                                              primaryHeight: primaryHeight, duration: duration, batch: batch,
                                              expected: results.map(\.observed))
@@ -186,7 +201,8 @@ extension WindowService {
             var wasCancelled = Task.isCancelled || results.contains { $0.outcome == .superseded }
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
-            if !Task.isCancelled {
+            // A window the user moved meanwhile is no longer where it was last seen, so it is left there.
+            if !Task.isCancelled, await mayPutBack(seen()) {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
                     guard !isMoving(Self.key(for: moves[index].window)),
@@ -270,7 +286,8 @@ extension WindowService {
                 // The non-linear follower leaves a constrained window's own original goal in its result.
                 return (line != nil || followed[index] != goals[index]) && !Self.matches(actual, followed[index])
             }
-            guard again.contains(where: { !Self.matches(requested[$0], followed[$0]) }) else { break }
+            guard again.contains(where: { !Self.matches(requested[$0], followed[$0]) }),
+                  await mayWrite(moves.indices.map { (moves[$0].window, result[$0].observed) }) else { break }
             let refreshed = await applyResults(again.map { (window: moves[$0].window, goal: followed[$0]) },
                                                primaryHeight: primaryHeight, duration: duration, batch: batch,
                                                expected: again.map { landed[$0] })
@@ -294,9 +311,16 @@ extension WindowService {
 
     private func applyObserved(_ goal: CGRect, to window: WindowRef, primaryHeight: CGFloat, duration: Double,
                                batch: Int, expected: CGRect?, requiringBatchOwnership: Bool) async -> Attempt {
-        let outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
+        var outcome: ApplyResult
+        repeat {
+            outcome = await apply(goal, to: window, primaryHeight: primaryHeight, crossingDisplays: false,
                                   duration: duration, batch: batch, expectedFrame: expected,
                                   requiringBatchOwnership: requiringBatchOwnership)
+            // A window dragged by the time the button is up stays the user's.
+            guard outcome == .heldByMouse else { break }
+            let goOn = requiringBatchOwnership ? await mayPutBack() : await mayWrite([(window, expected)])
+            if !goOn { outcome = .superseded }
+        } while outcome == .heldByMouse
         return Attempt(outcome: outcome, observed: outcome.failed ? frame(of: window) : outcome.landed)
     }
 

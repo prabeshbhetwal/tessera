@@ -45,6 +45,17 @@ import Testing
         #expect(result == [rect(1920, 960), rect(2880, 960), rect(0, 1920)])
     }
 
+    /// Only the splits whose sizes were taken count as used, not every one the apps appear in.
+    @Test func namesTheSplitsTheSizesCameFrom() throws {
+        var browser = split(["browser", "old-a"], widths: [2100, 1740], updated: 1)
+        browser.recordResize(browser.slots[0], usable: usable)
+        let unused = split(["browser", "old-b"], widths: [1000, 2840], updated: 2)
+        let result = try #require(SplitRestoration.restore(
+            windows: [("utility", rect(1920, 1920)), ("browser", rect(0, 1000))], usable: usable, gap: 0, portrait: false,
+            display: display, splits: [browser, unused]))
+        #expect(result.used == [browser.key])
+    }
+
     @Test func spareWidthPassesToTheNextRememberedAppInOrder() throws {
         var browser = split(["browser", "old-a"], widths: [1400, 2440], updated: 1)
         var workbench = split(["workbench", "old-b"], widths: [1300, 2540], updated: 2)

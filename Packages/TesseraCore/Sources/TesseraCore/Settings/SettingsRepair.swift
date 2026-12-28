@@ -97,7 +97,7 @@ extension SettingsValidation {
         if usable.count < s.learnedSplits.count {
             repairs.append(count(s.learnedSplits.count - usable.count, "learned split") + " with an invalid size removed.")
         }
-        let retainedSplits = Array(usable.suffix(SplitMemory.capacity))
+        let retainedSplits = SplitMemory.retained(usable) { s.learnedSplits[$0].pinned == true }
         if retainedSplits.count < usable.count {
             repairs.append(count(usable.count - retainedSplits.count, "oldest learned split")
                            + " removed to stay within \(SplitMemory.capacity).")

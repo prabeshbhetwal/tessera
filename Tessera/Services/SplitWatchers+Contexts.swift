@@ -107,11 +107,15 @@ extension SplitWatchers {
                 workspaceStore.remember(group, at: key, topology: old.topology, baselineAt: old.baselineAt,
                                         retainingReservations: true)
                 workspaceStore[key]?.recoveryPending = true
-            } else if let snapshot = watchers[display]?.settledGroup, !snapshot.group.isEmpty {
-                workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at,
-                                        retainingReservations: true)
-            }
+            } else { snapshotSettledGroup(on: display) }
         }
+    }
+
+    func snapshotSettledGroup(on display: String) {
+        guard let key = activeWorkspaceKeys[display], let old = workspaceStore[key],
+              let snapshot = watchers[display]?.settledGroup, !snapshot.group.isEmpty else { return }
+        workspaceStore.remember(snapshot.group, at: key, topology: old.topology, baselineAt: snapshot.at,
+                                retainingReservations: true)
     }
 
     func contextsChanged(spaceNotification: Bool, retry: Bool = false) {
@@ -242,6 +246,7 @@ extension SplitWatchers {
         workspaceStore[key]?.recoveryPending = false
         workspaceStore[key]?.recovery = nil
         workspaceStore[key]?.retryAfter = nil
+        workspaceStore[key]?.survivors = nil
     }
 
     func publishJoinedGroup(_ group: ManagedWindowGroup, joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],

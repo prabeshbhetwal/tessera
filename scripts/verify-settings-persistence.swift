@@ -65,6 +65,7 @@ func verifySettingsPersistence() throws {
         let saved = await SettingsQuitSave.run { await coordinator.flushSave() }
         try require(saved == .saved, "Quit didn't flush the debounced save")
         try require(try SettingsStore.decode(Data(contentsOf: live)).settings.ring == ring, "Quit lost the pending edit")
+        try await verifyLearnedSplitsSurviveQuit(coordinator, file: live)
 
         let newer = Data(#"{"schemaVersion":999}"#.utf8)
         try newer.write(to: live, options: .atomic)
@@ -90,5 +91,25 @@ func verifySettingsPersistence() throws {
         try require(!SettingsQuitSave.canAskToQuit(event: nil, relaunchingForUpdate: true), "Sparkle relaunch would prompt")
         try require(SettingsQuitSave.canAskToQuit(event: nil, relaunchingForUpdate: false), "Manual quit could not prompt")
     }
-    print("PASS reviewed import, Pointing, quit flush, failed and stalled saves, system quit and relaunch policy")
+    print("PASS reviewed import, Pointing, quit flush, learned splits kept at quit, failed and stalled saves, system quit and relaunch policy")
+}
+
+/// Splits Tessera learned or used reach the file through the normal save, in the order they were used.
+@MainActor
+private func verifyLearnedSplitsSurviveQuit(_ coordinator: Coordinator, file: URL) async throws {
+    func split(_ app: String, gap: Double?, pinned: Bool?) -> LearnedSplit {
+        LearnedSplit(key: SplitKey(display: "d", bundleIDs: [app]),
+                     slots: [Slot(bundleID: app, rect: UnitRect(x: 0, y: 0, width: 1, height: 1))],
+                     updated: Date(timeIntervalSince1970: 5), gap: gap,
+                     usableSize: gap.map { _ in CGSize(width: 2000, height: 1125) }, pinned: pinned)
+    }
+    let old = split("old", gap: nil, pinned: nil), pinned = split("pinned", gap: 24, pinned: true)
+    coordinator.model.onChange = { [weak coordinator] in coordinator?.scheduleSave($0) }
+    defer { coordinator.model.onChange = nil }
+    coordinator.model.learn([pinned, old])
+    coordinator.model.learn(SplitMemory.touch(pinned.key, in: coordinator.model.settings.learnedSplits))
+    let saved = await SettingsQuitSave.run { await coordinator.flushSave() }
+    try require(saved == .saved, "Quit didn't save the learned splits")
+    let reopened = await SettingsStore(fileURL: file).load().settings.learnedSplits
+    try require(reopened == [old, pinned], "Learned splits lost their gap, pin or order of use at quit")
 }

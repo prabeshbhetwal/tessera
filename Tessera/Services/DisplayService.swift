@@ -55,21 +55,18 @@ final class DisplayService {
     static var primaryHeight: CGFloat { CGDisplayBounds(CGMainDisplayID()).height }
 
     func refresh(using topology: WindowTopology? = nil, forcePublication: Bool = false) {
-        let settings = settings()
-        WindowTopology.registerQualifiedFamilies(in: settings)
-        refresh(GridSettings(settings), topology: topology, forcePublication: forcePublication)
+        refresh(GridSettings(settings()), topology: topology, forcePublication: forcePublication)
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
-    /// True when the settings registered new display families, which changes connected displays' storage keys.
-    @discardableResult
-    func refreshForSettingsChange() -> Bool {
+    /// The one place display families are registered after launch: only an edit or import can bring new ones, and they
+    /// change connected displays' storage keys.
+    func refreshForSettingsChange() {
         let settings = settings()
         let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
         let current = GridSettings(settings)
-        guard newFamilies || current != lastGridSettings else { return false }
+        guard newFamilies || current != lastGridSettings else { return }
         refresh(current)
-        return newFamilies
     }
 
     private func refresh(_ current: GridSettings, topology: WindowTopology? = nil, forcePublication: Bool = false) {

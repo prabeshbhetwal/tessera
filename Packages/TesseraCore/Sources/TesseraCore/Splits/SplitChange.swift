@@ -19,7 +19,8 @@ public struct SplitChange: Equatable, Sendable {
     public static func saving(_ split: LearnedSplit, into splits: [LearnedSplit]) -> (splits: [LearnedSplit], change: SplitChange) {
         let saved = SplitMemory.upsert(split, into: splits)
         let evicted = splits.filter { old in !saved.contains { $0.key == old.key } }
-        return (saved, SplitChange(key: split.key, before: SplitMemory.lookup(split.key, in: splits), after: split, evicted: evicted))
+        return (saved, SplitChange(key: split.key, before: SplitMemory.lookup(split.key, in: splits), after: SplitMemory.lookup(split.key, in: saved),
+                                   evicted: evicted))
     }
 
     /// `splits` without this edit. Nil when a newer edit has replaced it, so there is nothing of it left to take back.

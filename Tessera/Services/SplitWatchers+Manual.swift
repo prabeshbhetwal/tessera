@@ -2,6 +2,16 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
+    /// Joins, fills and startup move nothing under a held mouse button: they wait here, then look afresh. False when
+    /// cancelled meanwhile, or still held at `deadline`.
+    func mouseReleased(by deadline: ContinuousClock.Instant) async -> Bool {
+        while mouseDown() {
+            if .now >= deadline { return false }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return !Task.isCancelled
+    }
+
     func manualOverrides(_ window: WindowRef, goal: CGRect, ticket: WindowMutationContext.Ticket) -> Set<String> {
         var result: Set<String> = []
         for display in displays.displays where ticket.topology.contains(display) {

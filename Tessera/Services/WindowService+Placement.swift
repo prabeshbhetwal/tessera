@@ -77,9 +77,11 @@ struct MoveClaim {
 /// Writing frames: the exact write and the glide toward it. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
     func writeFrameAsync(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool = false,
-                         permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>) async -> AXError? {
+                         permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>,
+                         first: FirstWrite? = nil) async -> AXError? {
         return await withTaskCancellationHandler {
             await FrameWriteLane.run(for: window.pid) { [mutationContext, writeOverride] in
+                guard first?.mayBegin() != false else { return .cannotComplete }
                 let valid = { permit.isCurrent && mutationContext.isCurrent(ticket, on: displayKeys) }
                 if let writeOverride { return valid() && writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
                 return Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly, valid: valid)
@@ -115,10 +117,10 @@ extension WindowService {
     }
 
     /// Eases (cubic ease-out) from `start` toward `goal` in AX coordinates, without the final exact write.
-    /// False when a newer move of the same window took over, or `valid` failed. The actor is free between frames.
+    /// False when a newer move of the same window took over, `first` was held back, or `valid` failed. The actor is free between frames.
     func glide(
         _ window: WindowRef, from start: CGRect, to goal: CGRect, duration: Double, key: UndoKey, generation: Int,
-        permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>, valid: () -> Bool
+        permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>, first: FirstWrite?, valid: () -> Bool
     ) async -> Bool {
         let clock = ContinuousClock()
         let begin = clock.now
@@ -132,8 +134,8 @@ extension WindowService {
                 x: start.minX + (goal.minX - start.minX) * e, y: start.minY + (goal.minY - start.minY) * e,
                 width: start.width + (goal.width - start.width) * e, height: start.height + (goal.height - start.height) * e)
             _ = await writeFrameAsync(frame, on: window, crossingDisplays: false, permit: permit,
-                                      ticket: ticket, displayKeys: displayKeys)
-            guard generations[key] == generation, valid() else { return false }
+                                      ticket: ticket, displayKeys: displayKeys, first: first)
+            guard generations[key] == generation, first?.wasHeld != true, valid() else { return false }
             let slept = (try? await Task.sleep(for: Self.frameInterval)) != nil  // cancelled: stop, don't spin
             guard generations[key] == generation, slept else { return false }
         }

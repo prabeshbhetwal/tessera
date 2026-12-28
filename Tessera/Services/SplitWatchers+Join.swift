@@ -367,14 +367,24 @@ extension SplitWatchers {
     /// `stopped`: the setting went off, Accessibility went away, or the user's own layout or Space took over.
     enum JoinLook: Equatable { case tiled, held([WindowRef]), notFound, stopped }
 
+    static let mouseHeld = "mouseHeld"
+
     /// One attempt, on a fresh ticket and with the groups formed since the event. The ticket must still describe the
     /// event's display layout; each display is checked against the event's Space in `join`.
     private func look(_ request: JoinRequest) async -> (JoinLook, String) {
-        let ticket = windows.mutationContext.capture()
-        guard ticket.topologyVersion == request.origin.topologyVersion else { return (.notFound, "displaysChanged") }
-        var attempt = request
-        for (display, watcher) in watchers where !watcher.watched.isEmpty { attempt.groups[display] = watcher.watched }
-        return await WindowMutationScope.$ticket.withValue(ticket) { await join(attempt) }
+        while true {
+            let displays = displays.displays.map(\.id.storageKey).filter { request.displaysOnly?.contains($0) != false }
+            guard await mouseReleased(on: displays, ticket: windows.mutationContext.capture()) else {
+                return Task.isCancelled ? (.notFound, "cancelled") : (.stopped, "mouseWaitEnded")
+            }
+            let ticket = windows.mutationContext.capture()
+            guard ticket.topologyVersion == request.origin.topologyVersion else { return (.notFound, "displaysChanged") }
+            var attempt = request
+            for (display, watcher) in watchers where !watcher.watched.isEmpty { attempt.groups[display] = watcher.watched }
+            let result = await WindowMutationScope.$ticket.withValue(ticket) { await join(attempt) }
+            // A button pressed while this look read the windows doesn't use the attempt up.
+            if result != (.notFound, Self.mouseHeld) { return result }
+        }
     }
 
     /// No learned split for these apps: only a window still open after the wait is tiled in, so one opened for a moment

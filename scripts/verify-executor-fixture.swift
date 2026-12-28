@@ -10,6 +10,8 @@ final class ExecutorFixture {
 
     let windows: ClosePriorityFixture
     let model = SettingsModel()
+    /// The Space on the display; change it to switch Spaces.
+    let space = OSAllocatedUnfairLock(initialState: UInt64(1))
     let display: DisplayContext
     /// To the right of `display` and the same size, with `secondDisplay`.
     let second: DisplayContext?
@@ -39,13 +41,14 @@ final class ExecutorFixture {
         let all = [display] + (second.map { [$0] } ?? [])
         let connected = OSAllocatedUnfairLock(initialState: all)
         self.connected = connected
+        let key = display.id.storageKey
         let spaces = Dictionary(uniqueKeysWithValues: all.map { ($0.id.storageKey, UInt64(1)) })
         let context = WindowMutationContext(topology: {
             onTopologyRead()
             return WindowTopology(primary: 1, displays: connected.withLock { $0 }.enumerated().map { index, display in
                 .init(number: CGDirectDisplayID(index + 1), key: display.id.storageKey, bounds: display.frame)
             })
-        }, workspaces: { spaces }, fallbackInterval: .zero)
+        }, workspaces: { [space] in spaces.merging([key: space.withLock { $0 }]) { $1 } }, fallbackInterval: .zero)
         service = WindowService(readFrame: windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
                                 removalKind: windows.removal, mutationContext: context, enhancedUI: enhancedUI)

@@ -81,12 +81,25 @@ public struct LearnedSplit: Codable, Equatable, Sendable {
     public var updated: Date
     /// Absent in settings saved before Tessera tracked hand-resize frequency.
     public var resizePreferences: [SplitResizePreference]?
+    /// The display's gap, in points, when the split was made (see `following`). Absent in splits saved before Tessera kept it.
+    public var gap: Double?
+    /// The size, in points, of the area `slots` are fractions of when `gap` was kept. On another size the divider's
+    /// space scales with the slots, so without these it can't be told apart. Absent like `gap`.
+    public var usableWidth: Double?
+    public var usableHeight: Double?
+    /// True once the user saved this split with Remember Split: it is never dropped to make room for another.
+    public var pinned: Bool?
 
-    public init(key: SplitKey, slots: [Slot], updated: Date, resizePreferences: [SplitResizePreference]? = nil) {
+    public init(key: SplitKey, slots: [Slot], updated: Date, resizePreferences: [SplitResizePreference]? = nil,
+                gap: Double? = nil, usableSize: CGSize? = nil, pinned: Bool? = nil) {
         self.key = key
         self.slots = slots
         self.updated = updated
         self.resizePreferences = resizePreferences
+        self.gap = gap
+        usableWidth = usableSize.map { Double($0.width) }
+        usableHeight = usableSize.map { Double($0.height) }
+        self.pinned = pinned
     }
 
     /// Whether `other` holds the same apps in the same order as `slots`, every edge within `tolerance` points once
@@ -145,7 +158,6 @@ public enum SplitGapPlacement: String, Codable, CaseIterable, Equatable, Sendabl
     case staysInPlace, followsNeighbour
 }
 
-/// How a gap behaves when a neighbouring slot grows.
 /// Where a newly opened window is tiled in: only beside windows already side by side, also wherever the apps now on
 /// the display have a learned split, or on any display holding two or more apps (equal shares when no split is learned).
 public enum SplitNewWindowScope: String, Codable, CaseIterable, Equatable, Sendable {

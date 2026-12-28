@@ -100,6 +100,15 @@ final class SettingsModel {
         withMutation(keyPath: \.settings) { storage.launchAtLogin = resolved }
     }
 
+    /// True while Tessera writes a split it learned or used, which changes no layout (see `configurationChanged`).
+    @ObservationIgnored private(set) var isLearningSplits = false
+
+    func learn(_ splits: [LearnedSplit]) {
+        isLearningSplits = true
+        defer { isLearningSplits = false }
+        settings.learnedSplits = splits
+    }
+
     func applyImportedSettings(_ settings: TesseraSettings) {
         update(settings)
     }

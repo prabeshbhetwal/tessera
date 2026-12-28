@@ -37,9 +37,10 @@ actor WindowService {
     let writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?
     let visibleOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
     let coveredWindowsOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
+    let unreadOverride: (@Sendable () -> [CGRect])?
     nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
-    private let fullscreen: @Sendable (WindowRef) -> Bool
+    private let fullscreen: @Sendable (WindowRef) -> Bool?
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -47,16 +48,18 @@ actor WindowService {
          visibleWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          coveredWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          removalKind: (@Sendable (WindowRef) -> Bool?)? = nil,
+         unreadWindows: (@Sendable () -> [CGRect])? = nil,
          mutationContext: WindowMutationContext = WindowMutationContext(),
-         fullscreen: @escaping @Sendable (WindowRef) -> Bool = { AX.bool($0.element, "AXFullScreen") == true },
+         fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
         self.readFrame = readFrame
         writeOverride = writeFrame
         visibleOverride = visibleWindows
         coveredWindowsOverride = coveredWindows
         removalOverride = removalKind
+        unreadOverride = unreadWindows
         self.mutationContext = mutationContext
-        self.fullscreen = fullscreen
+        self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)
     }
 
@@ -159,7 +162,7 @@ actor WindowService {
         /// The ticket no longer holds: a newer command took the display, or the display or Space itself changed.
         func stopped() -> ApplyResult { failed(stoppedMessage(ticket, on: involved)) }
 
-        let current: CGRect?, isFullScreen: Bool
+        let current: CGRect?, isFullScreen: Bool?
         if let start = glideStart[key] {
             // Another move or an Undo is still writing. Take the window over now, then read it on its app's lane, after
             // the request already there: a slow app keeps only this move waiting. A correction never takes over.
@@ -176,7 +179,7 @@ actor WindowService {
             current = readFrame(window)
             isFullScreen = fullscreen(window)
         }
-        guard let now = current, AX.isUsableFrame(now) else { return failed(Self.unreadableMessage) }
+        guard let now = current, AX.isUsableFrame(now), let isFullScreen else { return failed(Self.unreadableMessage) }
         let resting = claimed?.resting ?? RestingFrame()
         let before = resting.found(now, in: topology)
         // A full-screen window accepts a write and stays put: refuse before writing, with nothing to undo.
@@ -205,13 +208,15 @@ actor WindowService {
         let claim = claimed ?? beginMove(of: window, from: resting, batch: batch)
         claimed = claim
         let (generation, permit) = (claim.generation, claim.permit)
+        let first = WindowMutationScope.handPause.map { FirstWrite(mouseHeld: $0.heldInLane) }
         beginSuppressingEnhancedUI(pid: window.pid)
         defer { endSuppressingEnhancedUI(pid: window.pid) }
         if duration > 0, now != goal {
             attemptedWrite = true
             // False when a newer move or Undo took over mid-flight; that one does the final write and records undo.
             guard await glide(window, from: now, to: goal, duration: duration, key: key, generation: generation,
-                              permit: permit, ticket: ticket, displayKeys: displayKeys, valid: valid) else {
+                              permit: permit, ticket: ticket, displayKeys: displayKeys, first: first, valid: valid) else {
+                if first?.wasHeld == true { return .heldByMouse }
                 return generations[key] == generation ? stopped() : .superseded
             }
         }
@@ -224,8 +229,9 @@ actor WindowService {
                 return stopped()
             }
             let error = await writeFrameAsync(goal, on: window, crossingDisplays: crossDisplay, permit: permit,
-                                              ticket: ticket, displayKeys: displayKeys)
+                                              ticket: ticket, displayKeys: displayKeys, first: first)
             guard generations[key] == generation else { return .superseded }
+            if first?.wasHeld == true { return .heldByMouse }
             attemptedWrite = true
             guard valid() else { return stopped() }
             if let error { return failed(Self.unmovableReason(of: element) ?? Self.reason(for: error)) }

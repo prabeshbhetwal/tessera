@@ -20,8 +20,10 @@ final class SplitWatchers {
     let windows: WindowService
     let displays: DisplayService
     let model: SettingsModel
+    /// The native checks replace this, so someone using the Mac meanwhile doesn't hold them up.
+    static var anyMouseButtonDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    var mouseDown = SplitWatchers.anyMouseButtonDown
     // A solo observer is deliberately outside the tiled cohorts used by join, resume and close.
-    var soloMouseDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
     var soloObservers: [String: SplitWatcher] = [:]
     var lastSoloMove: SoloMove?
     var lastLayoutSettings: TesseraSettings
@@ -31,6 +33,15 @@ final class SplitWatchers {
     /// Moves of Tessera's own begun so far: a wait that sees windows move tells them from a hand change by it.
     private(set) var ownMoveCount = 0
     var pendingArm: Task<Void, Never>?
+    /// The re-arm still to finish covers every display, not only the ones the focus was on.
+    var armsEveryDisplay = false
+    var lastFocus: (window: WindowRef, display: String)?
+    /// When each display's windows were last read to be watched, by `DisplayID.storageKey`.
+    var lastScans: [String: ContinuousClock.Instant] = [:]
+    /// The native checks replace this: their windows aren't the ones on this Mac.
+    static var focusedWindow: @MainActor (WindowService) async -> WindowRef? = { @MainActor in await $0.frontmostWindow() }
+    /// See `mouseReleased(on:ticket:)`, by `DisplayID.storageKey`.
+    var mouseWaits: [String: MouseWait] = [:]
     /// Covering the space a closed window left (see `fillSoon`), keyed by `DisplayID.storageKey`.
     var pendingFills: [String: Task<Void, Never>] = [:]
     var fillIDs: [String: UUID] = [:]
@@ -95,7 +106,8 @@ final class SplitWatchers {
     /// by consecutive checks.
     private var offScreenChecks: [CGWindowID: Int] = [:]
     var missingAttempts: [String: Int] = [:]
-    private var lifecycleTimer: Timer?
+    var lifecycleTimer: Timer?
+    var attendance = Attendance.live
     var pendingObserves: [pid_t: Task<Void, Never>] = [:]
     var pendingObserveIDs: [pid_t: UUID] = [:]
     var notificationTokens: [NSObjectProtocol] = []
@@ -103,7 +115,7 @@ final class SplitWatchers {
     var pendingContextRefresh: Task<Void, Never>?
     var pendingContextSpaceChange = false
     var onSpaceChange: (() -> Void)?
-    private var arming = 0
+    var arming = 0
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
 
     init(windows: WindowService, displays: DisplayService, model: SettingsModel,
@@ -123,9 +135,10 @@ final class SplitWatchers {
         lifecycle.onFocusChanged = { [weak self] pid in
             guard let self, self.model.settings.learnSplits else { return }
             self.joinSoon(pid: pid, launched: false, focusChanged: true)
-            self.armSoon()
+            self.armFocusedSoon()
         }
         connectNotifications()
+        connectReturnNotifications()
     }
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
@@ -164,6 +177,7 @@ final class SplitWatchers {
         convergenceTask?.cancel(); convergenceTask = nil; convergenceID = nil
         startupRestore?.cancel()
         startupRestore = nil
+        stopMouseWaits()
         lifecycleTimer?.invalidate()
         lifecycleTimer = nil
         for task in pendingObserves.values { task.cancel() }
@@ -181,16 +195,6 @@ final class SplitWatchers {
         lastSoloMove = nil
     }
 
-    func ensureLifecycleTimer() {
-        guard lifecycleTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkMissingWindows() }
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        lifecycleTimer = timer
-    }
-
     /// Undo cancels queued layout work while keeping lifecycle notifications subscribed. Looks for new windows can
     /// stay (`includingLooks` false): each one checks its own display's layout epoch and topology before it moves.
     func cancelPendingWork(includingLooks: Bool = true) {
@@ -205,6 +209,7 @@ final class SplitWatchers {
         reconciliation = nil
         pendingArm?.cancel()
         pendingArm = nil
+        armsEveryDisplay = false
         for task in pendingFills.values { task.cancel() }
         pendingFills = [:]
         fillIDs = [:]
@@ -243,35 +248,11 @@ final class SplitWatchers {
         if ownMoves == 0 { armSoon() }
     }
 
-    /// Re-reads every display after `delay` and watches the ones whose windows sit side by side.
-    func armSoon(after delay: Duration = SplitWatcher.settle) {
-        pendingArm?.cancel()
-        pendingArm = nil
-        guard model.settings.learnSplits else { return }
-        pendingArm = Task { [weak self] in
-            await WindowMutationScope.$ticket.withValue(nil) {
-                do { try await Task.sleep(for: delay) } catch { return }
-                await self?.armAll()
-            }
-        }
-    }
-
-    private func armAll() async {
-        arming += 1
-        defer { arming -= 1 }
-        guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
-        ensureLifecycleTimer()
-        lifecycle.refresh()
-        for display in displays.displays {
-            await readAndArm(display)
-        }
-        recordOnScreenPresence()
-    }
-
     func checkMissingWindows() {
         guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
         lifecycle.reconcileKnownWindowsIfNeeded()
         guard ownMoves == 0, arming == 0, reconciliation == nil else { return }
+        if !mouseDown(), displays.displays.contains(where: { scanOverdue($0.id.storageKey) }) { armFocusedSoon() }
         retryPendingRecoveries()
         let groups = watchers.values.filter { watcher in
             guard !watcher.watched.isEmpty,

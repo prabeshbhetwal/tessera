@@ -12,6 +12,8 @@ enum UndoOutcome: Sendable {
     case overtaken(WindowRef)
     /// The display or Space changed first, so none of them went back.
     case changed
+    /// Only the layout did: a forgotten split, an import or another layout setting.
+    case layoutChanged
 }
 
 extension ApplyResult {
@@ -48,6 +50,7 @@ extension WindowService {
     }
 
     static let refusedMessage = "The app didn’t accept the new frame"
+    static let layoutChangedMessage = "Layout changed; try again"
     static let unreadableMessage = "Can’t read the window’s frame"
     static let fullScreenMessage = "Full-screen windows can’t be moved"
 

@@ -17,11 +17,12 @@ final class ClosePriorityFixture: Sendable {
     let state: OSAllocatedUnfairLock<State>
     static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1000)
 
-    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:], usable: CGRect = ClosePriorityFixture.usable) {
+    init(_ slots: [(String, CGRect)], frontToBack: [Int], minimumWidths: [Int: CGFloat] = [:], usable: CGRect = ClosePriorityFixture.usable,
+         sharesApp: Bool = false) {
         self.usable = usable
         let windows = slots.enumerated().map { index, slot in
             let pid = pid_t(981_000 + index)
-            return WindowRef(element: AXUIElementCreateApplication(pid), pid: pid,
+            return WindowRef(element: AXUIElementCreateApplication(pid), pid: sharesApp ? 981_000 : pid,
                              windowID: CGWindowID(380_000 + index), bundleID: slot.0)
         }
         self.windows = windows
@@ -141,7 +142,15 @@ enum VerifyClosePriority {
             return after.map(\.window) == [fixture.windows[0], fixture.windows[4]]
                 && zip(after.map(\.frame), [rect(0, 2284), rect(2284, 1556)]).allSatisfy { WindowService.matches($0, $1) }
         }
-        guard model.settings.learnedSplits == history else { throw Failure.changedHistory }
+        // Restoring a split marks it as used; the splits themselves stay as they were.
+        func undated(_ splits: [LearnedSplit]) -> [LearnedSplit] {
+            splits.map { split in
+                var split = split
+                split.updated = .distantPast
+                return split
+            }.sorted { "\($0.key)" < "\($1.key)" }
+        }
+        guard undated(model.settings.learnedSplits) == undated(history) else { throw Failure.changedHistory }
         print("PASS: Legacy saved splits restore the browser through two closes, then restore the exact pair on minimise")
     }
 
@@ -189,6 +198,18 @@ enum VerifyClosePriority {
         } else {
             try await wait(for: .unexpectedPanelRecovery) { watchers.pendingFills[displayKey] == nil }
             guard fixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.unexpectedPanelRecovery }
+            guard watchers.workspaceStore[workspace]?.recoveryPending == false else { throw Failure.unwatchedSurvivors }
+            // A window raised over the pair pauses its watch, as it does for any group; once it's behind them, the pair is
+            // watched where it stands and the old vacancy stays as it is.
+            fixture.state.withLock { state in
+                state.frontToBack.removeAll { $0 == background }
+                state.frontToBack.append(background)
+            }
+            watchers.armSoon(after: .zero)
+            await watchers.pendingArm?.value
+            let pair = fixture.visible().filter { $0.window != background }
+            guard watchers.watchers[displayKey]?.watches(pair) == true,
+                  fixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.unwatchedSurvivors }
         }
     }
 
@@ -251,6 +272,6 @@ enum VerifyClosePriority {
 
     enum Failure: Error {
         case firstClose, secondClose, exactPair, changedHistory, overlappingRecovery, reservationLost, infeasibleRecovery
-        case invalidPanelFixture, revealedPanelBlocked, unexpectedPanelRecovery, panelMoved, joinTiledPanel
+        case invalidPanelFixture, revealedPanelBlocked, unexpectedPanelRecovery, panelMoved, joinTiledPanel, unwatchedSurvivors
     }
 }

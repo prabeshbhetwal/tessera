@@ -67,10 +67,12 @@ public enum GroupTiling {
         return frames.allSatisfy { $0.width + slack >= width && $0.height + slack >= height }
     }
 
-    /// Learned slots need not use equal cells, but cannot exceed today's automatic-tiling limits.
+    /// Learned slots need not use equal cells, and may be narrower than the minimum tile: the person chose that size.
+    /// They still need a usable size, no overlap, and no more windows, columns or rows than automatic tiling allows.
     public static func acceptsLearnedFrames(_ frames: [CGRect], on display: DisplayContext) -> Bool {
-        guard let space = Space(on: display), frames.count <= space.capacity,
-              preservesMinimumTileSize(frames, on: display),
+        let floor = SplitReflow.minimumSide - 2
+        guard let space = Space(on: display), !frames.isEmpty, frames.count <= space.capacity,
+              frames.count == 1 || frames.allSatisfy({ $0.width >= floor && $0.height >= floor }),
               frames.allSatisfy({ space.usable.insetBy(dx: -2, dy: -2).contains($0) }) else { return false }
         guard frames.indices.allSatisfy({ i in
             !frames.dropFirst(i + 1).contains {

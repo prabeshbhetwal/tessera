@@ -127,7 +127,7 @@ final class Coordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateFrontmostExcluded()
-                self?.executor.splitWatcher.armSoon()  // catches windows the person lined up by hand
+                self?.executor.splitWatcher.armFocusedSoon()  // catches windows the person lined up by hand
             }
         }
         executor.splitWatcher.onSpaceChange = { [weak self] in self?.workspaceChanged() }
@@ -812,6 +812,7 @@ final class Coordinator {
 
     private func displaysChanged() {
         input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
+        ScreenNames.refresh()  // waking posts no screen notification for it to hear itself
         presenter.updateDisplays(displays.displays)
         cancelSession(markHint: false) // spec §7: display unplugged mid-session
     }
@@ -831,8 +832,7 @@ final class Coordinator {
         if engine.ring != settings.ring { engine = SelectionEngine(ring: settings.ring) }
         executor.splitWatcher.configurationChanged(settings)
         applyInputConfig()
-        // An import can qualify display families, which renames connected displays' keys in Settings' pickers.
-        if displays.refreshForSettingsChange() { ScreenNames.refresh() }
+        displays.refreshForSettingsChange()
         presenter.updateDisplays(displays.displays)
         presenter.updateSettingsWindowLevel()
         onSettingsChange?(settings)

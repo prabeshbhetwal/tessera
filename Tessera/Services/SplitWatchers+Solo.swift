@@ -38,7 +38,7 @@ extension SplitWatchers {
             return
         }
         stopSolo(on: key)
-        let watcher = SplitWatcher(windows: windows, displays: displays, model: model, mouseButtonsPressed: soloMouseDown)
+        let watcher = SplitWatcher(windows: windows, displays: displays, model: model, mouseButtonsPressed: mouseDown)
         watcher.soloOnly = true
         watcher.onLearned = { [weak self] message in self?.onLearned?(message) }
         watcher.onEnded = { [weak self] in self?.armSoon() }
@@ -72,7 +72,7 @@ extension SplitWatchers {
               layoutSettingsMatch(settings, on: key), pendingFills[key] == nil, pendingResumes[key] == nil,
               workspaceStore[origin]?.reserved.isEmpty != false, workspaceStore[origin]?.focusPaused != true,
               workspaceStore[origin]?.recoveryPending != true,
-              soloObservers[key]?.adjusting != true, !soloMouseDown() else { return false }
+              soloObservers[key]?.adjusting != true, !mouseDown() else { return false }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         guard let goal = policy.target(for: candidate.bundleID, current: entry.frame, usable: usable),
               !CommandExecutor.sameFrame(goal, entry.frame) else {
@@ -82,8 +82,10 @@ extension SplitWatchers {
         beginOwnMove()
         defer { endOwnMove() }
         let result = await WindowMutationScope.$ticket.withValue(ticket) {
-            await windows.moveTogether([(window: candidate, goal: goal)], primaryHeight: ticket.topology.primaryHeight,
-                                       duration: model.glideSeconds, expectedFrames: [entry.frame])
+            await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseDown)) {
+                await windows.moveTogether([(window: candidate, goal: goal)], primaryHeight: ticket.topology.primaryHeight,
+                                           duration: model.glideSeconds, expectedFrames: [entry.frame])
+            }
         }
         guard !Task.isCancelled, let frame = result.landed.first ?? nil,
               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true) else { return false }

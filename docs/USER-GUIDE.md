@@ -236,15 +236,18 @@ Tessera learns how you like windows arranged, separately for each set of apps on
 
 ### Neighbours follow your edits
 
-When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
+When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
 
 ### Closing a tiled window
 
 When you close or quit a tiled window, Tessera checks the saved sizes for the windows that remain.
 
-- **Your split first.** If you've saved a split for the remaining apps on that display, they go back to it.
-- **Remembered sizes next.** For a row or column without a matching split, Tessera gives the freed space to the apps with the strongest record of direct resizes or distinctive saved sizes. It uses the remaining space for the next app with a remembered size.
+- **A stacked window grows first.** When one of two windows stacked in a column closes, the other takes the whole column. Choose **Restore the saved split** under **When a corner window closes** to use your split instead.
+- **Then your split.** If you've saved a split for the remaining apps on that display, they go back to it. After a layout that filled the display, a split that would leave part of it empty is skipped.
+- **Then remembered sizes.** For a row or column without a matching split, Tessera gives the freed space to the apps with the strongest record of direct resizes or distinctive saved sizes. It uses the remaining space for the next app with a remembered size.
 - **A nearby window can fill the gap.** Without useful size history, the recently used window beside the empty space stretches into it. A column beside a closed column can widen together. If overlapping windows prevent this, Tessera fits the remaining tiled windows back into the available space, accounting for each app’s minimum size.
+
+Tessera leaves the space empty if you've already moved one of the remaining windows, or if it still can't fill the space after a few tries. The remaining windows go on following your edits.
 
 Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on (both are on by default).
 
@@ -253,6 +256,8 @@ Minimising a window uses the same sizing rules. When you restore it, it fits bac
 ### Opening a window makes room
 
 When Tessera makes room for a window, it keeps any slot reserved for an app or window returning to its group. If there is a saved split for the apps now on the display, Tessera uses it. Otherwise it uses the display’s group layout, the same as Tile All Windows. If the new group won’t fit, Tessera leaves the existing layout in place.
+
+Tessera waits until you let go of the mouse button before it adds a window to a layout or fills an empty space.
 
 A card explains what moved. Press **⌃⌥Z** to put the windows back. **Make room on** controls when an app can start a layout on a display that has no tiled group.
 
@@ -268,7 +273,9 @@ About **1 second** after you stop adjusting, Tessera saves the arrangement as a 
 - **the display**, and
 - **the set of apps** on it. App order doesn't matter. Two Chrome windows count as two.
 
-The next **Tile All Windows** with the same apps on the same display reuses it. A settled drag that directly resizes a window counts towards that app’s priority. Tessera keeps up to 50 splits and drops the oldest first.
+The next **Tile All Windows** with the same apps on the same display reuses it. A settled drag that directly resizes a window counts towards that app’s priority. Tessera keeps up to 50 splits. To make room for another, it drops the one used longest ago. A split you saved with **Remember Split** is never dropped; only you can forget it.
+
+A split can be narrower than the display’s **Minimum tile width**: you chose its sizes. Its spaces also follow later changes to the display’s gap. Splits saved by an older version of Tessera keep their original gap until you save or adjust them again.
 
 ### Settings › Splits
 
@@ -277,12 +284,18 @@ The next **Tile All Windows** with the same apps on the same display reuses it. 
 | Include covered windows when tiling | On | Tile All Windows and Tile Evenly include windows fully covered by other windows on the same display and Space. With this off, they use windows with an exposed area. |
 | Learn from my adjustments | On | Off: Tessera stops watching windows, so it learns nothing new and neighbours no longer follow your edits. Splits you already saved (or save with Remember Split) are still used by Tile. Use Tile Evenly for equal-sized tiles while keeping your saved splits. |
 | Resize neighbours to fill the display | On | Neighbours follow a resized window's edges. Needs **Learn from my adjustments** on. |
+| Rebalance neighbours after snapping | On | When you snap a tiled window with the ring or a shortcut, its neighbours resize to fit beside it. Needs **Learn from my adjustments** on. |
+| Rebalance on | Tiled displays only | Where snapping rebalances neighbours. **Every display** includes displays that aren’t tiled yet. Needs **Rebalance neighbours after snapping** on. |
+| Learn splits from Ring and shortcut snaps | On | Remembers the arrangement after a snap has rebalanced its neighbours. Needs **Rebalance neighbours after snapping** on. |
 | Fill the space when a window closes | On | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
+| When a corner window closes | Expand the stacked window | For one of two windows stacked in a column. **Expand the stacked window**: the other takes the whole column. **Restore the saved split**: the remaining apps go back to their split, if there is one. Needs **Fill the space when a window closes** on. |
 | Make room when a window opens | On | A new window joins a tiled group, using your split for those apps or the default layout for that display. Needs **Learn from my adjustments** on. |
 | Make room on | Every display | Starts a layout on an untiled display when you open an app beside another: their split or the default layout for that display. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room on displays with a tiled group. |
-| Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before Tessera uses the default layout (up to 60 seconds). Apps you've arranged together before get their split straight away. 0 tiles right away. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
+| Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before Tessera uses the default layout (up to 60 seconds). Apps you've arranged together before skip this wait: they take their split once the window has opened, usually within a second or two. 0 adds no extra wait, though starting a layout on an untiled display still takes about a second. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
+| When a new window won’t fit in a row | Keep the group intact | **Keep the group intact** leaves the tiled windows as they were. **Arrange in a grid** tries more than one row. Needs **Make room when a window opens** on. |
+| Snap back immediately when a layout won’t fit | Off | When off, windows glide back to where they were. When on, they go back at once. |
 | Restore last order | Off | When off, windows in a saved row or portrait column keep their current order and take their app's learned **size**. Other shapes, including a 2 × 2 grid, return to their saved positions. When on, each app goes back to its exact learned **position**. |
 | Empty space when order changes | Stays in place | When Tessera keeps a new window order, the gap either stays between the same two positions in the row or follows the window it sat beside. With **Restore last order** on, the saved windows and gaps return to their original positions. |
 

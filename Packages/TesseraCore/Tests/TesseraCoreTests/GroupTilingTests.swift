@@ -24,6 +24,24 @@ import Testing
         #expect(!GroupTiling.acceptsLearnedFrames(belowMinimum, on: display))
     }
 
+    @Test func aSavedSplitMayBeNarrowerThanTheMinimumTile() {
+        let display = Self.notebook
+        let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+        func split(_ width: CGFloat) -> [CGRect] {
+            [CGRect(x: usable.minX, y: usable.minY, width: width, height: usable.height),
+             CGRect(x: usable.minX + width + 10, y: usable.minY, width: usable.width - width - 10, height: usable.height)]
+        }
+        #expect(!GroupTiling.preservesMinimumTileSize(split(400), on: display))
+        #expect(GroupTiling.acceptsLearnedFrames(split(400), on: display))
+        #expect(!GroupTiling.acceptsLearnedFrames(split(100), on: display))
+        let outside = split(400).map { $0.offsetBy(dx: -40, dy: 0) }
+        #expect(!GroupTiling.acceptsLearnedFrames(outside, on: display))
+        var overlapping = split(400)
+        overlapping[1].origin.x -= 100
+        #expect(!GroupTiling.acceptsLearnedFrames(overlapping, on: display))
+        #expect(!GroupTiling.acceptsLearnedFrames([], on: display))
+    }
+
     @Test func notebookKeepsTheStandardTwoHalves() throws {
         let display = Self.notebook
         let halves = [action(.rightHalf, on: display), action(.leftHalf, on: display)]

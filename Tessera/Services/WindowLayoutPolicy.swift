@@ -1,6 +1,8 @@
 import TesseraCore
 
 enum WindowLayoutPolicy {
+    /// Everything that shapes a layout except the remembered splits: work under way took what it needs from those when it
+    /// began, and Tessera learning one doesn't call that work off. An edit by the user does (see `configurationChanged`).
     static func matches(_ a: TesseraSettings, _ b: TesseraSettings, display: String) -> Bool {
         a.learnSplits == b.learnSplits && a.splitReflowsNeighbours == b.splitReflowsNeighbours
             && a.splitRebalancesOnSnap == b.splitRebalancesOnSnap
@@ -18,6 +20,9 @@ enum WindowLayoutPolicy {
             && a.defaultGap == b.defaultGap && a.defaultPadding == b.defaultPadding && a.sizing == b.sizing
             && a.displayOverrides[display] == b.displayOverrides[display]
             && a.soloLayouts?[display] == b.soloLayouts?[display]
-            && a.learnedSplits.filter { $0.key.display == display } == b.learnedSplits.filter { $0.key.display == display }
+    }
+
+    static func sameSplits(_ a: TesseraSettings, _ b: TesseraSettings, display: String) -> Bool {
+        a.learnedSplits.filter { $0.key.display == display } == b.learnedSplits.filter { $0.key.display == display }
     }
 }

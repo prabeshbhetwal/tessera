@@ -45,6 +45,7 @@ enum DisplayPlacementChecks {
     @MainActor static func verify() async throws {
         checkIdentities()
         checkDisplayRefresh()
+        checkScreensReplaced()
         try await checkCrossing()
         await checkPartialUndo()
         await checkRecovery()
@@ -174,6 +175,39 @@ enum DisplayPlacementChecks {
         precondition(published == [[box]], "A grid-only profile edit must not masquerade as new screen geometry")
         service.onChange = nil
         print("PASS: A late display refresh publishes its geometry to input without a screen notification")
+    }
+
+    /// Settings names the screens from its own snapshot, so it has to hear of any refresh that found others.
+    @MainActor private static func checkScreensReplaced() {
+        func context(_ serial: UInt32, columns: Int = 2) -> DisplayContext {
+            DisplayContext(id: DisplayID(vendor: 71, model: 72, serial: serial, uuid: nil), visibleFrame: left.bounds,
+                           range: SizingRule.range(for: left.bounds.size, constants: .default),
+                           profile: DisplayProfile(columns: columns))
+        }
+        let model = SettingsModel()
+        final class Seen { var screens: [DisplayContext] = [], reads = 0 }
+        let seen = Seen()
+        seen.screens = [context(1)]
+        var replaced = 0
+        let service = DisplayService(settings: { model.settings }, snapshotProvider: { seen.reads += 1; return seen.screens })
+        service.onChange = { replaced += 1 }
+        service.refresh()
+        seen.screens = [context(1, columns: 3)]
+        service.refresh()
+        precondition(replaced == 0, "Names were read again for the same screens")
+        seen.screens = [context(2)]
+        service.refresh()
+        precondition(replaced == 1, "Waking on another screen left the old screen names")
+
+        model.settings.learnedSplits = [LearnedSplit(key: SplitKey(display: "71-72-9|uuid:late", bundleIDs: ["a", "b"]),
+                                                     slots: [], updated: .distantPast)]
+        service.refresh()
+        let before = seen.reads
+        service.refreshForSettingsChange()
+        precondition(seen.reads == before + 1, "An ordinary refresh used up the news of a display family an import brought")
+        service.refreshForSettingsChange()
+        precondition(seen.reads == before + 1, "A display family was registered twice")
+        print("PASS: Replaced screens are reported once, and only settings changes register display families")
     }
 
     private static func checkCrossing() async throws {

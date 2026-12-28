@@ -29,9 +29,13 @@ extension SplitWatchers {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow else { return }
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-        for display in displays.displays {
+        var remaining = displays.displays[...]
+        while let display = remaining.popFirst() {
             let key = display.id.storageKey
-            guard !Task.isCancelled, Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
+            guard await mouseReleased(on: [key], ticket: ticket) else {
+                if Task.isCancelled { return } else { continue }
+            }
+            guard Permissions.isAccessibilityTrusted else { return }
             guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key) else { continue }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
             let exposed = await windows.visibleWindowsCounted(
@@ -55,7 +59,8 @@ extension SplitWatchers {
                 }
             }
             guard !Task.isCancelled, ownMoves == 0 else { return }
-            guard !model.isReplacingSettings, NSEvent.pressedMouseButtons == 0, layoutSettingsMatch(settings, on: key),
+            guard !mouseDown() else { remaining.insert(display, at: remaining.startIndex); continue }
+            guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key),
                   windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }
             guard found.count > 1, let saved else {
@@ -73,15 +78,21 @@ extension SplitWatchers {
                 }
             }
             let before = found.map(\.frame)
-            let goals = GroupTiling.acceptsLearnedFrames(saved, on: display) ? saved
-                : GroupTiling.plan(for: before, display: display)?.frames
+            // The minimum tile size limits what Tessera works out itself, never a split the user made.
+            let usesSaved = GroupTiling.acceptsLearnedFrames(saved, on: display)
+            let goals = usesSaved ? saved : GroupTiling.plan(for: before, display: display)?.frames
             guard overlaps, let goals, zip(before, goals).contains(where: { !CommandExecutor.sameFrame($0.0, $0.1) }) else { continue }
             beginOwnMove()
-            _ = await windows.moveTogether(Array(zip(found.map(\.window), goals)),
+            let pause = handPause(on: key, ticket: ticket)
+            let (landed, _) = await WindowMutationScope.$handPause.withValue(pause) {
+                await windows.moveTogether(Array(zip(found.map(\.window), goals)),
                                            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
-                                           minimumTileSize: GroupTiling.minimumTileSize(on: display),
+                                           minimumTileSize: usesSaved ? nil : GroupTiling.minimumTileSize(on: display),
                                            undoingIfRefused: before, expectedFrames: before, requiringExactLandings: true)
+            }
             endOwnMove()
+            if pause.gaveUp { remaining.insert(display, at: remaining.startIndex); continue }
+            if usesSaved, landed.allSatisfy({ $0 != nil }) { usedSplit(SplitKey(found, on: display)) }
         }
     }
 

@@ -6,7 +6,7 @@ public enum SplitReflow {
     /// Smallest width or height a neighbour may be squeezed to, in points.
     public static let minimumSide: Double = 120
     /// Edges closer than this, in points, have not moved.
-    private static let stillness: Double = 1
+    static let stillness: Double = 1
     /// Added to the gap when deciding whether two edges face each other.
     static let slack: Double = 8
 
@@ -18,13 +18,20 @@ public enum SplitReflow {
     /// Nil when not exactly one window changed, nothing faces the edges that moved, or a neighbour would end up smaller
     /// than `minimumSide` or stacked on another window: the arrangement is then left as the person made it.
     public static func frames(before: [CGRect], after: [CGRect], usable: CGRect, gap: Double) -> [CGRect]? {
-        guard before.count == after.count, before.count > 1 else { return nil }
+        if case .followed(let frames) = follow(before: before, after: after, usable: usable, gap: gap) { frames } else { nil }
+    }
+
+    enum Outcome { case followed([CGRect]), nothingToFollow, blocked }
+
+    /// `frames`, telling a neighbour with no room left (`blocked`) from an edge nothing faces.
+    static func follow(before: [CGRect], after: [CGRect], usable: CGRect, gap: Double) -> Outcome {
+        guard before.count == after.count, before.count > 1 else { return .nothingToFollow }
         let changed = before.indices.filter { i in
             Side.allCases.contains { abs($0.value(before[i]) - $0.value(after[i])) > stillness }
         }
-        guard changed.count == 1, let anchor = changed.first else { return nil }
+        guard changed.count == 1, let anchor = changed.first else { return .nothingToFollow }
         let goal = after[anchor].intersection(usable)
-        guard !goal.isNull, goal.width > 0, goal.height > 0 else { return nil }
+        guard !goal.isNull, goal.width > 0, goal.height > 0 else { return .nothingToFollow }
 
         var result = before
         var queue = Side.allCases.compactMap { side -> Push? in
@@ -51,17 +58,17 @@ public enum SplitReflow {
             for (j, space) in ahead where space <= cutoff && !placed.contains(j * 4 + facing.rawValue) {
                 let edge = facing.value(before[j])
                 let to = push.side.isHigh ? push.to + gap : push.to - gap
-                guard facing.set(&result[j], to: to) >= minimumSide else { return nil }
+                guard facing.set(&result[j], to: to) >= minimumSide else { return .blocked }
                 placed.insert(j * 4 + facing.rawValue)
                 queue.append(Push(window: j, side: facing, from: edge, to: to))
             }
         }
 
-        guard placed.count > Side.allCases.count else { return nil }  // nothing faced the edges that moved
+        guard placed.count > Side.allCases.count else { return .nothingToFollow }  // nothing faced the edges that moved
         result[anchor] = goal
-        guard !stacked(result) else { return nil }
+        guard !stacked(result) else { return .blocked }
         result[anchor] = after[anchor]
-        return result
+        return .followed(result)
     }
 
     /// The goals once every window that landed off its goal (an app with a fixed or minimum size, such as System
@@ -116,7 +123,7 @@ public enum SplitReflow {
         case minX, maxX, minY, maxY
 
         var isHigh: Bool { self == .maxX || self == .maxY }
-        private var isX: Bool { self == .minX || self == .maxX }
+        var isX: Bool { self == .minX || self == .maxX }
 
         var opposite: Side {
             switch self {

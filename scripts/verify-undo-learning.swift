@@ -43,11 +43,13 @@ enum VerifyUndoLearning {
         let second = fixture.saved([0, 1])
         checks.expect(first != nil && second != nil && first != second, "Each balanced snap learns its own split")
         _ = await fixture.undo()
-        checks.expect(fixture.saved([0, 1]) == first && fixture.frame(0).width == 1280,
-                      "Undo puts back the split and frames of the snap before")
+        checks.expect(fixture.saved([0, 1]) == first && fixture.frame(0) == Fixture.rect(0, 1280)
+                          && fixture.frame(1) == Fixture.rect(1280, 2560),
+                      "One Undo puts back the split and both windows of the snap before")
         _ = await fixture.undo()
-        checks.expect(fixture.saved([0, 1]) == nil && fixture.frame(0).width == 1920,
-                      "A second Undo removes the first learned split too")
+        checks.expect(fixture.saved([0, 1]) == nil && fixture.frame(0) == Fixture.rect(0, 1920)
+                          && fixture.frame(1) == Fixture.rect(1920, 1920),
+                      "A second Undo removes the first learned split and puts both windows back")
     }
 
     @MainActor private static func learningSnapThenPlainMove(_ checks: CheckList) async {

@@ -22,7 +22,6 @@ extension CommandExecutor {
             else { splitWatcher.recoveredWorkspace(left, displayKey: source.display.id.storageKey) }
             changes.workspaces.append(splitWatcher.change(since: sourceBefore, members: left.map(\.window)))
         }
-        // Last: saving a split changes the display's layout, which retires the snap's ticket there.
         if watched { changes.split = learnFromSnap(finals, on: display) }
         if let batch = result.batch, await !windows.attach(changes, toBatch: batch) {
             takeBack(changes)
@@ -54,11 +53,12 @@ extension CommandExecutor {
               case .success(let slots) = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: gap)
         else { return nil }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
-        let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences)
+        let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences,
+                                 gap: gap, usableSize: usable.size)
         guard SplitBalancer.hasFullCoverage(split, usable: usable, gap: gap),
-              previous?.matches(slots, usable: usable) != true else { return nil }
+              previous?.following(gap: gap, usable: usable).matches(slots, usable: usable) != true else { return nil }
         let (splits, change) = SplitChange.saving(split, into: model.settings.learnedSplits)
-        model.settings.learnedSplits = splits
+        model.learn(splits)
         return change
     }
 }

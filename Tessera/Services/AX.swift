@@ -74,6 +74,12 @@ enum AX {
 
     static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? { answer(element, attribute).value }
 
+    /// Nil when the app timed out, so nobody can tell; false for an app without the attribute.
+    static func isFullScreen(_ window: AXUIElement) -> Bool? {
+        let answer = answer(window, "AXFullScreen")
+        return answer.timedOut ? nil : bool(from: answer.value) == true
+    }
+
     private static func answer(_ element: AXUIElement, _ attribute: String) -> (value: CFTypeRef?, timedOut: Bool) {
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
