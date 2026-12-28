@@ -28,6 +28,10 @@ enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, can
 
 struct GroupMoveResult: Sendable {
     let landed: [CGRect?], undoMarker: Int?, outcome: GroupMoveOutcome, usedFallback: Bool
+    /// The undo step this move left, to attach its other changes to (`WindowService.attach`); nil when it left none.
+    var batch: Int?
+    /// Undo took the move back before it finished: the caller takes back what it published or changed for it too.
+    var undone = false
 }
 
 extension WindowService {
@@ -41,7 +45,7 @@ extension WindowService {
     /// so callers can fall back cleanly before bumping layout epochs when any participant is busy or shifted.
     func canBeginGroupMove(_ checks: [(window: WindowRef, expected: CGRect)]) -> Bool {
         checks.allSatisfy { check in
-            guard inFlight[Self.key(for: check.window)] == nil else { return false }
+            guard !isMoving(Self.key(for: check.window)) else { return false }
             return frame(of: check.window).map { Self.matches($0, check.expected) } ?? true
         }
     }
@@ -94,7 +98,7 @@ extension WindowService {
         // then check again on each window immediately before claiming it in apply.
         if let expectedFrames {
             guard expectedFrames.count == moves.count, zip(moves, expectedFrames).allSatisfy({ move, expected in
-                guard inFlight[Self.key(for: move.window)] == nil else { return false }
+                guard !isMoving(Self.key(for: move.window)) else { return false }
                 return frame(of: move.window).map { Self.matches($0, expected) } ?? true
             }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false) }
         }
@@ -156,7 +160,7 @@ extension WindowService {
                 && verified.count == moves.count && moves.indices.allSatisfy { index in
                     let window = moves[index].window
                     let key = Self.key(for: window)
-                    guard inFlight[key] == nil, let actual = frame(of: window), Self.near(actual, verified[index]) else { return false }
+                    guard !isMoving(key), let actual = frame(of: window), Self.near(actual, verified[index]) else { return false }
                     return undoingIfRefused.map { Self.near($0[index], actual) } == true
                         || undo.latestMoveBelongs(to: batch, for: key)
                 }
@@ -168,45 +172,46 @@ extension WindowService {
                 accepted = commit.published
             }
         }
-        // Undo can take the unmerged batch while the workspace checks the cohort on the main actor.
-        if cancelledBatches.contains(batch) {
-            _ = mergeMoves(batch)
-            return GroupMoveResult(landed: none, undoMarker: nil, outcome: .cancelled, usedFallback: usedFallback)
+        // Undo can take the unmerged batch while the workspace checks or publishes the cohort on the main actor, or while
+        // the windows go back, so it is asked about here, after the last wait.
+        func finished(_ landed: [CGRect?], _ outcome: GroupMoveOutcome) -> GroupMoveResult {
+            let undone = cancelledBatches.contains(batch), marker = mergeMoves(batch)
+            return GroupMoveResult(landed: undone ? none : landed, undoMarker: undone ? nil : marker,
+                                   outcome: undone ? .cancelled : outcome, usedFallback: usedFallback,
+                                   batch: undo.holds(batch: batch) ? batch : nil, undone: undone)
         }
-        if !accepted, let before = undoingIfRefused, before.count == moves.count {
+        if !accepted, !cancelledBatches.contains(batch), let before = undoingIfRefused, before.count == moves.count {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
             // and partial writes in this batch; never take a superseded window back.
-            let wasCancelled = Task.isCancelled || cancelledBatches.contains(batch)
-                || results.contains { $0.outcome == .superseded }
+            var wasCancelled = Task.isCancelled || results.contains { $0.outcome == .superseded }
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
-            if !Task.isCancelled, !cancelledBatches.contains(batch) {
+            if !Task.isCancelled {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
-                    guard inFlight[Self.key(for: moves[index].window)] == nil,
+                    guard !isMoving(Self.key(for: moves[index].window)),
                           let now = frame(of: moves[index].window), !Self.near(now, before[index]) else { return false }
                     guard let observed = results[index].observed else { return false }
                     return Self.near(now, observed)
                 }
-                _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
+                let returned = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
                                        primaryHeight: primaryHeight, duration: rollbackDuration ?? duration, batch: batch,
                                        expected: back.map { results[$0].observed }, requiringBatchOwnership: true)
+                // A newer move can also take a window on its way back.
+                wasCancelled = wasCancelled || Task.isCancelled || returned.contains { $0.outcome == .superseded }
             }
             if keepPinned {
                 let partial = moves.indices.map { pinnedIndices.contains($0) ? results[$0].outcome.landed : nil }
-                return GroupMoveResult(landed: partial, undoMarker: mergeMoves(batch), outcome: .unfitted, usedFallback: usedFallback)
+                return finished(partial, .unfitted)
             }
             let allBack = moves.indices.allSatisfy { index in
                 results[index].outcome == .superseded ||
                     (frame(of: moves[index].window).map { Self.near($0, before[index]) } ?? false)
             }
             if allBack { _ = undo.takeBatch(batch) }
-            let outcome: GroupMoveOutcome = wasCancelled ? .cancelled : unfitted ? .unfitted : .refused
-            return GroupMoveResult(landed: none, undoMarker: mergeMoves(batch), outcome: outcome, usedFallback: usedFallback)
+            return finished(none, wasCancelled ? .cancelled : unfitted ? .unfitted : .refused)
         }
-        let outcome: GroupMoveOutcome = accepted ? .landed : .refused
-        return GroupMoveResult(landed: accepted ? landed : none, undoMarker: mergeMoves(batch),
-                               outcome: outcome, usedFallback: usedFallback)
+        return finished(accepted ? landed : none, accepted ? .landed : .refused)
     }
 
     /// Members that leave a row or column unfilled, or overlap beyond the requested geometry.
