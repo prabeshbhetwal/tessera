@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Launch and quit a hardened Release copy in its own macOS app domain and home."""
 import argparse
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,15 @@ function run(argv) {
     if (!app.terminate) throw Error("The Release fixture refused the quit request");
 }
 """
+
+
+def cleanup_fixture(app, identifier):
+    for command in ([LSREGISTER, "-u", app], ["/usr/bin/defaults", "delete", identifier]):
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(command, check=False, timeout=5)
+    # cfprefsd can leave an empty plist after deleting the domain.
+    with suppress(OSError, RuntimeError):
+        (Path.home() / "Library/Preferences" / f"{identifier}.plist").unlink(missing_ok=True)
 
 
 def smoke(source, fixture):
@@ -106,13 +116,7 @@ def smoke(source, fixture):
         print(log.read_text()[-8000:], end="", flush=True)
         raise
     finally:
-        try:
-            subprocess.run([LSREGISTER, "-u", app], check=False, timeout=5)
-        finally:
-            # cfprefsd may use the real runner's home even when the app's Foundation home is isolated.
-            subprocess.run(["/usr/bin/defaults", "delete", identifier], check=False, timeout=5)
-            if (Path.home() / "Library/Preferences" / f"{identifier}.plist").exists():
-                raise RuntimeError("The Release fixture's preferences were not removed")
+        cleanup_fixture(app, identifier)
     print("PASS: Hardened Release launched, answered its embedded CLI, mapped Sparkle and quit cleanly")
 
 
