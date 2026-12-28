@@ -65,6 +65,9 @@ final class SplitWatchers {
     var unhidden: [pid_t: Date] = [:]
     /// Groups last arranged by Tile Evenly: a re-arm keeps them from learning, so the stored split survives.
     var noLearn: Set<SplitKey> = []
+    /// See `LearningState`. Numbers are never reused, so an undone choice can't be taken for a later one.
+    var learningChoices: [SplitKey: Int] = [:]
+    private var lastLearningChoice = 0
     /// Minimised out of a group whose space the rest covered; tiled back in when restored (see `joinSoon`).
     let minimisedWindows = MinimisedWindows()
     /// By bundle ID: an app whose window closed out of a group whose space the rest covered, with the windows it left
@@ -126,9 +129,9 @@ final class SplitWatchers {
     }
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
-    /// the arrangement as a split (Tile Evenly).
+    /// the arrangement as a split (Tile Evenly); nil keeps whatever the group's last Tile or Remember Split chose.
     @discardableResult
-    func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool = true) -> Bool {
+    func watch(_ group: [(window: WindowRef, frame: CGRect)], display: DisplayContext, learns: Bool? = nil) -> Bool {
         ensureLifecycleTimer()
         guard rememberWorkspace(group, display: display) else { return false }
         stopSolo(on: display.id.storageKey)
@@ -136,6 +139,11 @@ final class SplitWatchers {
         missingAttempts[display.id.storageKey] = nil
         lifecycle.remember(group.map(\.window))
         let key = SplitKey(group, on: display)
+        if learns != nil {
+            lastLearningChoice += 1
+            learningChoices[key] = lastLearningChoice
+        }
+        let learns = learns ?? !noLearn.contains(key)
         if learns { noLearn.remove(key) } else { noLearn.insert(key) }
         let watcher = watcher(for: display)
         if watcher.watches(group) { watcher.updateBaseline(group, learns: learns) }

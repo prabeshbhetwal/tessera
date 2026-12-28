@@ -25,6 +25,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 
 @main private struct VerifyWindowReliability {
     @MainActor static func main() async {
+        setlinebuf(stdout)  // a crash must not take the checks before it out of a CI log
         do { try await verify() }
         catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
@@ -409,6 +410,10 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(closedGroups.count == 1, "Duplicate removal processed the same group twice")
         print("PASS: Immediate removal retains the group and is processed once")
 
+        try await VerifyUndoLearning.run()
+        try await VerifyPlacementUndo.run()
+        try await VerifyUndoRaces.run()
+        try await VerifyCommandTakeover.run()
         try await VerifyConstrainedRow.run()
         try await VerifyCompactTiling.run()
         try await VerifySplitLifecycle.run()
@@ -425,19 +430,21 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
     }
 }
 
-// Presentation-only dependencies of SplitWatcher; these paths do not run in the lifecycle checks above.
+// Presentation-only dependencies of SplitWatcher and CommandExecutor; these paths do not run in the checks above.
 @MainActor enum SplitLabel {
     static func apps(_ key: SplitKey) -> String { key.apps.joined(separator: ", ") }
     static func display(_ key: SplitKey, displays: [DisplayContext]) -> String { key.display }
 }
-enum CommandExecutor {
-    static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1
-            && abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
-    }
-}
-
 // Permission prompting is outside this isolated state-machine executable.
 @MainActor enum Permissions {
     static let isAccessibilityTrusted = true
+}
+@MainActor final class WindowPresenter {
+    func showSettings() {}
+}
+@MainActor enum ExcludedAppsPane {
+    static func name(for bundleID: String) -> String { bundleID }
+}
+extension Target {
+    var summary: String { previewSummary }
 }

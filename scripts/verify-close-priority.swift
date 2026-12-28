@@ -32,7 +32,9 @@ final class ClosePriorityFixture: Sendable {
         })))
     }
 
-    func read(_ window: WindowRef) -> CGRect? { state.withLock { $0.frames[window.windowID!] } }
+    /// Nil for a window that isn't the fixture's: a Tile also asks about the real frontmost window, and that can have no
+    /// window ID (Finder's desktop).
+    func read(_ window: WindowRef) -> CGRect? { window.windowID.flatMap { id in state.withLock { $0.frames[id] } } }
     func removal(_ window: WindowRef) -> Bool? { state.withLock { $0.removed[window.windowID!] } }
 
     func write(_ frame: CGRect, _ window: WindowRef, _ crossing: Bool) -> Bool {

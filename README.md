@@ -126,21 +126,22 @@ bash scripts/verify-app-packaging.sh "$app"
 
 For a Release build, `bash scripts/verify-release-symbols.sh "$app"` also checks that the app and command-line tool are stripped and match the dSYMs beside the app. dSYMs contain private paths: keep them on your Mac.
 
-Pull requests run the checks and a Debug build. The universal Release build runs on `main`, on release branches, when a pull request changes how Tessera is built or packaged, and when you start the **CI** workflow by hand. Changes to only documentation or the appcast build nothing.
+Pull requests that affect the app run the checks and a Debug build. The universal Release build runs on `main`, on release branches, when a pull request changes how Tessera is built or packaged, and when you start the **CI** workflow by hand. Feed-only runs verify the appcast signature and show that macOS checks were skipped.
 
 ### Releasing
 
-Pushing to `main` doesn't publish an update. Add a `## [<version>] — YYYY-MM-DD` section to [CHANGELOG.md](CHANGELOG.md), commit it, and from a clean checkout of `main` that matches `origin/main`:
+1. Add a `## [<version>] — YYYY-MM-DD` section to [CHANGELOG.md](CHANGELOG.md) for a version newer than the signed feed. Land it on `main` and fast-forward a clean checkout to `origin/main`.
+2. Push that commit to `release/v<version>`. Wait for `lint`, `test-and-build` and `release-build` to pass in the same push run attempt. Use **Re-run all jobs** if a retry is needed.
+3. On the signing Mac, set `TESSERA_SPARKLE_TOOLS` to the pinned Sparkle distribution’s `bin` directory. Rehearse with the verified run ID. Add `--beta` for a pre-release.
 
-```bash
-scripts/release.sh 0.2.0
-```
+   ```bash
+   scripts/release.sh "$VERSION" --github-run "$RUN_ID" --dry-run
+   ```
 
-Release notes are extracted and validated from `CHANGELOG.md` automatically (pass `--notes /path/to/notes.md` to override with a standalone file). Use a version newer than every entry in `appcast.xml`. Add `--beta` for a beta or `--dry-run` to rehearse publishing. The script builds a snapshot of the selected commit, extracts the finished ZIP and verifies the packaged app. It signs and verifies both the ZIP and the updated appcast with the Sparkle key from the login keychain. Publishing uploads the verified ZIP to a GitHub release tagged at the build commit and pushes the signed feed. Keep private keys in the keychain.
+4. Repeat without `--dry-run` to sign and publish the checked archive at the exact release commit. The script prints the path to the separately signed feed.
+5. Open a pull request with that feed. Check that the base appcast still matches the release commit and preserve the signed bytes through merge. Verify the served feed and ZIP after merging.
 
-What has to be true before Tessera is called 1.0: [docs/RELEASE-1.0.md](docs/RELEASE-1.0.md).
-
-To compile a beta on GitHub Actions, push its source to a branch named `release/vX.Y.Z-beta.N`. CI builds and verifies the versioned bundle. After the successful source commit reaches main, pass `--github-run RUN_ID` to the release command and set `TESSERA_SPARKLE_TOOLS` to the pinned Sparkle distribution’s `bin` directory. The release command verifies the run, downloads its bundle, signs it with the existing Keychain identities and publishes the beta feed.
+For a local rehearsal, use `--dry-run` without a run ID. Add `--notes /path/to/notes.md` to use a validated temporary notes file. The [1.0 checklist](docs/RELEASE-1.0.md) covers the installed update test.
 
 ### Project layout
 

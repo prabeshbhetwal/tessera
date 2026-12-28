@@ -11,6 +11,8 @@ final class WindowMutationContext: @unchecked Sendable {
         /// Bumped per display by an explicit layout (Tile, a placement, a hand change) and by a Space switch whose
         /// identity can't be read: automatic work queued before it must not act after it.
         var layoutEpochs: [String: UInt64] = [:]
+        /// Bumped per display by a newer command or Undo only, so a command that has to stop can say which it was.
+        var overrides: [String: UInt64] = [:]
     }
     struct Change {
         let ready: Bool
@@ -32,6 +34,7 @@ final class WindowMutationContext: @unchecked Sendable {
         /// The topology the last `consumeChanges` saw: a sample that strays and comes back (display sleep) is no change.
         var consumedTopology: WindowTopology
         var layoutEpochs: [String: UInt64] = [:]
+        var overrides: [String: UInt64] = [:]
         var pendingDisplays: Set<String> = []
         /// Displays marked only because the topology strayed from the last consumed one: cleared if it comes back.
         var strayDisplays: Set<String> = []
@@ -65,7 +68,7 @@ final class WindowMutationContext: @unchecked Sendable {
     func snapshot() -> Ticket {
         state.withLock { Ticket(topology: $0.topology, topologyVersion: $0.topologyVersion,
                                       workspaceVersions: $0.workspaceVersions, workspaces: $0.workspaces,
-                                      layoutEpochs: $0.layoutEpochs) }
+                                      layoutEpochs: $0.layoutEpochs, overrides: $0.overrides) }
     }
 
     func isCurrent(_ ticket: Ticket, on displays: Set<String>, refreshSpaces: Bool = false) -> Bool {
@@ -75,6 +78,12 @@ final class WindowMutationContext: @unchecked Sendable {
                 && displays.allSatisfy { state.topology.keys.contains($0)
                     && ticket.workspaceVersions[$0, default: 0] == state.workspaceVersions[$0, default: 0] }
         }
+    }
+
+    /// True when a newer command or Undo has taken one of `displays` since `ticket`, rather than the display or Space
+    /// having changed.
+    func isOvertaken(_ ticket: Ticket, on displays: Set<String>) -> Bool {
+        state.withLock { state in displays.contains { ticket.overrides[$0, default: 0] != state.overrides[$0, default: 0] } }
     }
 
     func invalidateTopology(spaceNotification: Bool = false) {
@@ -108,6 +117,7 @@ final class WindowMutationContext: @unchecked Sendable {
         state.withLock { state in
             for key in displays {
                 state.layoutEpochs[key, default: 0] += 1
+                state.overrides[key, default: 0] += 1
                 state.workspaceVersions[key, default: 0] += 1
             }
         }
@@ -127,14 +137,17 @@ final class WindowMutationContext: @unchecked Sendable {
             guard state.requestedSample == state.completedSample, ticket.topologyVersion == state.topologyVersion,
                   keys.allSatisfy({ state.topology.keys.contains($0)
                     && ticket.workspaceVersions[$0, default: 0] == state.workspaceVersions[$0, default: 0] }) else { return nil }
-            var versions = ticket.workspaceVersions
+            var versions = ticket.workspaceVersions, overrides = ticket.overrides
             for key in displays {
                 state.workspaceVersions[key, default: 0] += 1
                 state.layoutEpochs[key, default: 0] += 1
+                state.overrides[key, default: 0] += 1
                 versions[key] = state.workspaceVersions[key]
+                overrides[key] = state.overrides[key]
             }
             return Ticket(topology: ticket.topology, topologyVersion: ticket.topologyVersion,
-                          workspaceVersions: versions, workspaces: ticket.workspaces, layoutEpochs: state.layoutEpochs)
+                          workspaceVersions: versions, workspaces: ticket.workspaces, layoutEpochs: state.layoutEpochs,
+                          overrides: overrides)
         }
     }
 
@@ -148,7 +161,8 @@ final class WindowMutationContext: @unchecked Sendable {
             var versions = ticket.workspaceVersions
             for key in displays { versions[key] = state.workspaceVersions[key, default: 0] }
             return Ticket(topology: ticket.topology, topologyVersion: ticket.topologyVersion,
-                          workspaceVersions: versions, workspaces: ticket.workspaces, layoutEpochs: ticket.layoutEpochs)
+                          workspaceVersions: versions, workspaces: ticket.workspaces, layoutEpochs: ticket.layoutEpochs,
+                          overrides: ticket.overrides)
         }
     }
 

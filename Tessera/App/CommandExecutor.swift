@@ -13,6 +13,11 @@ final class CommandExecutor: CommandExecuting {
 
     struct Failure: Error {
         let message: String
+        /// A newer command took over, so there is nothing the person must be told.
+        var superseded = false
+        static let overtaken = Failure(message: WindowService.overtakenMessage, superseded: true)
+
+        var result: CommandResult { CommandResult(ok: false, message: message, superseded: superseded ? true : nil) }
     }
 
     let model: SettingsModel
@@ -23,7 +28,6 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
-    var snapLearnRecord: SnapLearnRecord?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
     var snapFollowers: SnapFollowers?
     var soloMenuSnapshot: SoloMenuSnapshot?
@@ -31,6 +35,13 @@ final class CommandExecutor: CommandExecuting {
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
     var tiling = false
+    /// Set while that Tile is still reading windows, so Undo can call it off (see `callOffTileScan`).
+    var tileScan: TileScan?
+    /// Hotkey, ring and menu placements so far.
+    var manualPlacements = 0
+    /// ⌃⌥Z runs one at a time: a second press waits here for the first to finish, then takes the step before it.
+    var undoing = false
+    var undoWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(model: SettingsModel, displays: DisplayService, windows: WindowService,
          presenter: WindowPresenter, store: SettingsStore) {
@@ -41,8 +52,7 @@ final class CommandExecutor: CommandExecuting {
         self.store = store
         self.splitWatcher = SplitWatchers(windows: windows, displays: displays, model: model)
         self.splitWatcher.onAutoTiled = { [weak self] bundleID, appName, undoMarker in
-            self?.recordAutoTile(bundleID: bundleID, appName: appName, undoMarker: undoMarker,
-                                 learnedKey: nil, previousSplit: nil)
+            self?.recordAutoTile(bundleID: bundleID, appName: appName, undoMarker: undoMarker)
         }
     }
 
@@ -53,11 +63,7 @@ final class CommandExecutor: CommandExecuting {
     }
 
     private func executeScoped(_ command: Command, source: CommandSource) async -> CommandResult {
-        do {
-            return try await run(command, source: source)
-        } catch {
-            return .failure(error.message)
-        }
+        do { return try await run(command, source: source) } catch { return error.result }
     }
 
     // MARK: - Shared with Coordinator
@@ -130,8 +136,8 @@ final class CommandExecutor: CommandExecuting {
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
-            return .success
+            let note = try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
+            return CommandResult(ok: true, message: note)
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
@@ -236,6 +242,7 @@ final class CommandExecutor: CommandExecuting {
 
     private func appliedTitle(_ target: Target, on display: DisplayContext) -> String {
         guard let span = TargetResolver.span(for: target, display: display) else { return target.summary }
+        if display.range.isPortrait { return span.rowSummary }
         return Target.span(columns: (span.columns.lowerBound + 1)...(span.columns.upperBound + 1), band: span.band).summary
     }
 
@@ -263,28 +270,23 @@ final class CommandExecutor: CommandExecuting {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard ticket.topology.contains(display),
               windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-            throw Failure(message: "Displays are changing; try again")
+            throw failure(ticket, on: display, reason: "Displays are changing; try again")
         }
         return display
     }
 
     /// Nil, or a note to add to the result message when the app kept a different size.
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
-                      source: CommandSource, cycle: HelpEvent.CycleStep? = nil) async throws(Failure) -> String? {
+              source: CommandSource, cycle: HelpEvent.CycleStep? = nil) async throws(Failure) -> String? {
         try beginChanges()
         let result = await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source)
         reportSnap(window, result, source: source, cycle: cycle)
         switch result {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
-        case .applied, .superseded: return nil
+        case .superseded: throw .overtaken
+        case .applied: return nil
         }
-    }
-
-    /// "Slack kept its minimum size", for a move whose window landed at a different size from `goal`.
-    static func constrainedNote(_ window: WindowRef, goal: CGRect, landed: CGRect) -> String {
-        let grew = landed.width > goal.width + 1 || landed.height > goal.height + 1
-        return "\(HelpEvent.appName(window)) kept its \(grew ? "minimum" : "own") size"
     }
 
     /// Automation paths must be absolute (the CLI resolves relative ones); `~` is expanded.
@@ -297,38 +299,5 @@ final class CommandExecutor: CommandExecuting {
     private static func failure(_ error: any Error) -> Failure {
         if case let SettingsError.invalid(message) = error { return Failure(message: message) }
         return Failure(message: error.localizedDescription)
-    }
-
-    static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
-        edgeDistance(a, b) <= 1
-    }
-
-    private static func edgeDistance(_ a: CGRect, _ b: CGRect) -> CGFloat {
-        max(abs(a.minX - b.minX), abs(a.maxX - b.maxX), abs(a.minY - b.minY), abs(a.maxY - b.maxY))
-    }
-
-    /// The grid span whose frame is closest to `frame`, if within `tolerance` on every edge.
-    // ponytail: brute force over every span × band (≤ 8 columns → ≤ 108 frames); fine per keypress.
-    static func nearestSpan(to frame: CGRect, on display: DisplayContext, tolerance: CGFloat = 10) -> ColumnSpan? {
-        let n = max(display.profile.columns, 1)
-        var best: (span: ColumnSpan, distance: CGFloat)?
-        for lo in 0..<n {
-            for hi in lo..<n {
-                for band in [Band.full, .top, .bottom] {
-                    let span = ColumnSpan(columns: lo...hi, band: band)
-                    let d = edgeDistance(GridGeometry.frame(for: span, display: display), frame)
-                    if d < (best?.distance ?? .infinity) { best = (span, d) }
-                }
-            }
-        }
-        guard let best, best.distance <= tolerance else { return nil }
-        return best.span
-    }
-
-    static func scale(_ frame: CGRect, from a: CGRect, to b: CGRect) -> CGRect {
-        guard a.width > 0, a.height > 0 else { return CGRect(origin: b.origin, size: frame.size) }
-        let sx = b.width / a.width, sy = b.height / a.height
-        return CGRect(x: b.minX + (frame.minX - a.minX) * sx, y: b.minY + (frame.minY - a.minY) * sy,
-                      width: frame.width * sx, height: frame.height * sy)
     }
 }

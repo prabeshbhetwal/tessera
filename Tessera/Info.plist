@@ -55,5 +55,7 @@
 	<string>https://raw.githubusercontent.com/prabeshbhetwal/tessera/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>J1+WnkXMOEmTWcGGT+hKa4HWcHbbGehiUy5Q5v49Iag=</string>
+	<key>SURequireSignedFeed</key>
+	<true/>
 </dict>
 </plist>

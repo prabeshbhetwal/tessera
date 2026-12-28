@@ -213,6 +213,7 @@ extension SplitWatchers {
             return .tiled
         }
 
+        let before = snapshotWorkspace(key, ticket: ticket)
         beginOwnMove()
         defer { endOwnMove() }
         // Row groups can follow the real edge of a window that lands short. Compact and reserved slots need an exact fit.
@@ -244,6 +245,16 @@ extension SplitWatchers {
                                                    display: display, ticket: ticket, revision: revision, claim: claim)
                 }
             })
+        // Undo can take the move back while the joined group is being published, or before its step could hold the change.
+        let change = change(since: before, members: ordered.map(\.window))
+        var undone = result.undone
+        if let batch = result.batch, result.outcome == .landed {
+            undone = await !windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch)
+        }
+        if undone {
+            putBack(change)
+            return .retryable("moveRefused")
+        }
         guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               displays.displays.contains(display), layoutSettingsMatch(settings, on: display.id.storageKey)
         else { return .retryable("spaceChanged") }
