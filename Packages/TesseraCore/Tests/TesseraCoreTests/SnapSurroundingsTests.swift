@@ -1,0 +1,140 @@
+import CoreGraphics
+import Testing
+@testable import TesseraCore
+
+/// Where neighbours are previewed. That a real snap writes these frames is checked in `verify-snap-preview.swift`.
+struct SnapSurroundingsTests {
+    typealias Group = SnapSurroundings.Group
+    typealias Neighbour = SnapSurroundings.Neighbour
+
+    private static func display(_ serial: UInt32 = 1, x: CGFloat = 0, width: CGFloat = 1600, height: CGFloat = 1000,
+                                gap: Double = 0) -> DisplayContext {
+        let size = CGSize(width: width, height: height)
+        var profile = DisplayProfile(columns: 2, gap: gap)
+        profile.padding = 0
+        profile.groupLayout = GroupLayoutSettings(minimumTileWidth: 400, minimumTileHeight: 300)
+        return DisplayContext(id: DisplayID(vendor: 1, model: 1, serial: serial, uuid: nil),
+                              visibleFrame: CGRect(origin: CGPoint(x: x, y: 0), size: size),
+                              range: ColumnRange(minCols: 1, maxCols: 4, defaultCols: 2, maxRows: 2, isPortrait: height > width),
+                              profile: profile)
+    }
+
+    private static func around(_ current: CGRect, _ groups: [(DisplayContext, Group)],
+                               limits: WindowSizeLimits = WindowSizeLimits()) -> SnapSurroundings {
+        var result = SnapSurroundings(current: current, limits: limits)
+        for (display, group) in groups { result.groups[display.id.storageKey] = group }
+        return result
+    }
+
+    private static func refusing(under width: CGFloat) -> WindowSizeLimits {
+        var limits = WindowSizeLimits()
+        limits.learn(asked: CGSize(width: width - 100, height: 500), landed: CGSize(width: width, height: 500), shortfall: 32)
+        return limits
+    }
+
+    private let left = CGRect(x: 0, y: 0, width: 800, height: 1000)
+    private let right = CGRect(x: 800, y: 0, width: 800, height: 1000)
+
+    @Test func neighbourTakesTheOtherSide() {
+        let display = Self.display()
+        let around = Self.around(left, [(display, Group(neighbours: [Neighbour(frame: right)], holdsWindow: true))])
+        #expect(around.neighbourGoals(for: right, displays: [display]) == [left])
+        // Wider than half: the neighbour keeps what is left.
+        let wide = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        #expect(around.neighbourGoals(for: wide, displays: [display]) == [CGRect(x: 1000, y: 0, width: 600, height: 1000)])
+    }
+
+    @Test func gapIsKeptBetweenWindows() throws {
+        let display = Self.display(gap: 10)
+        let start = GridGeometry.frame(for: .leftHalf, display: display, current: .zero)
+        let target = CGRect(x: start.minX, y: start.minY, width: start.width + 200, height: start.height)
+        let beside = GridGeometry.frame(for: .rightHalf, display: display, current: .zero)
+        let around = Self.around(start, [(display, Group(neighbours: [Neighbour(frame: beside)], holdsWindow: true))])
+        let goal = try #require(around.neighbourGoals(for: target, displays: [display]).first)
+        #expect(abs(goal.minX - target.maxX - 10) < 1 && abs(goal.maxX - beside.maxX) < 1)
+    }
+
+    @Test func nothingIsShownWhenNobodyMoves() {
+        let display = Self.display()
+        let around = Self.around(left, [(display, Group(neighbours: [Neighbour(frame: right)], holdsWindow: true))])
+        #expect(around.neighbourGoals(for: left, displays: [display]).isEmpty, "a neighbour already in place isn't outlined")
+        #expect(around.neighbourGoals(for: display.visibleFrame, displays: [display]).isEmpty, "Maximise leaves neighbours alone")
+        #expect(around.neighbourGoals(for: CGRect(x: 400, y: 200, width: 800, height: 600), displays: [display]).isEmpty,
+                "Centre leaves neighbours alone")
+        #expect(Self.around(left, [(display, Group())]).neighbourGoals(for: right, displays: [display]).isEmpty)
+    }
+
+    @Test func nothingIsShownWhenUnsure() {
+        let display = Self.display()
+        func goals(_ groups: [(DisplayContext, Group)], limits: WindowSizeLimits = WindowSizeLimits()) -> [CGRect] {
+            Self.around(left, groups, limits: limits).neighbourGoals(for: right, displays: [display])
+        }
+        #expect(goals([]).isEmpty, "not read yet")
+        #expect(goals([(display, Group(neighbours: [Neighbour(frame: right)], isCertain: false))]).isEmpty, "a window unread")
+        let stubborn = Neighbour(frame: right, limits: Self.refusing(under: 900))
+        #expect(goals([(display, Group(neighbours: [stubborn]))]).isEmpty, "the neighbour refuses that size")
+        #expect(goals([(display, Group(neighbours: [Neighbour(frame: right)]))], limits: Self.refusing(under: 900)).isEmpty,
+                "the snapped window refuses its own size, so its neighbour lands elsewhere")
+        #expect(!goals([(display, Group(neighbours: [Neighbour(frame: right, limits: Self.refusing(under: 700))]))]).isEmpty)
+    }
+
+    /// The snap puts every neighbour back if one doesn't fit, so one doubt hides them all.
+    @Test func oneDoubtHidesEveryNeighbour() {
+        let display = Self.display(width: 2400)
+        let thirds = (0..<3).map { CGRect(x: CGFloat($0) * 800, y: 0, width: 800, height: 1000) }
+        func goals(_ limits: WindowSizeLimits) -> [CGRect] {
+            Self.around(thirds[0], [(display, Group(neighbours: [Neighbour(frame: thirds[1]), Neighbour(frame: thirds[2], limits: limits)],
+                                                    holdsWindow: true))])
+                .neighbourGoals(for: CGRect(x: 0, y: 0, width: 1200, height: 1000), displays: [display])
+        }
+        #expect(goals(WindowSizeLimits()) == [CGRect(x: 1200, y: 0, width: 600, height: 1000), CGRect(x: 1800, y: 0, width: 600, height: 1000)])
+        #expect(goals(Self.refusing(under: 700)).isEmpty)
+    }
+
+    @Test func aSpaceTooSmallShowsNothing() {
+        let display = Self.display()
+        let around = Self.around(left, [(display, Group(neighbours: [Neighbour(frame: right)], holdsWindow: true))])
+        let goals = around.neighbourGoals(for: CGRect(x: 0, y: 0, width: 1300, height: 1000), displays: [display])
+        #expect(goals.allSatisfy { $0.width >= 398 && $0.height >= 298 })
+    }
+
+    @Test func portraitNeighbourMakesRoomBelow() {
+        let display = Self.display(width: 1000, height: 1600)
+        let top = CGRect(x: 0, y: 800, width: 1000, height: 800), bottom = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let around = Self.around(top, [(display, Group(neighbours: [Neighbour(frame: bottom)], holdsWindow: true))])
+        #expect(around.neighbourGoals(for: bottom, displays: [display]) == [top])
+        #expect(around.neighbourGoals(for: CGRect(x: 0, y: 600, width: 1000, height: 1000), displays: [display])
+            == [CGRect(x: 0, y: 0, width: 1000, height: 600)])
+    }
+
+    @Test func movingToAnotherDisplayPreviewsBoth() {
+        let first = Self.display(1), second = Self.display(2, x: 1600)
+        let there = second.visibleFrame
+        let goal = CGRect(x: 1600, y: 0, width: 800, height: 1000)
+        let source = Group(neighbours: [Neighbour(frame: right)], holdsWindow: true)
+        let destination = Group(neighbours: [Neighbour(frame: there)], isLoose: true)
+        #expect(Self.around(left, [(first, source), (second, destination)]).neighbourGoals(for: goal, displays: [first, second])
+            == [CGRect(x: 2400, y: 0, width: 800, height: 1000), first.visibleFrame])
+        // Not yet read, or not certain, on the display it leaves.
+        #expect(Self.around(left, [(second, destination)]).neighbourGoals(for: goal, displays: [first, second]).isEmpty)
+        let unsure = Group(neighbours: [Neighbour(frame: right)], holdsWindow: true, isCertain: false)
+        #expect(Self.around(left, [(first, unsure), (second, destination)]).neighbourGoals(for: goal, displays: [first, second]).isEmpty)
+        // Windows it isn't tiled with stay, whatever they answered.
+        let loose = Group(neighbours: [Neighbour(frame: right)], isLoose: true, isCertain: false)
+        #expect(Self.around(left, [(first, loose), (second, destination)]).neighbourGoals(for: goal, displays: [first, second])
+            == [CGRect(x: 2400, y: 0, width: 800, height: 1000)])
+    }
+
+    @Test func sizeLimitsAreLearntAndForgotten() {
+        var limits = WindowSizeLimits()
+        #expect(limits.isEmpty && limits.allow(CGSize(width: 1, height: 9000)))
+        limits.learn(asked: CGSize(width: 400, height: 500), landed: CGSize(width: 600, height: 490), shortfall: 32)
+        #expect(!limits.allow(CGSize(width: 500, height: 500)) && limits.allow(CGSize(width: 600, height: 100)))
+        // It took less than its minimum since, so that minimum no longer holds.
+        limits.learn(asked: CGSize(width: 450, height: 500), landed: CGSize(width: 450, height: 500), shortfall: 32)
+        #expect(limits.isEmpty)
+        // A window that won't grow, as System Settings won't.
+        limits.learn(asked: CGSize(width: 1200, height: 500), landed: CGSize(width: 700, height: 500), shortfall: 32)
+        #expect(!limits.allow(CGSize(width: 1200, height: 500)) && limits.allow(CGSize(width: 700, height: 900)))
+    }
+}
