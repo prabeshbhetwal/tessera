@@ -26,6 +26,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 @main private struct VerifyWindowReliability {
     @MainActor static func main() async {
         setlinebuf(stdout)  // a crash must not take the checks before it out of a CI log
+        SplitWatchers.anyMouseButtonDown = { false }  // nobody using this Mac meanwhile holds the checks up
         do { try await verify() }
         catch {
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
@@ -406,6 +407,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifySavedSplits.run()
         try await VerifyBlockedRecovery.run()
         try await VerifyHeldMouse.run()
+        try await VerifyDragLimits.run()
         try await VerifySoloLayout.run()
         try await VerifyWindowContext.run()
         try await VerifyWorkspaceRecovery.run()

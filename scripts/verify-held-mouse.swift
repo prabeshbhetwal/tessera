@@ -73,7 +73,8 @@ enum VerifyHeldMouse {
         let mouse = Mouse(press)
         watchers.mouseDown = { mouse.isDown() }
         begin()
-        try? await Task.sleep(for: .seconds(1.2))
+        // Longer than the first look, and than a new window's one-second wait.
+        try? await Task.sleep(for: .seconds(2.2))
         let waited = fixture.state.withLock { $0.writes.isEmpty }
         mouse.held = false
         await eventually { Saved.matches(fixture, expected, first: expected.count) }

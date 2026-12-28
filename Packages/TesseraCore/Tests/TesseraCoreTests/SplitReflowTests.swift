@@ -68,6 +68,32 @@ import Testing
         #expect(reflow(before, [rect(0, 900), before[1]]) == nil)
     }
 
+    private func limited(_ before: [CGRect], _ after: [CGRect]) -> [CGRect]? {
+        SplitReflow.framesWithinLimits(before: before, after: after, usable: usable, gap: gap)
+    }
+
+    @Test func anEdgeDraggedPastTheMinimumComesBack() {
+        let before = [rect(0, 495), rect(505, 1000)]
+        #expect(limited(before, [rect(0, 950), before[1]]) == [rect(0, 870), rect(880, 1000)])
+        #expect(limited(before, [before[0], rect(40, 1000)]) == [rect(0, 120), rect(130, 1000)])
+        // The neighbour has no room left at all: only the dragged edge moves.
+        let tight = [rect(0, 870), rect(880, 1000)]
+        #expect(limited(tight, [rect(0, 960), tight[1]]) == tight)
+    }
+
+    @Test func eachEdgeOfACornerDragHasItsOwnLimit() {
+        let before = [rect(0, 495, 255, 500), rect(505, 1000, 255, 500), rect(0, 1000, 0, 245)]
+        // Down by 45 pt fits; right past the neighbour's minimum doesn't.
+        #expect(limited(before, [rect(0, 980, 210, 500), before[1], before[2]])?[0] == rect(0, 870, 210, 500))
+    }
+
+    @Test func aDragWithRoomIsUnchangedByTheLimit() {
+        let before = [rect(0, 495), rect(505, 1000)]
+        let after = [rect(0, 695), before[1]]
+        #expect(limited(before, after) == reflow(before, after))
+        #expect(limited(before, [rect(450, 945), before[1]]) == nil)  // moved as a whole
+    }
+
     @Test func nothingFacingTheMovedEdgeIsLeftAlone() {
         // Shrinking away from the display edge leaves no neighbour to follow.
         let before = [rect(0, 495), rect(505, 1000)]

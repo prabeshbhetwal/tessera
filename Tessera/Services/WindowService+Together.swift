@@ -76,7 +76,8 @@ extension WindowService {
                               retrying: Set<Int> = [], undoingIfRefused: [CGRect]? = nil, expectedFrames: [CGRect]? = nil,
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
-                              minimumTileSizes: [Int: CGSize] = [:], publish: GroupPublisher? = nil) async -> GroupMoveResult {
+                              minimumTileSizes: [Int: CGSize] = [:], followingOnlyOverlaps: Bool = false,
+                              publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
@@ -84,7 +85,7 @@ extension WindowService {
                                      undoingIfRefused: undoingIfRefused, expectedFrames: expectedFrames ?? undoingIfRefused,
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
-                                     minimumTileSizes: minimumTileSizes, publish: publish)
+                                     minimumTileSizes: minimumTileSizes, followingOnlyOverlaps: followingOnlyOverlaps, publish: publish)
         }
     }
 
@@ -92,7 +93,7 @@ extension WindowService {
                                     rollbackDuration: Double?, gap: Double?, minimumTileSize: CGSize?, retrying: Set<Int>,
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
-                                    minimumTileSizes: [Int: CGSize], publish: GroupPublisher?) async -> GroupMoveResult {
+                                    minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
@@ -123,7 +124,11 @@ extension WindowService {
                                            duration: duration, batch: batch, expected: retries.map(\.frame))
             for (retry, result) in zip(retries, again) { results[retry.index] = result }
         }
-        if let gap, results.allSatisfy({ $0.outcome.landed != nil }) {
+        // A window that kept more than its goal lies over its neighbours; one that kept less only leaves a space.
+        let overlaps = zip(results, moves).contains { result, move in
+            result.outcome.landed.map { $0.width > move.goal.width + 2 || $0.height > move.goal.height + 2 } ?? false
+        }
+        if let gap, overlaps || !followingOnlyOverlaps, results.allSatisfy({ $0.outcome.landed != nil }) {
             results = await follow(moves, results: results, gap: gap, minimumTileSize: minimumTileSize,
                                    primaryHeight: primaryHeight, duration: duration, batch: batch,
                                    pinnedIndices: pinnedIndices)

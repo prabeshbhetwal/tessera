@@ -66,37 +66,34 @@ extension SplitWatcher {
         let before = visible.compactMap { entry in baseline.first { $0.window == entry.window }?.frame }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         guard let watchContext, model.settings.splitReflowsNeighbours, baseline.count == visible.count, before.count == visible.count,
-              let goals = SplitReflow.frames(before: before, after: visible.map(\.frame), usable: usable,
-                                             gap: display.profile.gap) else { return nil }
+              let goals = SplitReflow.framesWithinLimits(before: before, after: visible.map(\.frame), usable: usable,
+                                                         gap: display.profile.gap) else { return nil }
         // Mid-drag: following a still-moving edge would leave the neighbours behind; the adjustment still waits.
         guard !mouseButtonsPressed() else { adjusting = true; return (visible, false) }
-        let moves = visible.indices.filter { visible[$0].frame != goals[$0] }.map { (index: $0, window: visible[$0].window) }
-        guard !moves.isEmpty else { return nil }
+        guard visible.map(\.frame) != goals else { return nil }
         let generation = self.generation
         onReflowBegan?()
         defer { onReflowEnded?() }
-        let (results, undoMarker) = await windows.moveTogether(  // one ⌃⌥Z puts the neighbours back
-            moves.map { (window: $0.window, goal: goals[$0.index]) }, primaryHeight: watchContext.topology.primaryHeight,
-            duration: model.glideSeconds)
-        var landed: [Int: CGRect] = [:]
-        for (move, frame) in zip(moves, results) { landed[move.index] = frame }
-        let finals = visible.indices.map { (window: visible[$0].window, frame: landed[$0] ?? visible[$0].frame) }
+        // One ⌃⌥Z puts the neighbours back. The whole group, so a neighbour whose app keeps a larger size than its goal
+        // pushes the dragged edge back rather than lie over it.
+        let result = await windows.moveTogetherDetailed(
+            zip(visible, goals).map { (window: $0.window, goal: $1) }, primaryHeight: watchContext.topology.primaryHeight,
+            duration: model.glideSeconds, gap: display.profile.gap, followingOnlyOverlaps: true)
+        let finals = zip(visible, result.landed).map { (window: $0.window, frame: $1 ?? $0.frame) }
         if generation == self.generation {
             baseline = finals
-            let moved = Set(moves.map(\.index))
-            let changedIndex = visible.indices.first {
-                !moved.contains($0) && !CommandExecutor.sameFrame(visible[$0].frame, before[$0])
-            }
-            let followed = moves.filter { landed[$0.index] != nil }  // a follower whose app refused didn't follow
+            let changedIndex = visible.indices.first { !CommandExecutor.sameFrame(visible[$0].frame, before[$0]) }
+            // A follower whose app refused didn't follow.
+            let followed = visible.indices.filter { $0 != changedIndex && finals[$0].frame != visible[$0].frame }
             if !followed.isEmpty, let changedIndex {
                 let kind = HelpEventKind.neighboursFollowed(
                     changed: HelpEvent.appName(visible[changedIndex].window),
-                    followers: followed.map { HelpEvent.appName($0.window) })
+                    followers: followed.map { HelpEvent.appName(visible[$0].window) })
                 onHelpEvent?(.make(kind: kind, source: .hand, display: display,
                                    group: onScreenOrder(finals, portrait: display.range.isPortrait),
-                                   split: nil, previous: nil, undoMarker: undoMarker))
+                                   split: nil, previous: nil, undoMarker: result.undoMarker))
             }
         }
-        return (finals, results.allSatisfy { $0 != nil })
+        return (finals, result.landed.allSatisfy { $0 != nil })
     }
 }

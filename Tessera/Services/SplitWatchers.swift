@@ -20,7 +20,9 @@ final class SplitWatchers {
     let windows: WindowService
     let displays: DisplayService
     let model: SettingsModel
-    var mouseDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    /// The native checks replace this, so someone using the Mac meanwhile doesn't hold them up.
+    static var anyMouseButtonDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    var mouseDown = SplitWatchers.anyMouseButtonDown
     // A solo observer is deliberately outside the tiled cohorts used by join, resume and close.
     var soloObservers: [String: SplitWatcher] = [:]
     var lastSoloMove: SoloMove?
