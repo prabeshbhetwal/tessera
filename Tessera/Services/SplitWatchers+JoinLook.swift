@@ -139,7 +139,7 @@ extension SplitWatchers {
                     ? GroupTiling.plan(for: ordered.map(\.frame), display: display) : nil
                 switch await tileIn(ordered, learned: learned ?? cornerGoals, plan: plan, joined: joined,
                                     display: display, restored: request.restored, settings: settings,
-                                    usedLearnedSplit: learned != nil, usesOpenCorner: cornerGoals != nil) {
+                                    usedLearnedSplit: learned != nil, usesOpenCorner: cornerGoals != nil, unread: read.unread) {
                 case .tiled: done = true
                 case .unfitted: stoppedReason = "wontFit"
                 case .handMoved: stoppedReason = "handChange"
@@ -169,7 +169,7 @@ extension SplitWatchers {
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
                         restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false,
-                        usesOpenCorner: Bool = false) async -> TileInOutcome {
+                        usesOpenCorner: Bool = false, unread: [CGRect] = []) async -> TileInOutcome {
         // Nothing below suspends before the move begins.
         guard !mouseDown() else { return .retryable(Self.mouseHeld) }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
@@ -193,6 +193,11 @@ extension SplitWatchers {
                 reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
             }
         }
+        // The last attempt goes ahead without an app that hangs, but never over a window of it that stands clear.
+        let present = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map(\.frame)
+        guard !unread.contains(where: { silent in
+            goals.contains { overlapsWindow($0, silent) } && !present.contains { overlapsWindow($0, silent) }
+        }) else { return .retryable("appNotAnswering") }
         let opening = ordered.map(\.window) + reopened.map(\.previous)
         let reserved = record.map { value in
             value.project(value.reserved.filter { !opening.contains($0.window) }, into: ticket.topology).map(\.frame)

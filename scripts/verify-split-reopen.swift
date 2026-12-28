@@ -175,7 +175,8 @@ enum VerifySplitReopen {
     @MainActor static func makeWatchers(
         fixture: ClosePriorityFixture, usable: CGRect,
         lifecycle: WindowLifecycleMonitor = WindowLifecycleMonitor(),
-        probe: SplitWatchers.ProcessProbe = .live, write: ExecutorFixture.Write? = nil
+        probe: SplitWatchers.ProcessProbe = .live, write: ExecutorFixture.Write? = nil,
+        unread: @escaping @Sendable () -> [CGRect] = { [] }
     ) -> (SplitWatchers, SettingsModel, DisplayContext) {
         let model = SettingsModel()
         model.settings.snapSeconds = 0
@@ -189,7 +190,7 @@ enum VerifySplitReopen {
         }, workspaces: { [key: 1] })
         let service = WindowService(readFrame: fixture.read, writeFrame: write ?? fixture.write,
                                     visibleWindows: { _, _, _, retaining in fixture.visible(retaining: retaining) },
-                                    removalKind: fixture.removal, mutationContext: context)
+                                    removalKind: fixture.removal, unreadWindows: unread, mutationContext: context)
         let displays = DisplayService(settings: { model.settings }, displays: [display])
         return (SplitWatchers(windows: service, displays: displays, model: model, lifecycle: lifecycle, probe: probe),
                 model, display)

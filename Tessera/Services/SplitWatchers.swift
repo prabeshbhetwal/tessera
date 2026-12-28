@@ -36,6 +36,8 @@ final class SplitWatchers {
     /// The re-arm still to finish covers every display, not only the ones the focus was on.
     var armsEveryDisplay = false
     var lastFocus: (window: WindowRef, display: String)?
+    /// When each display's windows were last read to be watched, by `DisplayID.storageKey`.
+    var lastScans: [String: ContinuousClock.Instant] = [:]
     /// The native checks replace this: their windows aren't the ones on this Mac.
     static var focusedWindow: @MainActor (WindowService) async -> WindowRef? = { @MainActor in await $0.frontmostWindow() }
     /// Covering the space a closed window left (see `fillSoon`), keyed by `DisplayID.storageKey`.
@@ -247,6 +249,7 @@ final class SplitWatchers {
         guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
         lifecycle.reconcileKnownWindowsIfNeeded()
         guard ownMoves == 0, arming == 0, reconciliation == nil else { return }
+        if !mouseDown(), displays.displays.contains(where: { scanOverdue($0.id.storageKey) }) { armFocusedSoon() }
         retryPendingRecoveries()
         let groups = watchers.values.filter { watcher in
             guard !watcher.watched.isEmpty,

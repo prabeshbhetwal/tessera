@@ -45,6 +45,7 @@ enum VerifyIdleChecks {
 
     private static func verifyFocusScope(_ checks: CheckList) async {
         let model = SettingsModel()
+        model.settings.splitTilesNewWindow = false  // the regular check would look at this Mac's own windows
         let screens = (0..<3).map { (index: Int) -> DisplayContext in
             let frame = CGRect(x: index * 1000, y: 0, width: 1000, height: 800)
             return DisplayContext(id: DisplayID(vendor: 61, model: 62, serial: UInt32(index + 1), uuid: nil),
@@ -73,6 +74,8 @@ enum VerifyIdleChecks {
         defer { watchers.stop() }
         let mac = Mac()
         mac.focused = refs[0]
+        // Away, so the timer stays off and only the checks made here run.
+        watchers.attendance = .init(isAway: { true }, idleSeconds: { mac.idle })
         let usual = SplitWatchers.focusedWindow
         SplitWatchers.focusedWindow = { _ in mac.focused }
         defer { SplitWatchers.focusedWindow = usual }
@@ -80,8 +83,8 @@ enum VerifyIdleChecks {
         func scanned(_ begin: () -> Void) async -> [Int] {
             state.withLock { $0.reads = [] }
             begin()
-            let task = watchers.pendingArm
-            await task?.value
+            await watchers.pendingArm?.value
+            watchers.pendingArm = nil
             return state.withLock { $0.reads }
         }
         checks.expect(await scanned { watchers.armSoon() } == [0, 1, 2], "Any other change re-reads every display")
@@ -91,6 +94,22 @@ enum VerifyIdleChecks {
         state.withLock { $0.at[1] = 2 }
         mac.focused = refs[0]
         checks.expect(await scanned { watchers.armFocusedSoon() } == [0, 1, 2], "A window dragged to a third display brings that one in")
+        // ⌘-dragged into place on the third display, with no focus change there.
+        let third = screens[2].id.storageKey
+        mac.focused = refs[1]
+        state.withLock { $0.at[1] = 1 }
+        _ = await scanned { watchers.armSoon() }
+        checks.expect(await scanned { watchers.checkMissingWindows() } == [], "The regular check leaves displays read a moment ago alone")
+        watchers.lastScans[third] = .now - SplitWatchers.scanLimit
+        mac.idle = 60
+        checks.expect(await scanned { watchers.checkMissingWindows() } == [], "An idle Mac's displays aren't read again")
+        mac.idle = 0
+        checks.expect(await scanned { watchers.checkMissingWindows() }.contains(2),
+                      "A display nobody focused is read again within ten seconds while the Mac is in use")
+        checks.expect(await scanned { watchers.checkMissingWindows() } == [], "It then waits its turn again")
+        watchers.lastScans[third] = .now - SplitWatchers.scanLimit
+        checks.expect(await scanned { watchers.armFocusedSoon() }.contains(2), "A focus change elsewhere brings an overdue display in")
+        mac.focused = refs[0]
         checks.expect(await scanned { watchers.armSoon(); watchers.armFocusedSoon() } == [0, 1, 2],
                       "A focus change doesn't cut short a full re-read still to come")
     }

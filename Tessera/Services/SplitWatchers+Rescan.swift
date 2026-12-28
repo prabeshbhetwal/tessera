@@ -63,14 +63,24 @@ extension SplitWatchers {
             forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: back))
     }
 
+    /// Background windows can be ⌘-dragged side by side without a focus change, so a display used since its last read is
+    /// read again once that is this old.
+    static let scanLimit: Duration = .seconds(10)
+
+    func scanOverdue(_ display: String) -> Bool {
+        guard let last = lastScans[display] else { return true }
+        let age = ContinuousClock.now - last
+        return age >= Self.scanLimit && age > .seconds(attendance.idleSeconds())
+    }
+
     /// Re-reads every display after `delay` and watches the ones whose windows sit side by side.
     func armSoon(after delay: Duration = SplitWatcher.settle) {
         armsEveryDisplay = model.settings.learnSplits
         scheduleArm(after: delay)
     }
 
-    /// The same after a focus change, which can only have followed a hand change on the display that had the focus or
-    /// the one that has it now. A full re-read still to come stays full.
+    /// The same after a focus change, which most likely followed a hand change on the display that had the focus or the
+    /// one that has it now. Displays not read for a while come too, and a full re-read still to come stays full.
     func armFocusedSoon() { scheduleArm(after: SplitWatcher.settle) }
 
     private func scheduleArm(after delay: Duration) {
@@ -92,8 +102,11 @@ extension SplitWatchers {
         ensureLifecycleTimer()
         lifecycle.refresh()
         let (scope, focus) = await focusScope()
-        for display in displays.displays where armsEveryDisplay || scope?.contains(display.id.storageKey) != false {
+        for display in displays.displays {
+            let key = display.id.storageKey
+            guard armsEveryDisplay || scope?.contains(key) != false || scanOverdue(key) else { continue }
             await readAndArm(display)
+            if !Task.isCancelled { lastScans[key] = .now }
         }
         recordOnScreenPresence()
         guard !Task.isCancelled else { return }
