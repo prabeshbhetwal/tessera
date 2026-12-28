@@ -32,9 +32,9 @@ enum VerifyHeldMouse {
 
     /// A fill's wait has a limit like its looks do; the ordinary retry takes it up after the button is let go.
     private static func verifyFillGivesUpWaiting(_ checks: CheckList) async {
-        let usual = SplitWatchers.mouseWaitLimit
-        SplitWatchers.mouseWaitLimit = .milliseconds(500)
-        defer { SplitWatchers.mouseWaitLimit = usual }
+        let usual = HandPause.limit
+        HandPause.limit = .milliseconds(500)
+        defer { HandPause.limit = usual }
         let fixture = ClosePriorityFixture([(Saved.chat, Saved.rect(0, 1200)), (Saved.editor, Saved.rect(1200, 1400)),
                                             ("fixture.third", Saved.rect(2600, 1240))], frontToBack: [0, 1, 2], usable: Saved.usable)
         let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: Saved.usable)

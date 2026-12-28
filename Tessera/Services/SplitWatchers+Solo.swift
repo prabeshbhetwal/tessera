@@ -82,8 +82,10 @@ extension SplitWatchers {
         beginOwnMove()
         defer { endOwnMove() }
         let result = await WindowMutationScope.$ticket.withValue(ticket) {
-            await windows.moveTogether([(window: candidate, goal: goal)], primaryHeight: ticket.topology.primaryHeight,
-                                       duration: model.glideSeconds, expectedFrames: [entry.frame])
+            await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseDown)) {
+                await windows.moveTogether([(window: candidate, goal: goal)], primaryHeight: ticket.topology.primaryHeight,
+                                           duration: model.glideSeconds, expectedFrames: [entry.frame])
+            }
         }
         guard !Task.isCancelled, let frame = result.landed.first ?? nil,
               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true) else { return false }

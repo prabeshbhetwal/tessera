@@ -80,11 +80,15 @@ extension SplitWatchers {
             let goals = usesSaved ? saved : GroupTiling.plan(for: before, display: display)?.frames
             guard overlaps, let goals, zip(before, goals).contains(where: { !CommandExecutor.sameFrame($0.0, $0.1) }) else { continue }
             beginOwnMove()
-            let (landed, _) = await windows.moveTogether(Array(zip(found.map(\.window), goals)),
+            let pause = HandPause(mouseDown: mouseDown)
+            let (landed, _) = await WindowMutationScope.$handPause.withValue(pause) {
+                await windows.moveTogether(Array(zip(found.map(\.window), goals)),
                                            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
                                            minimumTileSize: usesSaved ? nil : GroupTiling.minimumTileSize(on: display),
                                            undoingIfRefused: before, expectedFrames: before, requiringExactLandings: true)
+            }
             endOwnMove()
+            if pause.gaveUp { remaining.insert(display, at: remaining.startIndex); continue }
             if usesSaved, landed.allSatisfy({ $0 != nil }) { usedSplit(SplitKey(found, on: display)) }
         }
     }

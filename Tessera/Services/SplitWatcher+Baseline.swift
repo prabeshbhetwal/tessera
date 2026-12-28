@@ -76,9 +76,14 @@ extension SplitWatcher {
         defer { onReflowEnded?() }
         // One ⌃⌥Z puts the neighbours back. The whole group, so a neighbour whose app keeps a larger size than its goal
         // pushes the dragged edge back rather than lie over it.
-        let result = await windows.moveTogetherDetailed(
-            zip(visible, goals).map { (window: $0.window, goal: $1) }, primaryHeight: watchContext.topology.primaryHeight,
-            duration: model.glideSeconds, gap: display.profile.gap, followingOnlyOverlaps: true)
+        let result = await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseButtonsPressed)) {
+            await windows.moveTogetherDetailed(
+                zip(visible, goals).map { (window: $0.window, goal: $1) }, primaryHeight: watchContext.topology.primaryHeight,
+                duration: model.glideSeconds, gap: display.profile.gap, expectedFrames: visible.map(\.frame),
+                followingOnlyOverlaps: true)
+        }
+        // Moved again since they were read: the next pass measures from the same baseline.
+        guard result.outcome != .preflightRefused else { return (visible, false) }
         let finals = zip(visible, result.landed).map { (window: $0.window, frame: $1 ?? $0.frame) }
         if generation == self.generation {
             baseline = finals

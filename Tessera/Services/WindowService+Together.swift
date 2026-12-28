@@ -95,6 +95,9 @@ extension WindowService {
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
                                     minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
+        guard await mayWrite() else {
+            return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false)
+        }
         // A newer arrangement invalidates the plan for every member. Check before any peer moves,
         // then check again on each window immediately before claiming it in apply.
         if let expectedFrames {
@@ -106,10 +109,15 @@ extension WindowService {
         let batch = newBatch()
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
                                          expected: expectedFrames)
+        /// Where this move last saw each window, for `mayWrite`.
+        func seen() -> [(window: WindowRef, frame: CGRect?)] {
+            moves.indices.map { (moves[$0].window, results[$0].observed ?? expectedFrames?[$0]) }
+        }
         for _ in 0..<2 {
             // Only a refusal is asked again: a move a newer one took over, or Undo cancelled, stays theirs.
             let refused = retrying.filter { results.indices.contains($0) && results[$0].outcome.failed }.sorted()
-            guard !refused.isEmpty, !Task.isCancelled, (try? await Task.sleep(for: .milliseconds(400))) != nil else { break }
+            guard !refused.isEmpty, !Task.isCancelled, (try? await Task.sleep(for: .milliseconds(400))) != nil,
+                  await mayWrite(seen(), settled: Set(moves.indices).subtracting(retrying)) else { break }
             // A window gone unreadable, or dragged to another display during the pause, is not pulled back.
             let topology = (WindowMutationScope.ticket ?? mutationContext.capture()).topology
             let retries = refused.compactMap { index -> (index: Int, frame: CGRect)? in
@@ -146,7 +154,7 @@ extension WindowService {
             let primaryAllLanded = primaryLanded.allSatisfy { $0 != nil }
             accepted = before.count == moves.count && fits(primaryLanded, goals: moves.map(\.goal), exact: requiringExactLandings)
             if !accepted, primaryAllLanded, !Task.isCancelled, !cancelledBatches.contains(batch),
-               let fallback = fallbackGoals, fallback.count == moves.count {
+               let fallback = fallbackGoals, fallback.count == moves.count, await mayWrite(seen()) {
                 results = await applyResults(zip(moves, fallback).map { (window: $0.window, goal: $1) },
                                              primaryHeight: primaryHeight, duration: duration, batch: batch,
                                              expected: results.map(\.observed))
@@ -191,7 +199,7 @@ extension WindowService {
             var wasCancelled = Task.isCancelled || results.contains { $0.outcome == .superseded }
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
-            if !Task.isCancelled {
+            if !Task.isCancelled, await mayWrite(seen()) {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
                     guard !isMoving(Self.key(for: moves[index].window)),
@@ -275,7 +283,8 @@ extension WindowService {
                 // The non-linear follower leaves a constrained window's own original goal in its result.
                 return (line != nil || followed[index] != goals[index]) && !Self.matches(actual, followed[index])
             }
-            guard again.contains(where: { !Self.matches(requested[$0], followed[$0]) }) else { break }
+            guard again.contains(where: { !Self.matches(requested[$0], followed[$0]) }),
+                  await mayWrite(moves.indices.map { (moves[$0].window, result[$0].observed) }) else { break }
             let refreshed = await applyResults(again.map { (window: moves[$0].window, goal: followed[$0]) },
                                                primaryHeight: primaryHeight, duration: duration, batch: batch,
                                                expected: again.map { landed[$0] })

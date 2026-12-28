@@ -229,4 +229,6 @@ final class WindowMutationContext: @unchecked Sendable {
 
 enum WindowMutationScope {
     @TaskLocal static var ticket: WindowMutationContext.Ticket?
+    /// Set around a move nobody asked for; nil for the user's own commands.
+    @TaskLocal static var handPause: HandPause?
 }

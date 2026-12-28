@@ -56,7 +56,7 @@ extension SplitWatchers {
                 // Window and AX lists can lag a process exit. Retry for up to ten seconds with a bounded backoff. Waiting for
                 // another fill's glide (slow snap speeds take seconds) doesn't use them up; `busy` only caps a stuck count.
                 var (looks, busy) = (0, 0)
-                let mouseDeadline = ContinuousClock.now + Self.mouseWaitLimit
+                let mouseDeadline = ContinuousClock.now + HandPause.limit
                 while looks < 12, busy < 100 {
                     do { try await Task.sleep(for: looks < 3 ? SplitWatcher.settle : .seconds(1)) } catch { return }
                     guard let self else { return }
@@ -336,11 +336,13 @@ extension SplitWatchers {
         workspaceStore[origin]?.survivors = nil
         beginOwnMove()
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
-        let (landed, undoMarker) = await windows.moveTogether(
-            left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
-            duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,
-            undoingIfRefused: rebuiltGrid ? left.map(\.frame) : nil,
-            expectedFrames: left.map(\.frame), requiringExactLandings: rebuiltGrid)
+        let (landed, undoMarker) = await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseDown)) {
+            await windows.moveTogether(
+                left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
+                duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,
+                undoingIfRefused: rebuiltGrid ? left.map(\.frame) : nil,
+                expectedFrames: left.map(\.frame), requiringExactLandings: rebuiltGrid)
+        }
         endOwnMove()  // re-arms the watchers from where the windows ended up
 
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), !Task.isCancelled,

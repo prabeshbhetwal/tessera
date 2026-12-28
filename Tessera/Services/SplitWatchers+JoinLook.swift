@@ -142,6 +142,7 @@ extension SplitWatchers {
                                     usedLearnedSplit: learned != nil, usesOpenCorner: cornerGoals != nil) {
                 case .tiled: done = true
                 case .unfitted: stoppedReason = "wontFit"
+                case .handMoved: stoppedReason = "handChange"
                 case .retryable(let why): reason = why
                 }
             }
@@ -163,7 +164,7 @@ extension SplitWatchers {
         return members.map { windows[$0] }
     }
 
-    private enum TileInOutcome { case tiled, unfitted, retryable(String) }
+    private enum TileInOutcome { case tiled, unfitted, handMoved, retryable(String) }
 
     private func tileIn(_ ordered: ManagedWindowGroup, learned: [CGRect]?, plan: GroupTilingPlan?,
                         joined: ManagedWindowGroup, display: DisplayContext,
@@ -229,7 +230,8 @@ extension SplitWatchers {
         let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
             && settings.splitJoinOverflowAction == .arrangeInGrid
             ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
-        let result = await windows.moveTogetherDetailed(
+        let pause = HandPause(mouseDown: mouseDown)
+        let result = await WindowMutationScope.$handPause.withValue(pause) { await windows.moveTogetherDetailed(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
@@ -249,7 +251,7 @@ extension SplitWatchers {
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
                                                    display: display, ticket: ticket, revision: revision, claim: claim)
                 }
-            })
+            }) }
         // Undo can take the move back while the joined group is being published, or before its step could hold the change.
         let change = change(since: before, members: ordered.map(\.window))
         var undone = result.undone
@@ -269,6 +271,8 @@ extension SplitWatchers {
             frame.map { (entry.window, $0) }
         }
         guard finals.count == ordered.count else {
+            if pause.handMoved { return .handMoved }
+            if pause.gaveUp { return .retryable(Self.mouseHeld) }
             return result.outcome == .unfitted ? .unfitted : .retryable("moveRefused")
         }
         let landedGrid = result.usedFallback
