@@ -1,0 +1,115 @@
+import AppKit
+import TesseraCore
+
+/// Writing the frames of one Undo step back. Each window's reads and writes run on its app's `FrameWriteLane`, so a
+/// slow app holds up neither the actor nor the other apps' windows.
+extension WindowService {
+    private typealias Claimed = (move: WindowUndoHistory.Move, goal: CGRect, generation: Int, permit: FrameWritePermit)
+
+    /// What one window's restore observed, in AX coordinates.
+    private struct RestoredFrame: Sendable {
+        let touched: Set<String>
+        let leaving: CGRect?
+        /// Nil when the restore stopped before writing.
+        var attempt: (error: AXError?, actual: CGRect?)?
+    }
+
+    /// Puts each window of `moves` back. Nil when every window is gone, so the caller tries the step before.
+    func restore(_ moves: [WindowUndoHistory.Move], order: Int, changes: UndoStepChanges?, excluding: Set<String>) async -> UndoResult? {
+        let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
+        let displays = ticket.topology.recoveryDisplays
+        var excluded = false
+        var claimed: [Claimed] = []
+        // Claim every window in this actor turn: an older move stops here, and a newer one takes over from `goal`.
+        for move in moves {
+            if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
+            invalidateGroupCommits(for: move.key)
+            // A former display may have moved or disconnected. Undo uses the current physical display if identifiable,
+            // or brings the old title bar within reach on a remaining screen.
+            let goal = move.placement?.resolved(in: displays) ?? WindowRecovery.frame(move.frame, displays: displays.map(\.bounds))
+            let (generation, permit) = claim(move.key, from: goal)
+            inFlight[move.key] = nil
+            claimed.append((move, goal, generation, permit))
+        }
+        let written = await write(claimed, ticket: ticket)
+
+        var restored = false
+        var retry: [WindowUndoHistory.Move] = []
+        var frames: [CGRect] = []
+        for (claim, result) in zip(claimed, written) {
+            let window = claim.move.ref
+            // A newer move took this window from its restored frame, and its own undo step goes back there.
+            guard release(claim.move.key, generation: claim.generation) else { restored = true; continue }
+            guard let (error, actual) = result.attempt else { retry.append(claim.move); continue }
+            let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
+            let verified = stillCurrent && (actual.map { Self.matches($0, claim.goal) } ?? false)
+            if let actual {
+                let moved = result.leaving.map { !Self.matches($0, actual) } ?? true
+                if moved {
+                    frames += [result.leaving, actual].compactMap { $0 }
+                        .map { CoordinateSpace.fromAX($0, primaryHeight: ticket.topology.primaryHeight) }
+                }
+                // Even a cancelled glide that never left its starting frame confirms the newest placement.
+                if stillCurrent && (moved || verified) { rememberPlacement(actual, of: window) }
+            }
+            if verified {
+                restored = true
+            } else if actual != nil || (error.map { !Self.isGone(window, error: $0) } ?? true) {
+                retry.append(claim.move)
+            }
+        }
+        undo.reinstate(retry, order: order, changes: restored ? nil : changes)
+        if restored { return UndoResult(outcome: .restored, frames: frames, changes: changes) }
+        if let refused = retry.first { return UndoResult(outcome: .refused(refused.ref), frames: frames) }
+        return excluded ? UndoResult(outcome: .nothing, frames: frames) : nil
+    }
+
+    private func write(_ claimed: [Claimed], ticket: WindowMutationContext.Ticket) async -> [RestoredFrame] {
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: (Int, RestoredFrame).self) { group in
+                for (index, claim) in claimed.enumerated() {
+                    let (window, goal, permit) = (claim.move.ref, claim.goal, claim.permit)
+                    group.addTask { [readFrame, writeOverride, mutationContext] in
+                        (index, await FrameWriteLane.run(for: window.pid) {
+                            Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit,
+                                         readFrame: readFrame, writeOverride: writeOverride)
+                        })
+                    }
+                }
+                var results = [RestoredFrame](repeating: RestoredFrame(touched: [], leaving: nil), count: claimed.count)
+                for await (index, result) in group { results[index] = result }
+                return results
+            }
+        } onCancel: {
+            for claim in claimed { claim.permit.revoke() }
+        }
+    }
+
+    /// Runs on the window's `FrameWriteLane`, after any revoked request already in Mach IPC has left it.
+    private static func putBack(_ window: WindowRef, to goal: CGRect, ticket: WindowMutationContext.Ticket,
+                                context: WindowMutationContext, permit: FrameWritePermit,
+                                readFrame: @Sendable (WindowRef) -> CGRect?,
+                                writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?) -> RestoredFrame {
+        AXUIElementSetMessagingTimeout(window.element, timeout)
+        let leaving = readFrame(window)
+        let touched = Set([leaving, goal].compactMap { $0 }.compactMap { ticket.topology.key(containing: $0) })
+        var result = RestoredFrame(touched: touched, leaving: leaving)
+        guard AX.isUsableFrame(goal), permit.isCurrent,
+              context.isCurrent(ticket, on: touched, refreshSpaces: true) else { return result }
+        let error: AXError?
+        if let writeOverride {
+            error = writeOverride(goal, window, true) ? nil : .cannotComplete
+        } else {
+            // Off and on again within this one lane job, so it can't disturb a sibling window's glide, whose own
+            // suppression (`beginSuppressingEnhancedUI`) goes through the same lane.
+            let app = AXUIElementCreateApplication(window.pid)
+            AXUIElementSetMessagingTimeout(app, timeout)
+            let enhanced = AX.bool(app, enhancedUI) == true
+            if enhanced { AX.setBool(app, enhancedUI, false) }
+            defer { if enhanced { AX.setBool(app, enhancedUI, true) } }
+            error = writeFrame(goal, on: window, crossingDisplays: true) { permit.isCurrent && context.isCurrent(ticket, on: touched) }
+        }
+        result.attempt = (error, readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil })
+        return result
+    }
+}

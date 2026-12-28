@@ -61,14 +61,12 @@ actor WindowService {
     /// until a scan started after that mark sees them back on screen (or their app quits).
     var orderedOut: [CGWindowID: UInt64] = [:]
     var orderedOutGeneration: UInt64 = 0
-    /// Where the last ⌃⌥Z put windows back (AppKit frames), so only those displays' automatic work is superseded.
-    var lastUndoneFrames: [CGRect] = []
     var placements: [UndoKey: (placement: WindowPlacementSnapshot, at: ContinuousClock.Instant)] = [:]
-    /// The generation of each window's latest move, so a glide still running gives way to the newer
+    /// The generation of each window's latest move or Undo while it runs, so a glide still running gives way to the newer
     /// move. Generations come from one monotonic counter, so a value never repeats after a reset.
     var generations: [UndoKey: Int] = [:]
     var writePermits: [UndoKey: FrameWritePermit] = [:]
-    private var nextGeneration = 0
+    private(set) var nextGeneration = 0
     /// Where each moving window started, so a move that takes over mid-glide (or mid re-check) records undo from
     /// the real starting frame, not from mid-air.
     var glideStart: [UndoKey: CGRect] = [:]
@@ -126,7 +124,7 @@ actor WindowService {
         let key = Self.key(for: window)
         // A previous request to this app may still be completing off-actor. Read after its last scheduled write.
         let current: CGRect?
-        if inFlight[key] != nil, writeOverride == nil {
+        if isMoving(key), writeOverride == nil {
             current = FrameWriteLane.queue(for: window.pid).sync { readFrame(window) }
         } else {
             current = readFrame(window)
@@ -155,25 +153,20 @@ actor WindowService {
         // as claiming the window, so a newer move cannot slip between validation and the write.
         if let expectedFrame {
             let actual = CoordinateSpace.fromAX(now, primaryHeight: primaryHeight)
-            guard inFlight[key] == nil, Self.matches(actual, expectedFrame) else { return .superseded }
+            guard !isMoving(key), Self.matches(actual, expectedFrame) else { return .superseded }
             if Self.matches(actual, target) { return .applied(actual) }
         }
         invalidateGroupCommits(for: key)
-        if now == goal, inFlight[key] == nil {
+        if now == goal, !isMoving(key) {
             rememberPlacement(now, of: window)
             return .applied(target)
         }
         let before = glideStart[key] ?? now
         let placement = ticket.topology.placement(before)
-        nextGeneration += 1
-        let generation = nextGeneration
-        generations[key] = generation
-        let permit = FrameWritePermit()
-        writePermits.updateValue(permit, forKey: key)?.revoke()
+        let (generation, permit) = claim(key, from: before)
         // A Tile's moves all take the order of the Tile, so a move started after it undoes first.
         let order = batch.flatMap { batchOrders[$0] } ?? generation
         inFlight[key] = (window, before, placement, batch, generation, order)
-        glideStart[key] = before
         // Retain the starting frame if the app only applied part of a write, or stopped reporting a frame afterward.
         var attemptedWrite = !Self.matches(before, now)
         func failed(_ reason: String) -> ApplyResult {
@@ -185,11 +178,7 @@ actor WindowService {
             return .failed(reason)
         }
         defer {
-            if generations[key] == generation {
-                generations[key] = nil
-                glideStart[key] = nil
-                writePermits[key] = nil
-            }
+            release(key, generation: generation)
             if inFlight[key]?.generation == generation { inFlight[key] = nil }
         }
         let app = writeOverride == nil ? AXUIElementCreateApplication(window.pid) : nil
@@ -265,12 +254,46 @@ actor WindowService {
            max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2 {
             return failed(Self.refusedMessage)
         }
+        // Nor is it placed when the app took the size and left the window somewhere else. One more look first: some
+        // apps apply the position a beat after the size.
+        if Self.strayed(actual, from: goal, display: bounds) {
+            do { try await Task.sleep(for: .milliseconds(40)) } catch {
+                return generations[key] == generation ? failed(Self.changedMessage) : .superseded
+            }
+            guard generations[key] == generation else { return .superseded }
+            guard valid() else { return failed(Self.changedMessage) }
+            guard let settled = readFrame(window), AX.isUsableFrame(settled) else { return failed(Self.unreadableMessage) }
+            guard !Self.strayed(settled, from: goal, display: bounds) else { return failed(Self.refusedMessage) }
+            actual = settled
+        }
         rememberPlacement(actual, of: window)
         if !Self.matches(actual, before) {
             undo.push(before, for: window, key: key, batch: batch, order: order, placement: placement)
         }
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)
         return Self.isConstrained(landed: actual.size, goal: goal.size) ? .constrained(landed) : .applied(landed)
+    }
+
+    /// True while a move or Undo is still writing the window's frame.
+    func isMoving(_ key: UndoKey) -> Bool { generations[key] != nil }
+
+    /// Takes the window over from whatever is moving it. `start` is where Undo puts it if another move takes over.
+    func claim(_ key: UndoKey, from start: CGRect) -> (generation: Int, permit: FrameWritePermit) {
+        nextGeneration += 1
+        generations[key] = nextGeneration
+        glideStart[key] = start
+        let permit = FrameWritePermit()
+        writePermits.updateValue(permit, forKey: key)?.revoke()
+        return (nextGeneration, permit)
+    }
+
+    /// False when something newer has taken the window over.
+    @discardableResult func release(_ key: UndoKey, generation: Int) -> Bool {
+        guard generations[key] == generation else { return false }
+        generations[key] = nil
+        glideStart[key] = nil
+        writePermits[key] = nil
+        return true
     }
 
     /// A tag for moves that undo in one press (a Tile): pass it to `apply`, then `mergeMoves` when they are done.
@@ -282,10 +305,10 @@ actor WindowService {
     }
 
     /// `mergeMoves`, also saying whether ⌃⌥Z took `batch` back before it finished (its caller should then report that,
-    /// not a result). One call, so no Undo can slip in between the check and the merge.
-    func finishBatch(_ batch: Int) -> (undoMarker: Int?, cancelled: Bool) {
+    /// not a result), and whether it left an undo step to `attach` to. One call, so no Undo can slip in between.
+    func finishBatch(_ batch: Int) -> (undoMarker: Int?, cancelled: Bool, recorded: Bool) {
         let cancelled = cancelledBatches.contains(batch)
-        return (mergeMoves(batch), cancelled)
+        return (mergeMoves(batch), cancelled, undo.holds(batch: batch))
     }
 
     /// Joins the moves tagged `batch` into one undo step; moves made meanwhile by anything else stay their own steps.
@@ -295,6 +318,9 @@ actor WindowService {
         cancelledBatches.remove(batch)
         return undo.merge(batch: batch)
     }
+
+    /// See `WindowUndoHistory.attach`.
+    func attach(_ changes: UndoStepChanges, toBatch batch: Int) -> Bool { undo.attach(changes, toBatch: batch) }
 
     /// Changes with every recorded move, merge and undo, so a caller can tell whether the latest step is still its own.
     func undoMarker() -> Int { undo.marker }

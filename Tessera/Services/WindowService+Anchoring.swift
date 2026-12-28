@@ -17,4 +17,11 @@ extension WindowService {
     static func matches(_ a: CGRect, _ b: CGRect) -> Bool {
         max(abs(a.minX - b.minX), abs(a.maxX - b.maxX), abs(a.minY - b.minY), abs(a.maxY - b.maxY)) <= 2
     }
+
+    /// True when a window that landed at `actual` is neither where `goal` starts nor anchored to its targeted edges at
+    /// the size the app kept.
+    static func strayed(_ actual: CGRect, from goal: CGRect, display: CGRect) -> Bool {
+        let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
+        return [goal.origin, anchored].allSatisfy { max(abs(actual.minX - $0.x), abs(actual.minY - $0.y)) > 2 }
+    }
 }

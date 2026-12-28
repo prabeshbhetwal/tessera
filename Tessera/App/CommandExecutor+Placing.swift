@@ -16,38 +16,61 @@ extension CommandExecutor {
         if let destinationKey, !original.topology.keys.contains(destinationKey) {
             return .failed(WindowService.changedMessage)
         }
-        if manual, batch == nil,
+        guard manual else {
+            return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: original)
+        }
+        manualPlacements += 1
+        if batch == nil,
            let balanced = await placeWithRebalance(window, current: current, goal: goal,
                                                    destinationKey: destinationKey, ticket: original) {
             return balanced
         }
-        var ticket = original
-        if manual {
-            let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: original)
-            let height = original.topology.primaryHeight
-            var relevant = overrides
-            if let destinationKey { relevant.insert(destinationKey) }
-            for frame in [current, goal].compactMap({ $0 }) {
-                if let key = original.topology.key(containing: CoordinateSpace.toAX(frame, primaryHeight: height)) {
-                    relevant.insert(key)
-                }
+        let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: original)
+        let height = original.topology.primaryHeight
+        var relevant = overrides
+        if let destinationKey { relevant.insert(destinationKey) }
+        for frame in [current, goal].compactMap({ $0 }) {
+            if let key = original.topology.key(containing: CoordinateSpace.toAX(frame, primaryHeight: height)) {
+                relevant.insert(key)
             }
-            guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
-                return .failed(WindowService.changedMessage)
-            }
-            ticket = next
-            splitWatcher.explicitLayout(on: relevant, ticket: next)
-            if !overrides.isEmpty { splitWatcher.relinquish(overrides, windows: [window]) }
         }
-        return await WindowMutationScope.$ticket.withValue(ticket) {
+        let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
+        guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
+            return .failed(WindowService.changedMessage)
+        }
+        splitWatcher.explicitLayout(on: relevant, ticket: next)
+        return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: next,
+                                leaving: overrides, interrupted: interrupted)
+    }
+
+    /// Moves one window under `ticket`, neighbours untouched. The splits it leaves (`leaving`) are given up once it has
+    /// landed: when its app refuses instead, they and the work the move interrupted carry on.
+    func placeAlone(_ window: WindowRef, goal: CGRect, batch: Int? = nil, destinationKey: String?,
+                    ticket: WindowMutationContext.Ticket, leaving: Set<String> = [],
+                    interrupted: [WorkspaceSnapshot] = []) async -> ApplyResult {
+        await WindowMutationScope.$ticket.withValue(ticket) {
             // Our writes must not be learned as hand adjustments. The actor chooses cross-display write order
             // from its current readback, and validates the named destination against the same topology ticket.
             splitWatcher.beginOwnMove()
             defer { splitWatcher.endOwnMove() }
-            return await windows.apply(goal, to: window, primaryHeight: ticket.topology.primaryHeight,
-                                       crossingDisplays: false, duration: model.glideSeconds, batch: batch,
-                                       destinationKey: destinationKey)
+            let result = await windows.apply(goal, to: window, primaryHeight: ticket.topology.primaryHeight,
+                                             crossingDisplays: false, duration: model.glideSeconds, batch: batch,
+                                             destinationKey: destinationKey)
+            if result.landed != nil {
+                // A display a newer command has taken since is no longer this move's to change.
+                let left = leaving.filter { windows.mutationContext.isCurrent(ticket, on: [$0]) }
+                if !left.isEmpty { splitWatcher.relinquish(left, windows: [window]) }
+            } else if result.failed {
+                splitWatcher.resumeInterrupted(interrupted, ticket: ticket)
+            }
+            return result
         }
+    }
+
+    /// "Slack kept its minimum size", for a move whose window landed at a different size from `goal`.
+    static func constrainedNote(_ window: WindowRef, goal: CGRect, landed: CGRect) -> String {
+        let grew = landed.width > goal.width + 1 || landed.height > goal.height + 1
+        return "\(HelpEvent.appName(window)) kept its \(grew ? "minimum" : "own") size"
     }
 
     /// An asynchronous lookup can finish after focus or the exclusions list changed.

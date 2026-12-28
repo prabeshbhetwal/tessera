@@ -317,6 +317,8 @@ final class Coordinator {
         let result = await CommandBridge.execute(command, source: source)
         if hotkey, feedbackGeneration != hotkeyFeedbackGeneration { return }
         if !result.ok { log.notice("command failed: \(result.message ?? "?", privacy: .public)") }
+        // The newer command reports for itself.
+        if result.superseded == true { return }
         if hotkey, result.ok, model.settings.showHUD, session == nil, ![.openSettings, .explain].contains(command) {
             let title = result.message ?? command.summary
             let action: WindowAction? = if case let .apply(.action(value), _) = command { value }

@@ -41,7 +41,7 @@ extension CommandExecutor {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
         case let .success((key, _)):
-            if found.count > 1 { splitWatcher.watch(found, display: display) }
+            if found.count > 1 { splitWatcher.watch(found, display: display, learns: true) }
             else { splitWatcher.watchers[display.id.storageKey]?.stop() }
             return CommandResult(ok: true, message: "Remembered split · \(SplitLabel.apps(key)) · "
                 + SplitLabel.display(key, displays: [display]))
@@ -73,9 +73,12 @@ extension CommandExecutor {
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
         tiling = true
-        defer { tiling = false }
+        tileScan = TileScan(placements: manualPlacements)
+        defer { tiling = false; tileScan = nil }
         let (display, candidates, skipped) = try await windowsOnDisplayCounted(
             selector, includeCovered: model.settings.tileIncludesCoveredWindows)
+        guard tileScan?.calledOff != true else { throw Self.tileUndone }
+        tileScan = nil
         let found: [(window: WindowRef, frame: CGRect)]
         if source == .ring || source == .hotkey {
             guard interactivePlacementAllowed(source: source) else {
@@ -109,6 +112,7 @@ extension CommandExecutor {
         let prepared = restoreEvent == nil ? try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) : nil
         let original = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         try beginChanges()
+        let before = splitWatcher.snapshotWorkspace(display.id.storageKey, ticket: original)
         guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
             throw Failure(message: "Display, Space or saved split changed; try again")
         }
@@ -117,7 +121,7 @@ extension CommandExecutor {
         else { tile = try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) }
         do {
             return try await WindowMutationScope.$ticket.withValue(ticket) {
-                try await tileOnDisplay(display, ordered: ordered, slots: tile.slots, plan: tile.plan,
+                try await tileOnDisplay(display, ordered: ordered, slots: tile.slots, plan: tile.plan, before: before,
                                         skippedNote: skippedNote, evenly: evenly, source: source)
             }
         } catch let error as Failure { throw error }
@@ -134,8 +138,11 @@ extension CommandExecutor {
         throw Failure(message: "Only \(capacity) of \(ordered.count) windows fit with this display’s group layout" + skippedNote)
     }
 
+    private static let tileUndone = Failure(message: "Tile undone")
+
+    /// `before` is the display's group as the Tile found it, for Undo to give back.
     private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, slots: [CGRect], plan: GroupTilingPlan?,
-                               skippedNote: String, evenly: Bool, source: CommandSource) async throws(Failure)
+                               before: WorkspaceSnapshot, skippedNote: String, evenly: Bool, source: CommandSource) async throws(Failure)
         -> CommandResult {
         let groupGrid = plan.flatMap { $0.isGrid
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
@@ -146,24 +153,34 @@ extension CommandExecutor {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let landed: [CGRect?]
         let undoMarker: Int?
+        let batch: Int?
         let constrained: Int
         if let plan {
             // Verify the whole arrangement before replacing the old group and its reservations.
             let result = await movePlannedTiles(ordered, plan: plan, display: display, source: source, ticket: ticket)
             landed = result.landed
-            undoMarker = result.undoMarker
+            (undoMarker, batch) = (result.undoMarker, result.batch)
             constrained = 0
+            if result.undone {
+                splitWatcher.putBack(WorkspaceChange(before: before, members: []))
+                throw Self.tileUndone
+            }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
                 throw Failure(message: "Layout changed during tiling")
             }
             guard landed.allSatisfy({ $0 != nil }) else {
+                splitWatcher.resumeInterrupted([before], ticket: ticket)
                 throw Failure(message: "Couldn’t fit all \(ordered.count) windows in this display’s group layout"
                               + (undoMarker == nil ? "" : " · Undo to put them back") + skippedNote)
             }
         } else {
             splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
-            (landed, undoMarker, constrained) = try await moveTileWindows(ordered, slots: slots, display: display,
-                                                                        source: source, ticket: ticket)
+            let result = await moveTileWindows(ordered, slots: slots, display: display, source: source, ticket: ticket)
+            if result.undone {
+                splitWatcher.putBack(WorkspaceChange(before: before, members: []))
+                throw Self.tileUndone
+            }
+            (landed, undoMarker, batch, constrained) = (result.landed, result.undoMarker, result.batch, result.constrained)
         }
         // A refused correction may have moved the window part way. Only arm close recovery from known frames.
         var observed = landed
@@ -180,6 +197,12 @@ extension CommandExecutor {
         if placed.count == n {
             if placed.count > 1 { splitWatcher.watch(placed, display: display, learns: !evenly) }
             else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+        }
+        let change = WorkspaceChange(before: before,
+                                     members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [])
+        if let batch, await !windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch) {
+            splitWatcher.putBack(change)
+            throw Self.tileUndone
         }
         let unfitted = WindowService.unfittedIndices(goals: slots, landed: observed, exact: groupGrid != nil)
         let stuck = ordered.indices.filter { landed[$0] == nil || unfitted.contains($0) }
@@ -214,11 +237,12 @@ extension CommandExecutor {
 
     private func movePlannedTiles(_ ordered: ManagedWindowGroup, plan: GroupTilingPlan, display: DisplayContext,
                                   source: CommandSource, ticket: WindowMutationContext.Ticket)
-        async -> (landed: [CGRect?], undoMarker: Int?) {
+        async -> GroupMoveResult {
         guard ordered.allSatisfy({ interactivePlacementAllowed(source: source, window: $0.window) }) else {
-            return (Array(repeating: nil, count: ordered.count), nil)
+            return GroupMoveResult(landed: Array(repeating: nil, count: ordered.count), undoMarker: nil, outcome: .refused,
+                                   usedFallback: false)
         }
-        return await windows.moveTogether(
+        return await windows.moveTogetherDetailed(
             zip(ordered, plan.frames).map { (window: $0.window, goal: $1) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds,
@@ -239,8 +263,8 @@ extension CommandExecutor {
     }
 
     private func moveTileWindows(_ ordered: ManagedWindowGroup, slots: [CGRect], display: DisplayContext,
-                                 source: CommandSource, ticket: WindowMutationContext.Ticket) async throws(Failure)
-        -> (landed: [CGRect?], undoMarker: Int?, constrained: Int) {
+                                 source: CommandSource, ticket: WindowMutationContext.Ticket) async
+        -> (landed: [CGRect?], undoMarker: Int?, batch: Int?, constrained: Int, undone: Bool) {
         let batch = await windows.newBatch()
         // Start together so the windows glide at the same time, and keep all corrections in the same undo step.
         let outcomes = await withTaskGroup(of: (Int, ApplyResult).self) { group in
@@ -257,43 +281,7 @@ extension CommandExecutor {
                                           landed: outcomes.map(\.landed), gap: display.profile.gap,
                                           primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
                                           batch: batch)
-        let (undoMarker, undone) = await windows.finishBatch(batch)
-        if undone { throw Failure(message: "Tile undone") }
-        return (landed, undoMarker, outcomes.filter(\.constrained).count)
-    }
-
-    func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) {
-        try beginChanges()
-        if expectedMarker == nil {
-            splitWatcher.undoSupersedesRecovery()
-            splitWatcher.cancelPendingWork(includingLooks: false)
-        }
-        let targetMarker: Int? = if let expectedMarker { expectedMarker } else { await windows.latestUndoMarker }
-        // Bracketed so the restore is never read as a hand adjustment; its end re-arms the watchers.
-        splitWatcher.beginOwnMove()
-        // Apps excluded since the move are left alone: no command moves an excluded app's windows.
-        let result = await windows.undoLastWithFrames(excluding: Set(model.settings.excludedBundleIDs),
-                                                      expectedMarker: expectedMarker, expectedDisplay: expectedDisplay)
-        // Only the displays Undo touched: a pending look elsewhere (an app still opening) carries on.
-        let touched = Set(result.frames.compactMap { frame in displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey })
-        if !touched.isEmpty {
-            windows.mutationContext.supersedeLayouts(on: touched)
-            for key in touched {
-                let origin = splitWatcher.workspaceKey(key)
-                splitWatcher.workspaceStore.setFocusPaused(false, at: origin)
-            }
-            if expectedMarker != nil {
-                splitWatcher.explicitLayout(on: touched, ticket: windows.mutationContext.capture())
-            }
-        }
-        splitWatcher.endOwnMove()
-        switch result.outcome {
-        case .restored:
-            rollbackSplitLearning(for: targetMarker)
-            return
-        case .nothing:
-            throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
-        case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
-        }
+        let finished = await windows.finishBatch(batch)
+        return (landed, finished.undoMarker, finished.recorded ? batch : nil, outcomes.filter(\.constrained).count, finished.cancelled)
     }
 }

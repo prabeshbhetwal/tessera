@@ -130,12 +130,16 @@ public struct CommandResult: Codable, Equatable, Sendable {
     public let message: String?
     public let displays: [DisplayInfo]?
     public let window: WindowInfo?
+    /// True when a newer command took the window over, so this one changed nothing that lasted (`ok` is false).
+    public let superseded: Bool?
 
-    public init(ok: Bool, message: String? = nil, displays: [DisplayInfo]? = nil, window: WindowInfo? = nil) {
+    public init(ok: Bool, message: String? = nil, displays: [DisplayInfo]? = nil, window: WindowInfo? = nil,
+                superseded: Bool? = nil) {
         self.ok = ok
         self.message = message
         self.displays = displays
         self.window = window
+        self.superseded = superseded
     }
 
     public static func failure(_ message: String) -> CommandResult { CommandResult(ok: false, message: message) }

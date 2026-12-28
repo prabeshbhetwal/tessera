@@ -19,37 +19,24 @@ enum FrameWriteLane {
     static func queue(for pid: pid_t) -> DispatchQueue {
         queues[Int(UInt32(bitPattern: pid) % UInt32(queues.count))]
     }
+
+    /// Runs `work` after everything already queued for `pid`, without blocking the caller's actor.
+    static func run<T: Sendable>(for pid: pid_t, _ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue(for: pid).async { continuation.resume(returning: work()) }
+        }
+    }
 }
 
 /// Writing frames: the exact write and the glide toward it. Kept apart from `WindowService.swift` for its line limit.
 extension WindowService {
-    /// Writes an AX frame with Enhanced UI temporarily off. Nil if any write was accepted; otherwise the first
-    /// write's error, which is logged. Stops before the next write once `valid` fails (a display or Space changed).
-    /// `positionOnly` moves without resizing (re-anchoring a size-constrained window).
-    func setFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, valid: () -> Bool = { true },
-                  positionOnly: Bool = false) -> AXError? {
-        guard valid() else { return .cannotComplete }
-        if let writeOverride { return writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
-        let app = AXUIElementCreateApplication(window.pid)
-        AXUIElementSetMessagingTimeout(app, Self.timeout)
-        AXUIElementSetMessagingTimeout(window.element, Self.timeout)
-        beginSuppressingEnhancedUI(pid: window.pid, app: app)
-        defer { endSuppressingEnhancedUI(pid: window.pid, app: app) }
-        return FrameWriteLane.queue(for: window.pid).sync {
-            Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly, valid: valid)
-        }
-    }
-
     func writeFrameAsync(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool = false,
                          permit: FrameWritePermit, ticket: WindowMutationContext.Ticket, displayKeys: Set<String>) async -> AXError? {
         if let writeOverride { return writeOverride(goal, window, crossingDisplays) ? nil : .cannotComplete }
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                FrameWriteLane.queue(for: window.pid).async { [mutationContext] in
-                    let result = Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly) {
-                        permit.isCurrent && mutationContext.isCurrent(ticket, on: displayKeys)
-                    }
-                    continuation.resume(returning: result)
+            await FrameWriteLane.run(for: window.pid) { [mutationContext] in
+                Self.writeFrame(goal, on: window, crossingDisplays: crossingDisplays, positionOnly: positionOnly) {
+                    permit.isCurrent && mutationContext.isCurrent(ticket, on: displayKeys)
                 }
             }
         } onCancel: {
@@ -57,8 +44,11 @@ extension WindowService {
         }
     }
 
-    private static func writeFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool,
-                                   valid: () -> Bool) -> AXError? {
+    /// Nil if any write was accepted; otherwise the first write's error, which is logged. Stops before the next write
+    /// once `valid` fails (a newer move, or a display or Space changed). `positionOnly` moves without resizing
+    /// (re-anchoring a size-constrained window). Runs on the app's `FrameWriteLane`.
+    static func writeFrame(_ goal: CGRect, on window: WindowRef, crossingDisplays: Bool, positionOnly: Bool = false,
+                           valid: () -> Bool) -> AXError? {
         let element = window.element
         let writes: [() -> AXError] = positionOnly ? [{ AX.setPosition(element, goal.origin) }]
             : crossingDisplays

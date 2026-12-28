@@ -170,10 +170,14 @@ enum AX {
     }
 
     /// Whether the window's size can be set. AppKit answers from the window's resizability, so a fixed-size alert says
-    /// no. Fail-safe: an unreadable answer counts as no, since a size Tessera can't set is one it can't tile.
-    static func sizeSettable(_ element: AXUIElement) -> Bool {
+    /// no. Nil when the app didn't answer: a size Tessera can't be sure of setting is one it doesn't tile.
+    static func sizeSettable(_ element: AXUIElement) -> Bool? {
         var settable: DarwinBoolean = false
-        return AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
+        switch AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) {
+        case .success: return settable.boolValue
+        case .cannotComplete: return nil
+        default: return false
+        }
     }
 
     static func bool(_ element: AXUIElement, _ attribute: String) -> Bool? {
