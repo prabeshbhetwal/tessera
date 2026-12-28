@@ -156,7 +156,6 @@ extension CommandExecutor {
             splitWatcher.resumeInterrupted(interrupted, ticket: next)
             return stopped(next, on: relevant, reason: "Couldn’t move window")
         }
-
         if result.outcome == .landed {
             let undone = await WindowMutationScope.$ticket.withValue(next) {
                 await settleBalancedSnap(result, group: candidates, display: destDisplay, before: destBefore,
@@ -164,6 +163,8 @@ extension CommandExecutor {
             }
             if undone { return .superseded }
         }
+        // After the last wait, so a snap that reports meanwhile can't take them.
+        snapFollowers = SnapFollowers(allMoves, before: beforeFrames, result: result)
         return CommandExecutor.sameFrame(targetLanded, goal) ? .applied(targetLanded) : .constrained(targetLanded)
     }
 

@@ -29,24 +29,27 @@ public struct SettingsEntry: Sendable, Hashable, Identifiable {
 public enum SettingsSearch {
     /// Best matches first; empty for an empty query or when nothing is close enough.
     public static func results(for query: String, limit: Int = 12) -> [SettingsEntry] {
-        results(for: query, limit: limit, in: index)
+        results(for: query, limit: limit, in: index, vocabulary: vocabulary)
     }
 
     /// As `results(for:limit:)`, over other entries: tests check matching without the catalogue's titles.
     static func results(for query: String, limit: Int = 12, in entries: [SettingsEntry]) -> [SettingsEntry] {
-        results(for: query, limit: limit, in: entries.map(Indexed.init))
+        let index = entries.map(Indexed.init)
+        return results(for: query, limit: limit, in: index, vocabulary: vocabulary(of: index))
     }
 
-    private static func results(for query: String, limit: Int, in index: [Indexed]) -> [SettingsEntry] {
+    private static func results(for query: String, limit: Int, in index: [Indexed],
+                                vocabulary: Set<String>) -> [SettingsEntry] {
         let words = tokens(query)
         guard !words.isEmpty else { return [] }
         let meaningful = words.filter { !stopwords.contains($0) }
-        let terms = (meaningful.isEmpty ? words : meaningful).map(Word.init)
+        let terms = (meaningful.isEmpty ? words : meaningful).map { Word($0, isKnown: vocabulary.contains($0)) }
         let phrase = normalise(query)
+        let typed = " \(words.joined(separator: " ")) "
         let wanted = " \(terms.map(\.text).joined(separator: " ")) "
         return index.enumerated()
             .compactMap { position, item -> (Double, Int, SettingsEntry)? in
-                let s = score(terms, phrase: phrase, wanted: wanted, item: item)
+                let s = score(terms, phrase: phrase, typed: typed, wanted: wanted, item: item)
                 return s >= threshold(terms.count) ? (s, position, item.entry) : nil
             }
             .sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
@@ -60,15 +63,15 @@ public enum SettingsSearch {
         let characters: [Character]
         let canonical: String
         let canonicalCharacters: [Character]
-        /// A word from the synonym list, so it is spelt as intended rather than mistyped.
+        /// A word from the synonym list or the settings themselves, so it is spelt as intended rather than mistyped.
         let isKnown: Bool
 
-        init(_ text: String) {
+        init(_ text: String, isKnown: Bool = false) {
             self.text = text
             characters = Array(text)
             canonical = SettingsSearch.canonical(text)
             canonicalCharacters = Array(canonical)
-            isKnown = SettingsSearch.synonymIndex[text] != nil
+            self.isKnown = isKnown || SettingsSearch.synonymIndex[text] != nil
         }
     }
 
@@ -86,20 +89,26 @@ public enum SettingsSearch {
             let keywords = entry.keywords.map(SettingsSearch.tokens)
             keywordPhrases = keywords.map { " \($0.joined(separator: " ")) " }
             fields = [
-                (SettingsSearch.tokens(entry.title).map(Word.init), 1),
-                (keywords.flatMap { $0 }.map(Word.init), 0.95),
-                (SettingsSearch.tokens(entry.section).map(Word.init), 0.7),
-                (SettingsSearch.tokens(entry.pane.splitCamelCase).map(Word.init), 0.6),
+                (SettingsSearch.tokens(entry.title).map { Word($0) }, 1),
+                (keywords.flatMap { $0 }.map { Word($0) }, 0.95),
+                (SettingsSearch.tokens(entry.section).map { Word($0) }, 0.7),
+                (SettingsSearch.tokens(entry.pane.splitCamelCase).map { Word($0) }, 0.6),
             ]
         }
     }
 
     private static let index = SettingsCatalog.entries.map(Indexed.init)
+    private static let vocabulary = vocabulary(of: index)
+
+    /// Every word the entries use: typing one of these exactly is never a typo of another ("sound", "round").
+    private static func vocabulary(of index: [Indexed]) -> Set<String> {
+        Set(index.flatMap { $0.fields.flatMap { $0.words.map(\.text) } })
+    }
 
     /// One word needs a strong match; longer queries can carry a word that matches nothing.
     private static func threshold(_ count: Int) -> Double { count == 1 ? 0.7 : 0.5 }
 
-    private static func score(_ terms: [Word], phrase: String, wanted: String, item: Indexed) -> Double {
+    private static func score(_ terms: [Word], phrase: String, typed: String, wanted: String, item: Indexed) -> Double {
         let titleCount = item.fields[0].words.count
         var covered = [Bool](repeating: false, count: titleCount)
         var total = 0.0, inTitle = 0
@@ -118,9 +127,12 @@ public enum SettingsSearch {
         let titleCovered = covered.filter { $0 }.count
         var result = total / Double(terms.count) + 0.1 * Double(inTitle) / Double(terms.count)
             + 0.05 * Double(titleCovered) / Double(max(titleCount, 1))
-        // The words typed, in order, inside the title or one of the keyword phrases.
+        // The words typed, in order, inside the title or one of the keyword phrases. Filler counts here, so a phrase
+        // can tell "hide the ring" from "ring".
         if phrase.count >= 3, item.normalisedTitle.contains(phrase) { result += 0.3 }
-        else if terms.count >= 2, item.keywordPhrases.contains(where: { $0.contains(wanted) }) {
+        else if item.keywordPhrases.contains(where: {
+            (terms.count >= 2 && $0.contains(wanted)) || (typed != wanted && $0.contains(typed))
+        }) {
             result += 0.2
         }
         return result
@@ -136,15 +148,14 @@ public enum SettingsSearch {
         // Still typing: "pad" for padding. Two letters only count as the start of a word.
         if n >= 2, word.text.hasPrefix(typed.text) { return n >= 3 ? 0.85 : 0.7 }
         if m >= 4, typed.text.hasPrefix(word.text) { return 0.8 }
-        // Two correctly spelt words from different synonym groups are never typos of each other ("guide", "glide").
-        if typed.isKnown, word.isKnown { return 0 }
+        // A correctly spelt word is never a typo of another ("guide" and "glide", "help" and "top").
+        if typed.isKnown { return 0 }
         let allowed = n >= 8 ? 2 : n >= 4 ? 1 : 0
         if allowed > 0 {
             // `distance` rejects lengths further apart than `allowed` itself, so each check gates on its own word.
             if distance(typed.characters, word.characters, limit: allowed) <= allowed { return 0.75 }
             // A typo of a group's head ("appearnce") matches its other words ("theme"), whatever their length.
-            // A correctly spelt synonym is no typo: it must not fuzzy-match another group ("help" → tip ≈ top).
-            if !typed.isKnown, word.canonical != word.text,
+            if word.canonical != word.text,
                distance(typed.characters, word.canonicalCharacters, limit: allowed) <= allowed { return 0.75 }
         }
         // Three letters forgive only swapped letters ("gpa"), or every short word would match.
@@ -159,7 +170,9 @@ public enum SettingsSearch {
     }
 
     static func normalise(_ text: String) -> String {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+        // "don’t" is one word, not "don" and "t".
+        let folded = text.filter { $0 != "'" && $0 != "\u{2019}" }
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
         let cleaned = folded.unicodeScalars.map { letters.contains($0) ? Character($0) : " " }
         return String(cleaned).split(separator: " ").joined(separator: " ")
     }
@@ -191,6 +204,7 @@ public enum SettingsSearch {
         "setting", "option", "preference", "there", "no", "not", "off", "enable", "enabled", "disable",
         "disabled", "show", "hide", "toggle", "stop", "all", "more", "less", "any", "some", "so", "that", "this",
         "find", "when", "let", "just", "too", "very", "way", "tessera", "one", "thing",
+        "dont", "doesnt", "didnt", "isnt", "cant", "wont", "im", "ive",
     ]
 
     /// Each group's first word stands for the whole group. Singular forms, as `tokens` produces them.

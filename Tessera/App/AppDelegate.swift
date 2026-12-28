@@ -10,9 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Initialised only after the single-instance check and after the event tap has started.
     private var updates: UpdateService?
     private(set) var coordinator: Coordinator?
-    private var statusItem: StatusItemController?
-    private var helpCenter: HelpCenter?
-    private var permissionObserver: NSObjectProtocol?
+    var statusItem: StatusItemController?
+    var helpCenter: HelpCenter?
+    var permissionObserver: NSObjectProtocol?
     private var postStartTask: Task<Void, Never>?
     /// Links delivered during startup or while an earlier link runs.
     private var pendingURLs: [URL] = []
@@ -20,13 +20,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var readyForURLs = false
     /// CLI endpoint; started only after the single-instance and settings-directory guards succeed.
     private var socketServer: SocketServer?
-    private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
-    /// Quit is held for the settings flush (see `applicationShouldTerminate`).
-    private var awaitingSave = false
+    let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
+    private enum QuitState {
+        case idle
+        case saving(system: Bool)
+        case choosing(NSAlert, SettingsQuitSave.Outcome)
+        case approved
+    }
+    private var quitState: QuitState = .idle
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
-    private var tapFailing = false
+    var tapFailing = false
     /// Last Accessibility state handled by `permissionChanged`, avoiding repeated untrusted prompts.
-    private var lastAccessibilityGranted: Bool?
+    var lastAccessibilityGranted: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -61,15 +66,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.settings = loaded.settings
             applyAppearance(model.settings.appearance)
 
-            let coordinator = Coordinator(model: model, store: store)
+            let coordinator = prepareCoordinator(store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
             coordinator.onPermissionLost = { [weak self] in
                 guard let self else { return }
                 self.permissionChanged(false)
-                // The tap callback comes from another thread. Its observation can predate a fresh grant.
+                // The tap callback comes from another thread and can predate a fresh grant.
                 if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
             }
-            self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
@@ -83,24 +87,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CommandBridge.executor = coordinator.executor
 
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
-            let observer = Permissions.observeAccessibility { [weak self] granted in
-                self?.permissionChanged(granted)
-            }
-            permissionObserver = observer
-            Permissions.syncAccessibilityTrust(trusted, for: observer)
+            observePermission(trusted: trusted)
 
             // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
             // picks up at the step it was on.
             let resumeStep = OnboardingView.savedStep
             if tapStarted {
                 lastAccessibilityGranted = true
-                tapRecovered()
+                tapWorks()
                 if let resumeStep { coordinator.presenter.showOnboarding(startStep: resumeStep) }
             } else if trusted {
                 lastAccessibilityGranted = true
                 tapFailed()
             } else {
                 lastAccessibilityGranted = false
+                setTriggerAccess(.missing)
                 coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
             readyForURLs = true
@@ -115,31 +116,128 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // The menu bar icon can be hidden; relaunching the app is the way back to Settings.
-        coordinator?.presenter.showSettings()
+        // With the menu bar icon hidden, relaunching is the way back to Settings. Setup in progress comes first.
+        if let presenter = coordinator?.presenter, !presenter.bringSetupForward() { presenter.showSettings() }
         return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { recheckAccessibility() }
+
+    func prepareCoordinator(store: SettingsStore) -> Coordinator {
+        let coordinator = Coordinator(model: model, store: store)
+        coordinator.onSettingsSaved = { [weak self] in
+            guard let self, case .choosing(_, let outcome) = quitState, outcome != .importFailed else { return }
+            finishManualQuit(NSApp)
+        }
+        self.coordinator = coordinator
+        return coordinator
     }
 
     /// Writes a settings change still waiting on its debounce (an edit just before Quit or a Sparkle relaunch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if case .approved = quitState { return .terminateNow }
         guard let coordinator else { return .terminateNow }
-        awaitingSave = true
-        Task {
-            await coordinator.flushSave()
-            replyToTerminate()
+        let system = !SettingsQuitSave.canAskToQuit(event: NSAppleEventManager.shared().currentAppleEvent,
+                                                    relaunchingForUpdate: UpdateService.shared.isRelaunchingForUpdate)
+        switch quitState {
+        case .saving(let systemPending):
+            guard system || systemPending else { return .terminateCancel }
+            quitState = .saving(system: true)
+            return .terminateLater
+        case .choosing(let alert, _):
+            if !system {
+                raiseQuitChoice(alert, sender: sender)
+                return .terminateCancel
+            }
+            dismissQuitChoice()
+        case .idle, .approved:
+            break
         }
-        // A stuck disk must never stop Tessera quitting.
+        guard coordinator.hasPendingSettingsWork else { return .terminateNow }
+        quitState = .saving(system: system)
+        let deadline = ContinuousClock.now + .seconds(2)
         Task {
-            try? await Task.sleep(for: .seconds(2))
-            replyToTerminate()
+            var outcome = SettingsQuitSave.Outcome.timedOut
+            var importFailed = false
+            while .now < deadline {
+                outcome = await SettingsQuitSave.run(timeout: ContinuousClock.now.duration(to: deadline)) {
+                    await coordinator.flushSave()
+                }
+                importFailed = importFailed || outcome == .importFailed
+                guard outcome == .saved || outcome == .importFailed, coordinator.hasPendingSettingsWork else { break }
+                outcome = .timedOut
+            }
+            guard case .saving(let systemPending) = quitState else { return }
+            quitState = .idle
+            let decision = outcome.resolving(pending: coordinator.hasPendingSettingsWork, importFailed: importFailed)
+            if systemPending {
+                sender.reply(toApplicationShouldTerminate: true)
+            } else if decision == .saved {
+                finishManualQuit(sender)
+            } else {
+                confirmQuit(decision, sender: sender)
+            }
         }
-        return .terminateLater
+        // Leave the event loop open for system quit events while a manual quit saves.
+        return system ? .terminateLater : .terminateCancel
     }
 
-    private func replyToTerminate() {
-        guard awaitingSave else { return }
-        awaitingSave = false
-        NSApp.reply(toApplicationShouldTerminate: true)
+    private func confirmQuit(_ outcome: SettingsQuitSave.Outcome, sender: NSApplication) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = outcome == .importFailed ? "Settings import couldn’t finish" : "Your settings haven’t been saved"
+        alert.informativeText = outcome.message
+        let keep = alert.addButton(withTitle: "Keep Tessera Open")
+        let quit = alert.addButton(withTitle: "Quit Without Saving")
+        alert.layout()
+        keep.target = self
+        keep.action = #selector(keepTesseraOpen)
+        quit.target = self
+        quit.action = #selector(quitWithoutSaving)
+        quit.keyEquivalent = ""
+        quitState = .choosing(alert, outcome)
+        alert.window.styleMask.remove(.closable)
+        alert.window.level = .modalPanel
+        alert.window.collectionBehavior = [.moveToActiveSpace, .canJoinAllApplications]
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? sender.keyWindow?.screen ?? NSScreen.main
+        if let frame = screen?.visibleFrame {
+            let size = alert.window.frame.size
+            alert.window.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+        }
+        raiseQuitChoice(alert, sender: sender)
+    }
+
+    private func raiseQuitChoice(_ alert: NSAlert, sender: NSApplication) {
+        if sender.activationPolicy() == .accessory { sender.setActivationPolicy(.regular) }
+        alert.window.makeKeyAndOrderFront(nil)
+        alert.window.orderFrontRegardless()
+        sender.activate()
+    }
+
+    private func dismissQuitChoice() {
+        guard case .choosing(let alert, _) = quitState else { return }
+        alert.window.orderOut(nil)
+        quitState = .idle
+        if NSApp.activationPolicy() == .regular, coordinator?.presenter.hasVisibleWindow == false {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    @objc private func keepTesseraOpen() {
+        dismissQuitChoice()
+        coordinator?.resumeSaveAfterQuit()
+    }
+
+    @objc private func quitWithoutSaving() {
+        finishManualQuit(NSApp)
+    }
+
+    private func finishManualQuit(_ sender: NSApplication) {
+        dismissQuitChoice()
+        quitState = .approved
+        sender.terminate(nil)
+        quitState = .idle
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -274,63 +372,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.appearance != appearance { NSApp.appearance = appearance }
     }
 
-    private func permissionChanged(_ granted: Bool) {
-        if let permissionObserver {
-            Permissions.syncAccessibilityTrust(granted, for: permissionObserver)
-        }
-        if !granted, lastAccessibilityGranted == false { return }
-        lastAccessibilityGranted = granted
-        statusItem?.accessibilityGranted = granted
-        if granted {
-            if coordinator?.start() == false { tapFailed() } else { tapRecovered() }
-        } else {
-            tapRecovered()
-            coordinator?.stop()
-            if let presenter = coordinator?.presenter, !presenter.isSettingsVisible {
-                presenter.showOnboarding(startStep: OnboardingView.accessibilityStep, activate: false)
-            }
-        }
-    }
-
-    /// Accessibility reads as granted but macOS refused the event tap. The known cause is a stale Accessibility entry
-    /// from an older (differently signed) build, which onboarding can't detect because it shows the grant as done.
-    private func tapFailed() {
-        log.error("Accessibility is granted but the event tap could not be created; stale permission entry?")
-        if let permissionObserver {
-            Permissions.syncAccessibilityTrust(nil, for: permissionObserver)
-        }
-        statusItem?.accessibilityGranted = false
-        statusItem?.tapFailed = true
-        OnboardingView.tapFailed = true
-        // Every Accessibility change notification lands here while the failure lasts: alert once per streak.
-        guard !tapFailing else { return }
-        tapFailing = true
-        Task { @MainActor [weak self] in
-            guard let self, self.tapFailing else { return }
-            let alert = NSAlert()
-            alert.messageText = "Tessera can’t read the trigger"
-            alert.informativeText = "Accessibility is allowed, but macOS won’t let Tessera watch the keyboard and mouse. "
-                + "macOS may need this permission refreshed after an update. Open System Settings, remove Tessera from "
-                + "Accessibility, then allow it again."
-            alert.addButton(withTitle: "Open System Settings")
-            alert.addButton(withTitle: "Not Now")
-            if alert.runModal() == .alertFirstButtonReturn { Permissions.openPrivacyPane("Privacy_Accessibility") }
-        }
-    }
-
-    /// The tap works again (or the grant is gone, which setup handles): clear the tap-failed state.
-    private func tapRecovered() {
-        tapFailing = false
-        statusItem?.tapFailed = false
-        OnboardingView.tapFailed = false
-    }
-
     private func anotherInstanceIsRunning() -> Bool {
         guard let id = Bundle.main.bundleIdentifier else { return false }
-        let me = ProcessInfo.processInfo.processIdentifier
         // A dying instance (a relaunch racing its quit) doesn't count, or neither would be left running.
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-            .filter { $0.processIdentifier != me && !$0.isTerminated }
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }
         others.first?.activate()
         return !others.isEmpty
     }

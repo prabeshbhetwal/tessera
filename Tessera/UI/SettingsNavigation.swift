@@ -39,6 +39,7 @@ final class SettingsNavigation {
     func revealShortcut(_ id: String) {
         pane = .shortcuts
         highlight = "shortcuts/\(Self.shortcutAnchor(id))"
+        focusRequest = nil
         reveals += 1
     }
 
@@ -68,6 +69,9 @@ final class SettingsNavigation {
     var highlight: String?
     /// Bumped on every reveal, so revealing the same row again scrolls to it again.
     private(set) var reveals = 0
+    /// Set when the revealed row should also take the keyboard and VoiceOver: a search result does, while a new
+    /// shortcut's row puts them in its own recorder.
+    private(set) var focusRequest: Int?
     /// Bumped by ⌘F to focus the title bar's search field.
     private(set) var searchFocusRequests = 0
     /// What is typed in the title bar's search field. While it holds text the matching settings drop down under it.
@@ -115,6 +119,14 @@ final class SettingsNavigation {
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
+    /// The Settings window closed: it opens again without the last search, its results or the row it revealed.
+    func clearSearch() {
+        query = ""
+        resultsOpen = false
+        highlight = nil
+        focusRequest = nil
+    }
+
     static func shortcutAnchor(_ id: String) -> String { "Hotkey \(id)" }
 
     /// Reveal a cycle's existing recorder or prepare a temporary draft after a deliberate Set Shortcut action.
@@ -143,6 +155,7 @@ final class SettingsNavigation {
         if let anchor = entry.anchor { inspect(anchor, in: entry.pane) }
         highlight = entry.anchor.map { "\(entry.pane)/\($0)" }
         reveals += 1
+        focusRequest = reveals
         // The highlight is visual; VoiceOver hears where it went.
         AccessibilityNotification.Announcement("\(entry.title), \(pane.title)").post()
     }

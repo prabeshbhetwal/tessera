@@ -9,6 +9,16 @@ public enum SettingsError: LocalizedError, Equatable, Sendable {
     }
 }
 
+extension RingSettings {
+    /// Bring the pointing boundary out to the existing Ring when it was resized with pointing off.
+    public mutating func setPointing(_ enabled: Bool) {
+        pointing = enabled
+        if !SettingsValidation.directionsReachable(self) {
+            flickDistance = max(outerRadius, cancelRadius + 1).rounded(.up)
+        }
+    }
+}
+
 /// Structural checks applied to loaded, saved, exported and imported settings (plan C2).
 /// Conditions are written in the positive form so NaN fails them.
 public enum SettingsValidation {
@@ -137,8 +147,13 @@ public enum SettingsValidation {
         let ids = s.hotkeys.map(\.id)
         try require(Set(ids).count == ids.count, "Two shortcuts share the same identifier; each needs its own.")
 
+        try require(Set(s.cycles.map(\.name)).count == s.cycles.count, "Each cycle needs a unique name.")
         try require(!s.trigger.keyCodes.isEmpty, "The trigger chord needs at least one key.")
+        try require(s.trigger.keyCodes.isSubset(of: triggerModifierKeys), "The trigger can only use modifier keys.")
     }
+
+    // These are the device key codes the native input tap reports (Control, Option, Command, Shift and Fn).
+    static let triggerModifierKeys: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62, 63]
 
     /// With pointing on, a move past `flickDistance` points at the grid, so the wedges live between the cancel
     /// area and that distance. The drawn ring must fit inside it (the Ring pane's sliders keep it so).

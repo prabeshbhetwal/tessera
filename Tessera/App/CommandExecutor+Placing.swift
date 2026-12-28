@@ -67,15 +67,18 @@ extension CommandExecutor {
         }
     }
 
-    /// A move whose `ticket` no longer holds: a newer command has the display, or the display or Space changed.
+    /// A move whose `ticket` no longer holds: a newer command has the display, or the display or Space changed. A display
+    /// that came, went or moved is the reason, whatever the command noticed first.
     func stopped(_ ticket: WindowMutationContext.Ticket, on displays: Set<String>, reason: String = WindowService.changedMessage) -> ApplyResult {
-        windows.mutationContext.isOvertaken(ticket, on: displays) ? .superseded : .failed(reason)
+        let context = windows.mutationContext
+        if context.isOvertaken(ticket, on: displays) { return .superseded }
+        return .failed(context.capture().topologyVersion == ticket.topologyVersion ? reason : WindowService.changedMessage)
     }
 
     /// `stopped`, for the commands that throw.
     func failure(_ ticket: WindowMutationContext.Ticket, on display: DisplayContext, reason: String) -> Failure {
-        if case .superseded = stopped(ticket, on: [display.id.storageKey]) { return .overtaken }
-        return Failure(message: reason)
+        guard case let .failed(message) = stopped(ticket, on: [display.id.storageKey], reason: reason) else { return .overtaken }
+        return Failure(message: message)
     }
 
     /// "Slack kept its minimum size", for a move whose window landed at a different size from `goal`.

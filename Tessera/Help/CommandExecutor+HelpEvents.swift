@@ -1,0 +1,59 @@
+import AppKit
+import TesseraCore
+
+/// Journals the everyday moves for What Just Happened? Ring flicks, shortcuts, cycles and menu items all end here, and
+/// so does every command that stopped early. `CoachPolicy` never shows a tip for these.
+extension CommandExecutor {
+    /// `window` landed where a command sent it, or didn't. `cycle` when a cycle chose the place.
+    func reportSnap(_ window: WindowRef, _ result: ApplyResult, goal: CGRect, began: Date, source: CommandSource,
+                    cycle: HelpEvent.CycleStep? = nil) async {
+        let followers = snapFollowers
+        snapFollowers = nil
+        let reason: HelpEvent.StopReason
+        switch result {
+        case let .applied(landed), let .constrained(landed):
+            if let event = HelpEvent.snapped(window, landed: landed, followers: followers, cycle: cycle, source: source,
+                                             displays: displays.displays) { onEvent?(event) }
+            return
+        case let .failed(message): reason = .failed(message)
+        case .superseded:
+            switch await windows.undoTook(window, since: began) {
+            case true?: return  // Undo's own entry says that it put the window back
+            case false?: reason = .undone
+            case nil: reason = .overtaken
+            }
+        }
+        // The display it was sent to may have gone, and that is what the entry has to say.
+        reportStop(.snap(app: HelpEvent.appName(window)), reason,
+                   on: DisplayResolver.display(containing: goal, in: displays.displays) ?? displays.displays.inUse,
+                   began: began, source: source)
+    }
+
+    func reportUndo(_ result: UndoResult) {
+        if let event = HelpEvent.undone(result, displays: displays.displays) { onEvent?(event) }
+    }
+
+    /// Journals an Undo that put nothing back, and returns why.
+    func stoppedUndo(_ failure: Failure, _ result: UndoResult, began: Date) -> Failure {
+        reportStop(.undo, failure.stopReason, on: displays.displays.first { $0.id.storageKey == result.leftOn }
+            ?? displays.displays.display(at: NSEvent.mouseLocation), began: began, source: .coach)
+        return failure
+    }
+
+    /// Nothing is journalled for a command that never had a display, or whose caller cancelled it.
+    func reportStop(_ command: HelpEvent.StoppedCommand, _ reason: HelpEvent.StopReason, on display: DisplayContext?,
+                    began: Date = Date(), source: CommandSource) {
+        guard !Task.isCancelled, let display else { return }
+        onEvent?(.windowless(.stopped(command, reason), source: source, date: reason == .overtaken ? began : Date(), display: display))
+    }
+}
+
+extension CommandExecutor.Failure {
+    var stopReason: HelpEvent.StopReason {
+        switch cause {
+        case .failed: .failed(message)
+        case .overtaken: .overtaken
+        case .undone: .undone
+        }
+    }
+}

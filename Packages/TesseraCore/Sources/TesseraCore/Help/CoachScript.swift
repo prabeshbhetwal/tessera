@@ -48,13 +48,16 @@ public enum CoachScript {
     public static let changed = "These windows have changed since then."
 
     /// `dragTour` false (learning or neighbour resizing is off) leaves out the "drag this edge" steps for a Tile:
-    /// a drag would neither move the neighbours nor teach a split, so the step could never finish.
-    public static func steps(for event: HelpEvent, dragTour: Bool = true,
+    /// a drag would neither move the neighbours nor teach a split, so the step could never finish. `canUndoMove` false (a
+    /// newer move has been made since) leaves out an Undo that could only fail.
+    public static func steps(for event: HelpEvent, dragTour: Bool = true, canUndoMove: Bool = true,
                              tileShortcut: String? = "⌃⌥T by default") -> [CoachStep] {
         let tileAction = tileShortcut.map { "Tile All Windows (\($0))" } ?? "Tile All Windows"
         let apps = event.apps
         let n = apps.count
         let followers = CoachCopy.list(Array(apps.dropFirst()))
+        // Without a marker the moves left no undo step of their own, so there is nothing for the card to undo.
+        let undo: [CoachAction] = event.undoMarker == nil || !canUndoMove ? [] : [.undoMove]
         switch event.kind {
         case .tiled(let usedSplit):
             if let grid = event.groupGrid, !usedSplit {
@@ -121,33 +124,33 @@ public enum CoachScript {
             let who = stuck.isEmpty ? "Some windows" : CoachCopy.list(stuck)
             return [CoachStep(
                 title: "Tiled \(moved) of \(total) windows",
-                body: "\(who) couldn’t reach the requested size. Undo puts the windows back.",
-                actions: [.undoMove, .done])]
+                body: "\(who) couldn’t reach the requested size." + (undo.isEmpty ? "" : " Undo puts the windows back."),
+                actions: undo + [.done])]
         case .neighboursFollowed(let changed, let others):
             return [CoachStep(
                 title: "Neighbours followed",
                 body: "You resized \(changed), so \(CoachCopy.list(others)) moved to fill the space. You can turn this off in Settings › Splits.",
-                actions: [.done, .undoMove, .openSplitsSettings])]
+                actions: [.done] + undo + [.openSplitsSettings])]
         case .lastWindow(let app, let personalised):
             let reason = personalised ? "its saved size and position" : "the display’s last-window layout"
             return [CoachStep(
                 title: "One window remains",
                 body: "\(app) is now alone, so Tessera applied \(reason). Change this in Settings › Displays.",
-                actions: [.done, .undoMove])]
+                actions: [.done] + undo)]
         case .gapFilled(let closed, let filled, let usedSplit, let minimised):
             let gone = CoachCopy.list(closed) + (minimised ? (closed.count == 1 ? " was minimised" : " were minimised") : " closed")
             if usedSplit, event.split == nil {
                 return [CoachStep(
                     title: "Remembered sizes restored",
                     body: "\(gone), so Tessera gave the freed space to the remaining apps in remembered size order.",
-                    actions: [.done, .undoMove, .openSplitsSettings])]
+                    actions: [.done] + undo + [.openSplitsSettings])]
             }
             let body = usedSplit
                 ? "\(gone), so \(CoachCopy.list(apps)) went back to your split for these apps instead of leaving a gap."
                 : "\(gone), so \(CoachCopy.list(filled)) grew into the space. Tessera picks the window beside it you used last."
             return [CoachStep(
                 title: "Space filled", body: body + " You can turn this off in Settings › Splits.",
-                actions: [.done, .undoMove, .openSplitsSettings])]
+                actions: [.done] + undo + [.openSplitsSettings])]
         case .windowJoined(let joined, let usedSplit, let restored):
             let opened = CoachCopy.list(joined)
             let came = opened + (restored ? " came back" : " opened")
@@ -162,7 +165,7 @@ public enum CoachScript {
             }
             return [CoachStep(
                 title: "Made room for \(opened)", body: body + " You can turn this off in Settings › Splits.",
-                actions: [.done, .undoMove, .openSplitsSettings])]
+                actions: [.done] + undo + [.openSplitsSettings])]
         case .splitLearned:
             return [CoachStep(
                 title: "Saved as your split",
@@ -175,6 +178,43 @@ public enum CoachScript {
                 actions: [.tileAll, .done])]
         case .splitForgotten:
             return [forgotten(event, tileShortcut: tileShortcut)]
+        case .snapped(let app, let frame, let neighbours, let filled, let cycle):
+            let step = cycle.map { "Step \($0.step) of \($0.count) in your “\($0.name)” cycle: " } ?? ""
+            var body = "\(step)\(app) now takes up \(CoachCopy.placement(frame, usable: event.usable, display: event.displayName))"
+            if !neighbours.isEmpty { body += ", and Tessera fitted \(CoachCopy.list(neighbours)) around it" }
+            body += "."
+            if !filled.isEmpty { body += " \(CoachCopy.list(filled)) filled the space it left." }
+            guard !neighbours.isEmpty || !filled.isEmpty else {
+                return [CoachStep(title: "\(app) snapped", body: body, actions: [.done])]
+            }
+            return [CoachStep(title: "\(app) snapped", body: body + " You can turn this off in Settings › Splits.",
+                              actions: [.done, .openSplitsSettings])]
+        case .undone(let windows, let stoppedTile, let left):
+            let back = windows == 1 ? "put the window back where it was." : "put \(windows) windows back where they were."
+            let done: String? = if windows > 0 {
+                (stoppedTile ? "Undo stopped it partway and " : "Tessera ") + back
+            } else if stoppedTile {
+                "Undo stopped it partway."
+            } else {
+                left.isEmpty ? "Nothing had to move: everything was already back where it was." : nil
+            }
+            let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "wasn’t" : "weren’t") moved back."
+            return [CoachStep(
+                title: stoppedTile ? "Tiling didn’t finish" : "Last move undone",
+                body: [done, missed].compactMap { $0 }.joined(separator: " "),
+                actions: [.done])]
+        case .stopped(let command, let reason):
+            let title = switch command {
+            case .tile: "Tiling didn’t finish"
+            case .snap(let app): "\(app) didn’t finish moving"
+            case .undo: "Undo didn’t finish"
+            }
+            let body = switch reason {
+            case .undone: "Undo stopped it, and no windows moved."
+            case .overtaken: "A newer command took over."
+            case .failed(let message): CoachCopy.sentence(message)
+            }
+            return [CoachStep(title: title, body: body, actions: [.done])]
         }
     }
 

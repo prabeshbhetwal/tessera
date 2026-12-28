@@ -66,7 +66,7 @@ struct SettingsSplitsEffect: View {
         case "When a corner window closes":
             cornerCloseEffect
         case "Fill the space when a window closes":
-            SettingsEffect(summary: "This example closes B's app. Tessera can use a saved layout for the remaining apps or grow a neighbour into the gap.")
+            SettingsEffect(summary: "This example closes B’s app. Tessera can use a saved layout for the remaining apps or grow a neighbour into the gap.")
         case "When a window is minimised":
             SettingsEffect(summary: closingSummary(retile: settings.minimiseFillsGap, action: "minimise"))
         case "When a window closes but its app keeps running":
@@ -108,7 +108,7 @@ struct SettingsSplitsEffect: View {
             SettingsEffect(summary: "After confirmation, Tessera forgets every learned layout. Tile All Windows chooses a layout the next time it runs.",
                 facts: [.init("Saved layouts", savedCount)])
         case "Restore Defaults":
-            SettingsEffect(summary: "Restores Tessera's split behaviour and keeps your learned layouts.",
+            SettingsEffect(summary: "Restores Tessera’s split behaviour and keeps your learned layouts.",
                 facts: [.init("Layouts kept", savedCount)])
         default:
             SettingsEffect(summary: "Tessera can remember a tiled layout and make room when its group changes.",

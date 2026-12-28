@@ -17,7 +17,7 @@ public enum SettingsCatalog {
         E("general", "Menu bar", "Show each item’s shortcut", anchor: "Show each item's shortcut", ["menu hotkey key equivalents"]),
         E("general", "Menu bar", "Status line (how to snap)", ["menu hint"]),
         E("general", "Menu bar", "What Just Happened?", ["menu explain last action"]),
-        E("general", "Menu bar", "Snap Front Window submenu", ["menu"]),
+        E("general", "Menu bar", "Snap Front Window submenu", ["menu focus focused active frontmost"]),
         E("general", "Menu bar", "Columns submenu", ["menu"]),
         E("general", "Menu bar", "Shortcuts…", ["menu item"]),
         E("general", "Menu bar", "Undo Last Move", ["menu revert"]),
@@ -27,7 +27,7 @@ public enum SettingsCatalog {
 
     static let excludedApps: [E] = [
         E("excludedApps", "Never auto-tile", "Never auto-tile", anchor: "Never auto-tile",
-          ["dictation utility floating pop-up never auto tile untiled skip automatic tiling keep floating manual ring snap"]),
+          ["dictation utility floating pop-up never auto tile untiled skip automatic tiling keep floating manual ring snap", "dont tile this app"]),
         E("excludedApps", "Ignore completely", "Excluded apps", anchor: "Apps",
           ["exclude ignore app turn off for app disable in app conflict own shortcuts add running app choose"]),
         E("excludedApps", "", "Restore Defaults", ["reset excluded apps"]),
@@ -105,17 +105,17 @@ public enum SettingsCatalog {
 
     static let ring: [E] = [
         E("ring", "Trigger", "Chord", ["trigger keys hold open ring modifier record activate"]),
-        E("ring", "Gestures", "Directions: flick towards a layout", ["flick gesture direction"]),
-        E("ring", "Gestures", "Pointing: slow down to pick a column", ["point gesture column"]),
-        E("ring", "Gestures", "Click while pointing to span several columns", ["span multiple columns click"]),
-        E("ring", "Gestures", "Scroll while holding to change the column count", ["scroll wheel trackpad columns"]),
+        E("ring", "Gestures", "Directions: flick towards a layout", ["flick gesture direction mouse"]),
+        E("ring", "Gestures", "Pointing: slow down to pick a column", ["point gesture column mouse"]),
+        E("ring", "Gestures", "Click while pointing to span several columns", ["span multiple columns click mouse"]),
+        E("ring", "Gestures", "Scroll while holding to change the column count", ["scroll wheel mouse trackpad columns"]),
         E("ring", "Gestures", "Press and release without moving to tile all windows", ["tap tile all tile evenly"]),
-        E("ring", "Directions", "What each direction does", anchor: "Directions", ["wedge layout per direction assign"]),
-        E("ring", "Size and zones", "Radius", ["ring size bigger smaller"]),
-        E("ring", "Size and zones", "Thickness", ["ring width thick thin"]),
-        E("ring", "Size and zones", "Point threshold", ["pointing distance where pointing begins"]),
-        E("ring", "Size and zones", "Top band", ["zone top"]),
-        E("ring", "Size and zones", "Bottom band", ["zone bottom"]),
+        E("ring", "Directions", "What each direction does", anchor: "Directions", ["wedge layout per direction assign", "left right half halves quarters corner"]),
+        E("ring", "Size and gesture zones", "Radius", ["ring size bigger smaller"]),
+        E("ring", "Size and gesture zones", "Thickness", ["ring width thick thin"]),
+        E("ring", "Size and gesture zones", "Point threshold", ["pointing distance where pointing begins"]),
+        E("ring", "Size and gesture zones", "Top band", ["zone top"]),
+        E("ring", "Size and gesture zones", "Bottom band", ["zone bottom"]),
         E("ring", "Ring keyboard", "Navigate the open Ring with the keyboard", anchor: "Navigate the open ring with the keyboard", ["arrow keys"]),
         E("ring", "", "Restore Defaults", ["reset ring trigger gestures"]),
     ]
@@ -126,7 +126,7 @@ public enum SettingsCatalog {
         E("overlay", "Theme", "Theme", ["colour scheme preset look save custom appearance"]),
         E("overlay", "Theme", "Save as Theme…", anchor: "Save theme", ["create replace custom preset name save the current look"]),
         E("overlay", "Grid and hints", "Show the Hint Again", anchor: "Show the hint again", ["reset pointing hint"]),
-        E("overlay", "Ring", "Show the Ring", anchor: "Show the ring", ["ring visible circle hidden invisible"]),
+        E("overlay", "Ring", "Show the Ring", anchor: "Show the ring", ["ring visible circle hidden invisible", "i dont want the ring", "hide the ring", "turn off the ring"]),
         E("overlay", "Ring", "Action name and input hints", ["ring label caption"]),
         E("overlay", "Ring", "Layout icons", ["ring icon style"]),
         E("overlay", "Ring", "Dashed circle where pointing begins", ["boundary dashed line"]),
@@ -161,7 +161,7 @@ public enum SettingsCatalog {
         E("motion", "Tips", "Show tips on their own", ["tips coach onboarding"]),
         E("motion", "Tips", "Dim the screen behind tips", ["tips darken"]),
         E("motion", "Tips", "Show Tips Again", ["tips reset seen"]),
-        E("motion", "Spoken feedback", "Announce the selection with VoiceOver", ["accessibility speak voiceover"]),
+        E("motion", "Spoken feedback", "Announce the selection with VoiceOver", ["accessibility speak voiceover sound audio speech"]),
         E("motion", "", "Restore Defaults", ["reset motion feedback messages tips announcements"]),
     ]
 

@@ -174,7 +174,7 @@ struct SplitsPane: View {
                 }
             }
 
-            ResetSection(keeps: "Keeps your learned splits.") {
+            ResetSection(keeps: "Keeps your learned splits.", changes: "You’ll lose every choice on this pane about learning, rebalancing, closed or minimised windows, new windows and restoring a split.") {
                 let defaults = TesseraSettings.defaults
                 var settings = model.settings
                 settings.tileIncludesCoveredWindows = defaults.tileIncludesCoveredWindows

@@ -30,6 +30,9 @@ final class HelpCenter {
     /// Also written by a forget from the card (`HelpCenter+Actions`), so ⌃⌥/ and ‹ › can explain it later.
     var journal = HelpJournal()
     private var policy = CoachPolicy()
+    /// The tips on the card now, remembered as seen once it closes.
+    private var receipt = TipReceipt()
+    private var interruptions: HelpInterruptions?
     private(set) var tour: Tour?
     /// Bumped by every show and close, so an action that awaited the display's windows never acts on a newer card.
     private(set) var generation = 0
@@ -49,6 +52,7 @@ final class HelpCenter {
             self?.updateHelp { $0.autoShow = false }
             self?.close()
         }
+        interruptions = HelpInterruptions { [weak self] in self?.interrupt() }
     }
 
     /// Journals `event` and shows the coach when `CoachPolicy` says so. A learn for the windows a "try it" step waits
@@ -66,14 +70,12 @@ final class HelpCenter {
             next.index += 1
             journal.record(event)
             // The tour just explained this learn and the neighbours following; neither shows again on its own.
-            if !tour.keyable {
-                let moments = [CoachMoment.splitLearned, .neighboursFollowed].map(\.rawValue)
-                updateHelp { $0.seenMoments.formUnion(moments) }
-            }
+            if !tour.keyable { receipt.shown([.splitLearned, .neighboursFollowed]) }
             show(next)
             return
         }
         journal.record(event)
+        dropStaleUndo()
         guard display(for: event) != nil else { return }
         let context = CoachContext(
             ringOpen: isRingOpen(), mouseDown: NSEvent.pressedMouseButtons != 0,
@@ -82,9 +84,8 @@ final class HelpCenter {
         let previousTile = event.key.flatMap { journal.lastTile(for: $0, before: event.id) }
         guard let presentation = policy.presentation(for: event, help: model.settings.help,
                                                       previousTile: previousTile, context: context) else { return }
-        let moment = event.moment.rawValue
-        updateHelp { $0.seenMoments.formUnion([moment]) }
         show(Tour(event: event, steps: steps(for: event), presentation: dimmed(presentation), keyable: false))
+        if tour != nil, let moment = event.moment { receipt.shown([moment]) }
     }
 
     /// What Just Happened?: the latest event, opened on request.
@@ -104,7 +105,31 @@ final class HelpCenter {
             showHUD("That display isn\u{2019}t connected.")
             return
         }
-        show(Tour(event: event, steps: steps(for: event), presentation: dimmed(.full), keyable: true))
+        rememberSeen()
+        guard event.undoMarker != nil else { return show(requested(event, canUndoMove: false)) }
+        let shown = generation
+        Task {
+            let canUndoMove = await canUndoMove(event)
+            if shown == generation { show(requested(event, canUndoMove: canUndoMove)) }
+        }
+    }
+
+    private func requested(_ event: HelpEvent, canUndoMove: Bool) -> Tour {
+        // Undo has no windows to spotlight, so a dim would only darken the screen.
+        Tour(event: event, steps: steps(for: event, canUndoMove: canUndoMove),
+             presentation: event.frames.isEmpty ? .light : dimmed(.full), keyable: true)
+    }
+
+    /// Something newer has happened, so the Undo on an open card may have nothing left to take back.
+    private func dropStaleUndo() {
+        guard let tour, tour.steps.contains(where: { $0.actions.contains(.undoMove) }) else { return }
+        let shown = generation
+        Task {
+            guard await !canUndoMove(tour.event), shown == generation else { return }
+            var current = tour
+            current.steps = steps(for: tour.event, canUndoMove: false)
+            show(current)
+        }
     }
 
     private func browse(_ delta: Int) {
@@ -115,9 +140,9 @@ final class HelpCenter {
 
     /// `.light` when Settings › Motion & Feedback › Tips › Dim the screen behind tips is off.
     /// The drag tour needs both learning and neighbour resizing; without either the drag could never finish it.
-    func steps(for event: HelpEvent) -> [CoachStep] {
+    private func steps(for event: HelpEvent, canUndoMove: Bool = true) -> [CoachStep] {
         let s = model.settings
-        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours,
+        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours, canUndoMove: canUndoMove,
                                  tileShortcut: tileAllShortcutLabel)
     }
 
@@ -139,10 +164,11 @@ final class HelpCenter {
     /// Puts the tour's current step on its event's display. When that display has gone, the card closes instead.
     func show(_ tour: Tour) {
         guard let display = display(for: tour.event) else {
-            close()
+            interrupt()
             return
         }
         self.tour = tour
+        interruptions?.displayFrame = display.frame
         generation += 1
         var presentation = tour.presentation
         var theme = model.settings.activeTheme
@@ -162,9 +188,28 @@ final class HelpCenter {
     }
 
     func close() {
-        tour = nil
-        generation += 1
+        rememberSeen()
+        endTour()
         coach.dismiss()
+    }
+
+    /// The Space, display, session or permission the card relied on has gone: it leaves at once, no other app is
+    /// brought forward, and a tip that was still up can show again.
+    func interrupt() {
+        receipt.interrupted()
+        endTour()
+        coach.dismiss(takenAway: true)
+    }
+
+    private func endTour() {
+        tour = nil
+        interruptions?.displayFrame = nil
+        generation += 1
+    }
+
+    private func rememberSeen() {
+        let moments = receipt.closed()
+        if !moments.isEmpty { updateHelp { $0.seenMoments.formUnion(moments) } }
     }
 
     /// Settings writes run `Coordinator.settingsChanged` at once. `record` can be called in the middle of a watcher's
@@ -174,6 +219,6 @@ final class HelpCenter {
     }
 
     private func display(for event: HelpEvent) -> DisplayContext? {
-        displays.displays.first { $0.id.storageKey == event.displayKey }
+        event.cardDisplay(in: displays.displays)
     }
 }

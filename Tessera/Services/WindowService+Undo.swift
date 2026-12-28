@@ -15,6 +15,15 @@ extension WindowService {
         return undo.marker
     }
 
+    /// Whether Undo would take back exactly the step a card remembers by `marker`.
+    func canUndo(_ marker: Int?) -> Bool { marker != nil && latestUndoMarker == marker }
+
+    /// Whether Undo, rather than a newer command, has taken `window` since `began`: nil when it hasn't, and false when it
+    /// had nothing to put back.
+    func undoTook(_ window: WindowRef, since began: Date) -> Bool? {
+        undoReports.taken[Self.key(for: window)].flatMap { $0.at >= began ? $0.moved : nil }
+    }
+
     private func hasUnfinishedMove(since order: Int) -> Bool {
         inFlight.values.contains { $0.order >= order } || batchOrders.values.contains { $0 >= order }
     }
@@ -47,9 +56,14 @@ extension WindowService {
         }
         if let unfinished = takeUnfinishedMoves(upTo: ceiling) {
             // Called off before any window moved: that was the latest command, so the step before it stays.
-            guard !unfinished.moves.isEmpty else { return UndoResult(outcome: .restored) }
-            if let result = await restore(unfinished.moves, order: unfinished.order, changes: nil, resting: unfinished.resting,
-                                            excluding: excluding) { return result }
+            guard !unfinished.moves.isEmpty else {
+                return UndoResult(outcome: .restored, stoppedTile: unfinished.tile, stopped: unfinished.stopped)
+            }
+            if var result = await restore(unfinished.moves, order: unfinished.order, changes: nil, resting: unfinished.resting,
+                                            excluding: excluding) {
+                (result.stoppedTile, result.stopped) = (unfinished.tile, unfinished.stopped)
+                return result
+            }
             if expectedMarker != nil { return UndoResult(outcome: .nothing) }
         }
         while let step = undo.popStep(upTo: ceiling) {
@@ -63,7 +77,7 @@ extension WindowService {
     /// not yet merged or not yet begun. Its moves stop and come back with what the batch already landed; the batch is
     /// cancelled so nothing more of it lands. Nil when the latest command is finished, so Undo pops the latest step.
     private func takeUnfinishedMoves(upTo ceiling: Int)
-        -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame])? {
+        -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame], tile: String?, stopped: [WindowRef])? {
         let latestInFlight = inFlight.values.filter { $0.order <= ceiling }.max { $0.order < $1.order }
         let latestBatch = batchOrders.filter { $0.value <= ceiling && !cancelledBatches.contains($0.key) }.max { $0.value < $1.value }
         let finished = undo.lastOrder(upTo: ceiling)
@@ -83,7 +97,8 @@ extension WindowService {
         // Landed moves first: a window moved twice in its batch goes back to where it began.
         var moves = batch.map { undo.takeBatch($0) } ?? []
         let stopping = inFlight.filter { batch != nil ? $0.value.batch == batch : $0.value.order == order }
-        for (key, move) in stopping.sorted(by: { $0.value.generation < $1.value.generation }) {
+        let inOrder = stopping.sorted { $0.value.generation < $1.value.generation }
+        for (key, move) in inOrder {
             // Nil only while the move waits for its first look at the window: it has written nothing to put back.
             if let before = move.resting.value { moves.append((key, move.window, before.frame, before.placement)) }
             // Dropping its generation makes its glide or re-check stop (see `glide` and `apply`).
@@ -92,7 +107,10 @@ extension WindowService {
             glideStart[key] = nil
             inFlight[key] = nil
         }
+        for key in stopping.keys { undoReports.taken[key] = (Date(), !moves.isEmpty) }
+        if let batch { undoReports.stopped[batch] = !moves.isEmpty }
         var seen = Set<UndoKey>()
-        return (moves.filter { seen.insert($0.key).inserted }, order, stopping.mapValues(\.resting))
+        return (moves.filter { seen.insert($0.key).inserted }, order, stopping.mapValues(\.resting),
+                batch.flatMap { undoReports.tiles[$0] }, inOrder.map(\.value.window))
     }
 }

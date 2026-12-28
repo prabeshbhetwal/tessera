@@ -8,6 +8,8 @@ struct CoachCardView: View {
     let step: CoachStep
     let index: Int
     let count: Int
+    /// "5 minutes ago", on a card opened on request.
+    let age: String?
     let keyable: Bool
     let canBrowseEarlier: Bool
     let canBrowseLater: Bool
@@ -28,6 +30,7 @@ struct CoachCardView: View {
                     Text("\(index + 1) of \(count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
+            if let age { Text(age).font(.caption).foregroundStyle(.secondary) }
             Text(step.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons }
