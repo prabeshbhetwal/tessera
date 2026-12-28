@@ -87,7 +87,7 @@ enum VerifyHelpOutcomes {
         try checks.finish()
     }
 
-    private static let slots = [ExecutorFixture.rect(0, 1000), ExecutorFixture.rect(2000, 900)]
+    @MainActor private static let slots = [ExecutorFixture.rect(0, 1000), ExecutorFixture.rect(2000, 900)]
     private static func isSnap(_ kind: Kind?) -> Bool { if case .snapped = kind { true } else { false } }
     private static func isSnapStopped(_ kind: Kind?, _ reason: HelpEvent.StopReason) -> Bool {
         if case .stopped(.snap, reason) = kind { true } else { false }
