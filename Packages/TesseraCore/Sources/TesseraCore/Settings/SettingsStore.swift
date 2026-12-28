@@ -12,6 +12,10 @@ public actor SettingsStore {
     private static let maxRollingBackups = 10
     /// Set by `load()` when the file on disk must survive this session; `save` then refuses.
     private var saveRefusal: SaveRefusal?
+    private var readBaseline = false
+    private var liveBytes: Data?
+    private var document: Document?
+    private var conflictCopy: (data: Data, url: URL)?
 
     /// `now` is only used to name quarantined files and repair copies; it is injectable for tests.
     public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -33,12 +37,17 @@ public actor SettingsStore {
     /// `save` refuses for the session (`LoadResult.saveRefusal`) so nothing is lost.
     public func load() -> LoadResult {
         saveRefusal = nil
+        readBaseline = true
+        liveBytes = nil
+        document = nil
+        conflictCopy = nil
         let original: Data
         do {
-            original = try Self.read(fileURL)
-        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
-                && !Self.pathExists(fileURL) {
-            return LoadResult(settings: .defaults, recoveredFrom: nil)
+            guard let bytes = try Self.readIfPresent(fileURL) else {
+                return LoadResult(settings: .defaults, recoveredFrom: nil)
+            }
+            original = bytes
+            liveBytes = bytes
         } catch {
             return refuse(.unreadable)
         }
@@ -49,9 +58,10 @@ public actor SettingsStore {
             return refuse(.newerSchema(version))
         } catch {
             let moved = setAside()
-            if moved == nil { saveRefusal = .notSetAside }
+            if moved == nil { saveRefusal = .notSetAside } else { liveBytes = nil }
             return LoadResult(settings: .defaults, recoveredFrom: moved, saveRefusal: saveRefusal)
         }
+        document = decoded.document
         var repairBackup: URL?
         if !decoded.repairs.isEmpty {
             repairBackup = copyOriginal(original, as: "settings.pre-repair-\(Self.timestamp(now()))")
@@ -62,28 +72,18 @@ public actor SettingsStore {
         if saveRefusal == nil, decoded.migratedFrom != nil, copyOriginal(original, as: "settings.v1-backup") == nil {
             saveRefusal = .noMigrationBackup
         }
-        if saveRefusal == nil, let upgrade = decoded.preHelpUpgrade {
-            // A combined repair and upgrade still gets a byte-for-byte backup before any write. A v1 file
-            // already has its exact copy in settings.v1-backup.
-            if repairBackup == nil, decoded.migratedFrom == nil,
-               copyOriginal(original, as: "settings.pre-help-backup") == nil {
-                saveRefusal = .noMigrationBackup
-            } else {
-                do {
-                    let data = try SettingsJSONPatch.upgrade(upgrade, settings: decoded.settings)
-                    try Self.writeData(data, to: fileURL, createFolder: false)
-                } catch {
-                    saveRefusal = .couldNotWriteUpgrade
-                }
-            }
-        } else if saveRefusal == nil, decoded.migratedFrom != nil || repairBackup != nil {
+        if saveRefusal == nil, decoded.predatesHelp, repairBackup == nil, decoded.migratedFrom == nil,
+           copyOriginal(original, as: "settings.pre-help-backup") == nil {
+            saveRefusal = .noMigrationBackup
+        }
+        if saveRefusal == nil, decoded.predatesHelp || decoded.migratedFrom != nil || repairBackup != nil {
             do {
-                try Self.write(decoded.settings, to: fileURL, createFolder: false)
+                try commit(decoded.document)
             } catch {
                 saveRefusal = .couldNotWriteUpgrade
             }
         }
-        return LoadResult(settings: decoded.settings, recoveredFrom: nil, repairs: decoded.repairs,
+        return LoadResult(settings: decoded.document.settings, recoveredFrom: nil, repairs: decoded.repairs,
                           repairBackup: repairBackup, saveRefusal: saveRefusal)
     }
 
@@ -93,7 +93,7 @@ public actor SettingsStore {
     public static func decode(_ data: Data) throws -> (settings: TesseraSettings, migratedFrom: Int?, repairs: [String]) {
         do {
             let decoded = try decodeInternal(data)
-            return (decoded.settings, decoded.migratedFrom, decoded.repairs)
+            return (decoded.document.settings, decoded.migratedFrom, decoded.repairs)
         } catch DecodeFailure.newerSchema {
             throw SettingsError.invalid("These settings were saved by a newer version of Tessera.")
         }
@@ -103,11 +103,41 @@ public actor SettingsStore {
         case newerSchema(Int)
     }
 
-    private struct DecodedPayload {
+    fileprivate struct Document: Sendable {
         let settings: TesseraSettings
+        let data: Data
+
+        func encoding(_ edited: TesseraSettings) throws -> Document {
+            guard edited != settings else { return self }
+            let bytes = try SettingsJSONPatch.applying(edited, to: data, before: settings)
+            try SettingsStore.checkSize(Int64(bytes.count))
+            return Document(settings: edited, data: bytes)
+        }
+    }
+
+    private struct DecodedPayload {
+        let document: Document
         let migratedFrom: Int?
         let repairs: [String]
-        let preHelpUpgrade: SettingsJSONPatch.PreHelpUpgrade?
+        let predatesHelp: Bool
+    }
+
+    public struct ReviewedImport: Sendable {
+        fileprivate let document: Document
+        public var settings: TesseraSettings { document.settings }
+        public let repairs: [String]
+    }
+
+    public struct ExternalChange: LocalizedError, Sendable {
+        public let recovery: URL?
+        public static let title = "Settings file changed outside Tessera"
+
+        public var errorDescription: String? {
+            if let recovery {
+                return "Tessera kept the settings file on disk and saved your edits as “\(recovery.lastPathComponent)” in Tessera’s settings folder."
+            }
+            return "Tessera kept the settings file on disk. Open Settings to export your edits before quitting."
+        }
     }
 
     private static func decodeInternal(_ data: Data) throws -> DecodedPayload {
@@ -120,10 +150,7 @@ public actor SettingsStore {
                 throw DecodeFailure.newerSchema(direct.schemaVersion)
             }
             if direct.schemaVersion == current {
-                let repaired = SettingsValidation.repair(direct)
-                try SettingsValidation.validate(repaired.settings)
-                return DecodedPayload(settings: repaired.settings, migratedFrom: nil,
-                                      repairs: repaired.repairs, preHelpUpgrade: nil)
+                return try prepare(direct, data: data, migratedFrom: nil, predatesHelp: false)
             }
             guard direct.schemaVersion >= 1 else {
                 throw SettingsError.invalid("Not a valid Tessera settings file.")
@@ -142,51 +169,71 @@ public actor SettingsStore {
         let predatesHelp = object["help"] == nil
         let migration = try SettingsMigration.migrate(object: object, originalData: data)
         let decoded = try LenientSettingsDecoder.decode(migration.data)
-        var retainedArrayIndices: [String: [Int]] = [:]
-        let repaired = SettingsValidation.repair(decoded.settings, retainedArrayIndices: &retainedArrayIndices)
-        try SettingsValidation.validate(repaired.settings)
-        let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
-        let allRepairs = decoded.repairs + repaired.repairs
-        // Pre-help files (v1 included) are rewritten by patching their raw JSON so unknown keys survive.
-        let preHelpUpgrade = predatesHelp ? SettingsJSONPatch.PreHelpUpgrade(
-            migratedData: migration.data, repairedJSON: decoded.repairedJSON, before: decoded.settings,
-            retainedArrayIndices: retainedArrayIndices) : nil
-        return DecodedPayload(settings: settings, migratedFrom: migration.migratedFrom,
-                              repairs: allRepairs, preHelpUpgrade: preHelpUpgrade)
+        let cleanData = try decoded.repairedJSON.map { try JSONSerialization.data(withJSONObject: $0) } ?? migration.data
+        return try prepare(decoded.settings, data: cleanData, migratedFrom: migration.migratedFrom,
+                           predatesHelp: predatesHelp, decodeRepairs: decoded.repairs)
     }
 
-    /// Atomic write; creates the folder if needed. Invalid settings are refused so a bad value can
-    /// never turn the next launch into a recovery.
-    /// Throws `SaveRefusal` without writing when `load()` found a file this session must not overwrite.
+    private static func prepare(_ before: TesseraSettings, data: Data, migratedFrom: Int?, predatesHelp: Bool,
+                                decodeRepairs: [String] = []) throws -> DecodedPayload {
+        var retainedArrayIndices: [String: [Int]] = [:]
+        let repaired = SettingsValidation.repair(before, retainedArrayIndices: &retainedArrayIndices)
+        let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
+        try SettingsValidation.validate(settings)
+        let bytes = if predatesHelp || settings != before {
+            try SettingsJSONPatch.applying(settings, to: data, before: before,
+                                           repairing: true, retainedArrayIndices: retainedArrayIndices)
+        } else {
+            data
+        }
+        try checkSize(Int64(bytes.count))
+        return DecodedPayload(document: Document(settings: settings, data: bytes), migratedFrom: migratedFrom,
+                              repairs: decodeRepairs + repaired.repairs, predatesHelp: predatesHelp)
+    }
+
+    /// Validate and save the current edits without overwriting a file that changed since this store last saw it.
     public func save(_ s: TesseraSettings) throws {
         try Task.checkCancellation()
         if let saveRefusal { throw saveRefusal }
         try SettingsValidation.validate(s)
-        try Self.write(s, to: fileURL, createFolder: true)
+        try establishBaseline()
+        let edited = try encodeEdits(s)
+        do {
+            try commit(edited)
+        } catch is ExternalChange {
+            throw ExternalChange(recovery: preserveConflict(edited.data))
+        }
     }
 
-    /// Saves a backup before committing an explicit replacement. Use `previous` to include unsaved user edits.
+    /// Explicit replacement keeps the on-disk bytes and, separately, any edits waiting to be saved.
     public func replace(with settings: TesseraSettings, previous: TesseraSettings? = nil) throws {
+        try replace(Self.newDocument(settings), previous: previous)
+    }
+
+    public func replace(with reviewed: ReviewedImport, launchAtLogin: Bool, previous: TesseraSettings) throws
+        -> TesseraSettings {
+        var settings = reviewed.settings
+        settings.launchAtLogin = launchAtLogin
+        try replace(reviewed.document.encoding(settings), previous: previous)
+        return settings
+    }
+
+    private func replace(_ replacement: Document, previous: TesseraSettings?) throws {
         try Task.checkCancellation()
         if let saveRefusal { throw saveRefusal }
-        try SettingsValidation.validate(settings)
-        let replacement = try Self.encode(settings)
-        let folder = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let original: Data?
-        do {
-            if let previous { original = try Self.encode(previous) }
-            else { original = try Self.read(fileURL) }
-        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
-                && !Self.pathExists(fileURL) {
-            original = nil
+        try SettingsValidation.validate(replacement.settings)
+        try establishBaseline()
+        let pending = try previous.flatMap { current in
+            current != document?.settings ? try encodeEdits(current).data : nil
         }
-        if let original {
-            let backup = folder.appendingPathComponent("settings.before-import-\(UUID().uuidString).json")
-            try original.write(to: backup, options: .withoutOverwriting)
-            Self.pruneBackups(in: folder, prefix: "settings.before-import-")
+        try commit(replacement) {
+            if let original = self.liveBytes ?? pending {
+                try self.backup(original, prefix: "settings.before-import-")
+            }
+            if self.liveBytes != nil, let pending {
+                try self.backup(pending, prefix: "settings.edits-before-import-")
+            }
         }
-        try replacement.write(to: fileURL, options: .atomic)
     }
 
     public func export(_ s: TesseraSettings, to url: URL, securityScoped: Bool = false) throws {
@@ -197,12 +244,12 @@ public actor SettingsStore {
             throw SettingsError.invalid("Choose an export location outside Tessera’s live settings file.")
         }
         try SettingsValidation.validate(s)
-        try Self.write(s, to: url, createFolder: false)
+        try encodeEdits(s).data.write(to: url, options: .atomic)
     }
 
     /// Validates before returning. Throws `.invalid(firstProblem)` and touches nothing on disk. `repairs` names what
     /// the import fixed on the way (see `decode`), so the caller can tell the person.
-    public func importSettings(from url: URL, securityScoped: Bool = false) throws -> (settings: TesseraSettings, repairs: [String]) {
+    public func importSettings(from url: URL, securityScoped: Bool = false) throws -> ReviewedImport {
         let scoped = securityScoped && url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
@@ -215,8 +262,10 @@ public actor SettingsStore {
             throw SettingsError.invalid(Self.readErrorMessage(for: error, fileName: name))
         }
         do {
-            let decoded = try Self.decode(data)
-            return (decoded.settings, decoded.repairs)
+            let decoded = try Self.decodeInternal(data)
+            return ReviewedImport(document: decoded.document, repairs: decoded.repairs)
+        } catch DecodeFailure.newerSchema {
+            throw SettingsError.invalid("\(name): These settings were saved by a newer version of Tessera.")
         } catch SettingsError.invalid(let problem) {
             throw SettingsError.invalid("\(name): \(problem)")
         }
@@ -261,26 +310,79 @@ public actor SettingsStore {
         guard bytes <= maxFileBytes else { throw SettingsError.invalid("Settings files can be at most 16 MB.") }
     }
 
-    private static func encode(_ settings: TesseraSettings) throws -> Data {
+    private static func newDocument(_ settings: TesseraSettings) throws -> Document {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(settings)
         try checkSize(Int64(data.count))
-        return data
+        return Document(settings: settings, data: data)
     }
 
-    private static func write(_ s: TesseraSettings, to url: URL, createFolder: Bool) throws {
-        try writeData(encode(s), to: url, createFolder: createFolder)
+    private func encodeEdits(_ edited: TesseraSettings) throws -> Document {
+        try document?.encoding(edited) ?? Self.newDocument(edited)
     }
 
-    private static func writeData(_ data: Data, to url: URL, createFolder: Bool) throws {
-        try checkSize(Int64(data.count))
-        if createFolder {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
+    // A store used directly to save or replace still takes a baseline before it can touch an existing file.
+    private func establishBaseline() throws {
+        guard !readBaseline else { return }
+        let bytes = try Self.readIfPresent(fileURL)
+        document = try bytes.map { try Self.decodeInternal($0).document }
+        liveBytes = bytes
+        readBaseline = true
+    }
+
+    private static func readIfPresent(_ url: URL) throws -> Data? {
+        do {
+            return try read(url)
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
+                && !pathExists(url) {
+            return nil
         }
-        try data.write(to: url, options: .atomic)
+    }
+
+    private func matchesLiveBytes(at url: URL) -> Bool {
+        do { return try Self.readIfPresent(url) == liveBytes } catch { return false }
+    }
+
+    private func commit(_ next: Document, beforeWrite: (() throws -> Void)? = nil) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var coordinationError: NSError?
+        var written: Result<Void, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordinationError) { url in
+            written = Result {
+                try Task.checkCancellation()
+                if let beforeWrite {
+                    guard matchesLiveBytes(at: url) else { throw ExternalChange(recovery: nil) }
+                    try beforeWrite()
+                }
+                try Task.checkCancellation()
+                guard matchesLiveBytes(at: url) else { throw ExternalChange(recovery: nil) }
+                try next.data.write(to: url, options: .atomic)
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let written else { throw CocoaError(.fileWriteUnknown) }
+        try written.get()
+        liveBytes = next.data
+        document = next
+        conflictCopy = nil
+    }
+
+    private func preserveConflict(_ bytes: Data) -> URL? {
+        if let conflictCopy, conflictCopy.data == bytes, (try? Self.read(conflictCopy.url)) == bytes {
+            return conflictCopy.url
+        }
+        let url = fileURL.deletingLastPathComponent()
+            .appendingPathComponent("settings.unsaved-\(UUID().uuidString).json")
+        guard (try? bytes.write(to: url, options: .withoutOverwriting)) != nil else { return nil }
+        conflictCopy = (bytes, url)
+        return url
+    }
+
+    private func backup(_ bytes: Data, prefix: String) throws {
+        let folder = fileURL.deletingLastPathComponent()
+        try bytes.write(to: folder.appendingPathComponent("\(prefix)\(UUID().uuidString).json"), options: .withoutOverwriting)
+        Self.pruneBackups(in: folder, prefix: prefix)
     }
 
     private func refuse(_ reason: SaveRefusal) -> LoadResult {
@@ -298,7 +400,9 @@ public actor SettingsStore {
     /// Moves the unusable file to `settings.corrupt-<stamp>.json`. Nil when it could not be moved, so the caller
     /// never reports a path as preserved that isn't.
     private func setAside() -> URL? {
-        guard let destination = freeName("settings.corrupt-\(Self.timestamp(now()))") else { return nil }
+        guard matchesLiveBytes(at: fileURL), let destination = freeName("settings.corrupt-\(Self.timestamp(now()))") else {
+            return nil
+        }
         return (try? FileManager.default.moveItem(at: fileURL, to: destination)) != nil ? destination : nil
     }
 

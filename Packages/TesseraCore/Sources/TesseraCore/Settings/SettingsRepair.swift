@@ -77,7 +77,7 @@ extension SettingsValidation {
         clamp(&s.ring.flickDistance, 0...SettingsGeometryLimits.maxPointThreshold, d.ring.flickDistance, "The point threshold")
         if !directionsReachable(s.ring) {
             let old = s.ring.flickDistance
-            s.ring.flickDistance = max(s.ring.outerRadius, s.ring.cancelRadius + 1).rounded(.up)
+            s.ring.setPointing(true)
             repairs.append("The point threshold was \(format(old)), inside the ring, and is now \(format(s.ring.flickDistance)).")
         }
         if !(s.ring.deadZone >= 0 && s.ring.deadZone < s.ring.flickDistance) {
@@ -178,9 +178,30 @@ extension SettingsValidation {
             s.hotkeys = unique.map { s.hotkeys[$0] }
         }
 
+        var cycleNames = Set(s.cycles.map(\.name))
+        var nextSuffix: [String: Int] = [:]
+        seen.removeAll()
+        for index in s.cycles.indices {
+            let name = s.cycles[index].name
+            guard !seen.insert(name).inserted else { continue }
+            var suffix = nextSuffix[name, default: 2]
+            while !cycleNames.insert("\(name) \(suffix)").inserted { suffix += 1 }
+            let renamed = "\(name) \(suffix)"
+            nextSuffix[name] = suffix + 1
+            s.cycles[index].name = renamed
+            repairs.append("Renamed a duplicate cycle called “\(name)” to “\(renamed)”. Existing shortcuts still use the first cycle.")
+        }
+
+        let usableKeys = s.trigger.keyCodes.intersection(triggerModifierKeys)
         if s.trigger.keyCodes.isEmpty {
             s.trigger = d.trigger
             repairs.append("The trigger had no keys and is back to its default.")
+        } else if usableKeys.isEmpty {
+            s.trigger = d.trigger
+            repairs.append("The trigger had no usable modifier keys and is back to its default.")
+        } else if usableKeys != s.trigger.keyCodes {
+            s.trigger.keyCodes = usableKeys
+            repairs.append("Removed keys from the trigger that couldn’t open the Ring. Kept its modifier keys.")
         }
         return (s, repairs)
     }

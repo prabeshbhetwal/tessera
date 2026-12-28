@@ -212,7 +212,8 @@ import Testing
             let entry = try #require(catalog[quick[0]], "Unknown quick-toggle ID \(quick[0])")
             let anchor = try #require(entry.anchor)
             #expect(anchorsByPane[entry.pane]?.contains(anchor) == true, "Quick-toggle anchor \(entry.id) is outside its pane")
-            #expect(bindingsByPane[entry.pane]?.contains(quick[1]) == true, "No native toggle for \(entry.id) bound to \(quick[1])")
+            let nativePath = quick[1] == "ring.pointing" ? "model.pointing" : quick[1]
+            #expect(bindingsByPane[entry.pane]?.contains(nativePath) == true, "No native toggle for \(entry.id) bound to \(nativePath)")
         }
     }
 
@@ -284,8 +285,9 @@ import Testing
             let aliases = captures(#"\blet (\w+)\s*=\s*\$model\.settings\.([\w.]+)"#, in: source)
             let prefixes = Dictionary(aliases.map { ($0[0], $0[1] + ".") }, uniquingKeysWith: { first, _ in first })
             return calls(named: "Toggle", in: source).flatMap { call in
-                captures(#"\bisOn:\s*(\$model\.settings|\w+)\.([\w.]+)"#, in: call).compactMap { parts -> String? in
+                captures(#"\bisOn:\s*(\$model\.settings|\$model|\w+)\.([\w.]+)"#, in: call).compactMap { parts -> String? in
                     if parts[0] == "$model.settings" { return parts[1] }
+                    if parts[0] == "$model" { return "model." + parts[1] }
                     return prefixes[parts[0]].map { $0 + parts[1] }
                 }
             }

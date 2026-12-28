@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
     /// Quit is held for the settings flush (see `applicationShouldTerminate`).
     private var awaitingSave = false
+    private var quitCanAsk = true
+    private var showingQuitChoice = false
+    private var quittingWithoutSaving = false
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
     private var tapFailing = false
     /// Last Accessibility state handled by `permissionChanged`, avoiding repeated untrusted prompts.
@@ -122,24 +125,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Writes a settings change still waiting on its debounce (an edit just before Quit or a Sparkle relaunch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let coordinator else { return .terminateNow }
+        guard !quittingWithoutSaving, let coordinator else { return .terminateNow }
+        let canAsk = SettingsQuitSave.canAskToQuit(event: NSAppleEventManager.shared().currentAppleEvent,
+                                                  relaunchingForUpdate: updates?.isRelaunchingForUpdate == true)
+        if awaitingSave {
+            quitCanAsk = quitCanAsk && canAsk
+            return .terminateLater
+        }
+        if showingQuitChoice, canAsk { return .terminateCancel }
+        quitCanAsk = canAsk
         awaitingSave = true
         Task {
-            await coordinator.flushSave()
-            replyToTerminate()
-        }
-        // A stuck disk must never stop Tessera quitting.
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            replyToTerminate()
+            let outcome = await SettingsQuitSave.run { await coordinator.flushSave() }
+            awaitingSave = false
+            let canQuit = outcome == .saved || !quitCanAsk
+            sender.reply(toApplicationShouldTerminate: canQuit)
+            if !canQuit { confirmQuit(outcome, sender: sender) }
         }
         return .terminateLater
     }
 
-    private func replyToTerminate() {
-        guard awaitingSave else { return }
-        awaitingSave = false
-        NSApp.reply(toApplicationShouldTerminate: true)
+    private func confirmQuit(_ outcome: SettingsQuitSave.Outcome, sender: NSApplication) {
+        showingQuitChoice = true
+        defer { showingQuitChoice = false }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Your settings haven’t been saved"
+        alert.informativeText = outcome.message
+        alert.addButton(withTitle: "Keep Tessera Open")
+        alert.addButton(withTitle: "Quit Without Saving").keyEquivalent = ""
+        sender.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        quittingWithoutSaving = true
+        sender.terminate(nil)
+        quittingWithoutSaving = false
     }
 
     func applicationWillTerminate(_ notification: Notification) {

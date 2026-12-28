@@ -21,6 +21,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     /// Cached off-body check: true when the app on disk differs from the build that launched.
     @Published private(set) var replacedSinceLaunch = false
+    private(set) var isRelaunchingForUpdate = false
 
     /// Pass-through: Sparkle documents no KVO for it, so views re-render when `canCheckForUpdates` flips
     /// at the end of a check. Does not instantiate Sparkle before `apply(_:)` starts it.
@@ -91,6 +92,10 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
     // SPUUpdaterDelegate is `NS_SWIFT_UI_ACTOR` (main-actor isolated), so no lock is needed.
     func allowedChannels(for updater: SPUUpdater) -> Set<String> { channels }
 
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        isRelaunchingForUpdate = true
+    }
+
     static let replacedMessage =
         "Tessera was replaced while it was open. Quit Tessera and open it again, then check for updates."
 
@@ -145,5 +150,6 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     func standardUserDriverWillFinishUpdateSession() {
         updateWaiting = false
+        isRelaunchingForUpdate = false
     }
 }

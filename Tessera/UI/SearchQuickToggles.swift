@@ -9,6 +9,11 @@ enum SearchQuickToggles {
         let path: WritableKeyPath<TesseraSettings, Bool>
         /// Whether the pane would let it change now; when not, the result's switch is dimmed.
         var enabled: @MainActor (TesseraSettings) -> Bool = { _ in true }
+
+        @MainActor func set(_ value: Bool, on model: SettingsModel) {
+            if path == \.ring.pointing { model.pointing = value }
+            else { model.settings[keyPath: path] = value }
+        }
     }
 
     static func `switch`(for entry: SettingsEntry) -> Switch? {

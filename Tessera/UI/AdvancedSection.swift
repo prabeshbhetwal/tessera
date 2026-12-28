@@ -11,10 +11,11 @@ struct AutomationPane: View {
     @State private var importing = false
     private struct ImportReview {
         let url: URL
-        let repairs: [String]
+        let reviewed: SettingsStore.ReviewedImport
 
         var message: String {
             let summary = "Tessera will back up your current settings before importing “\(url.lastPathComponent)”."
+            let repairs = reviewed.repairs
             guard !repairs.isEmpty else { return summary }
             let notes = repairs.prefix(6).joined(separator: "\n")
             let more = repairs.count - min(repairs.count, 6)
@@ -88,8 +89,8 @@ struct AutomationPane: View {
                     .settingAnchor("Import settings…")
                     .confirmationDialog("Replace your settings?", isPresented: $confirmingImport,
                                         titleVisibility: .visible, presenting: pendingImport) { review in
-                        Button("Import Settings", role: .destructive) { replaceSettings(from: review.url) }
-                        Button("Cancel", role: .cancel) {}
+                        Button("Import Settings", role: .destructive) { replaceSettings(with: review.reviewed) }
+                        Button("Cancel", role: .cancel) { pendingImport = nil }
                     } message: { review in
                         Text(review.message)
                     }
@@ -155,7 +156,7 @@ struct AutomationPane: View {
             do {
                 let url = try result.get()
                 guard let inspect = model.inspectImport else { throw CocoaError(.fileReadUnknown) }
-                pendingImport = ImportReview(url: url, repairs: try await inspect(url, true))
+                pendingImport = ImportReview(url: url, reviewed: try await inspect(url, true))
                 confirmingImport = true
             } catch SettingsError.invalid(let problem) {
                 ioMessage = .failure("Import wasn’t saved: \(problem)", retry: .importing)
@@ -167,15 +168,18 @@ struct AutomationPane: View {
         }
     }
 
-    private func replaceSettings(from url: URL) {
+    private func replaceSettings(with reviewed: SettingsStore.ReviewedImport) {
+        pendingImport = nil
         Task {
             do {
-                guard let apply = model.importSettings else { throw CocoaError(.fileWriteUnknown) }
-                let repairs = try await apply(url, true)
+                guard let apply = model.applyReviewedImport else { throw CocoaError(.fileWriteUnknown) }
+                let repairs = try await apply(reviewed)
                 let backup = "Settings imported. Previous settings were backed up in Tessera’s settings folder."
                 ioMessage = .success(repairs.isEmpty ? backup : "\(backup) Repaired \(repairs.count) settings.")
             } catch SettingsError.invalid(let problem) {
                 ioMessage = .failure("Import wasn’t saved: \(problem)", retry: .importing)
+            } catch let conflict as SettingsStore.ExternalChange {
+                ioMessage = .failure(conflict.localizedDescription, retry: .importing)
             } catch {
                 guard !Self.cancelled(error) else { return }
                 Self.log.error("Settings import failed: \(error.localizedDescription, privacy: .private)")
