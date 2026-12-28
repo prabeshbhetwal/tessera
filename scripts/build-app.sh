@@ -54,7 +54,8 @@ generated > "$SPEC_CACHE.outputs"
 # same bundle ID (it picks the highest CFBundleVersion).
 BUILD_NUMBER="$(date -u +%Y%m%d.%H%M%S)"
 # scripts/sign-app.sh signs the finished app, so Xcode doesn't sign it first.
-BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO)
+JOBS="${TESSERA_BUILD_JOBS:-3}"
+BUILD_SETTINGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO TESSERA_BUILD_JOBS="$JOBS")
 if [[ -n "${TESSERA_VERSION:-}" ]]; then BUILD_SETTINGS+=(MARKETING_VERSION="$TESSERA_VERSION"); fi
 if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   DEST_ARGS=(-destination 'generic/platform=macOS')
@@ -72,8 +73,20 @@ PACKAGES="$DERIVED/SourcePackages"
 PACKAGE_CACHE="$DERIVED/PackageCache"
 PACKAGE_ARGS=(-derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES")
 LOG="$DERIVED/build-app.log"
+PRODUCTS="$DERIVED/Build/Products/$CONFIG"
+APP="$PRODUCTS/Tessera.app"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+unregister_app() {
+  local path="$1" updater="$1/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app"
+  if [[ -d "$updater" ]]; then "$LSREGISTER" -u "$updater" >&2 || true; fi
+  if [[ -d "$path" ]]; then "$LSREGISTER" -u "$path" >&2 || true; fi
+}
+if [[ "${TESSERA_REGISTER_APP:-1}" == 0 ]]; then
+  # Xcode can register products during the build, including on a later build error.
+  trap 'unregister_app "$PRODUCTS/Tessera.app"; if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$APP"; fi' EXIT
+fi
 for attempt in 1 2 3; do
-  if xcodebuild -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
+  if xcodebuild -jobs "$JOBS" -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
     "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" 2>&1 | tee "$LOG" >&2; then
     break
   fi
@@ -95,8 +108,6 @@ for attempt in 1 2 3; do
   sleep $((attempt * 20))
 done
 
-PRODUCTS="$DERIVED/Build/Products/$CONFIG"
-APP="$PRODUCTS/Tessera.app"
 if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   # Strip a copy. An unchanged rebuild can remake the dSYM from Xcode's own product, so that must keep its symbols.
   PACKAGED="$DERIVED/Packaged"
@@ -106,12 +117,14 @@ if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   xcrun strip -no_code_signature_warning "$APP/Contents/MacOS/Tessera" >&2
 fi
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
-bash scripts/sign-app.sh "$APP" "$SIGN_ID" >&2
+if [[ "$CONFIG" == "Release" ]]; then
+  bash scripts/sign-app.sh "$APP" "$SIGN_ID" --hardened >&2
+else
+  bash scripts/sign-app.sh "$APP" "$SIGN_ID" >&2
+fi
 if [[ "${TESSERA_REGISTER_APP:-1}" == 1 ]]; then
-  # Deliberate local builds can be opened by bundle ID.
-  LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   # Xcode registers its own product. When a copy was packaged, only the signed copy should answer to the bundle ID.
-  if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then "$LSREGISTER" -u "$PRODUCTS/Tessera.app" >&2 || true; fi
+  if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$PRODUCTS/Tessera.app"; fi
   "$LSREGISTER" -f "$APP" >&2
 fi
 echo "$APP"

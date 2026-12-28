@@ -131,7 +131,8 @@ if wantsJSON {
     if let message = result.message { print(message) }
 }
 if !result.ok {
-    if !wantsJSON { fail(result.message ?? "command failed", .commandError) }
-    exit(Exit.commandError.rawValue)
+    let code: Exit = result.errorCode == CommandResult.timeoutErrorCode ? .timedOut : .commandError
+    if !wantsJSON { fail(result.message ?? "command failed", code) }
+    exit(code.rawValue)
 }
 exit(Exit.ok.rawValue)

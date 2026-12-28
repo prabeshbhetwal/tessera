@@ -66,7 +66,14 @@ final class SocketConnections: Sendable {
     }
 
     private func handle(_ fd: Int32, deadline: ContinuousClock.Instant) {
-        guard case let .line(line) = SocketLine.read(from: fd, limit: SocketLine.requestLimit, until: deadline) else {
+        let line: Data
+        switch SocketLine.read(from: fd, limit: SocketLine.requestLimit, until: deadline) {
+        case .line(let data):
+            line = data
+        case .timedOut:
+            reply(.timeout("Tessera timed out waiting for the complete request. The command did not run."), to: fd)
+            return
+        case .incomplete, .oversized:
             reply(.failure("Empty, incomplete or oversized request."), to: fd)
             return
         }
@@ -82,7 +89,7 @@ final class SocketConnections: Sendable {
         let startDeadline = ContinuousClock.now + limits.start
         let notStarted = OSAllocatedUnfairLock(initialState: true)
         let unanswered = OSAllocatedUnfairLock(initialState: true)
-        let expired = CommandResult.failure("Tessera was busy and didn't start the command. Try again.")
+        let expired = CommandResult.timeout("Tessera was busy and didn't start the command. Try again.")
         let finish: @Sendable (CommandResult) -> Void = { result in
             guard Self.claim(unanswered) else { return }
             answer(result)
@@ -104,10 +111,10 @@ final class SocketConnections: Sendable {
             let watchdog = Task.detached {
                 do { try await Task.sleep(for: limits.execution, clock: .continuous) } catch { return }
                 if commit.cancel() {
-                    finish(.failure("Tessera took too long and stopped the command before it changed anything. Try again."))
+                    finish(.timeout("Tessera took too long and stopped the command before it changed anything. Try again."))
                     execution.cancel()
                 } else {
-                    finish(.failure("Tessera is taking too long to finish the command. Check the result before running it again."))
+                    finish(.timeout("Tessera is taking too long to finish the command. Check the result before running it again."))
                 }
             }
             let result = await execution.value

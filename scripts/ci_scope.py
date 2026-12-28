@@ -22,8 +22,8 @@ from pathlib import Path
 NOT_BUILT = re.compile(r"(.*\.md|docs/.*|appcast\.xml)")
 BUILD_INPUTS = re.compile(
     r"(\.github/.*|project\.yml|Packages/TesseraCore/Package\.swift|Tessera/Info\.plist|"
-    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-symbols)\.sh|"
-    r"scripts/ci_scope\.py)")
+    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-(signature|symbols))\.sh|"
+    r"scripts/(ci_scope|release_ci|verify-release-launch)\.py|scripts/Tessera\.release\.entitlements)")
 
 
 def changed_files(event, base, repo="."):
@@ -62,6 +62,8 @@ def self_test():
         ("pull_request", pull, ["docs/DESIGN.md", "Tessera/App/AppDelegate.swift"], (True, False)),
         ("pull_request", pull, ["appcast.xml", "scripts/build-app.sh"], (True, True)),
         ("pull_request", pull, ["project.yml"], (True, True)),
+        ("pull_request", pull, ["scripts/Tessera.release.entitlements"], (True, True)),
+        ("pull_request", pull, ["scripts/release_ci.py", "scripts/verify-release-launch.py"], (True, True)),
         ("pull_request", pull, [".github/workflows/ci.yml"], (True, True)),
         ("pull_request", pull, ["LICENSE"], (True, False)),  # ships in the bundle
         ("pull_request", pull, None, (True, True)),

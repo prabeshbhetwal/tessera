@@ -8,6 +8,9 @@ import TesseraCore
         received.append(command)
         switch command {
         case .describeWindow: return .failure("No window to move")
+        case .undo:
+            try? await Task.sleep(for: .seconds(3))
+            return .success
         case .listDisplays:
             return CommandResult(ok: true, displays: [DisplayInfo(index: 1, id: "fixture", name: "Fixture", frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
                                                                  columns: 4, minColumns: 2, maxColumns: 6)])
@@ -37,12 +40,16 @@ extension VerifyAutomation {
             }
             try await expect(3, ["displays"], "isn't running")
             try await expect(2, ["not-a-command"], "unknown command")
-            let server = SocketServer(url: url)
+            let server = SocketServer(url: url, limits: .init(execution: .milliseconds(200)))
             server.start()
             try await expect(0, ["displays"], "Fixture  id:fixture  1200x800 at (0, 0)  4 columns (2–6)")
             try await expect(0, ["displays", "--json"], "\"ok\":true")
             try await expect(1, ["window"], "No window to move")
             try await expect(1, ["window", "--json"], "\"ok\":false")
+            if index == 0 {
+                try await expect(4, ["undo"], "stopped the command")
+                try await expect(4, ["undo", "--json"], "\"errorCode\":\"timeout\"")
+            }
             executor.received = []
             try await expect(0, ["apply", "--cols", "2-4", "--band", "top", "--display", "id:fixture"], "")
             try await expect(0, ["settings", "export", "relative.json"], "")
@@ -52,6 +59,12 @@ extension VerifyAutomation {
             }
             server.stop()
             try await expect(3, ["displays"], "isn't running")
+            if index == 0 {
+                let expired = SocketServer(url: url, limits: .init(start: .zero))
+                expired.start()
+                try await expect(4, ["displays"], "didn't start the command")
+                expired.stop()
+            }
             let full = SocketServer(url: url, limits: .init(connections: 0))
             full.start()
             var answered = 0

@@ -1,7 +1,7 @@
 name: CI
 
 # scripts/release.sh accepts a bundle only from a successful push run of this file on release/v<version>, as the
-# artifact tessera-release-<sha> holding Tessera-ci.zip. Change the two together.
+# artifact tessera-release-<sha>-<attempt> holding Tessera-ci.zip. Change the two together.
 on:
   # Release refs often point to a commit already on main. Path filters can skip that push entirely.
   push:
@@ -16,9 +16,9 @@ permissions:
   contents: read
 
 concurrency:
-  # The event keeps a manual run on a release branch from cancelling the push that produces its bundle.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # The event separates release pushes from manual runs. Main has its own queue in main.yml.
+  group: ci-${{ github.ref }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'shared' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Named, so GitHub adds pipefail: a failure anywhere in a pipeline fails its step.
 defaults:
@@ -47,6 +47,7 @@ jobs:
           python3 scripts/changelog.py --self-test
           python3 scripts/changelog.py --lint CHANGELOG.md
           python3 scripts/ci_scope.py --self-test
+          python3 scripts/release_ci.py --self-test
       # The app needs Apple's frameworks to type-check, so that waits for macOS. Syntax doesn't.
       - name: Parse every Swift file
         # One file at a time: together, a standalone script's top-level code reads as an error.
@@ -132,6 +133,8 @@ jobs:
           fi
           APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
           bash scripts/verify-app-packaging.sh --universal "$APP"
+          bash scripts/verify-release-signature.sh --ad-hoc "$APP"
+          python3 scripts/verify-release-launch.py "$APP"
           # The dSYMs are checked here and stay on the runner. Artifacts of a public repository are public.
           bash scripts/verify-release-symbols.sh "$APP"
           if [[ -n "$version" ]]; then
@@ -141,7 +144,7 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tessera-release-${{ github.sha }}
+          name: tessera-release-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/Tessera-ci.zip
           if-no-files-found: error
           retention-days: 7

@@ -120,21 +120,27 @@ import TesseraCore
 
         let command = try JSONEncoder().encode(Command.listDisplays)
         let limit = SocketLine.requestLimit
-        let cases: [(String, Data, Bool, Bool)] = [
-            ("valid", command + Data([10]), true, true),
-            ("at limit", command + Data(repeating: 32, count: limit - command.count) + Data([10]), true, true),
-            ("over limit with newline", command + Data(repeating: 32, count: limit + 1 - command.count) + Data([10]), false, true),
-            ("malformed", Data("not JSON\n".utf8), false, true),
-            ("empty", Data(), false, true),
-            ("valid EOF", command, true, true),
-            ("unterminated timeout", command, false, false)
+        let cases: [(String, Data, Bool)] = [
+            ("valid", command + Data([10]), true),
+            ("at limit", command + Data(repeating: 32, count: limit - command.count) + Data([10]), true),
+            ("over limit with newline", command + Data(repeating: 32, count: limit + 1 - command.count) + Data([10]), false),
+            ("malformed", Data("not JSON\n".utf8), false),
+            ("empty", Data(), false),
+            ("valid EOF", command, true)
         ]
-        for (name, payload, expected, endRequest) in cases {
-            let result = try await Task.detached { try request(payload, path: url.path, endRequest: endRequest) }.value
-            guard result.ok == expected else { throw Failure(message: "\(name): expected ok=\(expected), got \(result.ok)") }
+        for (name, payload, expected) in cases {
+            let result = try await Task.detached { try request(payload, path: url.path, endRequest: true) }.value
+            guard result.ok == expected, result.errorCode == nil else {
+                throw Failure(message: "\(name): expected ok=\(expected) with no timeout, got \(result)")
+            }
             print("PASS: \(name)")
         }
+        let incomplete = try await Task.detached { try request(command, path: url.path, endRequest: false) }.value
+        guard !incomplete.ok, incomplete.errorCode == CommandResult.timeoutErrorCode else {
+            throw Failure(message: "An unterminated request did not report a timeout")
+        }
         guard executor.calls == 3 else { throw Failure(message: "Invalid requests reached CommandBridge") }
+        print("PASS: Unterminated request reports a timeout without reaching CommandBridge")
 
         let replied = DispatchSemaphore(value: 0)
         let waiting = Task.detached {
@@ -145,7 +151,8 @@ import TesseraCore
             throw Failure(message: "A queued command kept its connection while the main actor was busy")
         }
         let expired = try await waiting.value
-        guard !expired.ok, expired.message?.contains("didn't start") == true, executor.calls == 3 else {
+        guard !expired.ok, expired.errorCode == CommandResult.timeoutErrorCode,
+              expired.message?.contains("didn't start") == true, executor.calls == 3 else {
             throw Failure(message: "An expired command was not rejected before execution")
         }
         print("PASS: Queued command expires while the main actor is busy")
