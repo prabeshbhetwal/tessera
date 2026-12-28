@@ -21,6 +21,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DERIVED="${TESSERA_DERIVED_DATA:-$HOME/Library/Caches/tessera-build/dd-main}"
 CONFIG="${CONFIGURATION:-Debug}"
+REGISTER_APP="${TESSERA_REGISTER_APP-1}"
+case "$REGISTER_APP" in
+  0|1) ;;
+  *) echo "TESSERA_REGISTER_APP must be 0 or 1" >&2; exit 2 ;;
+esac
 PERFORMANCE=0
 case "${1:-}" in
   "") ;;
@@ -81,7 +86,7 @@ unregister_app() {
   if [[ -d "$updater" ]]; then "$LSREGISTER" -u "$updater" >&2 || true; fi
   if [[ -d "$path" ]]; then "$LSREGISTER" -u "$path" >&2 || true; fi
 }
-if [[ "${TESSERA_REGISTER_APP:-1}" == 0 ]]; then
+if [[ "$REGISTER_APP" == 0 ]]; then
   # Xcode can register products during the build, including on a later build error.
   trap 'unregister_app "$PRODUCTS/Tessera.app"; if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$APP"; fi' EXIT
 fi
@@ -122,7 +127,7 @@ if [[ "$CONFIG" == "Release" ]]; then
 else
   bash scripts/sign-app.sh "$APP" "$SIGN_ID" >&2
 fi
-if [[ "${TESSERA_REGISTER_APP:-1}" == 1 ]]; then
+if [[ "$REGISTER_APP" == 1 ]]; then
   # Xcode registers its own product. When a copy was packaged, only the signed copy should answer to the bundle ID.
   if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$PRODUCTS/Tessera.app"; fi
   "$LSREGISTER" -f "$APP" >&2

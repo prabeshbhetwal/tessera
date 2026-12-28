@@ -32,10 +32,11 @@ extension VerifyAutomation {
         CommandBridge.executor = executor
         for (index, binary) in binaries.enumerated() {
             let name = index == 0 ? "this CLI" : "previous CLI"
-            func expect(_ status: Int32, _ arguments: [String], _ text: String) async throws {
+            func expect(_ status: Int32, _ arguments: [String], _ text: String, also detail: String = "") async throws {
                 let (code, output) = try await Task.detached { try run(binary, arguments, home: home) }.value
-                guard code == status, text.isEmpty || output.contains(text) else {
-                    throw Failure(message: "\(name) \(arguments): expected exit \(status) with '\(text)', got \(code): \(output)")
+                guard code == status, text.isEmpty || output.contains(text), detail.isEmpty || output.contains(detail) else {
+                    let summary = arguments.map { String($0.prefix(80)) }
+                    throw Failure(message: "\(name) \(summary): expected exit \(status) with '\(text)' '\(detail)', got \(code): \(output)")
                 }
             }
             try await expect(3, ["displays"], "isn't running")
@@ -64,6 +65,20 @@ extension VerifyAutomation {
                 expired.start()
                 try await expect(4, ["displays"], "didn't start the command")
                 expired.stop()
+
+                CommandBridge.executor = nil
+                let starting = SocketServer(url: url)
+                starting.start()
+                try await expect(4, ["displays", "--json"], "still starting up", also: "\"errorCode\":\"timeout\"")
+                starting.stop()
+                CommandBridge.executor = executor
+
+                // The listener never reads. This request exceeds the Unix socket's send buffer.
+                let stalled = try SocketEndpoint.listen(at: url)
+                defer { stalled.release(); close(stalled.listener) }
+                let name = String(repeating: "a", count: 60_000)
+                try await expect(4, ["cycle", name, "--json"], "didn't take the request", also: "\"errorCode\":\"timeout\"")
+                print("PASS: CLI reports cold-start and send timeouts as exit 4 with a JSON error code")
             }
             let full = SocketServer(url: url, limits: .init(connections: 0))
             full.start()

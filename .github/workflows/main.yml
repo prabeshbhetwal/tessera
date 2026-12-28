@@ -3,7 +3,7 @@ name: Main
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    paths: ['**', '!**.md', '!docs/**', 'THIRD-PARTY-NOTICES.md']
 
 permissions:
   contents: read

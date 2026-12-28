@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Require the exact release-branch push and both macOS jobs in one successful attempt."""
+"""Require the exact release-branch push, lint and both macOS jobs in one successful attempt."""
 import argparse
 import json
 import subprocess
 from unittest.mock import patch
+
+REQUIRED_JOBS = ("lint", "test-and-build", "release-build")
 
 
 def github(path):
@@ -28,7 +30,7 @@ def verified_attempt(repo, run_id, version, commit):
     jobs = listing["jobs"]
     if listing["total_count"] != len(jobs):
         raise ValueError("incomplete CI job list")
-    for name in ("test-and-build", "release-build"):
+    for name in REQUIRED_JOBS:
         matching = [job for job in jobs if job["name"] == name]
         if len(matching) != 1 or any(matching[0].get(key) != value for key, value in {
             "run_attempt": attempt, "status": "completed", "conclusion": "success",
@@ -42,10 +44,10 @@ def self_test():
     run = dict(id=1234, run_attempt=2, status="completed", conclusion="success", event="push",
                head_branch=f"release/v{version}", head_sha=commit, head_repository={"full_name": repo},
                path=".github/workflows/ci.yml")
-    native, release = [dict(name=name, run_attempt=2, status="completed", conclusion="success")
-                       for name in ("test-and-build", "release-build")]
+    lint, native, release = [dict(name=name, run_attempt=2, status="completed", conclusion="success")
+                             for name in REQUIRED_JOBS]
 
-    def check(metadata=run, jobs=(native, release), total=None, *, accepted=False):
+    def check(metadata=run, jobs=(lint, native, release), total=None, *, accepted=False):
         listing = dict(total_count=len(jobs) if total is None else total, jobs=jobs)
         with patch.object(subprocess, "check_output", side_effect=[json.dumps(metadata), json.dumps(listing)]) as gh:
             try:
@@ -63,13 +65,15 @@ def self_test():
                            head_repository={"full_name": "fork/tessera"}).items():
         check(dict(run, **{key: wrong}))
     for conclusion in ("skipped", "cancelled", "failure", None):
-        check(jobs=(dict(native, conclusion=conclusion), release))
-        check(jobs=(native, dict(release, conclusion=conclusion)))
-    check(jobs=(native,))
-    check(jobs=(native, native, release))
-    check(jobs=(native, dict(release, run_attempt=1)))
-    check(total=3)
-    print("PASS: CI gate rejects wrong provenance and skipped, cancelled, missing or stale macOS jobs")
+        check(jobs=(dict(lint, conclusion=conclusion), native, release))
+        check(jobs=(lint, dict(native, conclusion=conclusion), release))
+        check(jobs=(lint, native, dict(release, conclusion=conclusion)))
+    check(jobs=(native, release))
+    check(jobs=(lint, native))
+    check(jobs=(lint, native, native, release))
+    check(jobs=(lint, native, dict(release, run_attempt=1)))
+    check(total=4)
+    print("PASS: CI gate rejects wrong provenance and skipped, cancelled, missing or stale required jobs")
 
 
 def main():

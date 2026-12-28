@@ -16,6 +16,7 @@
 set -euo pipefail
 
 REPO="prabeshbhetwal/tessera"
+export GH_HOST=github.com
 
 usage() { echo "usage: scripts/release.sh <version> [--notes <file>] [--beta] [--github-run ID] [--dry-run]" >&2; exit 2; }
 die() { echo "release: $*" >&2; exit 1; }
@@ -34,6 +35,9 @@ while (( $# )); do
 done
 [[ -n "$VERSION" ]] || usage
 (( DRY )) || [[ -n "$RUN_ID" ]] || die "publishing requires --github-run from passing release/v$VERSION CI"
+if [[ -n "$RUN_ID" && -z "${TESSERA_SPARKLE_TOOLS:-}" ]]; then
+  die "set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory"
+fi
 if [[ -n "$NOTES" ]]; then
   [[ -s "$NOTES" ]] || die "notes file missing or empty: $NOTES"
   NOTES="$(realpath "$NOTES")"
@@ -59,7 +63,7 @@ if (( ! DRY )); then
   git fetch --quiet origin main
   [[ "$RELEASE_COMMIT" == "$(git rev-parse origin/main)" ]] || die "local main differs from origin/main; push or pull first"
   command -v gh >/dev/null || die "gh (GitHub CLI) is not installed"
-  gh auth status >/dev/null 2>&1 || die "gh is not authenticated; run 'gh auth login'"
+  gh auth status --hostname "$GH_HOST" >/dev/null 2>&1 || die "gh is not authenticated on github.com; run 'gh auth login'"
   # gh release create would reuse an existing tag wherever it points. ls-remote exits 2 when no ref matches.
   rc=0; git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null || rc=$?
   (( rc == 2 )) || die "tag v$VERSION already exists on origin (or origin is unreachable); pick a new version"
@@ -91,7 +95,6 @@ fi
 
 if [[ -n "$RUN_ID" ]]; then
   step "Retrieving the Release bundle built and tested by GitHub Actions"
-  : "${TESSERA_SPARKLE_TOOLS:?Set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory}"
   ATTEMPT="$(python3 "$SOURCE/scripts/release_ci.py" "$REPO" "$RUN_ID" "$VERSION" "$RELEASE_COMMIT")" \
     || die "no verified release CI attempt"
   step "Verified CI run $RUN_ID attempt $ATTEMPT for $RELEASE_COMMIT"

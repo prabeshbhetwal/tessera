@@ -29,7 +29,7 @@ function run(argv) {
 """
 
 
-def smoke(source, identity, fixture):
+def smoke(source, fixture):
     app = fixture / "Tessera Release Smoke.app"
     subprocess.run(["/usr/bin/ditto", source, app], check=True, timeout=30)
     info = app / "Contents/Info.plist"
@@ -44,7 +44,7 @@ def smoke(source, identity, fixture):
     intents = app / "Contents/Resources/Metadata.appintents"
     if intents.is_dir():
         shutil.rmtree(intents)
-    subprocess.run(["/usr/bin/codesign", "--force", "--sign", identity, "--identifier", identifier, "--options", "runtime",
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--identifier", identifier, "--options", "runtime",
                     "--timestamp=none", "--preserve-metadata=entitlements", app], check=True, timeout=30)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True, timeout=15)
 
@@ -106,15 +106,24 @@ def smoke(source, identity, fixture):
         print(log.read_text()[-8000:], end="", flush=True)
         raise
     finally:
-        subprocess.run([LSREGISTER, "-u", app], check=False, timeout=5)
+        try:
+            subprocess.run([LSREGISTER, "-u", app], check=False, timeout=5)
+        finally:
+            # cfprefsd may use the real runner's home even when the app's Foundation home is isolated.
+            subprocess.run(["/usr/bin/defaults", "delete", identifier], check=False, timeout=5)
+            if (Path.home() / "Library/Preferences" / f"{identifier}.plist").exists():
+                raise RuntimeError("The Release fixture's preferences were not removed")
     print("PASS: Hardened Release launched, answered its embedded CLI, mapped Sparkle and quit cleanly")
 
 
 if __name__ == "__main__":
+    if any(os.environ.get(key) != value for key, value in {
+        "GITHUB_ACTIONS": "true", "CI": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+    }.items()):
+        raise SystemExit("Run only on a disposable GitHub-hosted macOS runner.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
-    parser.add_argument("--identity", default="-")
     args = parser.parse_args()
     # The Unix socket path needs to fit sockaddr_un (104 bytes on macOS).
     with tempfile.TemporaryDirectory(prefix="tsr-", dir="/private/tmp") as directory:
-        smoke(args.app.resolve(strict=True), args.identity, Path(directory))
+        smoke(args.app.resolve(strict=True), Path(directory))
