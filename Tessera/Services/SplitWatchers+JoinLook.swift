@@ -228,7 +228,7 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: usedSplit || planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
+            minimumTileSize: planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
             fallbackGoals: fallbackPlan?.frames,
             publish: { [weak self] verified, commit in

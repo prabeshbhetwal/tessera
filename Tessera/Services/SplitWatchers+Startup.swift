@@ -73,13 +73,14 @@ extension SplitWatchers {
                 }
             }
             let before = found.map(\.frame)
-            let goals = GroupTiling.acceptsLearnedFrames(saved, on: display) ? saved
-                : GroupTiling.plan(for: before, display: display)?.frames
+            // The minimum tile size limits what Tessera works out itself, never a split the user made.
+            let usesSaved = GroupTiling.acceptsLearnedFrames(saved, on: display)
+            let goals = usesSaved ? saved : GroupTiling.plan(for: before, display: display)?.frames
             guard overlaps, let goals, zip(before, goals).contains(where: { !CommandExecutor.sameFrame($0.0, $0.1) }) else { continue }
             beginOwnMove()
             _ = await windows.moveTogether(Array(zip(found.map(\.window), goals)),
                                            primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
-                                           minimumTileSize: GroupTiling.minimumTileSize(on: display),
+                                           minimumTileSize: usesSaved ? nil : GroupTiling.minimumTileSize(on: display),
                                            undoingIfRefused: before, expectedFrames: before, requiringExactLandings: true)
             endOwnMove()
         }
