@@ -9,7 +9,8 @@ extension NSMenuItem {
     func showShortcut(for command: Command?, in hotkeys: [HotkeyBinding], visible: Bool,
                       fallback: (key: String, modifiers: NSEvent.ModifierFlags) = ("", [])) {
         let bound = visible
-            ? command.flatMap { c in hotkeys.lazy.filter { $0.enabled && $0.command == c }.compactMap(\.hotkey.menuKeyEquivalent).first }
+            ? command.flatMap { c in hotkeys.lazy.filter { $0.enabled && $0.command == c }
+                .flatMap { KeyNames.columnKeys.bindings(for: $0) }.compactMap(\.hotkey.menuKeyEquivalent).first }
             : nil
         let shown = bound ?? fallback
         keyEquivalent = shown.key

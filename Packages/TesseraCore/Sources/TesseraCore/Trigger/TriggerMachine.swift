@@ -21,11 +21,13 @@ public enum InputEvent: Sendable, Equatable {
 }
 
 public enum TriggerOutput: Sendable, Equatable {
-    case open(origin: CGPoint)
-    case move(CGPoint)
+    case open(origin: CGPoint, at: Double = 0)
+    case move(CGPoint, physical: CGPoint? = nil, at: Double = 0)
     case anchor(CGPoint)
     case step(Int)
     case apply
+    /// Native chord release, timestamped in the same clock as pointer motion.
+    case release(at: Double)
     case cancel
     /// M2: a navigation key while the ring is open.
     case nav(NavKey)
@@ -33,11 +35,17 @@ public enum TriggerOutput: Sendable, Equatable {
     case command(Command)
 }
 
+extension TriggerOutput {
+    /// Track every motion sample, while skipping intermediate presentations in the same batch.
+    public func canSkipPresentation(before next: Self) -> Bool {
+        if case .move = self, case .move = next { return true }
+        return false
+    }
+}
+
 extension Array where Element == TriggerOutput {
-    /// Gesture state must process every sample. Only presentation of consecutive moves can be skipped.
     public func presentsOutput(at index: Index) -> Bool {
-        if case .move = self[index], index + 1 < endIndex, case .move = self[index + 1] { return false }
-        return true
+        index + 1 == endIndex || !self[index].canSkipPresentation(before: self[index + 1])
     }
 }
 
@@ -64,7 +72,9 @@ public struct TriggerMachine: Sendable {
 
     private var chord: Set<UInt16>
     private var chordMask: UInt16
+    private var bindings: [HotkeyBinding]
     private var hotkeys: HotkeyTable
+    private var columnKeys: ColumnKeys = .ansi
     private var ringKeyNavigation: Bool
     private var armed = true
     public private(set) var isOpen = false
@@ -81,7 +91,8 @@ public struct TriggerMachine: Sendable {
     public init(chord: TriggerChord, hotkeys: [HotkeyBinding] = [], ringKeyNavigation: Bool = true) {
         self.chord = chord.keyCodes
         self.chordMask = chord.keyCodes.reduce(0) { $0 | Self.modifierBit($1) }
-        self.hotkeys = HotkeyTable(hotkeys)
+        self.bindings = hotkeys
+        self.hotkeys = HotkeyTable(hotkeys.flatMap { ColumnKeys.ansi.bindings(for: $0) })
         self.ringKeyNavigation = ringKeyNavigation
     }
 
@@ -90,8 +101,15 @@ public struct TriggerMachine: Sendable {
         guard !isOpen else { return }
         self.chord = chord.keyCodes
         self.chordMask = chord.keyCodes.reduce(0) { $0 | Self.modifierBit($1) }
-        self.hotkeys = HotkeyTable(hotkeys)
+        self.bindings = hotkeys
+        self.hotkeys = HotkeyTable(hotkeys.flatMap { columnKeys.bindings(for: $0) })
         self.ringKeyNavigation = ringKeyNavigation
+    }
+
+    public mutating func updateColumnKeys(_ keys: ColumnKeys) {
+        guard columnKeys != keys else { return }
+        columnKeys = keys
+        hotkeys = HotkeyTable(bindings.flatMap { keys.bindings(for: $0) })
     }
 
     /// Main has already hidden the Ring. Retain the release pairs and wait for the held chord to be released.
@@ -177,9 +195,14 @@ public struct TriggerMachine: Sendable {
     }
 
     private mutating func keyDown(_ keyCode: UInt16, _ modifiers: Modifiers, isRepeat: Bool) -> TriggerResult {
-        // Autorepeat never re-fires a command, apply or cancel; it only keeps swallowing what was swallowed.
-        // Movement keys (arrows, digits, Tab, =/-) may repeat while the ring is open.
-        if isRepeat, !(isOpen && ringKeyNavigation && Self.repeatableNavKeyCodes.contains(keyCode)) {
+        // A chord that includes Shift can't use it to extend selections. A layout can still need it for = or −.
+        let shift = modifiers.contains(.shift)
+        let nav = isOpen && ringKeyNavigation
+            ? columnKeys.navigation(for: keyCode, shift: shift)
+                ?? Self.navKey(keyCode, shift: shift && chord.isDisjoint(with: [56, 60]))
+            : nil
+        // Autorepeat only keeps swallowing a prior interception or repeats navigation.
+        if isRepeat, nav == nil || nav == .apply {
             return swallowedKeys.contains(keyCode) ? TriggerResult(outputs: [], suppress: true) : .ignored
         }
         guard isOpen else {
@@ -191,13 +214,9 @@ public struct TriggerMachine: Sendable {
             isOpen = false
             return TriggerResult(outputs: [.cancel], suppress: true)
         }
-        if ringKeyNavigation {
-            // A chord that includes Shift always reports Shift, so it can't also mean "extend".
-            let shift = modifiers.contains(.shift) && chord.isDisjoint(with: [56, 60])
-            if let nav = Self.navKey(keyCode, shift: shift) {
-                if nav == .apply { isOpen = false }
-                return TriggerResult(outputs: [.nav(nav)], suppress: true)
-            }
+        if let nav {
+            if nav == .apply { isOpen = false }
+            return TriggerResult(outputs: [.nav(nav)], suppress: true)
         }
         if let command = hotkeys.match(keyCode: keyCode, modifiers: modifiers) {
             isOpen = false
@@ -207,31 +226,41 @@ public struct TriggerMachine: Sendable {
         return TriggerResult(outputs: [.cancel], suppress: false)
     }
 
-    /// ANSI key codes: arrows, 1-9, `=`, `-`, Tab, Return and keypad Enter.
+    /// Non-column-count navigation keys.
     private static func navKey(_ keyCode: UInt16, shift: Bool) -> NavKey? {
         switch keyCode {
         case 123: shift ? .extendLeft : .left
         case 124: shift ? .extendRight : .right
         case 126: shift ? .extendUp : .bandUp
         case 125: shift ? .extendDown : .bandDown
-        case 24: .columnsPlus
-        case 27: .columnsMinus
         case 48: shift ? .previousDisplay : .nextDisplay
         case 36, 76: .apply
         default: KeyCodes.digits.firstIndex(of: keyCode).map { .column($0 + 1) }
         }
     }
 
-    private static let repeatableNavKeyCodes: Set<UInt16> = Set(KeyCodes.digits).union([123, 124, 125, 126, 24, 27, 48])
-
-    static func interceptsWhileOpen(_ keyCode: UInt16, ringKeyNavigation: Bool) -> Bool {
-        keyCode == KeyCodes.escape || (ringKeyNavigation && navKey(keyCode, shift: false) != nil)
+    static func interceptsWhileOpen(_ keyCode: UInt16, ringKeyNavigation: Bool, shift: Bool,
+                                    columnKeys: ColumnKeys) -> Bool {
+        keyCode == KeyCodes.escape || (ringKeyNavigation
+            && (navKey(keyCode, shift: shift) != nil || columnKeys.navigation(for: keyCode, shift: shift) != nil))
     }
 
     private mutating func flagsChanged(_ pressed: Set<UInt16>, _ location: CGPoint) -> TriggerResult {
-        let count = chord.reduce(0) { $0 + (pressed.contains($1) ? 1 : 0) }
-        return flagsChanged(heldCount: count, location)
+        handleModifierMask(pressed.reduce(0) { $0 | Self.modifierBit($1) }, location: location)
     }
+
+    public func canOpen(with pressed: UInt16) -> Bool {
+        armed && !isOpen && !frontmostExcluded && chordMask != 0
+            && chordMask.nonzeroBitCount == chord.count && pressed == chordMask
+    }
+
+    public func holdsChord(_ pressed: UInt16) -> Bool {
+        chordMask != 0 && pressed & chordMask == chordMask
+    }
+
+    public func holdsAnyChordKey(_ pressed: UInt16) -> Bool { pressed & chordMask != 0 }
+
+    public mutating func disarm() { armed = false }
 
     public static func modifierBit(_ keyCode: UInt16) -> UInt16 {
         guard (54...63).contains(keyCode) else { return 0 }
@@ -240,24 +269,23 @@ public struct TriggerMachine: Sendable {
 
     /// Native modifier events use a value mask to avoid building a set for each change.
     public mutating func handleModifierMask(_ pressed: UInt16, location: CGPoint) -> TriggerResult {
-        let excludedOpen = isOpen && frontmostExcluded
-        if excludedOpen { cancelOpenGesture() }
-        let result = flagsChanged(heldCount: (chordMask & pressed).nonzeroBitCount, location)
-        return excludedOpen ? TriggerResult(outputs: [.cancel], suppress: false) : result
-    }
-
-    private mutating func flagsChanged(heldCount: Int, _ location: CGPoint) -> TriggerResult {
-        if heldCount == 0 { armed = true }
-        if isOpen, heldCount < chord.count {
+        if !holdsAnyChordKey(pressed) { armed = true }
+        if isOpen, frontmostExcluded {
+            cancelOpenGesture()
+            return TriggerResult(outputs: [.cancel], suppress: false)
+        }
+        if isOpen, !holdsChord(pressed) {
             isOpen = false
             return TriggerResult(outputs: [.apply], suppress: false)
         }
-        if !isOpen, armed, !frontmostExcluded, !chord.isEmpty, heldCount == chord.count {
+        if canOpen(with: pressed) {
             isOpen = true
             armed = false
             scrollAccumulator = 0
             return TriggerResult(outputs: [.open(origin: location)], suppress: false)
         }
+        // A larger chord must fully release before its trigger subset can open.
+        if holdsAnyChordKey(pressed), pressed & ~chordMask != 0, !isOpen { armed = false }
         return .ignored
     }
 }

@@ -141,9 +141,10 @@ enum DisplayPlacementChecks {
     @MainActor private static func checkDisplayRefresh() {
         let model = SettingsModel()
         var reads = 0
+        let snapshots = OSAllocatedUnfairLock(initialState: [DisplayContext]())
         let service = DisplayService(settings: { model.settings }, snapshotProvider: {
             reads += 1
-            return []
+            return snapshots.withLock { $0 }
         })
         precondition(reads == 1)
         model.settings.appearance = .dark
@@ -157,6 +158,22 @@ enum DisplayPlacementChecks {
         service.refresh()
         precondition(reads == 3, "An explicit screen refresh reused an old snapshot")
         print("PASS: Appearance-only settings reuse the display snapshot")
+
+        let box = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let id = DisplayID(vendor: 1, model: 2, serial: 3, uuid: nil)
+        let range = SizingRule.range(for: box.size, constants: .default)
+        var published: [[CGRect]] = []
+        service.onChange = { published.append(service.displays.map(\.frame)) }
+        snapshots.withLock { $0 = [DisplayContext(id: id, visibleFrame: box, range: range, profile: .init(columns: 2))] }
+        service.refresh()
+        service.refresh()
+        precondition(published == [[box]], "The late DisplayService refresh must publish new geometry exactly once")
+        snapshots.withLock { $0 = [DisplayContext(id: id, visibleFrame: box, range: range, profile: .init(columns: 3))] }
+        model.settings.defaultGap += 1
+        service.refreshForSettingsChange()
+        precondition(published == [[box]], "A grid-only profile edit must not masquerade as new screen geometry")
+        service.onChange = nil
+        print("PASS: A late display refresh publishes its geometry to input without a screen notification")
     }
 
     private static func checkCrossing() async throws {

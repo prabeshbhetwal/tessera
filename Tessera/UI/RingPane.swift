@@ -17,16 +17,21 @@ struct RingPane: View {
 
     static let directions = ["Up", "Up-right", "Right", "Down-right", "Down", "Down-left", "Left", "Up-left"]
 
-    static let ringKeys: [(key: String, effect: String)] = [
-        ("← / →", "Move one column"),
-        ("⇧← / ⇧→", "Extend the span"),
-        ("↑ / ↓", "Bottom, full, top band"),
-        ("1 – 9", "Jump to that column"),
-        ("= / −", "One more or one fewer column"),
-        ("⇥ / ⇧⇥", "Next or previous display"),
-        ("↩", "Apply and close"),
-        ("⎋", "Cancel"),
-    ]
+    static var ringKeys: [(key: String, effect: String)] {
+        let keys = KeyNames.columnKeys
+        let more = keys.more.first?.displayString ?? "Keypad +"
+        let fewer = keys.fewer.first?.displayString ?? "Keypad −"
+        return [
+            ("← / →", "Move one column"),
+            ("⇧← / ⇧→", "Extend the span"),
+            ("↑ / ↓", "Bottom, full, top band"),
+            ("1 – 9", "Jump to that column"),
+            ("\(more) / \(fewer)", "One more or one fewer column"),
+            ("⇥ / ⇧⇥", "Next or previous display"),
+            ("↩", "Apply and close"),
+            ("⎋", "Cancel"),
+        ]
+    }
 
     /// Include a saved band outside the slider's usual range and keep room for its opposite band.
     private func bandRange(_ current: Double, opposite: Double) -> ClosedRange<Double> {

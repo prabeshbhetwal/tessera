@@ -14,7 +14,7 @@ struct ShortcutsPane: View {
         let recorded = model.settings.hotkeys.filter { !$0.hotkey.isNone }
         let cycleNames = Set(model.settings.cycles.map(\.name))
         var conflicts = HotkeyTable.conflicts(recorded, chord: model.settings.trigger, systemHotkeys: systemHotkeys,
-                                              ringKeyNavigation: model.settings.ringKeyNavigation)
+                                              ringKeyNavigation: model.settings.ringKeyNavigation, columnKeys: KeyNames.columnKeys)
         for binding in model.settings.hotkeys {
             if case let .cycle(name) = binding.command, !cycleNames.contains(name) {
                 conflicts[binding.id] = "Cycle \(name) is missing. Choose another cycle or remove this shortcut."
@@ -144,7 +144,7 @@ private struct HotkeyRow: View {
                             .accessibilityHidden(true)
                     }
                     HotkeyRecorder(title: "Shortcut for \(summary)", hotkey: Binding(
-                        get: { binding.hotkey },
+                        get: { KeyNames.columnKeys.bindings(for: binding).first?.hotkey ?? binding.hotkey },
                         set: { binding.hotkey = $0; binding.enabled = !$0.isNone }
                     ), requestFocus: highlight == "shortcuts/\(SettingsNavigation.shortcutAnchor(binding.id))")
                     Button { confirmingRemoval = true } label: { Image(systemName: "minus.circle") }

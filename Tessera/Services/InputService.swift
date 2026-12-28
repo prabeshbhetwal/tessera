@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -15,7 +16,7 @@ final class InputService: @unchecked Sendable {
         var ringKeyNavigation = true
     }
 
-    private struct Shared: Sendable {
+    fileprivate struct Shared: Sendable {
         var config: MachineConfig
         /// Bumped on every config change so the tap thread can detect it without comparing arrays.
         var generation = 0
@@ -23,23 +24,52 @@ final class InputService: @unchecked Sendable {
         var displayBounds: [CGRect] = []
         /// Frontmost app is on the excluded list: the machine opens no ring and fires no hotkeys.
         var frontmostExcluded = false
-        /// Main asked to drop an open ring it can't show (no window, no permission).
-        var abortRequested = false
+        var columnKeys: ColumnKeys?
+        var epoch = 0
+        var userSessionRevision = 0
+        var userSessionActive = true
         var session: TapSession?
     }
 
     fileprivate static let logger = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "InputService")
 
-    fileprivate let onOutput: @Sendable (TriggerOutput) -> Void
+    fileprivate let onOutput: @Sendable (TriggerOutput, Int) -> Void
     fileprivate let onPermissionLost: (@Sendable () -> Void)?
     private let shared: OSAllocatedUnfairLock<Shared>
 
-    init(chord: TriggerChord, onPermissionLost: (@Sendable () -> Void)? = nil,
-         onOutput: @escaping @Sendable (TriggerOutput) -> Void) {
+    private let workspaceNotifications: NotificationCenter
+    private var sessionObservers: [NSObjectProtocol] = []
+
+    init(chord: TriggerChord, workspaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         onPermissionLost: (@Sendable () -> Void)? = nil, onSessionChange: (@MainActor () -> Void)? = nil,
+         onOutput: @escaping @Sendable (TriggerOutput, Int) -> Void) {
         self.onOutput = onOutput
         self.onPermissionLost = onPermissionLost
+        self.workspaceNotifications = workspaceNotifications
         self.shared = OSAllocatedUnfairLock(initialState: Shared(config: MachineConfig(chord: chord)))
+        for (name, active) in [(NSWorkspace.sessionDidResignActiveNotification, false),
+                               (NSWorkspace.sessionDidBecomeActiveNotification, true)] {
+            sessionObservers.append(workspaceNotifications.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] _ in
+                guard let self else { return }
+                let tap = shared.withLock { state -> TapSession? in
+                    state.userSessionActive = active
+                    state.userSessionRevision &+= 1
+                    state.epoch &+= 1
+                    return state.session
+                }
+                MainActor.assumeIsolated { onSessionChange?() }
+                tap?.wakeForAbort()
+            })
+        }
     }
+
+    deinit { for token in sessionObservers { workspaceNotifications.removeObserver(token) } }
+
+    var inputEpoch: Int { shared.withLock { $0.epoch } }
+    var userSessionActive: Bool { shared.withLock { $0.userSessionActive } }
+
+    func updateColumnKeys(_ keys: ColumnKeys) { shared.withLock { $0.columnKeys = keys } }
 
     /// Creates the tap and starts its thread. False when the tap can't be created (no permission).
     func start() -> Bool {
@@ -94,7 +124,7 @@ final class InputService: @unchecked Sendable {
         let session = shared.withLock { state -> TapSession? in
             state.primaryHeight = height
             state.displayBounds = currentBounds
-            if cancelSelection { state.abortRequested = true }
+            if cancelSelection { state.epoch &+= 1 }
             return state.session
         }
         if cancelSelection { session?.wakeForAbort() }
@@ -128,19 +158,13 @@ final class InputService: @unchecked Sendable {
     /// Closes an open ring without outputs (main already handled the session ending).
     func abortSession() {
         let session = shared.withLock { state -> TapSession? in
-            state.abortRequested = true
+            state.epoch &+= 1
             return state.session
         }
         session?.wakeForAbort()
     }
 
-    fileprivate func snapshot() -> (generation: Int, primaryHeight: CGFloat, bounds: [CGRect], excluded: Bool, abort: Bool) {
-        shared.withLock { state in
-            defer { state.abortRequested = false }
-            return (state.generation, state.primaryHeight, state.displayBounds,
-                    state.frontmostExcluded, state.abortRequested)
-        }
-    }
+    fileprivate func snapshot() -> Shared { shared.withLock { $0 } }
 
     fileprivate func currentConfig() -> (config: MachineConfig, generation: Int) {
         shared.withLock { ($0.config, $0.generation) }
@@ -164,6 +188,26 @@ private final class TapSession: @unchecked Sendable {
     private var machine: TriggerMachine
     private var generation: Int
     private var pointer: GesturePointer?
+    private var columnKeys: ColumnKeys?
+    private var epoch = 0
+    private var userSessionRevision = 0
+    private struct Candidate {
+        let mask: UInt16
+        let origin: CGPoint
+        let time: TimeInterval
+        var motion: [TriggerOutput] = []
+    }
+    private var candidate: Candidate?
+    private var lastModifierMask: UInt16 = 0
+    private var lastModifierFlags: CGEventFlags = []
+    private var openRevision = 0
+    private var confirmedChord = false
+    private var missingPolls = 0
+    private let liveModifiers: () -> CGEventFlags
+    fileprivate static let settleTime = 0.035
+    fileprivate static let modifierPollTime = 0.090
+
+    fileprivate static var timestamp: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
     private var keyboardPort: Port?
     private var pointerPort: Port?
     private var pointerEnabled = false
@@ -172,9 +216,11 @@ private final class TapSession: @unchecked Sendable {
     private var restarts: [TimeInterval] = []
     private let control = OSAllocatedUnfairLock(uncheckedState: Control())
 
-    init(service: InputService, config: InputService.MachineConfig, generation: Int) {
+    init(service: InputService, config: InputService.MachineConfig, generation: Int,
+         liveModifiers: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
         self.service = service
         self.generation = generation
+        self.liveModifiers = liveModifiers
         self.machine = TriggerMachine(chord: config.chord, hotkeys: config.hotkeys,
                                       ringKeyNavigation: config.ringKeyNavigation)
     }
@@ -245,24 +291,60 @@ private final class TapSession: @unchecked Sendable {
 
     func wakeForAbort() {
         performOnTap { [weak self] in
-            guard let self, service.snapshot().abort else { return }
-            machine.cancelOpenGesture()
-            pointer = nil
+            guard let self else { return }
+            synchronize(service.snapshot())
             updatePointerPort()
+        }
+    }
+
+    private func synchronize(_ snapshot: InputService.Shared) {
+        if epoch != snapshot.epoch {
+            epoch = snapshot.epoch
+            candidate = nil
+            pointer = nil
+            if userSessionRevision != snapshot.userSessionRevision {
+                userSessionRevision = snapshot.userSessionRevision
+                let outputs = machine.reset()
+                lastModifierFlags = liveModifiers()
+                lastModifierMask = Self.pressedModifierMask(lastModifierFlags, logicalFallbackEitherSide: true)
+                if machine.holdsAnyChordKey(lastModifierMask) { machine.disarm() }
+                for output in outputs { service.onOutput(output, epoch) }
+            } else {
+                machine.cancelOpenGesture()
+                if machine.holdsAnyChordKey(lastModifierMask) { machine.disarm() }
+            }
+        }
+        machine.frontmostExcluded = snapshot.frontmostExcluded
+        if snapshot.generation != generation, !machine.isOpen {
+            if candidate != nil { machine.disarm(); candidate = nil; pointer = nil }
+            generation = snapshot.generation
+            machine.updateConfiguration(chord: snapshot.config.chord, hotkeys: snapshot.config.hotkeys,
+                                        ringKeyNavigation: snapshot.config.ringKeyNavigation)
+        }
+        if let nextKeys = snapshot.columnKeys, columnKeys != nextKeys {
+            columnKeys = nextKeys
+            machine.updateColumnKeys(nextKeys)
+        }
+        if snapshot.frontmostExcluded, candidate != nil {
+            machine.disarm()
+            candidate = nil
+            pointer = nil
         }
     }
 
     private func updatePointerPort() {
         guard let port = pointerPort, !recoveringPointer else { return }
-        let wanted = machine.needsPointerEvents
+        let wanted = machine.needsPointerEvents || candidate != nil
         guard wanted != pointerEnabled else { return }
         CGEvent.tapEnable(tap: port.tap, enable: wanted)
         pointerEnabled = wanted
     }
 
     private func recoverTap(keyboard: Bool) {
-        for output in machine.reset(lostKeyboard: keyboard, lostPointer: !keyboard) { service.onOutput(output) }
+        for output in machine.reset(lostKeyboard: keyboard, lostPointer: !keyboard) { service.onOutput(output, epoch) }
+        candidate = nil
         pointer = nil
+        if keyboard, machine.holdsAnyChordKey(Self.pressedModifierMask(liveModifiers())) { machine.disarm() }
         if keyboard {
             guard !recoveringKeyboard else { return }
             recoveringKeyboard = true
@@ -292,56 +374,166 @@ private final class TapSession: @unchecked Sendable {
         }
     }
 
+    private func after(_ seconds: TimeInterval, perform: @escaping @Sendable (TapSession) -> Void) {
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + seconds) { [weak self] in
+            self?.performOnTap { [weak self] in if let self { perform(self) } }
+        }
+    }
+
+    fileprivate func settleCandidate(at time: TimeInterval) {
+        synchronize(service.snapshot())
+        if let candidate, time >= candidate.time + Self.settleTime {
+            let live = Self.pressedModifierMask(liveModifiers())
+            if machine.holdsChord(live), live != candidate.mask {
+                self.candidate = nil
+                pointer = nil
+                machine.disarm()
+            } else {
+                open(candidate)
+            }
+        }
+        updatePointerPort()
+    }
+
+    private func open(_ settled: Candidate) {
+        candidate = nil
+        let result = machine.handleModifierMask(settled.mask, location: settled.origin)
+        guard machine.isOpen else { pointer = nil; return }
+        if !result.outputs.isEmpty {
+            service.onOutput(.open(origin: settled.origin, at: settled.time), epoch)
+            for output in settled.motion { service.onOutput(output, epoch) }
+        }
+        confirmedChord = liveChordIsHeld()
+        missingPolls = 0
+        openRevision &+= 1
+        pollModifiers(revision: openRevision)
+    }
+
+    private func pollModifiers(revision: Int) {
+        after(Self.modifierPollTime) { tap in
+            tap.synchronize(tap.service.snapshot())
+            guard tap.machine.isOpen, tap.openRevision == revision else { return }
+            tap.checkModifierState()
+            if tap.machine.isOpen { tap.pollModifiers(revision: revision) }
+            tap.updatePointerPort()
+        }
+    }
+
+    fileprivate func checkModifierState() {
+        guard machine.isOpen else { return }
+        if liveChordIsHeld() {
+            confirmedChord = true
+            missingPolls = 0
+        } else if confirmedChord {
+            missingPolls += 1
+            if missingPolls == 2 { cancelMissedRelease() }
+        }
+    }
+
+    private func liveChordIsHeld() -> Bool {
+        machine.holdsChord(Self.pressedModifierMask(liveModifiers(), logicalFallbackEitherSide: true))
+    }
+
+    private func cancelMissedRelease() {
+        machine.cancelOpenGesture()
+        // Re-arm after an observed full release, or when the remaining modifiers come up.
+        lastModifierFlags = liveModifiers()
+        lastModifierMask = Self.pressedModifierMask(lastModifierFlags, logicalFallbackEitherSide: true)
+        _ = machine.handleModifierMask(lastModifierMask, location: .zero)
+        pointer = nil
+        service.onOutput(.cancel, epoch)
+    }
+
     /// Returns true when the event must be suppressed.
-    func handle(_ type: CGEventType, _ event: CGEvent, keyboard: Bool = true) -> Bool {
+    func handle(_ type: CGEventType, _ event: CGEvent, keyboard: Bool = true,
+                at suppliedTime: TimeInterval? = nil) -> Bool {
+        // CGEvent timestamps retain the spacing of movement that arrived between callback turns.
+        let received = Self.timestamp
+        let eventTime = Double(event.timestamp) / 1e9
+        let time = suppliedTime ?? ((0...0.250).contains(received - eventTime) ? eventTime : received)
         guard !control.withLockUnchecked({ $0.stopped }) else { return false }
+        let snapshot = service.snapshot()
+        synchronize(snapshot)
+        defer { updatePointerPort() }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             recoverTap(keyboard: keyboard)
             return false
         }
-        let snapshot = service.snapshot()
-        if snapshot.abort {
-            machine.cancelOpenGesture()
-            pointer = nil
-        }
-        // Do not acknowledge a configuration generation until the old gesture has closed.
-        if snapshot.generation != generation, !machine.isOpen {
-            let current = service.currentConfig()
-            generation = current.generation
-            machine.updateConfiguration(chord: current.config.chord, hotkeys: current.config.hotkeys,
-                                        ringKeyNavigation: current.config.ringKeyNavigation)
-        }
-        machine.frontmostExcluded = snapshot.excluded
-        let result: TriggerResult
+        guard snapshot.userSessionActive else { return false }
+        if let candidate, time >= candidate.time + Self.settleTime { open(candidate) }
+        let point = CoordinateSpace.pointFromCG(event.location, primaryHeight: snapshot.primaryHeight)
         if type == .flagsChanged {
-            result = machine.handleModifierMask(Self.pressedModifierMask(event.flags),
-                location: CoordinateSpace.pointFromCG(event.location, primaryHeight: snapshot.primaryHeight))
-        } else {
-            guard var input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
-            if machine.isOpen, !snapshot.excluded {
-                switch input {
-                case let .mouseMoved(point):
-                    let delta = CGSize(width: event.getDoubleValueField(.mouseEventDeltaX),
-                                       height: -event.getDoubleValueField(.mouseEventDeltaY))
-                    let raw = event.location
-                    let bounds = snapshot.bounds.first {
-                        raw.x >= $0.minX && raw.x < $0.maxX && raw.y >= $0.minY && raw.y < $0.maxY
-                    }.map { CoordinateSpace.fromAX($0, primaryHeight: snapshot.primaryHeight) } ?? .infinite
-                    input = .mouseMoved(pointer?.move(to: point, delta: delta, bounds: bounds) ?? point)
-                case let .leftMouseDown(point):
-                    input = .leftMouseDown(pointer?.translated(point) ?? point)
-                default: break
+            let pressed = Self.pressedModifierMask(event.flags)
+            let previous = lastModifierMask
+            let previousFlags = lastModifierFlags
+            lastModifierMask = pressed
+            lastModifierFlags = event.flags
+            if let current = candidate, current.mask != pressed {
+                if pressed & ~current.mask == 0 {
+                    // A clean, short tap/flick still applies on its actual release.
+                    open(current)
+                } else {
+                    candidate = nil
+                    pointer = nil
                 }
             }
-            result = machine.handle(input)
+            if machine.canOpen(with: pressed) {
+                if candidate == nil {
+                    candidate = Candidate(mask: pressed, origin: point, time: time)
+                    pointer = GesturePointer(origin: point)
+                    after(max(0, time + Self.settleTime - Self.timestamp)) { $0.settleCandidate(at: Self.timestamp) }
+                }
+                return false
+            }
+            let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+            if machine.isOpen, !machine.holdsChord(pressed), code != 0,
+               previous & ~pressed & Self.releaseMask(for: code, previousFlags: previousFlags) == 0 {
+                cancelMissedRelease()
+                return false
+            }
+            publish(machine.handleModifierMask(pressed, location: point), at: time)
+            return false
         }
-        if !machine.isOpen { pointer = nil }
-        for output in result.outputs {
-            if case let .open(origin) = output { pointer = GesturePointer(origin: origin) }
+        if type == .keyDown, candidate != nil {
+            candidate = nil
+            pointer = nil
+            machine.disarm()
         }
-        updatePointerPort()
-        for output in result.outputs { service.onOutput(output) }
+        if machine.isOpen, confirmedChord, [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel].contains(type),
+           !machine.holdsChord(Self.pressedModifierMask(event.flags, logicalFallbackEitherSide: true)),
+           !liveChordIsHeld() {
+            cancelMissedRelease()
+        }
+        guard let input = Self.inputEvent(type, event, primaryHeight: snapshot.primaryHeight) else { return false }
+        if let sample = motionSample(input, event: event, snapshot: snapshot, at: time) {
+            if candidate != nil { candidate?.motion.append(sample) }
+            else if machine.isOpen, !snapshot.frontmostExcluded { service.onOutput(sample, epoch) }
+            else { publish(machine.handle(input), at: time) }
+            return false
+        }
+        let result = machine.handle(input)
+        publish(result, at: time)
         return result.suppress
+    }
+
+    private func motionSample(_ input: InputEvent, event: CGEvent, snapshot: InputService.Shared,
+                              at time: TimeInterval) -> TriggerOutput? {
+        guard case let .mouseMoved(point) = input, pointer != nil else { return nil }
+        let delta = CGSize(width: event.getDoubleValueField(.mouseEventDeltaX),
+                           height: -event.getDoubleValueField(.mouseEventDeltaY))
+        let raw = event.location
+        let bounds = snapshot.displayBounds.first {
+            raw.x >= $0.minX && raw.x < $0.maxX && raw.y >= $0.minY && raw.y < $0.maxY
+        }.map { CoordinateSpace.fromAX($0, primaryHeight: snapshot.primaryHeight) } ?? .infinite
+        guard let translated = pointer?.move(to: point, delta: delta, bounds: bounds) else { return nil }
+        return .move(translated, physical: point, at: time)
+    }
+
+    private func publish(_ result: TriggerResult, at time: TimeInterval) {
+        if !machine.isOpen, candidate == nil { pointer = nil }
+        for output in result.outputs {
+            service.onOutput(output == .apply ? .release(at: time) : output, epoch)
+        }
     }
 
     private static func inputEvent(_ type: CGEventType, _ event: CGEvent, primaryHeight: CGFloat) -> InputEvent? {
@@ -385,16 +577,27 @@ private final class TapSession: @unchecked Sendable {
         (0x0008, 0x0010, .maskCommand, 55, 54),
     ]
 
-    private static func pressedModifierMask(_ flags: CGEventFlags) -> UInt16 {
+    private static func pressedModifierMask(_ flags: CGEventFlags, logicalFallbackEitherSide: Bool = false) -> UInt16 {
         var mask: UInt16 = flags.contains(.maskSecondaryFn) ? TriggerMachine.modifierBit(63) : 0
         for entry in deviceMasks {
             let raw = flags.rawValue
             if raw & entry.left != 0 || (raw & entry.right == 0 && flags.contains(entry.flag)) {
                 mask |= TriggerMachine.modifierBit(entry.leftKey)
             }
-            if raw & entry.right != 0 { mask |= TriggerMachine.modifierBit(entry.rightKey) }
+            if raw & entry.right != 0
+                || (logicalFallbackEitherSide && raw & (entry.left | entry.right) == 0 && flags.contains(entry.flag)) {
+                mask |= TriggerMachine.modifierBit(entry.rightKey)
+            }
         }
         return mask
+    }
+
+    private static func releaseMask(for code: UInt16, previousFlags: CGEventFlags) -> UInt16 {
+        if let entry = deviceMasks.first(where: { $0.leftKey == code || $0.rightKey == code }),
+           previousFlags.rawValue & (entry.left | entry.right) == 0 {
+            return TriggerMachine.modifierBit(entry.leftKey) | TriggerMachine.modifierBit(entry.rightKey)
+        }
+        return TriggerMachine.modifierBit(code)
     }
 
     /// Side-agnostic modifier flags for global shortcuts (works on both physical and synthetic/remote keyboards).

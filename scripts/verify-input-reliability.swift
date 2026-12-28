@@ -6,10 +6,11 @@ private final class InputOutputs: Sendable {
     func take() -> [TriggerOutput] { values.withLock { value in defer { value.removeAll() }; return value } }
 }
 
-private struct InputFixture {
+private final class InputFixture {
     let service: InputService
     let tap: TapSession
     private let outputs: InputOutputs
+    private var time: TimeInterval = 10
 
     // Native CG flags include the physical side bits as well as the side-agnostic modifier flags.
     static let chordFlags = CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | CGEventFlags.maskAlternate.rawValue
@@ -18,33 +19,51 @@ private struct InputFixture {
         | 0x0001 | 0x0020)
     static let undo = HotkeyBinding(id: "undo", hotkey: Hotkey(keyCode: 6, modifiers: [.control, .option]), command: .undo)
 
-    init(height: CGFloat, displayBounds: [CGRect]? = nil) {
+    init(height: CGFloat, displayBounds: [CGRect]? = nil,
+         liveModifiers: @escaping () -> CGEventFlags = { [] }) {
         let outputs = InputOutputs()
         self.outputs = outputs
-        let service = InputService(chord: .default) { outputs.append($0) }
+        let service = InputService(chord: .default) { output, _ in outputs.append(output) }
         service.updatePrimaryHeight(height, bounds: displayBounds)
         let (config, generation) = service.currentConfig()
-        self.tap = TapSession(service: service, config: config, generation: generation)
+        self.tap = TapSession(service: service, config: config, generation: generation, liveModifiers: liveModifiers)
         self.service = service
     }
 
     func verify(_ expected: [TriggerOutput], _ description: String) {
-        let emitted = outputs.take()
+        let emitted = outputs.take().map { output -> TriggerOutput in
+            switch output {
+            case let .open(origin, _): .open(origin: origin)
+            case let .move(point, _, _): .move(point)
+            case .release: .apply
+            default: output
+            }
+        }
         precondition(emitted == expected, "\(description) expected \(expected) but received \(emitted)")
     }
 
-    func modifiers(_ flags: CGEventFlags, at point: CGPoint) {
-        let event = CGEvent(source: nil)!
+    func modifiers(_ flags: CGEventFlags, at point: CGPoint, settle: Bool = true, code: UInt16 = 0) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+        event.type = .flagsChanged
         event.flags = flags
         event.location = point
-        precondition(!tap.handle(.flagsChanged, event), "modifier events must pass through")
+        precondition(event.getIntegerValueField(.keyboardEventKeycode) == Int64(code))
+        time += 0.001
+        precondition(!tap.handle(.flagsChanged, event, at: time), "modifier events must pass through")
+        if settle { advance(TapSession.settleTime + 0.001) }
+    }
+
+    func advance(_ seconds: TimeInterval) {
+        time += seconds
+        tap.settleCandidate(at: time)
     }
 
     @discardableResult
     func key(_ code: CGKeyCode, down: Bool = true, flags: CGEventFlags = []) -> Bool {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
         event.flags = flags
-        return tap.handle(down ? .keyDown : .keyUp, event)
+        time += 0.001
+        return tap.handle(down ? .keyDown : .keyUp, event, at: time)
     }
 
     @discardableResult
@@ -52,7 +71,8 @@ private struct InputFixture {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
         event.setDoubleValueField(.mouseEventDeltaX, value: delta.width)
         event.setDoubleValueField(.mouseEventDeltaY, value: delta.height)
-        return tap.handle(type, event)
+        time += 0.001
+        return tap.handle(type, event, at: time)
     }
     @discardableResult
     func scroll(_ points: Int32, momentum: Bool = false) -> Bool {
@@ -60,15 +80,22 @@ private struct InputFixture {
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: Double(points))
         event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum ? 1 : 0)
-        return tap.handle(.scrollWheel, event, keyboard: false)
+        time += 0.001
+        return tap.handle(.scrollWheel, event, keyboard: false, at: time)
     }
 
 }
 
 @main private struct VerifyInputReliability {
-    static func main() {
+    @MainActor static func main() {
         let bounds = CGDisplayBounds(CGMainDisplayID())
         precondition(bounds.width > 144 && bounds.height > 144, "The fixture needs a usable Core Graphics display")
+        verifyRollingHyper(on: bounds)
+        verifyUserSession(on: bounds)
+        verifyKeypad(on: bounds)
+        verifyActiveKeyboardLayout(on: bounds)
+        verifySingleModifierShortcutBoundary(on: bounds)
+        verifyLostRelease(on: bounds)
         verifyExclusions(on: bounds)
         verifyEdges(on: bounds)
         verifyAbortAndTopology(on: bounds)
@@ -77,6 +104,138 @@ private struct InputFixture {
         verifyAdjacentDisplays()
         verifyNativeDisplayCache(on: bounds)
 
+    }
+
+    private static func verifyRollingHyper(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        fixture.service.updateChord(TriggerChord(keyCodes: [59, 58]))
+        fixture.modifiers(.maskControl, at: point, settle: false)
+        fixture.modifiers(InputFixture.hotkeyFlags, at: point, settle: false)
+        fixture.advance(0.016)
+        fixture.verify([], "An exact-looking prefix waits during the settle interval")
+        fixture.modifiers(InputFixture.hotkeyFlags.union(.maskShift), at: point, settle: false)
+        fixture.modifiers(InputFixture.chordFlags.union(.maskShift), at: point, settle: false)
+        fixture.modifiers([], at: point)
+        fixture.verify([], "A rolled Hyper chord never opens or applies the Ring")
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        fixture.modifiers(InputFixture.hotkeyFlags, at: point, settle: false)
+        _ = fixture.mouse(.mouseMoved, at: CGPoint(x: point.x + 120, y: point.y))
+        fixture.modifiers([], at: point, settle: false)
+        fixture.verify([.open(origin: origin), .move(CGPoint(x: origin.x + 120, y: origin.y)), .apply],
+                       "A clean quick flick is replayed and applies without waiting for the timer")
+        fixture.modifiers(InputFixture.hotkeyFlags, at: point, settle: false)
+        fixture.advance(TapSession.settleTime + 0.001)
+        fixture.verify([.open(origin: origin)], "A stable chord opens by the end of the 35 ms settle interval")
+        fixture.modifiers(InputFixture.hotkeyFlags.union(.maskShift), at: point)
+        precondition(fixture.key(124, flags: InputFixture.hotkeyFlags.union(.maskShift)))
+        fixture.verify([.nav(.extendRight)], "Adding Shift after opening extends the selection")
+        print("PASS 35 ms chord settle, rolled Hyper, early release and Shift span extension")
+    }
+
+    @MainActor private static func verifyUserSession(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        fixture.verify([.open(origin: origin)], "Ring before switching user sessions")
+        let center = NSWorkspace.shared.notificationCenter
+        center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        fixture.modifiers([], at: point)
+        fixture.verify([.cancel], "Session resignation cancels without applying")
+        precondition(!fixture.mouse(.leftMouseDown, at: point))
+        center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        fixture.verify([.open(origin: origin)], "A fresh chord after reactivation opens normally")
+        center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        fixture.modifiers([], at: point)
+        fixture.verify([.cancel], "Session activation also flushes a stale Ring and prevents applying")
+        print("PASS both user-session notifications cancel and resynchronise the tap")
+    }
+
+    private static func verifyKeypad(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        _ = fixture.key(69)
+        _ = fixture.key(78)
+        fixture.verify([.open(origin: origin), .nav(.columnsPlus), .nav(.columnsMinus)], "Keypad plus and minus")
+        print("PASS keypad column keys")
+    }
+
+    @MainActor private static func verifyActiveKeyboardLayout(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        let keys = KeyNames.columnKeys
+        fixture.service.updateColumnKeys(keys)
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        for key in [keys.more[0], keys.fewer[0]] {
+            let flags = key.modifiers.contains(.shift) ? InputFixture.chordFlags.union(.maskShift) : InputFixture.chordFlags
+            precondition(fixture.key(key.keyCode, flags: flags))
+            precondition(fixture.key(key.keyCode, down: false))
+        }
+        fixture.verify([.open(origin: origin), .nav(.columnsPlus), .nav(.columnsMinus)],
+                       "The layout used to label Settings also selects the two column actions")
+        fixture.service.updateColumnKeys(ColumnKeys { code, shift in code == 43 && !shift ? "=" : nil })
+        precondition(fixture.key(43))
+        fixture.verify([.nav(.columnsPlus)], "An active Ring uses the replacement layout immediately")
+        print("PASS current layout translation and input-source updates while the Ring is open")
+    }
+
+    private static func verifySingleModifierShortcutBoundary(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
+        fixture.service.updateChord(TriggerChord(keyCodes: [55]))
+        fixture.modifiers(.maskCommand, at: point, settle: false)
+        precondition(!fixture.key(48, flags: .maskCommand), "Quick Command+Tab must reach macOS")
+        fixture.modifiers([], at: point)
+        fixture.verify([], "A quick shortcut cancels the still-pending Command Ring")
+        fixture.modifiers(.maskCommand, at: point)
+        precondition(fixture.key(48, flags: .maskCommand))
+        fixture.verify([.open(origin: origin), .nav(.nextDisplay)],
+                       "Once open, the Command trigger still owns Tab: a longer hold only shifts this boundary")
+        print("PASS single Command shortcut timing boundary")
+    }
+
+    private static func verifyLostRelease(on bounds: CGRect) {
+        let point = CGPoint(x: bounds.midX, y: bounds.midY)
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        let state = OSAllocatedUnfairLock(initialState: InputFixture.chordFlags)
+        let fixture = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { state.withLock { $0 } })
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        fixture.verify([.open(origin: origin)], "Held chord before a missing release")
+        state.withLock { $0 = [] }
+        precondition(!fixture.mouse(.leftMouseDown, at: point), "A click after a missed release must reach the app")
+        fixture.verify([.cancel], "Missed release cancels before intercepting a click")
+        state.withLock { $0 = InputFixture.chordFlags }
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        fixture.verify([.open(origin: origin)], "A complete physical release also rearms")
+        state.withLock { $0 = [] }
+        fixture.tap.checkModifierState()
+        fixture.verify([], "An isolated state mismatch may be an in-flight genuine flagsChanged")
+        fixture.tap.checkModifierState()
+        fixture.verify([.cancel], "The watchdog cancels even without mouse or keyboard events")
+
+        state.withLock { $0 = InputFixture.chordFlags }
+        fixture.modifiers(InputFixture.chordFlags, at: point)
+        fixture.verify([.open(origin: origin)], "Ring before a modifier event that omits the lost chord")
+        state.withLock { $0 = .maskShift }
+        fixture.modifiers(.maskShift, at: point, code: 56)
+        fixture.verify([.cancel], "An unrelated modifier event must not become a forged chord release")
+
+        let virtual = InputFixture(height: bounds.height, displayBounds: [bounds])
+        let generic: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
+        virtual.modifiers(generic, at: point)
+        virtual.tap.checkModifierState()
+        virtual.tap.checkModifierState()
+        precondition(virtual.mouse(.leftMouseDown, at: point))
+        virtual.modifiers([], at: point, code: 54)
+        virtual.verify([.open(origin: origin), .anchor(origin), .apply],
+                       "A logical-only chord without a matching live snapshot still opens and releases")
+        print("PASS missed modifier releases cancel, and logical-only input keeps its explicit release")
     }
 
     private static func verifyConfigAndPairing(on bounds: CGRect) {
@@ -204,7 +363,7 @@ private struct InputFixture {
         precondition(!fixture.mouse(.mouseMoved, at: left, delta: CGSize(width: -50, height: 0)))
         precondition(fixture.mouse(.leftMouseDown, at: left))
         let translatedLeft = CGPoint(x: leftOrigin.x - 50, y: leftOrigin.y)
-        fixture.verify([.move(translatedLeft), .anchor(translatedLeft)], "Clipped move and click must use the same virtual location")
+        fixture.verify([.move(translatedLeft), .anchor(leftOrigin)], "Clipped motion and the on-screen click keep their separate coordinates")
         precondition(fixture.mouse(.leftMouseUp, at: left))
 
         let inward = CGPoint(x: left.x + 50, y: left.y)
@@ -222,7 +381,7 @@ private struct InputFixture {
         fixture.verify([.move(translatedTop)], "Synthetic native top-edge drag converts CG's y-down delta to y-up")
         fixture.modifiers([], at: top)
         fixture.verify([.apply], "Top-edge release")
-        print("PASS native edge movement is reversible, with matching click translation and correct vertical sign")
+        print("PASS native edge movement is reversible, with on-screen click coordinates and correct vertical sign")
     }
 
     private static func verifyAbortAndTopology(on bounds: CGRect) {

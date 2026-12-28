@@ -50,11 +50,11 @@ A short setup window walks you through four steps:
 
 ## 2. The ring: flick and point
 
-When you hold the trigger, a ring appears around the cursor. What you get depends on how far you move.
+Hold the trigger to open the ring around the cursor. Flick for a direction or slow down to point at a column.
 
-### Flick: a short move picks a layout
+### Flick: a quick move picks a layout
 
-The ring has eight wedges. Move a little towards one and it lights up:
+The ring has eight wedges. Flick quickly and straight towards one, then release. A long flick still uses that direction.
 
 | Direction | Default layout |
 |---|---|
@@ -69,20 +69,21 @@ The ring has eight wedges. Move a little towards one and it lights up:
 
 You can change what each direction does in **Settings › Ring › Directions**. The available layouts are: Maximise, Centre, the four halves and the four quarters.
 
-### Point: a longer move picks a column
+### Point: slow down to pick a column
 
-Keep moving past the ring, beyond the **point threshold** (90 pt by default). The ring gives way to your display's column grid, and the column under the cursor lights up.
+Move past the **point threshold** (90 pt by default), then slow down or pause. The display’s grid shows the column under the cursor, even at the screen edge. Move back to the ring’s empty middle to start a new flick.
 
 - **Height bands:** with the cursor near the top of the screen (the top 30%), the window takes the top half of the column. Near the bottom 30%, it takes the bottom half. Anywhere in between, it takes the full height.
 - **Span several columns:** click while pointing, then move to another column. The window spans every column between the two.
-- **Change the column count:** scroll while holding the trigger. Tessera remembers the count for that display.
+- **Change the column count:** scroll while holding the trigger. The grid uses the pending count. Apply to save it for that display.
 
 **Example: a 49" ultrawide with 5 columns.** Hold the trigger, move far left until column 1 lights up, click, then move to column 2. Let go. The window fills the two left-most columns, about 40% of the screen.
 
 ### Cancelling
 
-Any of these cancels without moving the window:
-- Let go in the ring's empty middle.
+Cancelling leaves the window and saved column counts as they were.
+
+- After moving away, return to the ring’s empty middle and release the trigger.
 - Press **Esc**.
 - Right-click.
 
@@ -108,12 +109,12 @@ While the trigger is held, these keys control the ring:
 | ⇧← / ⇧→ | Extend the span |
 | ↑ / ↓ | Switch between the bottom, full and top bands |
 | 1–9 | Jump to that column |
-| = / − | One more or one fewer column |
+| = / −, or keypad + / − | One more or one fewer column |
 | Tab / ⇧Tab | Next or previous display |
 | Return | Apply and close |
 | Esc | Cancel |
 
-You can turn this off in **Settings › Ring › Ring keyboard**.
+**Settings › Ring › Ring keyboard** shows the column keys for your keyboard layout and lets you turn off Ring navigation.
 
 ---
 
@@ -129,7 +130,7 @@ Each display gets its own grid, sized from its usable width. Tessera aims for co
 A portrait display uses **rows** instead of columns, stacked top to bottom.
 
 **Changing the count** (Tessera remembers it for displays it can identify across reconnects):
-- scroll while holding the trigger
+- scroll while holding the trigger, then apply the Ring
 - **⌃⌥=** / **⌃⌥−**
 - the menu bar's **Columns** submenu
 - **Settings › Displays**

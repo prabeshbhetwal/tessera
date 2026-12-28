@@ -1,0 +1,55 @@
+/// Character keys in the current layout, plus dedicated keypad keys. Stored shortcuts use key codes.
+public struct ColumnKeys: Equatable, Sendable {
+    public let more: [Hotkey]
+    public let fewer: [Hotkey]
+
+    public init(character: (UInt16, Bool) -> String?) {
+        func keys(for symbols: [String], keypad: [UInt16]) -> [Hotkey] {
+            let numberPad: Set<UInt16> = [65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+            let mainKeys = (UInt16(0)...126).filter { !numberPad.contains($0) }
+            var found: [Hotkey] = []
+            for shift in [false, true] {
+                for code in mainKeys {
+                    if let text = character(code, shift), symbols.contains(text) {
+                        found.append(Hotkey(keyCode: code, modifiers: shift ? .shift : []))
+                    }
+                }
+            }
+            return found + keypad.map { Hotkey(keyCode: $0, modifiers: []) }
+        }
+        more = keys(for: ["="], keypad: [69, 81])
+        fewer = keys(for: ["-", "−"], keypad: [78])
+    }
+
+    static let ansi = ColumnKeys { code, shift in
+        guard !shift else { return nil }
+        return code == 24 ? "=" : (code == 27 ? "-" : nil)
+    }
+
+    func navigation(for keyCode: UInt16, shift: Bool) -> NavKey? {
+        if shift {
+            let shifted = Hotkey(keyCode: keyCode, modifiers: .shift)
+            if more.contains(shifted) { return .columnsPlus }
+            if fewer.contains(shifted) { return .columnsMinus }
+        }
+        let unshifted = Hotkey(keyCode: keyCode, modifiers: [])
+        if more.contains(unshifted) { return .columnsPlus }
+        if fewer.contains(unshifted) { return .columnsMinus }
+        return nil
+    }
+
+    /// Only the original built-in bindings follow the layout. User-recorded shortcuts keep their key codes.
+    public func bindings(for binding: HotkeyBinding) -> [HotkeyBinding] {
+        let keys: [Hotkey]
+        switch binding.id {
+        case "columns-plus" where binding.hotkey == HotkeyBinding.defaultColumnsPlus: keys = more
+        case "columns-minus" where binding.hotkey == HotkeyBinding.defaultColumnsMinus: keys = fewer
+        default: return [binding]
+        }
+        return keys.map { key in
+            var resolved = binding
+            resolved.hotkey = Hotkey(keyCode: key.keyCode, modifiers: binding.hotkey.modifiers.union(key.modifiers))
+            return resolved
+        }
+    }
+}
