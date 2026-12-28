@@ -26,6 +26,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 FEED_URL="$(/usr/libexec/PlistBuddy -c 'Print SUFeedURL' "$INFO")"
 [[ "$FEED_URL" == https://* ]] || fail "Sparkle feed URL must use HTTPS ($FEED_URL)"
 [[ -n "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$INFO")" ]] || fail "Sparkle EdDSA public key missing"
+if (( REQUIRE_UNIVERSAL )); then
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print SURequireSignedFeed' "$INFO")" == true &&
+     "$(/usr/libexec/PlistBuddy -c 'Print SUVerifyUpdateBeforeExtraction' "$INFO")" == true ]] \
+    || fail "Sparkle signed feed and archive pre-verification must both be enabled"
+fi
 
 APP_ARCHS="$(/usr/bin/lipo -archs "$CONTENTS/MacOS/Tessera" | tr ' ' '\n' | sort | xargs)"
 CLI_ARCHS="$(/usr/bin/lipo -archs "$CLI" | tr ' ' '\n' | sort | xargs)"

@@ -130,14 +130,21 @@ public struct CommandResult: Codable, Equatable, Sendable {
     public let message: String?
     public let displays: [DisplayInfo]?
     public let window: WindowInfo?
+    public let errorCode: String?
 
-    public init(ok: Bool, message: String? = nil, displays: [DisplayInfo]? = nil, window: WindowInfo? = nil) {
+    public init(ok: Bool, message: String? = nil, displays: [DisplayInfo]? = nil, window: WindowInfo? = nil,
+                errorCode: String? = nil) {
         self.ok = ok
         self.message = message
         self.displays = displays
         self.window = window
+        self.errorCode = errorCode
     }
 
     public static func failure(_ message: String) -> CommandResult { CommandResult(ok: false, message: message) }
+    public static let timeoutErrorCode = "timeout"
+    public static func timeout(_ message: String) -> CommandResult {
+        CommandResult(ok: false, message: message, errorCode: timeoutErrorCode)
+    }
     public static let success = CommandResult(ok: true)
 }

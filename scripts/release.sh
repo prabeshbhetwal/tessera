@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command Sparkle release: build, zip, sign, add an appcast item, publish a GitHub Release, push the appcast.
+# Publish a tested GitHub Release and prepare its signed appcast for a pull request.
 #
 #   scripts/release.sh <version> [--notes <file>] [--beta] [--github-run ID] [--dry-run]
 #
@@ -7,8 +7,8 @@
 # appcast.xml. By default, release notes are extracted and validated from CHANGELOG.md ('## [<version>]'); pass --notes
 # <file> to override with a standalone Markdown file (still validated by scripts/changelog.py). Notes feed both the
 # appcast item and the GitHub Release.
-# --dry-run builds, zips, signs and verifies, then prints the new appcast item. It skips the branch and sync checks and every
-# publish step (gh release, commit, push), and leaves appcast.xml and git untouched. The zip stays in dist/.
+# Publishing requires --github-run from a push of this exact main commit to release/v<version>, including both macOS jobs.
+# --dry-run may use a local build. It skips branch and tag checks and leaves the verified ZIP in dist/ without publishing.
 #
 # Run it on your Mac, in a logged-in session: build-app.sh signs with the keychain identity, and sign_update reads
 # the Sparkle EdDSA private key from the same login keychain (it may prompt). Needs xcodegen, python3, xmllint,
@@ -16,6 +16,7 @@
 set -euo pipefail
 
 REPO="prabeshbhetwal/tessera"
+export GH_HOST=github.com
 
 usage() { echo "usage: scripts/release.sh <version> [--notes <file>] [--beta] [--github-run ID] [--dry-run]" >&2; exit 2; }
 die() { echo "release: $*" >&2; exit 1; }
@@ -33,6 +34,10 @@ while (( $# )); do
   esac
 done
 [[ -n "$VERSION" ]] || usage
+(( DRY )) || [[ -n "$RUN_ID" ]] || die "publishing requires --github-run from passing release/v$VERSION CI"
+if [[ -n "$RUN_ID" && -z "${TESSERA_SPARKLE_TOOLS:-}" ]]; then
+  die "set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory"
+fi
 if [[ -n "$NOTES" ]]; then
   [[ -s "$NOTES" ]] || die "notes file missing or empty: $NOTES"
   NOTES="$(realpath "$NOTES")"
@@ -42,7 +47,7 @@ cd "$(dirname "$0")/.."
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 SOURCE="$WORK/source"
-DERIVED="$WORK/build"
+DERIVED="${TESSERA_DERIVED_DATA:-$WORK/build}"
 if [[ -n "$NOTES" ]]; then
   cp "$NOTES" "$WORK/notes.md"
   NOTES="$WORK/notes.md"
@@ -58,7 +63,7 @@ if (( ! DRY )); then
   git fetch --quiet origin main
   [[ "$RELEASE_COMMIT" == "$(git rev-parse origin/main)" ]] || die "local main differs from origin/main; push or pull first"
   command -v gh >/dev/null || die "gh (GitHub CLI) is not installed"
-  gh auth status >/dev/null 2>&1 || die "gh is not authenticated; run 'gh auth login'"
+  gh auth status --hostname "$GH_HOST" >/dev/null 2>&1 || die "gh is not authenticated on github.com; run 'gh auth login'"
   # gh release create would reuse an existing tag wherever it points. ls-remote exits 2 when no ref matches.
   rc=0; git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null || rc=$?
   (( rc == 2 )) || die "tag v$VERSION already exists on origin (or origin is unreachable); pick a new version"
@@ -90,28 +95,27 @@ fi
 
 if [[ -n "$RUN_ID" ]]; then
   step "Retrieving the Release bundle built and tested by GitHub Actions"
-  : "${TESSERA_SPARKLE_TOOLS:?Set TESSERA_SPARKLE_TOOLS to the pinned Sparkle signing tools directory}"
-  # Only accept the passing push of this exact version and source from the repository's own CI.
-  META="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '[.event,.conclusion,.head_repository.full_name,.head_branch,.head_sha,.path] | join("|")')"
-  [[ "$META" == "push|success|$REPO|release/v$VERSION|$RELEASE_COMMIT|.github/workflows/ci.yml" ]] || die "unexpected CI run provenance or result"
-  gh run download "$RUN_ID" --repo "$REPO" --name "tessera-release-$RELEASE_COMMIT" --dir "$WORK/ci"
+  ATTEMPT="$(python3 "$SOURCE/scripts/release_ci.py" "$REPO" "$RUN_ID" "$VERSION" "$RELEASE_COMMIT")" \
+    || die "no verified release CI attempt"
+  step "Verified CI run $RUN_ID attempt $ATTEMPT for $RELEASE_COMMIT"
+  gh run download "$RUN_ID" --repo "$REPO" --name "tessera-release-$RELEASE_COMMIT-$ATTEMPT" --dir "$WORK/ci"
   mkdir "$WORK/bundle"
   ditto -x -k "$WORK/ci/Tessera-ci.zip" "$WORK/bundle"
   APP="$WORK/bundle/Tessera.app"
   [[ -d "$APP" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == "$VERSION" ]] || die "unexpected CI bundle version"
-  codesign --verify --deep --strict "$APP"
+  bash "$SOURCE/scripts/verify-release-signature.sh" --ad-hoc "$APP"
   step "Signing the downloaded bundle inside-out with the existing Tessera identity"
-  bash "$SOURCE/scripts/sign-app.sh" "$APP" "${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}"
+  bash "$SOURCE/scripts/sign-app.sh" "$APP" "${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}" --hardened
   SIGN_UPDATE="$TESSERA_SPARKLE_TOOLS/sign_update"
 else
-step "Building Tessera $VERSION (Release)"
-# build-app.sh prints the .app path on its last line; show the rest only if the build fails.
-if ! CONFIGURATION=Release TESSERA_DERIVED_DATA="$DERIVED" TESSERA_VERSION="$VERSION" TESSERA_REGISTER_APP=0 \
-    "$SOURCE/scripts/build-app.sh" >"$WORK/build.out"; then
-  cat "$WORK/build.out" >&2
-  die "build failed"
-fi
-APP="$(tail -1 "$WORK/build.out")"
+  step "Building Tessera $VERSION (Release)"
+  # build-app.sh prints the .app path on its last line; show the rest only if the build fails.
+  if ! CONFIGURATION=Release TESSERA_DERIVED_DATA="$DERIVED" TESSERA_VERSION="$VERSION" TESSERA_REGISTER_APP=0 \
+      "$SOURCE/scripts/build-app.sh" >"$WORK/build.out"; then
+    cat "$WORK/build.out" >&2
+    die "build failed"
+  fi
+  APP="$(tail -1 "$WORK/build.out")"
   SIGN_UPDATE="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update"
   bash "$SOURCE/scripts/verify-release-symbols.sh" "$APP" || die "the build's symbols do not match it"
   mkdir "$WORK/symbols"
@@ -138,7 +142,7 @@ codesign -dvv "$APP" 2>&1 | grep -x "Authority=$IDENTITY" >/dev/null \
   || die "the build is not signed by \"$IDENTITY\" (ad-hoc fallback?), so updating would cost every user the" \
     "Accessibility grant; run this in a logged-in session whose login keychain has that identity"
 
-bash "$SOURCE/scripts/verify-release-signature.sh" "$APP" || die "signing certificate changed; review permission continuity before releasing"
+bash "$SOURCE/scripts/verify-release-signature.sh" "$APP" || die "release signing, permission continuity or hardened runtime verification failed"
 
 step "Archiving $APP"
 ZIP="$WORK/Tessera-$VERSION.zip"
@@ -232,20 +236,6 @@ if (( BETA )); then RELEASE_ARGS+=(--prerelease); fi
 gh release create "v$VERSION" "$ZIP" "${RELEASE_ARGS[@]}" \
   || die "check the release or draft at tag v$VERSION before retrying. Verified files are $RECOVERY_ZIP and $DIST_FEED"
 
-step "Committing and pushing appcast.xml"
-RECOVER="release v$VERSION is live, but its appcast has not reached origin/main."
-RECOVER+=" The verified signed appcast is at $DIST_FEED. Reconcile main and the appcast before publishing it."
-[[ "$(git branch --show-current)" == main && "$(git rev-parse HEAD)" == "$RELEASE_COMMIT" ]] &&
-  cmp -s "$SOURCE/appcast.xml" appcast.xml || die "$RECOVER"
-cp "$WORK/appcast.xml" appcast.xml || die "$RECOVER"
-git commit -m "chore(release): Tessera $VERSION appcast" appcast.xml || die "$RECOVER"
-# Sparkle validates the bytes served by GitHub, including whitespace.
-FEED_COMMIT="$(git rev-parse HEAD)"
-[[ "$(git rev-parse "$FEED_COMMIT^")" == "$RELEASE_COMMIT" ]] || die "$RECOVER"
-git show "$FEED_COMMIT:appcast.xml" | cmp -s "$WORK/appcast.xml" - \
-  || die "Git changed the signed appcast while committing it. $RECOVER"
-git push --no-follow-tags --force-with-lease="refs/heads/main:$RELEASE_COMMIT" \
-  origin "$FEED_COMMIT:refs/heads/main" || die "$RECOVER"
-rm -rf "$RECOVERY_DIR"
-
-step "Released Tessera $VERSION: https://github.com/$REPO/releases/tag/v$VERSION"
+step "Published Tessera $VERSION: https://github.com/$REPO/releases/tag/v$VERSION"
+step "Open an appcast PR with the verified feed at $DIST_FEED"
+echo "Compare main's appcast with the release commit before copying the feed. Preserve its exact bytes through merge."
