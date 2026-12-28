@@ -21,7 +21,7 @@ extension UndoOutcome {
     var restored: Bool { if case .restored = self { true } else { false } }
 }
 
-private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, cancelledMove }
+private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, cancelledMove, neverHappened(String) }
 
 @main private struct VerifyWindowReliability {
     @MainActor static func main() async {
@@ -31,6 +31,11 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
             FileHandle.standardError.write(Data("FAIL: \(error)\n".utf8))
             exit(1)
         }
+    }
+    /// Waits for what the next step of a check relies on, and names it if it never happens. A fixed sleep can't promise it.
+    @MainActor private static func reach(_ step: String, _ condition: () async -> Bool) async throws {
+        await eventually(condition)
+        guard await condition() else { throw ReliabilityFailure.neverHappened(step) }
     }
     @MainActor private static func verify() async throws {
         func context() -> WindowMutationContext {
@@ -49,12 +54,14 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context())
         let before = CGRect(x: 0,y: 0,width: 1000,height: 1000)
         let target = CGRect(x: 500,y: 0,width: 500,height: 1000)
-        let moving = Task { await service.apply(target, to: window, primaryHeight: 1000, crossingDisplays: false, duration: 0.45) }
-        try await Task.sleep(for: .milliseconds(50))
+        // Far longer than the check, so the move is always caught partway.
+        let moving = Task { await service.apply(target, to: window, primaryHeight: 1000, crossingDisplays: false, duration: 30) }
+        try await reach("The first animated move left its start") { fixture.read(window).map { !WindowService.matches($0, before) } ?? false }
         let baselineBeforeUndo = ContinuousClock.now
         let cancelled = await service.undoLast()
         precondition(cancelled.restored, "Undo failed to cancel a pending move")
-        _ = await moving.value
+        let stoppedMove = await moving.value
+        precondition(stoppedMove.landed == nil, "Undo came after the move had finished")
         precondition(fixture.read(window) == before, "A cancelled glide overwrote Undo")
         print("PASS: Undo cancels the first animated move")
         let refreshed = await service.placement(of: window, after: baselineBeforeUndo, primaryHeight: 1000)
@@ -201,18 +208,27 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         let fast = WindowFixture(), slow = WindowFixture()
         slow.state.withLock { $0.minimumHeight = 700 }
         let second = WindowRef(element: window.element, pid: window.pid, windowID: 123457, bundleID: window.bundleID)
+        let slowWrite = Gate()
         let batchService = WindowService(readFrame: { $0.windowID == window.windowID ? fast.read($0) : slow.read($0) },
                                         writeFrame: { goal, ref, cross in
-            ref.windowID == window.windowID ? fast.write(goal,ref,cross) : slow.write(goal,ref,cross)
+            if ref.windowID == window.windowID { return fast.write(goal,ref,cross) }
+            slowWrite.pass()
+            return slow.write(goal,ref,cross)
         }, mutationContext: context())
         let batch = await batchService.newBatch()
         _ = await batchService.apply(target, to: window, primaryHeight: 1000, crossingDisplays: false, batch: batch)
+        slowWrite.arm()
         let remaining = Task { await batchService.apply(CGRect(x: 0,y: 0,width: 500,height: 500), to: second,
                                                         primaryHeight: 1000, crossingDisplays: false, batch: batch) }
-        try await Task.sleep(for: .milliseconds(20))
-        _ = await batchService.undoLast()
-        _ = await remaining.value
-        guard fast.read(window) == before, slow.read(second) == before else { throw ReliabilityFailure.partialBatchUndo }
+        try await reach("The batch's second window began its write") { slowWrite.holding }
+        let batchUndo = Task { await batchService.undoLast() }
+        try await reach("Undo took the batch") { await batchService.cancelledBatches.contains(batch) }
+        slowWrite.release()
+        _ = await batchUndo.value
+        let pendingMember = await remaining.value
+        guard pendingMember.landed == nil, fast.read(window) == before, slow.read(second) == before else {
+            throw ReliabilityFailure.partialBatchUndo
+        }
         print("PASS: One Undo restores completed and pending members of a tile batch")
 
         let unmerged = await batchService.newBatch()
@@ -226,32 +242,55 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
 
         let orderFast = WindowFixture(), orderSlow = WindowFixture()
         orderSlow.state.withLock { $0.minimumHeight = 700 }
+        // Another app's window, so holding its write doesn't hold up the newer move's.
+        let otherApp = WindowRef(element: window.element, pid: window.pid + 1, windowID: 123457, bundleID: window.bundleID)
+        let olderWrite = Gate()
         let orderedService = WindowService(readFrame: { $0.windowID == window.windowID ? orderFast.read($0) : orderSlow.read($0) },
                                           writeFrame: { goal,ref,cross in
-            ref.windowID == window.windowID ? orderFast.write(goal,ref,cross) : orderSlow.write(goal,ref,cross)
+            if ref.windowID == window.windowID { return orderFast.write(goal,ref,cross) }
+            olderWrite.pass()
+            return orderSlow.write(goal,ref,cross)
         }, mutationContext: context())
         let orderedBatch = await orderedService.newBatch()
         _ = await orderedService.apply(target, to: window, primaryHeight: 1000, crossingDisplays: false, batch: orderedBatch)
-        let older = Task { await orderedService.apply(CGRect(x: 0,y: 0,width: 500,height: 500), to: second,
+        olderWrite.arm()
+        let older = Task { await orderedService.apply(CGRect(x: 0,y: 0,width: 500,height: 500), to: otherApp,
                                                       primaryHeight: 1000, crossingDisplays: false, batch: orderedBatch) }
-        try await Task.sleep(for: .milliseconds(20))
+        try await reach("The older tile began its write") { olderWrite.holding }
         _ = await orderedService.apply(CGRect(x: 250,y: 0,width: 600,height: 1000), to: window,
                                        primaryHeight: 1000, crossingDisplays: false)
         _ = await orderedService.undoLast()
-        let latestWasUndoneFirst = orderFast.read(window) == target
+        let latestWasUndoneFirst = orderFast.read(window) == target && olderWrite.holding
+        olderWrite.release()
         _ = await older.value
         guard latestWasUndoneFirst else { throw ReliabilityFailure.commandOrder }
         print("PASS: Newer standalone move undoes before an older pending tile")
 
-        let cancelledFixture = WindowFixture()
-        let cancelledService = WindowService(readFrame: cancelledFixture.read, writeFrame: cancelledFixture.write, mutationContext: context())
-        let interrupted = Task { await cancelledService.apply(target, to: window, primaryHeight: 1000,
-                                                               crossingDisplays: false, duration: 0.45) }
-        try await Task.sleep(for: .milliseconds(50))
-        interrupted.cancel()
-        _ = await interrupted.value
-        let undoCancelled = await cancelledService.undoLast()
-        guard undoCancelled.restored, cancelledFixture.read(window) == before else { throw ReliabilityFailure.cancelledMove }
+        // A busy Mac can hold up a move's first write. Cancelled before it, the move has changed nothing and leaves nothing to
+        // undo; cancelled once the window is on its way, however late that is, Undo puts the window back.
+        for partway in [false, true] {
+            let cancelledFixture = WindowFixture(), busy = Gate()
+            let cancelledService = WindowService(readFrame: cancelledFixture.read, writeFrame: cancelledFixture.write, mutationContext: context())
+            busy.arm()
+            FrameWriteLane.queue(for: window.pid).async { busy.pass() }
+            try await reach("The app was busy") { busy.holding }
+            let interrupted = Task { await cancelledService.apply(target, to: window, primaryHeight: 1000,
+                                                                   crossingDisplays: false, duration: 30) }
+            try await reach("The move began") { await cancelledService.isMoving(WindowService.key(for: window)) }
+            if partway {
+                busy.release()
+                try await reach("The move left its start") { cancelledFixture.read(window).map { !WindowService.matches($0, before) } ?? false }
+            }
+            interrupted.cancel()
+            if !partway { busy.release() }
+            let result = await interrupted.value
+            guard result.landed == nil, let stoppedAt = cancelledFixture.read(window), !WindowService.matches(stoppedAt, target),
+                  WindowService.matches(stoppedAt, before) != partway,
+                  partway || cancelledFixture.state.withLock({ $0.writes }) == 0 else { throw ReliabilityFailure.cancelledMove }
+            let undoCancelled = await cancelledService.undoLast()
+            guard undoCancelled.restored == partway, cancelledFixture.read(window) == before else { throw ReliabilityFailure.cancelledMove }
+        }
+        print("PASS: A move cancelled before its first write leaves nothing to undo")
         print("PASS: Cancelling partial motion preserves its Undo entry")
 
         let lifecycle = WindowLifecycleMonitor(existingWindows: [42: [10]])
