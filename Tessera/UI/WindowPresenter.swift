@@ -51,13 +51,23 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        settingsLevel.activated(app?.bundleIdentifier)
+        activated(app?.bundleIdentifier)
+    }
+
+    func activated(_ bundleID: String?) {
+        settingsLevel.activated(bundleID)
         updateSettingsWindowLevel()
+        watchForPrompt()
     }
 
     @objc private func systemPromptWillOpen() {
         settingsLevel.systemPromptWillOpen()
         updateSettingsWindowLevel()
+        watchForPrompt()
+    }
+
+    /// Settings goes back up once the prompt has gone, which no notification says.
+    private func watchForPrompt() {
         promptWatch?.cancel()
         promptWatch = Task { @MainActor [weak self] in
             while self?.settingsLevel.isWaiting == true {

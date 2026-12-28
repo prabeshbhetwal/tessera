@@ -3,8 +3,9 @@ import AppKit
 /// "Keep Settings on top" floats Settings above ordinary windows, but never above System Settings or a permission
 /// prompt: those ask for something, and Settings would hide the answer.
 struct SettingsWindowLevel {
+    private static let systemSettings = "com.apple.systempreferences"
     static let systemApps: Set<String> = [
-        "com.apple.systempreferences",
+        systemSettings,
         // The agents that draw permission and password prompts.
         "com.apple.accessibility.universalAccessAuthWarn", "com.apple.UserNotificationCenter",
         "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.apple.coreservices.uiagent",
@@ -14,7 +15,8 @@ struct SettingsWindowLevel {
     static let patience: TimeInterval = 10
 
     private(set) var yielding = false
-    /// The prompt Tessera asked for, until an app comes forward: a prompt can show, or never show, without that.
+    /// The prompt Tessera asked for, or that came forward, until another app does: a prompt can show, go again, or never
+    /// show, without that.
     private var awaited: (since: Date, shown: Bool)?
     var isWaiting: Bool { awaited != nil }
 
@@ -35,7 +37,11 @@ struct SettingsWindowLevel {
     }
 
     /// Another app, or Tessera itself, came to the front.
-    mutating func activated(_ bundleID: String?) { settle(yielding: bundleID.map(Self.systemApps.contains) ?? false) }
+    mutating func activated(_ bundleID: String?, now: Date = Date()) {
+        let isSystem = bundleID.map(Self.systemApps.contains) ?? false, shown = awaited?.shown ?? false
+        settle(yielding: isSystem)
+        if isSystem, bundleID != Self.systemSettings { awaited = (now, shown) }
+    }
     /// The person went back to the Settings window.
     mutating func settingsBecameKey() { settle(yielding: false) }
 

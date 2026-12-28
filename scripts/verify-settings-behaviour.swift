@@ -64,6 +64,15 @@ private func verifySettingsStepsAside() throws {
     try require(level.yielding, "Settings floated over a prompt still on screen")
     level.looked(promptOnScreen: false, now: asked.addingTimeInterval(61))
     try require(!level.yielding, "Settings stayed down after the prompt went")
+    // A prompt that came forward by itself can also go without a change of app. System Settings is an app, so it can't.
+    level.activated("com.apple.UserNotificationCenter", now: asked)
+    level.looked(promptOnScreen: true, now: asked.addingTimeInterval(60))
+    try require(level.yielding, "Settings floated over a prompt that came forward")
+    level.looked(promptOnScreen: false, now: asked.addingTimeInterval(61))
+    try require(!level.yielding, "Settings stayed down after a prompt that came forward went")
+    level.activated("com.apple.systempreferences", now: asked)
+    level.looked(promptOnScreen: false, now: asked.addingTimeInterval(60))
+    try require(level.yielding, "Settings floated over System Settings after a while")
 
     let presenter = WindowPresenter(model: SettingsModel())
     var onScreen = true
@@ -74,6 +83,13 @@ private func verifySettingsStepsAside() throws {
     try spin("The window never looked for the prompt") { looks > 0 }
     onScreen = false
     try spin("Settings never went back up") { !presenter.settingsLevel.yielding }
+
+    (onScreen, looks) = (true, 0)
+    presenter.activated("com.apple.UserNotificationCenter")
+    try spin("The window never looked for the prompt that came forward") { looks > 0 }
+    try require(presenter.settingsLevel.yielding, "Settings did not stay aside for a prompt that came forward")
+    onScreen = false
+    try spin("Settings never went back up after a prompt that came forward") { !presenter.settingsLevel.yielding }
 }
 
 /// Runs the main run loop until `done`, so a slow machine only takes longer.
@@ -119,10 +135,15 @@ private func verifySearchEnds() throws {
     defer { fixture.window.close() }
     let navigation = fixture.navigation
     // macOS gives switches and buttons the keyboard only while Keyboard navigation is on; a recorder always takes it.
-    let mode = CFPreferencesCopyValue("AppleKeyboardUIMode" as CFString, kCFPreferencesAnyApplication,
-                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? Int ?? 0
-    let keyboardNavigation = mode & 2 != 0
-    for id in ["ring/Chord"] + (keyboardNavigation ? ["excludedApps/Never auto-tile"] : []) {
+    // The answer is replaced in this process only: the Mac's own setting is never written.
+    guard let getter = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isFullKeyboardAccessEnabled))
+    else { throw FixtureFailure(detail: "Keyboard navigation can’t be read") }
+    let system = method_getImplementation(getter)
+    defer { method_setImplementation(getter, system) }
+    for (id, keyboardNavigation) in ["ring/Chord", "excludedApps/Never auto-tile"].flatMap({ [($0, true), ($0, false)] }) {
+        let answer: @convention(block) (AnyObject) -> Bool = { _ in keyboardNavigation }
+        method_setImplementation(getter, imp_implementationWithBlock(unsafeBitCast(answer, to: AnyObject.self)))
+        try require(NSApp.isFullKeyboardAccessEnabled == keyboardNavigation, "Keyboard navigation could not be set for the check")
         navigation.query = "gap"
         navigation.resultsOpen = true
         _ = try fixture.window.bitmap()
@@ -132,7 +153,8 @@ private func verifySearchEnds() throws {
         fixture.window.makeFirstResponder(nil)
         _ = try fixture.window.bitmap(after: 1.2)
         let responder = fixture.window.firstResponder
-        try require(responder != nil && responder !== fixture.window, "Choosing \(id) left the keyboard nowhere")
+        try require(responder != nil && responder !== fixture.window,
+                    "Choosing \(id) left the keyboard nowhere with Keyboard navigation \(keyboardNavigation ? "on" : "off")")
         try require(navigation.highlight != nil && navigation.focusRequest != nil, "The highlight for \(id) cleared too early to check")
     }
     navigation.clearSearch()
