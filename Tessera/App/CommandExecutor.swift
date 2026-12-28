@@ -168,7 +168,7 @@ final class CommandExecutor: CommandExecuting {
             try beginChanges()
             let repairs: [String]
             do { repairs = try await apply(url, false) } catch { throw Self.failure(error) }
-            let repaired = repairs.isEmpty ? "" : " (\(repairs.count) repaired)"
+            let repaired = SettingsStore.LoadResult.repairList(repairs)
             return CommandResult(ok: true, message: "Imported \(url.lastPathComponent)\(repaired)")
         }
     }

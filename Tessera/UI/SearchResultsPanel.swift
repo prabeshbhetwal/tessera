@@ -139,7 +139,7 @@ struct SearchResultsPanel: View {
             isOn: quick.map { quick in
                 Binding(get: { model.settings[keyPath: quick.path] }, set: {
                     if let anchor = entry.anchor { navigation.inspect(anchor, in: entry.pane) }
-                    model.settings[keyPath: quick.path] = $0
+                    quick.set($0, on: model)
                 })
             },
             switchEnabled: quick?.enabled(model.settings) ?? true,
@@ -219,7 +219,7 @@ struct SearchResultsPanel: View {
         else { NSSound.beep(); return }
         selection = id
         if let anchor = entry.anchor { navigation.inspect(anchor, in: entry.pane) }
-        model.settings[keyPath: quick.path].toggle()
+        quick.set(!model.settings[keyPath: quick.path], on: model)
         AccessibilityNotification.Announcement("\(entry.title), \(model.settings[keyPath: quick.path] ? "on" : "off")").post()
     }
 

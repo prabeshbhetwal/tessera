@@ -74,7 +74,7 @@ struct RingPane: View {
 
             Section {
                 Toggle("Directions: flick towards a layout", isOn: ring.directions).settingAnchor("Directions: flick towards a layout")
-                Toggle("Pointing: slow down to pick a column", isOn: ring.pointing).settingAnchor("Pointing: slow down to pick a column")
+                Toggle("Pointing: slow down to pick a column", isOn: $model.pointing).settingAnchor("Pointing: slow down to pick a column")
                 Toggle("Click while pointing to span several columns", isOn: ring.clickToSpan).settingAnchor("Click while pointing to span several columns")
                     .disabled(!r.pointing)
                 Toggle("Scroll while holding to change the column count", isOn: ring.scrollChangesColumns).settingAnchor("Scroll while holding to change the column count")

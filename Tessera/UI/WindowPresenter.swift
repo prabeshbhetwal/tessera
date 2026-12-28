@@ -86,6 +86,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     }
 
     var isSettingsVisible: Bool { settingsWindow?.isVisible == true }
+    /// A window in the Dock counts: the app must keep its Dock icon so that window can come back.
+    var hasVisibleWindow: Bool { [settingsWindow, onboardingWindow].contains { $0?.isVisible == true || $0?.isMiniaturized == true } }
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
