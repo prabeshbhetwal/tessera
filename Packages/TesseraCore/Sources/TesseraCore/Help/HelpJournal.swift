@@ -2,7 +2,8 @@ import Foundation
 
 /// The last few coach events, oldest first.
 public struct HelpJournal: Sendable {
-    public static let capacity = 10
+    /// Every snap counts, so this holds enough for the last tile to survive a burst of them (`lastTile`).
+    public static let capacity = 30
 
     public private(set) var events: [HelpEvent] = []
 

@@ -66,9 +66,15 @@ struct AutomationPane: View {
                     pathCallout(folder: folder, headline: "Installed. If your shell can’t find tessera, add \(folder) to your PATH:")
                 case .uninstalled:
                     Callout(.success, "Removed the tessera command-line link.")
-                case .failed(let reason):
+                case .failed(let reason, let retry):
                     Callout(.warning, reason) {
-                        Button("Try Again", action: installCLI).controlSize(.small)
+                        Button("Try Again") {
+                            switch retry {
+                            case .install: installCLI()
+                            case .uninstall: uninstallCLI()
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 case nil:
                     if cliInstalled, cli.status?.pathConfigured == false {
@@ -213,7 +219,7 @@ struct AutomationPane: View {
             cliMessage = .installed(folder: url.deletingLastPathComponent().path(percentEncoded: false))
         case .failure(let error):
             Self.log.error("Command-line tool install failed: \(error.localizedDescription, privacy: .private)")
-            cliMessage = .failed(cliFailure(error))
+            cliMessage = .failed(cliFailure(error), retry: .install)
         }
     }
 
@@ -223,7 +229,7 @@ struct AutomationPane: View {
             cliMessage = .uninstalled
         case .failure(let error):
             Self.log.error("Command-line tool uninstall failed: \(error.localizedDescription, privacy: .private)")
-            cliMessage = .failed("Couldn’t remove the command-line tool link. Check folder permissions and try again.")
+            cliMessage = .failed("Couldn’t remove the command-line tool link. Check folder permissions and try again.", retry: .uninstall)
         }
     }
 
@@ -247,7 +253,9 @@ enum Outcome: Equatable {
 }
 
 enum CLIOutcome: Equatable {
+    enum Retry { case install, uninstall }
+
     case installed(folder: String)
     case uninstalled
-    case failed(String)
+    case failed(String, retry: Retry)
 }

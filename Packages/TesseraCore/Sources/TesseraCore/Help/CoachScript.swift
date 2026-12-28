@@ -175,6 +175,20 @@ public enum CoachScript {
                 actions: [.tileAll, .done])]
         case .splitForgotten:
             return [forgotten(event, tileShortcut: tileShortcut)]
+        case .snapped(let app, let frame, let neighbours):
+            let place = CoachCopy.placement(frame, usable: event.usable, display: event.displayName)
+            guard !neighbours.isEmpty else {
+                return [CoachStep(title: "\(app) snapped", body: "\(app) now takes up \(place).", actions: [.done])]
+            }
+            return [CoachStep(
+                title: "\(app) snapped",
+                body: "\(app) now takes up \(place), and Tessera fitted \(CoachCopy.list(neighbours)) around it. You can turn this off in Settings › Splits.",
+                actions: [.done, .openSplitsSettings])]
+        case .undone(let windows):
+            return [CoachStep(
+                title: "Last move undone",
+                body: windows == 1 ? "Tessera put the window back where it was." : "Tessera put \(windows) windows back where they were.",
+                actions: [.done])]
         }
     }
 

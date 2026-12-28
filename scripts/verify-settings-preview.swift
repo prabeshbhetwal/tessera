@@ -202,6 +202,7 @@ struct VerifySettingsPreview {
         try verifyPreviewRouting()
         try verifySettingsConsistency(in: output)
         try verifySettingsSeams()
+        try verifySettingsBehaviour(in: output)
         try verifySidebarGeometry(in: output)
         try verifyAutomaticMotion(in: output)
         try captureFullWindowExamples(in: output)

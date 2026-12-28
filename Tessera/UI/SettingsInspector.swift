@@ -139,7 +139,7 @@ struct VisualSettingsPreview: View {
             if showsTheme {
                 OverlaySample(theme: sample.theme, action: .rightHalf)
                     .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)
-            } else if pane == .ring && entry?.section == "Size and zones" && sample.activationBand == nil {
+            } else if pane == .ring && entry?.section == "Size and gesture zones" && sample.activationBand == nil {
                 GestureRangeSample(ring: sample.ring, anchor: anchor)
             }
             let details = compact ? sample.notes.dropFirst() : sample.notes[...]

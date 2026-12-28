@@ -144,9 +144,8 @@ struct SettingsRingPreview: View {
                 } else if !ring.showRing, case let .wedge(_, action) = selection {
                     OverlaySample(theme: theme, action: action).padding(8)
                 }
-                if ring.frosted && ring.showRing {
-                    Rectangle().fill(.regularMaterial)
-                        .mask(DialMaterialMask(ring: ring))
+                if ring.showRing {
+                    DialMaterial(ring: ring, theme: theme, includesBoundary: true)
                         .opacity(showsSpan ? 0.35 : 1)
                 }
                 DirectionDial(ring: displayRing, theme: theme, active: index, focused: index, keyboardFocus: false,
@@ -268,17 +267,5 @@ struct SettingsRingPreview: View {
         let animated: Bool
         let startingIndex: Int
         let replayRequest: Int
-    }
-}
-
-private struct DialMaterialMask: Shape {
-    let ring: RingSettings
-
-    func path(in rect: CGRect) -> Path {
-        guard let layout = RingDiagram.layout(for: rect.size, ring: ring, includesBoundary: true) else { return Path() }
-        let zoom = layout.zoom
-        var transform = CGAffineTransform(a: zoom, b: 0, c: 0, d: -zoom,
-                                          tx: rect.midX - layout.centre.x * zoom, ty: rect.midY + layout.centre.y * zoom)
-        return RingGeometry.path(center: layout.centre, ring: ring).copy(using: &transform).map(Path.init) ?? Path()
     }
 }

@@ -692,6 +692,7 @@ final class Coordinator {
             return
         }
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
+        executor.reportSnap(target, result, source: .ring)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")
             showHUD(WindowService.isSpecific(reason) ? reason : "Can’t move this window", always: true)

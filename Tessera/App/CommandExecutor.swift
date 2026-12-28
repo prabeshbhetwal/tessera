@@ -269,7 +269,9 @@ final class CommandExecutor: CommandExecuting {
     func move(_ window: WindowRef, from current: CGRect, to goal: CGRect, destination: DisplayContext,
                       source: CommandSource) async throws(Failure) -> String? {
         try beginChanges()
-        switch await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source) {
+        let result = await place(window, current: current, goal: goal, destinationKey: destination.id.storageKey, source: source)
+        reportSnap(window, result, source: source)
+        switch result {
         case let .failed(reason): throw Failure(message: reason)
         case let .constrained(landed): return Self.constrainedNote(window, goal: goal, landed: landed)
         case .applied, .superseded: return nil

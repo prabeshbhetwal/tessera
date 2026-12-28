@@ -10,9 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Initialised only after the single-instance check and after the event tap has started.
     private var updates: UpdateService?
     private(set) var coordinator: Coordinator?
-    private var statusItem: StatusItemController?
-    private var helpCenter: HelpCenter?
-    private var permissionObserver: NSObjectProtocol?
+    var statusItem: StatusItemController?
+    var helpCenter: HelpCenter?
+    var permissionObserver: NSObjectProtocol?
     private var postStartTask: Task<Void, Never>?
     /// Links delivered during startup or while an earlier link runs.
     private var pendingURLs: [URL] = []
@@ -20,13 +20,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var readyForURLs = false
     /// CLI endpoint; started only after the single-instance and settings-directory guards succeed.
     private var socketServer: SocketServer?
-    private let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
+    let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
     /// Quit is held for the settings flush (see `applicationShouldTerminate`).
     private var awaitingSave = false
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
-    private var tapFailing = false
+    var tapFailing = false
     /// Last Accessibility state handled by `permissionChanged`, avoiding repeated untrusted prompts.
-    private var lastAccessibilityGranted: Bool?
+    var lastAccessibilityGranted: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator.onPermissionLost = { [weak self] in
                 guard let self else { return }
                 self.permissionChanged(false)
-                // The tap callback comes from another thread. Its observation can predate a fresh grant.
+                // The tap callback comes from another thread and can predate a fresh grant.
                 if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
             }
             self.coordinator = coordinator
@@ -83,9 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             CommandBridge.executor = coordinator.executor
 
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
-            let observer = Permissions.observeAccessibility { [weak self] granted in
-                self?.permissionChanged(granted)
-            }
+            let observer = Permissions.observeAccessibility { [weak self] in self?.permissionChanged($0) }
             permissionObserver = observer
             Permissions.syncAccessibilityTrust(trusted, for: observer)
 
@@ -94,13 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let resumeStep = OnboardingView.savedStep
             if tapStarted {
                 lastAccessibilityGranted = true
-                tapRecovered()
+                tapWorks()
                 if let resumeStep { coordinator.presenter.showOnboarding(startStep: resumeStep) }
             } else if trusted {
                 lastAccessibilityGranted = true
                 tapFailed()
             } else {
                 lastAccessibilityGranted = false
+                setTriggerAccess(.missing)
                 coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
             readyForURLs = true
@@ -115,10 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // The menu bar icon can be hidden; relaunching the app is the way back to Settings.
-        coordinator?.presenter.showSettings()
+        // With the menu bar icon hidden, relaunching is the way back to Settings. Setup in progress comes first.
+        if let presenter = coordinator?.presenter, !presenter.bringSetupForward() { presenter.showSettings() }
         return false
     }
+
+    func applicationDidBecomeActive(_ notification: Notification) { recheckAccessibility() }
 
     /// Writes a settings change still waiting on its debounce (an edit just before Quit or a Sparkle relaunch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -274,63 +275,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.appearance != appearance { NSApp.appearance = appearance }
     }
 
-    private func permissionChanged(_ granted: Bool) {
-        if let permissionObserver {
-            Permissions.syncAccessibilityTrust(granted, for: permissionObserver)
-        }
-        if !granted, lastAccessibilityGranted == false { return }
-        lastAccessibilityGranted = granted
-        statusItem?.accessibilityGranted = granted
-        if granted {
-            if coordinator?.start() == false { tapFailed() } else { tapRecovered() }
-        } else {
-            tapRecovered()
-            coordinator?.stop()
-            if let presenter = coordinator?.presenter, !presenter.isSettingsVisible {
-                presenter.showOnboarding(startStep: OnboardingView.accessibilityStep, activate: false)
-            }
-        }
-    }
-
-    /// Accessibility reads as granted but macOS refused the event tap. The known cause is a stale Accessibility entry
-    /// from an older (differently signed) build, which onboarding can't detect because it shows the grant as done.
-    private func tapFailed() {
-        log.error("Accessibility is granted but the event tap could not be created; stale permission entry?")
-        if let permissionObserver {
-            Permissions.syncAccessibilityTrust(nil, for: permissionObserver)
-        }
-        statusItem?.accessibilityGranted = false
-        statusItem?.tapFailed = true
-        OnboardingView.tapFailed = true
-        // Every Accessibility change notification lands here while the failure lasts: alert once per streak.
-        guard !tapFailing else { return }
-        tapFailing = true
-        Task { @MainActor [weak self] in
-            guard let self, self.tapFailing else { return }
-            let alert = NSAlert()
-            alert.messageText = "Tessera can’t read the trigger"
-            alert.informativeText = "Accessibility is allowed, but macOS won’t let Tessera watch the keyboard and mouse. "
-                + "macOS may need this permission refreshed after an update. Open System Settings, remove Tessera from "
-                + "Accessibility, then allow it again."
-            alert.addButton(withTitle: "Open System Settings")
-            alert.addButton(withTitle: "Not Now")
-            if alert.runModal() == .alertFirstButtonReturn { Permissions.openPrivacyPane("Privacy_Accessibility") }
-        }
-    }
-
-    /// The tap works again (or the grant is gone, which setup handles): clear the tap-failed state.
-    private func tapRecovered() {
-        tapFailing = false
-        statusItem?.tapFailed = false
-        OnboardingView.tapFailed = false
-    }
-
     private func anotherInstanceIsRunning() -> Bool {
         guard let id = Bundle.main.bundleIdentifier else { return false }
-        let me = ProcessInfo.processInfo.processIdentifier
         // A dying instance (a relaunch racing its quit) doesn't count, or neither would be left running.
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-            .filter { $0.processIdentifier != me && !$0.isTerminated }
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }
         others.first?.activate()
         return !others.isEmpty
     }

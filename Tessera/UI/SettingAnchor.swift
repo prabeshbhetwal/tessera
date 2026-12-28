@@ -25,10 +25,14 @@ private struct SettingAnchor: ViewModifier {
     @Environment(\.settingsHighlight) private var highlight
     @Environment(\.settingsInspector) private var inspector
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var keyboardFocus: Bool
+    @AccessibilityFocusState private var voiceOverFocus: Bool
 
     func body(content: Content) -> some View {
         let id = "\(pane)/\(anchor)"
         let lit = highlight == id
+        // Read only by the lit row, so another reveal never redraws the rest.
+        let focusRequest = lit ? inspector?.focusRequest : nil
         let inspected = inspector?.inspectedEntry?.id == id
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Group {
@@ -42,6 +46,16 @@ private struct SettingAnchor: ViewModifier {
             }
         }
             .id(id)
+            .focused($keyboardFocus)
+            .accessibilityFocused($voiceOverFocus)
+            .task(id: focusRequest) {
+                guard focusRequest != nil else { return }
+                // The pane lays out and scrolls to the row first (`SettingsView.scrollToHighlight`).
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                keyboardFocus = true
+                voiceOverFocus = true
+            }
             .background {
                 shape.fill(Color.accentColor.opacity(lit ? 0.14 : inspected ? 0.06 : 0))
                     .overlay(shape.strokeBorder(Color.accentColor.opacity(lit ? 0.85 : 0), lineWidth: 2))

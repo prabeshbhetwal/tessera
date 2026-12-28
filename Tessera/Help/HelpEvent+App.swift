@@ -18,18 +18,23 @@ extension HelpEvent {
     static func make(kind: HelpEventKind, source: CommandSource, display: DisplayContext,
                      group: [(window: WindowRef, frame: CGRect)], split: LearnedSplit?,
                      previous: LearnedSplit?, undoMarker: Int? = nil, groupGrid: GroupGrid? = nil) -> HelpEvent {
-        let centre = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
-        let screenName = (NSScreen.screens.first { $0.frame == display.frame }
-            ?? NSScreen.screens.first { $0.frame.contains(centre) })?.localizedName ?? "this display"
         let event = HelpEvent(
             kind: kind, source: source, displayKey: display.id.storageKey,
-            displayName: screenName,
+            displayName: displayName(display),
             apps: group.map { appName($0.window) }, frames: group.map(\.frame),
             usable: GridGeometry.usableFrame(display.visibleFrame, profile: display.profile),
             portrait: display.range.isPortrait, key: SplitKey(group, on: display), split: split, previousSplit: previous,
             undoMarker: undoMarker, groupGrid: groupGrid, windows: windowIdentities(group.map(\.window)))
         assert(event.apps.count == event.frames.count, "apps and frames must pair up")
         return event
+    }
+
+    /// "CHG90", or "this display".
+    @MainActor
+    static func displayName(_ display: DisplayContext) -> String {
+        let centre = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
+        return (NSScreen.screens.first { $0.frame == display.frame }
+            ?? NSScreen.screens.first { $0.frame.contains(centre) })?.localizedName ?? "this display"
     }
 
     static func windowIdentities(_ windows: [WindowRef]) -> Set<WindowIdentity>? {

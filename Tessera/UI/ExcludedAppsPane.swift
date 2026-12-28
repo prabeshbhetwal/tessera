@@ -2,11 +2,39 @@ import SwiftUI
 import TesseraCore
 import UniformTypeIdentifiers
 
+/// SwiftUI closes the file picker (`isPresented` becomes false) before it hands over the choice, so the list
+/// being added to is remembered apart from whether the picker is showing.
+struct ExcludedAppPicker {
+    enum ListKind { case autoTile, full }
+
+    var isPresented = false
+    private(set) var list = ListKind.autoTile
+
+    mutating func choose(for list: ListKind) {
+        self.list = list
+        isPresented = true
+    }
+
+    func finish(_ result: Result<URL, any Error>, settings: inout TesseraSettings) {
+        guard case .success(let url) = result, let id = Bundle(url: url)?.bundleIdentifier else { return }
+        Self.add(id, to: list, settings: &settings)
+    }
+
+    static func add(_ bundleID: String, to list: ListKind, settings: inout TesseraSettings) {
+        let path: WritableKeyPath<TesseraSettings, [String]> = switch list {
+        case .autoTile: \.autoTileExcludedBundleIDs
+        case .full: \.excludedBundleIDs
+        }
+        guard !settings[keyPath: path].contains(bundleID) else { return }
+        settings[keyPath: path].append(bundleID)
+    }
+}
+
 struct ExcludedAppsPane: View {
-    private enum ListKind { case autoTile, full }
+    private typealias ListKind = ExcludedAppPicker.ListKind
 
     @Bindable var model: SettingsModel
-    @State private var choosing: ListKind?
+    @State private var picker = ExcludedAppPicker()
     @State private var query = ""
 
     private var hasAny: Bool {
@@ -66,15 +94,8 @@ struct ExcludedAppsPane: View {
             }
         }
         .formStyle(.grouped)
-        .fileImporter(
-            isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
-            allowedContentTypes: [.application]
-        ) { result in
-            guard let kind = choosing else { return }
-            choosing = nil
-            if case .success(let url) = result, let id = Bundle(url: url)?.bundleIdentifier {
-                add(id, to: kind)
-            }
+        .fileImporter(isPresented: $picker.isPresented, allowedContentTypes: [.application]) { result in
+            picker.finish(result, settings: &model.settings)
         }
         .animation(SettingsMotion.quick, value: autoTileShown)
         .animation(SettingsMotion.quick, value: fullShown)
@@ -130,20 +151,13 @@ struct ExcludedAppsPane: View {
             }
             .disabled(options.isEmpty)
             .fixedSize()
-            Button("Choose App…") { choosing = kind }
+            Button("Choose App…") { picker.choose(for: kind) }
             Spacer()
         }
     }
 
     private func add(_ bundleID: String, to kind: ListKind) {
-        switch kind {
-        case .autoTile:
-            guard !model.settings.autoTileExcludedBundleIDs.contains(bundleID) else { return }
-            model.settings.autoTileExcludedBundleIDs.append(bundleID)
-        case .full:
-            guard !model.settings.excludedBundleIDs.contains(bundleID) else { return }
-            model.settings.excludedBundleIDs.append(bundleID)
-        }
+        ExcludedAppPicker.add(bundleID, to: kind, settings: &model.settings)
     }
 
     private func remove(_ bundleID: String, from kind: ListKind) {

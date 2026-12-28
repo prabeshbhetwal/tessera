@@ -119,13 +119,14 @@ struct RingPane: View {
                         .disabled(!r.pointing)
                 }
             } header: {
-                InfoHeader("Size and zones", info: "Letting go within \(SliderRow.points(r.cancelRadius)) of the centre cancels. "
+                InfoHeader("Size and gesture zones", info: "Letting go within \(SliderRow.points(r.cancelRadius)) of the centre cancels. "
                     + "Raise Point threshold if quick flicks pick a column by mistake. "
                     + "While pointing, the top and bottom bands snap a window to half height.")
             }
 
             // The ring's look switches belong to Appearance, which resets them.
-            ResetSection(keeps: "Keeps Ring appearance and selection animation.") {
+            ResetSection(keeps: "Keeps Ring appearance and selection animation.",
+                         changes: "You’ll lose your trigger, the layouts you chose for the eight directions, and your gesture, keyboard and size choices.") {
                 var next = model.settings
                 next.ring = .default
                 next.ring.takeLook(from: model.settings.ring)
@@ -156,6 +157,7 @@ private struct WedgePicker: View {
     var body: some View {
         GeometryReader { geometry in
             DirectionDial(ring: ring, theme: theme, active: target, focused: focused, keyboardFocus: hasFocus)
+                .background { DialMaterial(ring: ring, theme: theme) }
                 .contentShape(.interaction, DialHitArea(ring: ring), eoFill: true)
                 .onTapGesture { location in
                     guard let hit = RingDiagram.wedge(at: location, size: geometry.size, ring: ring) else { return }

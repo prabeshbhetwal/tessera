@@ -52,6 +52,30 @@ public enum CoachCopy {
         return zip(apps, words).map { "\($0) \($1)" }.joined(separator: ", ")
     }
 
+    /// "half of CHG90’s width", "half of the width and half of the height of CHG90", or "all of CHG90".
+    public static func placement(_ frame: CGRect, usable: CGRect, display: String) -> String {
+        guard usable.width > 0, usable.height > 0 else { return "part of \(display)" }
+        let width = frame.width / usable.width, height = frame.height / usable.height
+        return switch (width >= 0.97, height >= 0.97) {
+        case (true, true): "all of \(display)"
+        case (false, true): "\(share(width)) of \(display)’s width"
+        case (true, false): "\(share(height)) of \(display)’s height"
+        case (false, false): "\(share(width)) of the width and \(share(height)) of the height of \(display)"
+        }
+    }
+
+    /// How long ago something happened: "Just now", "5 minutes ago", "2 hours ago".
+    public static func age(of date: Date, now: Date = Date()) -> String {
+        let minutes = Int(now.timeIntervalSince(date) / 60)
+        func ago(_ count: Int, _ unit: String) -> String { "\(count) \(unit)\(count == 1 ? "" : "s") ago" }
+        return switch minutes {
+        case ..<1: "Just now"
+        case ..<60: ago(minutes, "minute")
+        case ..<1440: ago(minutes / 60, "hour")
+        default: ago(minutes / 1440, "day")
+        }
+    }
+
     private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     /// "7 Nov", in the current time zone unless given another.

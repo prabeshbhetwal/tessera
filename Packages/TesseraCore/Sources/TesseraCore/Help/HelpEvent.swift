@@ -28,6 +28,10 @@ public enum HelpEventKind: Equatable, Sendable {
     case splitLearned
     case splitNotLearned(reason: String)
     case splitForgotten
+    /// One window went where a Ring flick, shortcut, cycle or menu item sent it; `neighbours` were rebalanced around it.
+    case snapped(app: String, frame: CGRect, neighbours: [String])
+    /// Undo put this many windows back.
+    case undone(windows: Int)
 }
 
 public enum CoachMoment: String, CaseIterable, Sendable {
@@ -122,7 +126,8 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         self.windows = windows
     }
 
-    public var moment: CoachMoment {
+    /// Nil for everyday changes that What Just Happened? can explain but no tip announces.
+    public var moment: CoachMoment? {
         switch kind {
         case .tiled(let usedSplit): usedSplit ? .tiledWithSplit : .tiledEqual
         case .tiledEvenly: .tiledEvenly
@@ -133,6 +138,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
+        case .snapped, .undone: nil
         }
     }
 

@@ -5,6 +5,9 @@ import CoreGraphics
 /// TCC permission checks. Accessibility is required; Screen Recording only powers thumbnails.
 @MainActor
 enum Permissions {
+    /// Posted just before Tessera opens System Settings or a permission prompt, so its own windows don't cover it.
+    nonisolated static let willOpenSystemPrompt = Notification.Name("TesseraWillOpenSystemPrompt")
+
     #if DEBUG
     // The hosted app smoke can exercise denial even when its runner already has Accessibility.
     private static let fixtureDeniesAccessibility = ProcessInfo.processInfo.arguments.contains("--tessera-fixture-deny-accessibility")
@@ -29,6 +32,7 @@ enum Permissions {
             return
         }
         askedAccessibility = true
+        NotificationCenter.default.post(name: willOpenSystemPrompt, object: nil)
         // Literal value of kAXTrustedCheckOptionPrompt; avoids touching a C global.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
@@ -37,6 +41,7 @@ enum Permissions {
     /// Opens a pane under System Settings › Privacy & Security.
     static func openPrivacyPane(_ anchor: String) {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else { return }
+        NotificationCenter.default.post(name: willOpenSystemPrompt, object: nil)
         NSWorkspace.shared.open(url)
     }
 
@@ -110,6 +115,7 @@ enum Permissions {
             return
         }
         askedScreenCapture = true
+        NotificationCenter.default.post(name: willOpenSystemPrompt, object: nil)
         if !CGRequestScreenCaptureAccess(), !isScreenCaptureAllowed {
             // Already decided before this launch: no prompt appears, so go straight to the pane.
             openPrivacyPane("Privacy_ScreenCapture")

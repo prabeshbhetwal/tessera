@@ -8,7 +8,7 @@ struct GeneralPane: View {
     @State private var loginError: String?
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.settingsHighlight) private var highlight
-    @State private var needsAccessibility = false
+    private let access = TriggerAccess.shared
     /// `SMAppService.status` and `SystemLanguageModel.isAvailable` are IPC: read off main, never in `body`.
     @State private var loginNeedsApproval = false
     /// Bumped to read the Login Items status again: on appearance, after an edit and on return from System Settings.
@@ -31,16 +31,26 @@ struct GeneralPane: View {
 
     var body: some View {
         Form {
-            if needsAccessibility || highlight == "general/Accessibility" {
+            if access.state != .working || highlight == "general/Accessibility" {
                 Section("Permissions") {
-                    if needsAccessibility {
-                        Callout(.warning, "Allow Accessibility to move windows and use Ring gestures.") {
-                            Button("Grant Accessibility…") { Permissions.promptAccessibility() }
+                    Group {
+                        switch access.state {
+                        case .missing:
+                            Callout(.warning, "Allow Accessibility to move windows and use Ring gestures.") {
+                                Button("Grant Accessibility…") { Permissions.promptAccessibility() }
+                            }
+                        case .broken:
+                            Callout(.warning, access.repairFailed ? TriggerAccess.repairFailedMessage : TriggerAccess.brokenMessage) {
+                                Button("Fix Permission") { Task { await access.repair() } }
+                                if access.repairFailed {
+                                    Button("Open System Settings") { Permissions.openPrivacyPane("Privacy_Accessibility") }
+                                }
+                            }
+                        case .working:
+                            Callout(.success, "Accessibility access granted.")
                         }
-                        .settingAnchor("Accessibility")
-                    } else {
-                        Callout(.success, "Accessibility access granted.").settingAnchor("Accessibility")
                     }
+                    .settingAnchor("Accessibility")
                 }
             }
             Section {
@@ -124,7 +134,7 @@ struct GeneralPane: View {
                 }
             }
 
-            ResetSection(changes: "Turns off Launch at login and restores the default menu bar and Settings window preferences.") {
+            ResetSection(changes: "Turns off Launch at login and Apple Intelligence search. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again.") {
                 var next = model.settings
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true
@@ -140,13 +150,9 @@ struct GeneralPane: View {
             if let id, Self.menuItemAnchors.contains(where: { id == "general/\($0)" }) { menuItemsExpanded = true }
         }
         .onChange(of: appearsActive) { _, active in
-            // Coming back from System Settings: Accessibility, Login Items approval or Apple Intelligence may have changed.
-            if active {
-                needsAccessibility = !Permissions.isAccessibilityTrusted
-                loginStatusRequest += 1
-            }
+            // Coming back from System Settings: Login Items approval may have changed.
+            if active { loginStatusRequest += 1 }
         }
-        .onAppear { needsAccessibility = !Permissions.isAccessibilityTrusted }
         .task(id: appearsActive) {
             if appearsActive, SettingsAssistant.supportsOS { await AssistantAvailability.shared.refresh() }
         }
@@ -159,7 +165,10 @@ struct GeneralPane: View {
     }
 
     private var loginItemsButton: some View {
-        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+        Button("Open Login Items") {
+            NotificationCenter.default.post(name: Permissions.willOpenSystemPrompt, object: nil)
+            SMAppService.openSystemSettingsLoginItems()
+        }
             .controlSize(.small)
     }
 

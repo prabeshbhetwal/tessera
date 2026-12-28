@@ -38,7 +38,8 @@ struct ChordRecorder: View {
         peak = []
         recording = true
         NotificationCenter.default.post(name: .tesseraRecorderActive, object: nil, userInfo: ["active": true])
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .recorderClicks]) { event in
+            if event.endsRecording { stop(); return event }
             if event.type == .keyDown {
                 if event.keyCode == 53 { stop() }
                 return nil
