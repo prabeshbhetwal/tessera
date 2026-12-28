@@ -206,12 +206,15 @@ extension SplitWatchers {
         }
 
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+        var used: Set<SplitKey> = []
         func preferredFrames(_ windows: ManagedWindowGroup, previousFrames: [CGRect]) -> [CGRect]? {
-            SplitRestoration.frames(
+            let restored = SplitRestoration.restore(
                 windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) },
                 usable: usable, gap: display.profile.gap, portrait: display.range.isPortrait,
                 display: displayKey, splits: settings.learnedSplits.map { $0.following(gap: display.profile.gap, usable: usable) },
                 previousFrames: previousFrames)
+            used = restored?.used ?? []
+            return restored?.frames
         }
         let current = left.map(\.frame)
         let previousFrames = current + closed.map(\.frame)
@@ -309,7 +312,8 @@ extension SplitWatchers {
             }
         }
         revision = workspaceStore[origin]?.revision
-        if usedLearned { usedSplit(SplitKey(left, on: display)) }
+        if usedLearned { used = [SplitKey(left, on: display)] }
+        usedSplits(used)
         if moves.isEmpty {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)
             recoveredWorkspace(left, displayKey: displayKey)

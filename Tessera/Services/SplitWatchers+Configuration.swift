@@ -3,8 +3,13 @@ import TesseraCore
 
 extension SplitWatchers {
     /// The split for `key` was just used, so it is the last to be dropped to make room for another.
-    func usedSplit(_ key: SplitKey) {
-        model.learn(SplitMemory.touch(key, in: model.settings.learnedSplits))
+    func usedSplit(_ key: SplitKey) { usedSplits([key]) }
+
+    /// Splits that gave their sizes together keep the order they were in.
+    func usedSplits(_ keys: Set<SplitKey>) {
+        guard !keys.isEmpty else { return }
+        let splits = model.settings.learnedSplits
+        model.learn(splits.map(\.key).filter(keys.contains).reduce(splits) { SplitMemory.touch($1, in: $0) })
     }
 
     func layoutSettingsMatch(_ settings: TesseraSettings, on display: String) -> Bool {

@@ -12,6 +12,7 @@ enum VerifySavedSplits {
         await verifyNarrowSplitOnOpen(checks)
         await verifyNarrowSplitAtStartup(checks)
         await verifyCloseCountsAsUse(checks)
+        await verifySizesCountAsUse(checks)
         verifyGapChange(checks)
         verifyRememberedSplitIsKept(checks)
         verifyOwnWritesKeepLayouts(checks)
@@ -61,6 +62,31 @@ enum VerifySavedSplits {
         checks.expect(matches(fixture, [rect(0, 400), rect(400, 3440)], first: 2)
                           && model.settings.learnedSplits.last?.key.apps == [chat, editor],
                       "Using a split after a window closes counts as a use")
+    }
+
+    /// No split is saved for the two windows left, so the fill takes one's width from a split it shares with another app.
+    private static func verifySizesCountAsUse(_ checks: CheckList) async {
+        let fixture = ClosePriorityFixture([(chat, rect(0, 1200)), ("fixture.second", rect(1200, 1400)), ("fixture.third", rect(2600, 1240))],
+                                           frontToBack: [0, 1, 2], usable: usable)
+        let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable)
+        defer { watchers.stop() }
+        let key = display.id.storageKey
+        model.settings.learnedSplits = [
+            LearnedSplit(key: SplitKey(display: key, bundleIDs: [chat, editor]),
+                         slots: [Slot(bundleID: chat, rect: UnitRect(rect(0, 1000), in: usable)),
+                                 Slot(bundleID: editor, rect: UnitRect(rect(1000, 2840), in: usable))],
+                         updated: Date(timeIntervalSinceReferenceDate: 1),
+                         resizePreferences: [SplitResizePreference(slot: Slot(bundleID: chat, rect: UnitRect(rect(0, 1000), in: usable)),
+                                                                   count: 3, updated: Date(timeIntervalSinceReferenceDate: 1))]),
+            otherSplit(key)]
+        watchers.watch(fixture.visible(), display: display)
+        fixture.remove(2)
+        watchers.watchers[key]?.handle(kAXUIElementDestroyedNotification, element: fixture.windows[2].element)
+        await eventually { matches(fixture, [rect(0, 1000), rect(1000, 2840)], first: 2) && watchers.pendingFills[key] == nil }
+        checks.expect(matches(fixture, [rect(0, 1000), rect(1000, 2840)], first: 2),
+                      "Closing a window gives one left the width it has in another remembered split")
+        checks.expect(model.settings.learnedSplits.last?.key.apps == [chat, editor],
+                      "Taking only a size from a remembered split counts as a use")
     }
 
     private static func verifyGapChange(_ checks: CheckList) {

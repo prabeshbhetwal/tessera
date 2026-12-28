@@ -8,6 +8,14 @@ public enum SplitRestoration {
     public static func frames(windows: [(bundleID: String?, frame: CGRect)], usable: CGRect, gap: Double,
                               portrait: Bool, display: String, splits: [LearnedSplit],
                               previousFrames: [CGRect] = []) -> [CGRect]? {
+        restore(windows: windows, usable: usable, gap: gap, portrait: portrait, display: display, splits: splits,
+                previousFrames: previousFrames)?.frames
+    }
+
+    /// `frames`, plus the splits the sizes came from.
+    public static func restore(windows: [(bundleID: String?, frame: CGRect)], usable: CGRect, gap: Double,
+                               portrait: Bool, display: String, splits: [LearnedSplit],
+                               previousFrames: [CGRect] = []) -> (frames: [CGRect], used: Set<SplitKey>)? {
         guard !windows.isEmpty, gap.isFinite, gap >= 0, usable.isFiniteAndPositive else { return nil }
         let current = windows.map(\.frame)
         guard current.allSatisfy({ $0.isFiniteAndPositive && $0.intersection(usable).isFiniteAndPositive }),
@@ -73,10 +81,11 @@ public enum SplitRestoration {
             result[index] = axis.place(current[index], at: start, size: sizes[index], within: usable)
             cursor = start + sizes[index] + gap
         }
-        return result
+        return (result, preferences.values.reduce(into: []) { $0.formUnion($1.sources) })
     }
 
     private struct Preference {
+        let sources: Set<SplitKey>
         let size: Double
         let resizeCount: Int
         let savedCount: Int
@@ -91,12 +100,14 @@ public enum SplitRestoration {
         var count: Int
         let updated: Date
         let relatedCount: Int
+        var sources: Set<SplitKey>
 
-        init(size: Double, count: Int, updated: Date, relatedCount: Int = 0) {
+        init(size: Double, count: Int, updated: Date, relatedCount: Int = 0, source: SplitKey) {
             self.size = size
             self.count = count
             self.updated = updated
             self.relatedCount = relatedCount
+            sources = [source]
         }
     }
 
@@ -135,7 +146,8 @@ public enum SplitRestoration {
                     for (slot, index) in matches {
                         let size = axis.along(appSlots[slot].rect.absolute(in: usable)).length
                         guard shape.isInformative(size, related: related > 0) else { continue }
-                        saved[index].append(Observation(size: size, count: 1, updated: split.updated, relatedCount: related))
+                        saved[index].append(Observation(size: size, count: 1, updated: split.updated, relatedCount: related,
+                                                        source: split.key))
                     }
                 }
                 for sample in resizeHistory[app] ?? [] {
@@ -144,7 +156,7 @@ public enum SplitRestoration {
                     let count = min(sample.count, SplitResizePreference.maximumCount)
                     appCounts[app, default: 0] += count
                     let size = axis.along(sample.slot.rect.absolute(in: usable)).length
-                    manual[index].append(Observation(size: size, count: count, updated: sample.updated))
+                    manual[index].append(Observation(size: size, count: count, updated: sample.updated, source: split.key))
                 }
             }
         }
@@ -158,7 +170,7 @@ public enum SplitRestoration {
                 let tolerance = authored ? SplitResizePreference.sizeTolerance : legacyTolerance
                 guard let mode = mostOftenObserved(observations, tolerance: tolerance) else { continue }
                 let resizeCount = authored ? appCounts[app, default: 0] : 0
-                result[index] = Preference(size: mode.size, resizeCount: resizeCount, savedCount: saved[index].count,
+                result[index] = Preference(sources: mode.sources, size: mode.size, resizeCount: resizeCount, savedCount: saved[index].count,
                                            relatedCount: mode.relatedCount, updated: mode.updated)
             }
         }
@@ -172,6 +184,7 @@ public enum SplitRestoration {
         }) {
             if let index = sizes.firstIndex(where: { abs($0.size - sample.size) <= tolerance }) {
                 sizes[index].count += sample.count
+                sizes[index].sources.formUnion(sample.sources)
             } else {
                 sizes.append(sample)
             }
