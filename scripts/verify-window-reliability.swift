@@ -408,6 +408,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifyBlockedRecovery.run()
         try await VerifyHeldMouse.run()
         try await VerifyDragLimits.run()
+        try await VerifyIdleChecks.run()
         try await VerifySoloLayout.run()
         try await VerifyWindowContext.run()
         try await VerifyWorkspaceRecovery.run()

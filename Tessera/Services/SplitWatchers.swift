@@ -33,6 +33,11 @@ final class SplitWatchers {
     /// Moves of Tessera's own begun so far: a wait that sees windows move tells them from a hand change by it.
     private(set) var ownMoveCount = 0
     var pendingArm: Task<Void, Never>?
+    /// The re-arm still to finish covers every display, not only the ones the focus was on.
+    var armsEveryDisplay = false
+    var lastFocus: (window: WindowRef, display: String)?
+    /// The native checks set this to stand in for the frontmost window.
+    var focusedWindow: (() -> WindowRef?)?
     /// Covering the space a closed window left (see `fillSoon`), keyed by `DisplayID.storageKey`.
     var pendingFills: [String: Task<Void, Never>] = [:]
     var fillIDs: [String: UUID] = [:]
@@ -97,7 +102,8 @@ final class SplitWatchers {
     /// by consecutive checks.
     private var offScreenChecks: [CGWindowID: Int] = [:]
     var missingAttempts: [String: Int] = [:]
-    private var lifecycleTimer: Timer?
+    var lifecycleTimer: Timer?
+    var attendance = Attendance.live
     var pendingObserves: [pid_t: Task<Void, Never>] = [:]
     var pendingObserveIDs: [pid_t: UUID] = [:]
     var notificationTokens: [NSObjectProtocol] = []
@@ -105,7 +111,7 @@ final class SplitWatchers {
     var pendingContextRefresh: Task<Void, Never>?
     var pendingContextSpaceChange = false
     var onSpaceChange: (() -> Void)?
-    private var arming = 0
+    var arming = 0
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
 
     init(windows: WindowService, displays: DisplayService, model: SettingsModel,
@@ -125,9 +131,10 @@ final class SplitWatchers {
         lifecycle.onFocusChanged = { [weak self] pid in
             guard let self, self.model.settings.learnSplits else { return }
             self.joinSoon(pid: pid, launched: false, focusChanged: true)
-            self.armSoon()
+            self.armFocusedSoon()
         }
         connectNotifications()
+        connectReturnNotifications()
     }
 
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
@@ -183,16 +190,6 @@ final class SplitWatchers {
         lastSoloMove = nil
     }
 
-    func ensureLifecycleTimer() {
-        guard lifecycleTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkMissingWindows() }
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        lifecycleTimer = timer
-    }
-
     /// Undo cancels queued layout work while keeping lifecycle notifications subscribed. Looks for new windows can
     /// stay (`includingLooks` false): each one checks its own display's layout epoch and topology before it moves.
     func cancelPendingWork(includingLooks: Bool = true) {
@@ -207,6 +204,7 @@ final class SplitWatchers {
         reconciliation = nil
         pendingArm?.cancel()
         pendingArm = nil
+        armsEveryDisplay = false
         for task in pendingFills.values { task.cancel() }
         pendingFills = [:]
         fillIDs = [:]
@@ -243,31 +241,6 @@ final class SplitWatchers {
         for watcher in watchers.values { watcher.endOwnMove() }
         for watcher in soloObservers.values { watcher.endOwnMove() }
         if ownMoves == 0 { armSoon() }
-    }
-
-    /// Re-reads every display after `delay` and watches the ones whose windows sit side by side.
-    func armSoon(after delay: Duration = SplitWatcher.settle) {
-        pendingArm?.cancel()
-        pendingArm = nil
-        guard model.settings.learnSplits else { return }
-        pendingArm = Task { [weak self] in
-            await WindowMutationScope.$ticket.withValue(nil) {
-                do { try await Task.sleep(for: delay) } catch { return }
-                await self?.armAll()
-            }
-        }
-    }
-
-    private func armAll() async {
-        arming += 1
-        defer { arming -= 1 }
-        guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
-        ensureLifecycleTimer()
-        lifecycle.refresh()
-        for display in displays.displays {
-            await readAndArm(display)
-        }
-        recordOnScreenPresence()
     }
 
     func checkMissingWindows() {

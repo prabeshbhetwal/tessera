@@ -120,7 +120,7 @@ final class Coordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateFrontmostExcluded()
-                self?.executor.splitWatcher.armSoon()  // catches windows the person lined up by hand
+                self?.executor.splitWatcher.armFocusedSoon()  // catches windows the person lined up by hand
             }
         }
         executor.splitWatcher.onSpaceChange = { [weak self] in self?.workspaceChanged() }
