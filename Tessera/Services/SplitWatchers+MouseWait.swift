@@ -5,7 +5,8 @@ extension SplitWatchers {
     /// One for each display, however many joins wait for the button there.
     struct MouseWait {
         let ticket: WindowMutationContext.Ticket
-        /// True once the button is up, false when `ticket` no longer holds on the display, nil when nothing should wait.
+        /// True once the button is up, false when `ticket` no longer holds on the display or a newer wait replaced this one,
+        /// nil when nothing should wait.
         let task: Task<Bool?, Never>
     }
 
@@ -42,7 +43,10 @@ extension SplitWatchers {
             while let self, !attendance.isAway() {
                 guard mouseDown() else { return true }
                 guard context.isCurrent(ticket, on: [display], refreshSpaces: true) else { return false }
-                do { try await Task.sleep(for: .milliseconds(200)) } catch { return nil }
+                do { try await Task.sleep(for: .milliseconds(200)) } catch {
+                    // `stopMouseWaits` leaves no wait behind; only a newer command's own wait replaces one.
+                    return self.mouseWaits[display] == nil ? nil : false
+                }
             }
             return nil
         }

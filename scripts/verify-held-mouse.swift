@@ -29,6 +29,7 @@ enum VerifyHeldMouse {
         }
         await verifyFillGivesUpWaiting(checks)
         for end in End.allCases { await verifyOneWait(end, checks) }
+        for stops in [false, true] { await verifyReplacedWait(stops: stops, checks) }
         try checks.finish()
     }
 
@@ -86,6 +87,42 @@ enum VerifyHeldMouse {
         try? await Task.sleep(for: .seconds(1))
         checks.expect(ended && fixture.state.withLock { $0.writes.isEmpty },
                       "Waiting for the mouse button ends with \(end.rawValue), and nothing moves afterwards")
+    }
+
+    /// A join that could go to either display waits on the first, until a newer command there replaces its wait.
+    private static func verifyReplacedWait(stops: Bool, _ checks: CheckList) async {
+        let bounds = ClosePriorityFixture.usable
+        let context = WindowMutationContext(topology: {
+            WindowTopology(primary: 1, displays: [.init(number: 1, key: "a", bounds: bounds),
+                                                  .init(number: 2, key: "b", bounds: bounds.offsetBy(dx: bounds.width, dy: 0))])
+        }, workspaces: { ["a": 1, "b": 2] })
+        let model = SettingsModel()
+        let watchers = SplitWatchers(windows: WindowService(readFrame: { _ in nil }, writeFrame: { _, _, _ in false }, mutationContext: context),
+                                     displays: DisplayService(settings: { model.settings }, displays: []), model: model)
+        defer { watchers.stop() }
+        var held = true
+        watchers.mouseDown = { held }
+        let ticket = context.capture()
+        var ended: Bool?
+        let either = Task { ended = await watchers.mouseReleased(on: ["a", "b"], ticket: ticket) }
+        await eventually { watchers.mouseWaits["a"] != nil }
+        if stops {
+            watchers.stopMouseWaits()
+            await eventually { ended != nil }
+            checks.expect(ended == false && watchers.mouseWaits.isEmpty, "Stopping every wait doesn't send a join on to the next display")
+        } else {
+            context.supersedeLayouts(on: ["a"])
+            let newer = context.capture()
+            let second = Task { await watchers.mouseReleased(on: ["a"], ticket: newer) }
+            await eventually { watchers.mouseWaits["b"] != nil || ended != nil }
+            let movedOn = ended == nil && watchers.mouseWaits["b"] != nil
+            held = false
+            await either.value
+            let released = await second.value
+            checks.expect(movedOn && ended == true && released, "A join whose wait was replaced on one display goes on waiting on the next")
+        }
+        held = false
+        await either.value
     }
 
     /// A fill's wait has a limit like its looks do; the ordinary retry takes it up after the button is let go.
