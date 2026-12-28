@@ -4,12 +4,12 @@ public struct ColumnKeys: Equatable, Sendable {
     public let fewer: [Hotkey]
 
     public init(character: (UInt16, Bool) -> String?) {
+        // Layout tables can have phantom characters at media, navigation and unused key codes.
+        let typingKeys = (UInt16(0)...50).filter { $0 != 36 && $0 != 48 && $0 != 49 } + [93, 94] // JIS Yen and Underscore
         func keys(for symbols: [String], fallback: Hotkey, keypad: [UInt16]) -> [Hotkey] {
-            let numberPad: Set<UInt16> = [65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
-            let mainKeys = (UInt16(0)...126).filter { !numberPad.contains($0) }
             var found: [Hotkey] = []
             for shift in [false, true] {
-                for code in mainKeys {
+                for code in typingKeys {
                     // The unshifted number row belongs to column jumps, including the built-in global shortcuts.
                     if !shift, KeyCodes.digits.contains(code) { continue }
                     if let text = character(code, shift), symbols.contains(text) {

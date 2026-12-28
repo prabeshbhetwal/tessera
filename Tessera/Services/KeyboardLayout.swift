@@ -58,12 +58,16 @@ enum KeyNames {
         if Thread.isMainThread { MainActor.assumeIsolated { _ = KeyboardLayout.shared.revision } }
         let (revision, cached) = layoutNames.withLock { ($0.revision, $0.columnKeys) }
         if let cached { return cached }
-        let data = layoutData()
-        let keyboardType = UInt32(LMGetKbdType())
-        let keys = ColumnKeys { code, shift in character(for: code, shift: shift, data: data, keyboardType: keyboardType) }
+        let keys = columnKeys(in: layoutData())
         layoutNames.withLock { if $0.revision == revision { $0.columnKeys = keys } }
         return keys
     }
+
+    static func columnKeys(in data: Data?) -> ColumnKeys {
+        let keyboardType = UInt32(LMGetKbdType())
+        return ColumnKeys { code, shift in character(for: code, shift: shift, data: data, keyboardType: keyboardType) }
+    }
+
     // Created once on first use and never mutated; the token is only kept to keep the observation alive.
     nonisolated(unsafe) private static let layoutObserver: NSObjectProtocol = DistributedNotificationCenter.default().addObserver(
         forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main

@@ -74,6 +74,16 @@ import Testing
         #expect(fallback.outputs == [.nav(.columnsMinus)])
     }
 
+    @Test(arguments: [UInt16(66), 70, 72, 77])
+    func aPhantomSymbolOnANonTypingKeyKeepsTheTypingFallback(keyCode: UInt16) {
+        let keys = ColumnKeys { code, shift in
+            guard code == keyCode else { return nil }
+            return shift ? "−" : "="
+        }
+        #expect(keys.more.map(\.keyCode) == [24, 69, 81])
+        #expect(keys.fewer.map(\.keyCode) == [27, 78])
+    }
+
     @Test func recordedCustomColumnShortcutStaysOnItsSavedKey() {
         let binding = HotkeyBinding(id: "columns-plus", hotkey: Hotkey(keyCode: 44, modifiers: [.command]),
                                    command: .columns(.delta(1), display: .current))

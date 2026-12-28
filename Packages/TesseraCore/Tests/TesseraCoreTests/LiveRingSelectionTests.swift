@@ -109,11 +109,67 @@ import Testing
     }
 
     @Test func equalTimestampsPreserveFlickDistanceForTheNextInterval() {
+        #expect(RingStroke.flickSpeed == 650)
+        #expect(RingStroke.speedWindow == 0.032)
         var stroke = RingStroke(origin: .zero, at: 0)
-        stroke.move(to: CGPoint(x: 45, y: 0), at: 0, ring: Self.ring)
-        stroke.move(to: CGPoint(x: 125, y: 0), at: 0, ring: Self.ring)
-        stroke.move(to: CGPoint(x: 135, y: 0), at: 0.04, ring: Self.ring)
+        stroke.move(to: CGPoint(x: 40, y: 0), at: 0, ring: Self.ring)
+        stroke.move(to: CGPoint(x: 70, y: 0), at: 0, ring: Self.ring)
+        // The last delta alone is 625 pt/s before smoothing. The full interval is a fast flick.
+        stroke.move(to: CGPoint(x: 95, y: 0), at: 0.04, ring: Self.ring)
         #expect(!stroke.isPointing(at: 0.08, ring: Self.ring))
+    }
+
+    @Test(arguments: [1.0, 2, 3], [60.0, 120, 1000])
+    func restingJitterKeepsTheFlickDirection(amplitude: Double, rate: Double) {
+        let origin = CGPoint(x: 500, y: 450)
+        var stroke = RingStroke(origin: origin, at: 0)
+        for sample in 1...Int(0.20 * rate) {
+            let time = Double(sample) / rate
+            let position = 300 * Self.flickProgress(time / 0.20)
+            stroke.move(to: CGPoint(x: origin.x + position, y: origin.y), at: time, ring: Self.ring)
+        }
+        let display = Self.display()
+        let engine = SelectionEngine(ring: Self.ring)
+        for elapsed in [0.080, 0.120, 0.200] {
+            var resting = stroke
+            for sample in 1...Int(elapsed * rate) {
+                let time = 0.20 + Double(sample) / rate
+                let angle = Double(sample) * 2.8
+                resting.move(to: CGPoint(x: origin.x + 300 + amplitude * cos(angle), y: origin.y + amplitude * sin(angle)),
+                             at: time, ring: Self.ring)
+            }
+            let selection = engine.select(stroke: resting, cursor: resting.cursor, displays: [display], anchor: nil, at: 0.20 + elapsed)
+            #expect(selection == .wedge(index: 2, action: .rightHalf))
+        }
+    }
+
+    @Test(arguments: [0, 2, 4, 6], [0.180, 0.220, 0.240])
+    func aQuickOppositeFlickPicksTheNewDirection(wedge: Int, duration: Double) {
+        let origin = CGPoint(x: 700, y: 450)
+        var stroke = RingStroke(origin: origin, at: 0)
+        let axis: CGPoint = switch wedge {
+        case 0: CGPoint(x: 0, y: 1)
+        case 2: CGPoint(x: 1, y: 0)
+        case 4: CGPoint(x: 0, y: -1)
+        default: CGPoint(x: -1, y: 0)
+        }
+        func move(_ offset: Double, at time: Double) {
+            stroke.move(to: CGPoint(x: origin.x + axis.x * offset, y: origin.y + axis.y * offset), at: time, ring: Self.ring)
+        }
+        for i in 1...24 { move(-300 * Self.flickProgress(Double(i) / 24), at: Double(i) / 120) }
+        let steps = Int((duration * 120).rounded())
+        for i in 1...steps {
+            let progress = Double(i) / Double(steps)
+            move(-300 + 600 * Self.flickProgress(progress), at: 0.25 + progress * duration)
+        }
+        let result = SelectionEngine(ring: Self.ring).select(
+            stroke: stroke, cursor: stroke.cursor, displays: [Self.display()], anchor: nil, at: 0.26 + duration
+        )
+        #expect(result == .wedge(index: wedge, action: Self.ring.wedges[wedge]))
+    }
+
+    private static func flickProgress(_ u: Double) -> Double {
+        u * u * u * (10 - 15 * u + 6 * u * u)
     }
 
     @Test(arguments: [350.0, 405.0])

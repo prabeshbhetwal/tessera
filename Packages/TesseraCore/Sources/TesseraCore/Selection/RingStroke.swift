@@ -16,7 +16,7 @@ public struct RingStroke: Sendable {
     private var speed = 0.0
     private var lastMotion: TimeInterval
     private var motionOrigin: CGPoint
-    private var slowSince: TimeInterval?
+    private var slowMotion: (time: TimeInterval, origin: CGPoint)?
     private var pointing = false
 
     public init(origin: CGPoint, at time: TimeInterval) {
@@ -39,7 +39,7 @@ public struct RingStroke: Sendable {
 
         if distance < max(ring.cancelRadius, ring.flickDistance - SelectionEngine.pointHysteresis) {
             pointing = false
-            slowSince = nil
+            slowMotion = nil
         }
         if hypot(point.x - motionOrigin.x, point.y - motionOrigin.y) >= SelectionEngine.jitterTolerance {
             lastMotion = time
@@ -48,17 +48,22 @@ public struct RingStroke: Sendable {
         // Samples with identical timestamps still contribute their distance to the next interval.
         guard elapsed > 0 else { return }
         let weight = 1 - exp(-elapsed / Self.speedWindow)
-        speed += ((distance - sampledDistance) / elapsed - speed) * weight
+        // Inward movement slows the stroke without carrying negative speed into an opposite flick.
+        speed = max(0, speed + ((distance - sampledDistance) / elapsed - speed) * weight)
         sampledDistance = distance
         guard !pointing, distance >= ring.flickDistance else { return }
         if !wasBeyondThreshold, speed < Self.flickSpeed {
             pointing = true
         } else if speed <= Self.slowSpeed {
-            let start = slowSince ?? time
-            slowSince = start
-            if time - start >= Self.slowTime { pointing = true }
+            let start = slowMotion ?? (time: time, origin: point)
+            slowMotion = start
+            // Both ends of the interval can jitter. Compare net displacement from its fixed start.
+            if time - start.time >= Self.slowTime,
+               hypot(point.x - start.origin.x, point.y - start.origin.y) >= 2 * SelectionEngine.jitterTolerance {
+                pointing = true
+            }
         } else {
-            slowSince = nil
+            slowMotion = nil
         }
     }
 

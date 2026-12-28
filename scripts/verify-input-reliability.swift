@@ -1,5 +1,6 @@
 
 import AppKit
+import Carbon
 import CoreGraphics
 import os
 import TesseraCore
@@ -119,6 +120,7 @@ private final class InputFixture {
         verifyUserSession(on: bounds)
         verifyKeypad(on: bounds)
         verifyActiveKeyboardLayout(on: bounds)
+        verifyInstalledKeyboardLayouts()
         verifySingleModifierShortcutBoundary(on: bounds)
         verifyLostReleaseDuringSettle(on: bounds)
         verifyLostRelease(on: bounds)
@@ -213,6 +215,37 @@ private final class InputFixture {
         print("PASS current layout translation and input-source updates while the Ring is open")
     }
 
+    private static func verifyInstalledKeyboardLayouts() {
+        guard let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
+            preconditionFailure("Could not enumerate macOS keyboard layouts")
+        }
+        var count = 0
+        for source in sources {
+            guard let name = TISGetInputSourceProperty(source, kTISPropertyInputSourceID),
+                  let value = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { continue }
+            let id = Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+            guard id.hasPrefix("com.apple.keylayout.") else { continue }
+            let data = Unmanaged<CFData>.fromOpaque(value).takeUnretainedValue() as Data
+            let keys = KeyNames.columnKeys(in: data)
+            for (key, nav, step) in [(keys.more[0], NavKey.columnsPlus, 1), (keys.fewer[0], .columnsMinus, -1)] {
+                precondition(key.keyCode <= 50 || [93, 94].contains(key.keyCode),
+                             "Fallback for \(id) is unreachable on primary key code \(key.keyCode)")
+                var machine = TriggerMachine(chord: .default, hotkeys: HotkeyBinding.defaults)
+                machine.updateColumnKeys(keys)
+                let modifiers = key.modifiers.union([.control, .option])
+                let closed = machine.handle(.keyDown(keyCode: key.keyCode, modifiers: modifiers, location: .zero))
+                precondition(closed.outputs == [.command(.columns(.delta(step), display: .current))],
+                             "The global column shortcut is unreachable on \(id)")
+                _ = machine.handle(.flagsChanged(pressedModifiers: TriggerChord.default.keyCodes, location: .zero))
+                let open = machine.handle(.keyDown(keyCode: key.keyCode, modifiers: modifiers.union(.command), location: .zero))
+                precondition(open.outputs == [.nav(nav)], "The Ring's column shortcut is unreachable on \(id)")
+            }
+            count += 1
+        }
+        precondition(count > 0, "No macOS keyboard layouts had Unicode layout data")
+        print("PASS both column commands use a typing key in all \(count) installed macOS layouts")
+    }
+
     private static func verifySingleModifierShortcutBoundary(on bounds: CGRect) {
         let point = CGPoint(x: bounds.midX, y: bounds.midY)
         let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
@@ -249,6 +282,14 @@ private final class InputFixture {
         fixture.modifiers([], at: point, settle: false, code: 55)
         let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
         fixture.verify([.open(origin: origin), .apply], "A delivered release still applies when the settle callback is late")
+        let live = OSAllocatedUnfairLock(initialState: InputFixture.chordFlags)
+        let fastMotion = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { live.withLock { $0 } })
+        fastMotion.modifiers(InputFixture.chordFlags, at: point, settle: false)
+        fastMotion.mouse(.mouseMoved, at: CGPoint(x: point.x + 150, y: point.y))
+        live.withLock { $0 = [] }
+        fastMotion.advance(0.035)
+        fastMotion.modifiers([], at: point, code: 55)
+        fastMotion.verify([], "Buffered motion must not apply after the live chord disappears before a release event")
         print("PASS missed release during chord settle passes clicks and scrolling through")
     }
 

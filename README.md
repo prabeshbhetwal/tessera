@@ -8,7 +8,7 @@ Tessera is free, open source (GPL-3.0) and in public beta. It needs macOS 15 Seq
 
 ## Features
 
-- **Flick or point.** Hold the trigger chord (Left Control + Left Option + Left Command by default). A short flick picks a half, quarter, Maximise or Centre. Ripple + Orbit follows your selection with a short accent arc and a lift across neighbouring icons. Move further to point at a column.
+- **Flick or point.** Hold the trigger chord (Left Control + Left Option + Left Command by default). A short flick picks a half, quarter, Maximise or Centre. Ripple + Orbit follows your selection with a short accent arc and a lift across neighbouring icons. Slow down or pause beyond the icons to point at a column.
 - **A grid per display.** Column counts come from each display's usable size. A 14" MacBook gets halves and quarters; a 49" 32:9 ultrawide starts at five columns. Scroll while holding to change the count, and Tessera remembers it per display. Click while pointing to span several columns.
 - **A clear preview.** Before you let go, Tessera shows the window in its new spot with its size, dims the windows it will cover and outlines where it was.
 - **Tile every window.** Tile All Windows and Tile Evenly arrange a whole display at once. Tessera learns the splits you adjust by hand and reuses them.

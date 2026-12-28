@@ -26,7 +26,11 @@ enum VisualSettingEffect {
                 if r.directions { return "A short movement towards an icon selects its layout." }
                 return r.pointing ? "A move outside the centre goes straight to the grid." : "Enable a pointer gesture to choose a layout by moving."
             case "Pointing: slow down to pick a column":
-                if r.pointing { return "Move beyond the direction area to select a column or portrait row." }
+                if r.pointing {
+                    return r.directions
+                        ? "Slow down or pause beyond the point threshold to pick a column or portrait row."
+                        : "Move outside the centre to pick a column or portrait row."
+                }
                 return r.directions ? "A longer movement continues to select direction layouts." : "Enable a pointer gesture to choose a layout by moving."
             case "Click while pointing to span several columns":
                 guard r.pointing else { return "Enable Pointing to use click-to-span." }
@@ -38,7 +42,7 @@ enum VisualSettingEffect {
                     : "The chord release cancels and the windows stay where they are."
             case "Radius": return "The layout icons sit \(points(r.radius)) from the centre. Letting go within \(points(r.cancelRadius)) cancels."
             case "Thickness": return "The direction band is \(points(r.thickness)) wide. Its inner edge sets a cancellation radius of \(points(r.cancelRadius))."
-            case "Point threshold": return "At \(points(r.flickDistance)) from the centre a flick becomes a grid selection when both gestures are enabled."
+            case "Point threshold": return "When both gestures are enabled, slow down or pause at least \(points(r.flickDistance)) from the centre to pick a column or row."
             case "Top band": return r.topBand > 0 ? "Pointing in the top \(percent(r.topBand)) of a landscape display selects the top half of a column." : "The top zone is off. Pointing at the top selects the full column."
             case "Bottom band": return r.bottomBand > 0 ? "Pointing in the bottom \(percent(r.bottomBand)) of a landscape display selects the bottom half of a column." : "The bottom zone is off. Pointing at the bottom selects the full column."
             case "Navigate the open ring with the keyboard": return s.ringKeyNavigation ? "With the Ring open, use the arrow keys to choose slots and Return to apply." : "The open Ring ignores navigation keys."
