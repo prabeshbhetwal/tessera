@@ -85,6 +85,8 @@ extension SplitWatchers {
                     held.append(entry.window)
                 } else if await restoreSolo(entry.window, on: display, ticket: ticket) {
                     done = true
+                } else if mouseDown() {
+                    reason = Self.mouseHeld
                 } else {
                     stoppedReason = "soloChanged"
                 }
@@ -167,6 +169,8 @@ extension SplitWatchers {
                         joined: ManagedWindowGroup, display: DisplayContext,
                         restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false,
                         usesOpenCorner: Bool = false) async -> TileInOutcome {
+        // Nothing below suspends before the move begins.
+        guard !mouseDown() else { return .retryable(Self.mouseHeld) }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
               ticket.topology.contains(display), displays.displays.contains(display) else { return .retryable("spaceChanged") }

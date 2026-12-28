@@ -59,7 +59,7 @@ extension SplitWatchers {
                 var (looks, busy) = (0, 0)
                 while looks < 12, busy < 100 {
                     do { try await Task.sleep(for: looks < 3 ? SplitWatcher.settle : .seconds(1)) } catch { return }
-                    guard let self else { return }
+                    guard let self, await self.mouseReleased() else { return }
                     switch await self.fill(group, displayKey: displayKey, minimised: minimised, baselineAt: baselineAt) {
                     case .moved(let finals):
                         outcome = "recovered"
@@ -98,7 +98,7 @@ extension SplitWatchers {
         case busy, notYet, skipped, suspended
     }
 
-    /// `.busy` while Tessera is moving windows; `.notYet` while no window of `group` has left the window list;
+    /// `.busy` while Tessera is moving windows or a mouse button is held; `.notYet` while no window of `group` has left the window list;
     /// `.skipped` when the setting is off, a window joined or wandered onto the display since, or nothing beside the
     /// space can cover it.
     private func fill(_ initialGroup: ManagedWindowGroup, displayKey: String, minimised: Bool, baselineAt: ContinuousClock.Instant) async
@@ -172,7 +172,8 @@ extension SplitWatchers {
             if let latest = await windows.placement(of: protected[index].window, after: baselineAt,
                                                     primaryHeight: ticket.topology.primaryHeight) { protected[index].frame = latest }
         }
-        guard !Task.isCancelled, ownMoves == 0 else { return .busy }
+        // Nothing below suspends before the move begins.
+        guard !Task.isCancelled, ownMoves == 0, !mouseDown() else { return .busy }
         // Revalidate after the last AX await, before policy-dependent exits as well as moves.
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
               displays.displays.first(where: { $0.id.storageKey == displayKey }) == display,
@@ -388,18 +389,5 @@ extension SplitWatchers {
                            previous: nil, undoMarker: undoMarker))
         if incomplete { return .partial(finals) }
         return stuck.isEmpty ? .moved(finals) : .constrained(finals)
-    }
-}
-
-extension TesseraSettings {
-    /// The frames the learned split for these windows' apps on `display` gives them, in input order; nil when there is
-    /// no split for them or it doesn't fit.
-    func learnedFrames(for windows: [(window: WindowRef, frame: CGRect)], display: DisplayContext) -> [CGRect]? {
-        guard let split = SplitMemory.lookup(SplitKey(windows, on: display), in: learnedSplits) else { return nil }
-        let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
-        return SplitApplier.frames(
-            for: split.following(gap: display.profile.gap, usable: usable),
-            windows: windows.map { (bundleID: $0.window.bundleID, frame: $0.frame) }, usable: usable,
-            portrait: display.range.isPortrait, restoresOrder: splitRestoresOrder, gapPlacement: splitGapPlacement)
     }
 }

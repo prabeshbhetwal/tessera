@@ -4,8 +4,8 @@ import TesseraCore
 /// A remembered split is used exactly as it was saved: when its apps' windows open and when Tessera starts.
 @MainActor
 enum VerifySavedSplits {
-    private static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1050)
-    private static let chat = "fixture.chat", editor = "fixture.editor"
+    static let usable = CGRect(x: 0, y: 0, width: 3840, height: 1050)
+    static let chat = "fixture.chat", editor = "fixture.editor"
 
     static func run() async throws {
         let checks = CheckList()
@@ -112,7 +112,7 @@ enum VerifySavedSplits {
         checks.expect(!context.isCurrent(later, on: [key]), "Importing splits stops work planned without them")
     }
 
-    private static func narrowSplit(_ display: String) -> LearnedSplit {
+    static func narrowSplit(_ display: String) -> LearnedSplit {
         LearnedSplit(key: SplitKey(display: display, bundleIDs: [chat, editor]),
                      slots: [Slot(bundleID: chat, rect: UnitRect(rect(0, 400), in: usable)),
                              Slot(bundleID: editor, rect: UnitRect(rect(400, 3440), in: usable))],
@@ -123,11 +123,11 @@ enum VerifySavedSplits {
         LearnedSplit(key: SplitKey(display: display, bundleIDs: ["fixture.other"]), slots: [], updated: Date(timeIntervalSinceReferenceDate: 2))
     }
 
-    private static func matches(_ fixture: ClosePriorityFixture, _ expected: [CGRect], first count: Int = .max) -> Bool {
+    static func matches(_ fixture: ClosePriorityFixture, _ expected: [CGRect], first count: Int = .max) -> Bool {
         zip(fixture.windows.prefix(count), expected).allSatisfy {
             WindowService.matches(CoordinateSpace.fromAX(fixture.read($0)!, primaryHeight: usable.height), $1)
         }
     }
 
-    private static func rect(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: 1050) }
+    static func rect(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: 1050) }
 }

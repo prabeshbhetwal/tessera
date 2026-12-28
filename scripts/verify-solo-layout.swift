@@ -33,7 +33,7 @@ import TesseraCore
         let (owner, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: screen)
         defer { owner.stop() }
         let mouse = Mouse()
-        owner.soloMouseDown = { mouse.down }
+        owner.mouseDown = { mouse.down }
         let key = display.id.storageKey
         var layout = SoloLayout()
         layout.learn = true
@@ -70,7 +70,7 @@ import TesseraCore
         next.remove(1)
         let (newOwner, newModel, newDisplay) = VerifySplitReopen.makeWatchers(fixture: next, usable: screen)
         defer { newOwner.stop() }
-        newOwner.soloMouseDown = { false }
+        newOwner.mouseDown = { false }
         newModel.settings = model.settings
         let ticket = newOwner.windows.mutationContext.capture()
         let request = SplitWatchers.JoinRequest(pid: next.windows[0].pid, trigger: "launch", origin: ticket,
@@ -138,7 +138,7 @@ import TesseraCore
         defer { owner.stop() }
         let key = display.id.storageKey
         let mouse = Mouse()
-        owner.soloMouseDown = { mouse.down }
+        owner.mouseDown = { mouse.down }
         var layout = SoloLayout()
         layout.learn = true
         layout.restoreOnOpen = true

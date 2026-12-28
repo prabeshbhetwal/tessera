@@ -29,9 +29,10 @@ extension SplitWatchers {
         let settings = model.settings
         guard settings.learnSplits, settings.splitTilesNewWindow else { return }
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-        for display in displays.displays {
+        var remaining = displays.displays[...]
+        while let display = remaining.popFirst() {
             let key = display.id.storageKey
-            guard !Task.isCancelled, Permissions.isAccessibilityTrusted, NSEvent.pressedMouseButtons == 0 else { return }
+            guard await mouseReleased(), Permissions.isAccessibilityTrusted else { return }
             guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key) else { continue }
             guard ticket.topology.contains(display), windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { continue }
             let exposed = await windows.visibleWindowsCounted(
@@ -55,7 +56,8 @@ extension SplitWatchers {
                 }
             }
             guard !Task.isCancelled, ownMoves == 0 else { return }
-            guard !model.isReplacingSettings, NSEvent.pressedMouseButtons == 0, layoutSettingsMatch(settings, on: key),
+            guard !mouseDown() else { remaining.insert(display, at: remaining.startIndex); continue }
+            guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key),
                   windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
                   displays.displays.contains(display) else { continue }
             guard found.count > 1, let saved else {
