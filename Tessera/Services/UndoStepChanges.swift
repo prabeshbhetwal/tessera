@@ -13,21 +13,38 @@ struct WorkspaceChange: Sendable {
     let before: WorkspaceSnapshot
     /// Undo leaves the workspace alone once its group is no longer this one: something newer has changed it.
     let members: [WindowRef]
-    /// Which of the display's groups must not learn once the command was done.
-    let learning: LearningState
+    /// What the command itself changed about which groups learn, oldest first (see `LearningEdits`).
+    let learning: [LearningEdit]
 }
 
 /// A display's groups that must not learn (Tile Evenly), and which choice (a Tile, Remember Split) decided that for each,
 /// so choosing the same again still counts as newer.
-struct LearningState: Sendable {
+struct LearningState: Sendable, Equatable {
     let noLearn: Set<SplitKey>
     let choices: [SplitKey: Int]
+}
+
+/// One change a command made, read as it made it.
+struct LearningEdit: Sendable {
+    let before: LearningState
+    let after: LearningState
+}
+
+/// A command's own changes to which groups learn. Someone else can choose while its windows move, so it never compares
+/// the start with the end: that would take their choice for its own.
+@MainActor final class LearningEdits {
+    private(set) var all: [LearningEdit] = []
+
+    /// Joined to the edit before it unless someone chose in between.
+    func add(_ edit: LearningEdit) {
+        if let last = all.last, last.after == edit.before { all[all.count - 1] = LearningEdit(before: last.before, after: edit.after) }
+        else { all.append(edit) }
+    }
 }
 
 struct WorkspaceSnapshot: Sendable {
     let key: SplitWorkspaceStore.Key
     let record: SplitWorkspaceStore.Record?
-    let learning: LearningState
     /// The space a closed window left was still being filled.
     let recovering: Bool
 }

@@ -72,6 +72,7 @@ extension CommandExecutor {
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")
         case let .refused(window): throw Failure(message: "Couldn’t restore \(HelpEvent.appName(window))")
         case .overtaken: throw .overtaken
+        case .changed: throw Failure(message: WindowService.changedMessage)
         }
     }
 
@@ -105,8 +106,10 @@ extension CommandExecutor {
 
     /// Why a Tile stopped once its windows had moved: Undo took it back, a newer command has the display, or it changed.
     func stoppedTile(_ batch: Int?, on display: DisplayContext, since before: WorkspaceSnapshot,
-                             ticket: WindowMutationContext.Ticket) async -> Failure {
-        if let batch, await !keep(splitWatcher.change(since: before, members: []), with: batch) { return Self.tileUndone }
+                     learning: LearningEdits, ticket: WindowMutationContext.Ticket) async -> Failure {
+        if let batch, await !keep(splitWatcher.change(since: before, members: [], learning: learning), with: batch) {
+            return Self.tileUndone
+        }
         return failure(ticket, on: display, reason: "Layout changed during tiling")
     }
 

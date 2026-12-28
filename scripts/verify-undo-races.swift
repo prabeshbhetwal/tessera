@@ -13,6 +13,8 @@ enum VerifyUndoRaces {
         await snapDuringUndoLeavesTheActorFree(checks)
         await lateDestinationStillCounts(checks)
         await overtakenSkipStillExcludes(checks)
+        await undoDuringTileRollback(checks)
+        await stoppedUndoSaysWhy(checks)
         try checks.finish()
     }
 
@@ -163,5 +165,73 @@ enum VerifyUndoRaces {
         checks.expect(result?.ok == true && result?.message == "Slow won’t be auto-tiled"
                           && fixture.model.settings.autoTileExcludedBundleIDs.contains("fixture.slow"),
                       "Undo and Don't Auto-Tile keeps the choice when a newer snap has the window, without claiming it was undone")
+    }
+
+    /// The window is too small for its tile, so the Tile puts it back, and Undo arrives while it does.
+    @MainActor private static func undoDuringTileRollback(_ checks: CheckList) async {
+        let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(100, 800))], frontToBack: [0])
+        windows.state.withLock { $0.maximumWidth = 1000 }
+        let rollback = Gate(), restore = Gate(), writesBack = OSAllocatedUnfairLock(initialState: 0)
+        let fixture = Fixture(windows, write: { frame, window, crossing in
+            if frame.minX == 100, frame.width == 800 {
+                let count = writesBack.withLock { $0 += 1; return $0 }
+                if count == 1 { rollback.pass() } else if count == 2 { restore.pass() }
+            }
+            return windows.write(frame, window, crossing)
+        })
+        defer { fixture.watchers.stop() }
+        rollback.arm()
+        restore.arm()
+        let tile = Task { await fixture.executor.execute(.tileEvenly(display: .index(1)), source: .automation) }
+        await rollback.waitUntilHolding()
+        let undo = Task { await fixture.executor.execute(.undo, source: .automation) }
+        await eventually { await !fixture.service.cancelledBatches.isEmpty }
+        rollback.release()
+        await restore.waitUntilHolding()
+        let stopped = await tile.value
+        restore.release()
+        let undone = await undo.value
+        checks.expect(!stopped.ok && stopped.superseded == true && undone.ok && fixture.frame(0) == Fixture.rect(100, 800),
+                      "A Tile that Undo stops while it is putting windows back says it was superseded")
+    }
+
+    private enum Interruption { case newerSnap, spaceChange, refusal }
+
+    /// Undo waits behind a slow app while something else happens on its display.
+    @MainActor private static func stoppedUndoSaysWhy(_ checks: CheckList) async {
+        for (interruption, reason) in [
+            (.newerSnap, WindowService.overtakenMessage), (.spaceChange, WindowService.changedMessage),
+            (.refusal, "Couldn’t restore"),
+        ] as [(Interruption, String)] {
+            let windows = ClosePriorityFixture([("fixture.a", Fixture.rect(0, 800)), ("fixture.b", Fixture.rect(2800, 800))],
+                                               frontToBack: [0, 1])
+            let gate = Gate(), refuses = OSAllocatedUnfairLock(initialState: false)
+            let fixture = Fixture(windows, write: { frame, window, crossing in
+                refuses.withLock { $0 } ? false : windows.write(frame, window, crossing)
+            })
+            fixture.model.settings.splitRebalancesOnSnap = false
+            defer { fixture.watchers.stop() }
+            _ = await move(fixture, 0, 500)
+            gate.arm()
+            FrameWriteLane.queue(for: windows.windows[0].pid).async { gate.pass() }
+            await gate.waitUntilHolding()
+            let undo = Task { await fixture.executor.execute(.undo, source: .automation) }
+            let key = WindowService.key(for: windows.windows[0])
+            await eventually { await fixture.service.generations[key] != nil }
+            switch interruption {
+            case .newerSnap: _ = await fixture.snap(1, to: Fixture.rect(2200, 800))
+            case .spaceChange: fixture.service.mutationContext.invalidateLayouts(on: [fixture.key])
+            case .refusal: refuses.withLock { $0 = true }
+            }
+            gate.release()
+            let result = await undo.value, kept = fixture.frame(0).minX
+            refuses.withLock { $0 = false }
+            if interruption == .newerSnap { _ = await fixture.undo() }
+            let again = await fixture.undo()
+            checks.expect(!result.ok && result.message?.hasPrefix(reason) == true
+                              && (result.superseded == true) == (interruption == .newerSnap),
+                          "An Undo stopped by \(interruption) says so: \(result.message ?? "nothing")")
+            checks.expect(kept == 500 && again && fixture.frame(0).minX == 0, "Its step is still there after \(interruption)")
+        }
     }
 }

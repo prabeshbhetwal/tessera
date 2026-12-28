@@ -9,13 +9,25 @@ extension SplitWatchers {
         // The watch knows where hand adjustments have left the group since it was recorded.
         if let settled = watchers[display]?.settledGroup.group, let group = record?.group,
            Self.sameWindows(settled.map(\.window), group.map(\.window)) { record?.group = settled }
-        return WorkspaceSnapshot(key: key, record: record, learning: learning(on: display),
+        return WorkspaceSnapshot(key: key, record: record,
                                  recovering: pendingFills[display] != nil || pendingResumes[display] != nil)
     }
 
-    /// What a command that has just finished did to `before`'s display, leaving `members` watched there.
-    func change(since before: WorkspaceSnapshot, members: [WindowRef]) -> WorkspaceChange {
-        WorkspaceChange(before: before, members: members, learning: learning(on: before.key.display))
+    /// What a command that has just finished did to `before`'s display, leaving `members` watched there. `learning` is
+    /// what it recorded with `recordLearning`; a command that changes none, like a snap, passes nothing.
+    func change(since before: WorkspaceSnapshot, members: [WindowRef], learning: LearningEdits? = nil) -> WorkspaceChange {
+        WorkspaceChange(before: before, members: members, learning: learning?.all ?? [])
+    }
+
+    /// Adds what `body` changes about which of the display's groups learn to `edits`.
+    func recordLearning(on display: String, in edits: LearningEdits, _ body: () -> Void) {
+        let before = learning(on: display)
+        body()
+        edits.add(LearningEdit(before: before, after: learning(on: display)))
+    }
+
+    func relinquish(_ display: String, windows: [WindowRef], recording edits: LearningEdits) {
+        recordLearning(on: display, in: edits) { relinquish([display], windows: windows) }
     }
 
     private func learning(on display: String) -> LearningState {
@@ -48,7 +60,11 @@ extension SplitWatchers {
 
     /// Puts back whether the display's groups learn, and who chose that, wherever nobody has chosen since `change`.
     func restoreLearning(_ change: WorkspaceChange) {
-        let before = change.before.learning, after = change.learning
+        for edit in change.learning.reversed() { takeBack(edit) }
+    }
+
+    private func takeBack(_ edit: LearningEdit) {
+        let before = edit.before, after = edit.after
         for group in before.noLearn.union(after.noLearn).union(before.choices.keys).union(after.choices.keys)
         where noLearn.contains(group) == after.noLearn.contains(group) && learningChoices[group] == after.choices[group] {
             if before.noLearn.contains(group) { noLearn.insert(group) } else { noLearn.remove(group) }
@@ -59,7 +75,7 @@ extension SplitWatchers {
     /// A Tile that moved nothing leaves no undo step. If it also chose what was already chosen, it isn't a newer choice:
     /// undoing the Tile before it still takes that one back.
     func forgetRepeatedChoice(_ change: WorkspaceChange) {
-        if change.before.learning.noLearn == change.learning.noLearn { restoreLearning(change) }
+        if let edit = change.learning.last, edit.before.noLearn == edit.after.noLearn { takeBack(edit) }
     }
 
     /// A refused move changed nothing, so the recovery and focus pause it interrupted carry on. Displays a newer

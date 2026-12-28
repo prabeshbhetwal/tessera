@@ -17,6 +17,8 @@ enum VerifyUndoLearning {
         await learningFollowsEachUndo(checks)
         await choiceMadeBetweenUndosStays(checks)
         await repeatedTileEvenlyIsNoNewerChoice(checks)
+        await rememberSplitLearnsAgain(checks)
+        await stoppedTileTakesBackOnlyItsOwnChoice(checks)
         await keepsResizePreferences(checks)
         await evictedSplitComesBack(checks)
         try checks.finish()
@@ -209,5 +211,52 @@ enum VerifyUndoLearning {
         _ = await fixture.undo()
         checks.expect(evicted && fixture.model.settings.learnedSplits == full,
                       "Undoing a snap brings back the split its learning pushed out")
+    }
+
+    @MainActor private static func rememberSplitLearnsAgain(_ checks: CheckList) async {
+        let fixture = pair()
+        defer { fixture.watchers.stop() }
+        _ = await fixture.executor.execute(.tileEvenly(display: .index(1)), source: .automation)
+        let evenly = !fixture.watchers.noLearn.isEmpty
+        let remembered = await fixture.executor.execute(.rememberSplit(display: .index(1)), source: .automation)
+        checks.expect(evenly && remembered.ok && fixture.saved([0, 1]) != nil && fixture.watchers.noLearn.isEmpty
+                          && fixture.watchers.watchers[fixture.key]?.learns == true,
+                      "Remember Split after Tile Evenly saves the split and lets the group learn again")
+    }
+
+    /// A slow Tile clears "don't learn" as it starts. A newer snap then stops it, with or without Remember Split between.
+    @MainActor private static func stoppedTileTakesBackOnlyItsOwnChoice(_ checks: CheckList) async {
+        for remembers in [true, false] {
+            let windows = ClosePriorityFixture([
+                ("fixture.a", Fixture.rect(0, 1500)), ("fixture.b", Fixture.rect(1500, 2340)), ("fixture.c", Fixture.rect(2400, 800)),
+            ], frontToBack: [0, 1])
+            let gate = Gate()
+            let fixture = Fixture(windows, write: { frame, window, crossing in
+                if window == windows.windows[1], frame.minX == 1200 { gate.pass() }
+                return windows.write(frame, window, crossing)
+            })
+            defer { fixture.watchers.stop() }
+            fixture.model.settings.splitRebalancesOnSnap = false
+            fixture.model.settings.learnedSplits = [
+                VerifyClosePriority.split(["fixture.a", "fixture.b"], widths: [1200, 2640], updated: 1, display: fixture.key),
+            ]
+            fixture.watchers.watch(windows.visible(), display: fixture.display, learns: false)
+            gate.arm()
+            let tile = Task { await fixture.executor.execute(.tileWindows(display: .index(1)), source: .automation) }
+            await gate.waitUntilHolding()
+            await eventually { fixture.frame(0).width == 1200 }
+            let remembered = remembers
+                ? await fixture.executor.execute(.rememberSplit(display: .index(1)), source: .automation).ok : true
+            let saved = fixture.saved([0, 1])
+            _ = await fixture.snap(2, to: Fixture.rect(2700, 800))
+            gate.release()
+            let stopped = await tile.value
+            let snapUndone = await fixture.undo(), tileUndone = await fixture.undo()
+            checks.expect(remembered && stopped.superseded == true && snapUndone && tileUndone && fixture.frame(0).width == 1500,
+                          "A newer snap stops the Tile, and Undo takes back both")
+            checks.expect(fixture.watchers.noLearn.isEmpty == remembers && fixture.saved([0, 1]) == saved,
+                          remembers ? "Undoing a stopped Tile keeps a newer Remember Split"
+                              : "Undoing a stopped Tile puts back the learning it cleared")
+        }
     }
 }

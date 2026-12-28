@@ -172,24 +172,21 @@ extension WindowService {
                 accepted = commit.published
             }
         }
+        // Undo can take the unmerged batch while the workspace checks or publishes the cohort on the main actor, or while
+        // the windows go back, so it is asked about here, after the last wait.
         func finished(_ landed: [CGRect?], _ outcome: GroupMoveOutcome) -> GroupMoveResult {
-            GroupMoveResult(landed: landed, undoMarker: mergeMoves(batch), outcome: outcome, usedFallback: usedFallback,
-                            batch: undo.holds(batch: batch) ? batch : nil)
+            let undone = cancelledBatches.contains(batch), marker = mergeMoves(batch)
+            return GroupMoveResult(landed: undone ? none : landed, undoMarker: undone ? nil : marker,
+                                   outcome: undone ? .cancelled : outcome, usedFallback: usedFallback,
+                                   batch: undo.holds(batch: batch) ? batch : nil, undone: undone)
         }
-        // Undo can take the unmerged batch while the workspace checks or publishes the cohort on the main actor.
-        if cancelledBatches.contains(batch) {
-            _ = mergeMoves(batch)
-            return GroupMoveResult(landed: none, undoMarker: nil, outcome: .cancelled, usedFallback: usedFallback,
-                                   undone: true)
-        }
-        if !accepted, let before = undoingIfRefused, before.count == moves.count {
+        if !accepted, !cancelledBatches.contains(batch), let before = undoingIfRefused, before.count == moves.count {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings
             // and partial writes in this batch; never take a superseded window back.
-            let wasCancelled = Task.isCancelled || cancelledBatches.contains(batch)
-                || results.contains { $0.outcome == .superseded }
+            var wasCancelled = Task.isCancelled || results.contains { $0.outcome == .superseded }
             let keepPinned = rollbackNeighboursOnly && !pinnedIndices.isEmpty && !wasCancelled
                 && pinnedIndices.allSatisfy { moves.indices.contains($0) && results[$0].outcome.landed != nil }
-            if !Task.isCancelled, !cancelledBatches.contains(batch) {
+            if !Task.isCancelled {
                 let back = moves.indices.filter { index in
                     if keepPinned, pinnedIndices.contains(index) { return false }
                     guard !isMoving(Self.key(for: moves[index].window)),
@@ -197,9 +194,11 @@ extension WindowService {
                     guard let observed = results[index].observed else { return false }
                     return Self.near(now, observed)
                 }
-                _ = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
+                let returned = await applyResults(back.map { (window: moves[$0].window, goal: before[$0]) },
                                        primaryHeight: primaryHeight, duration: rollbackDuration ?? duration, batch: batch,
                                        expected: back.map { results[$0].observed }, requiringBatchOwnership: true)
+                // A newer move can also take a window on its way back.
+                wasCancelled = wasCancelled || Task.isCancelled || returned.contains { $0.outcome == .superseded }
             }
             if keepPinned {
                 let partial = moves.indices.map { pinnedIndices.contains($0) ? results[$0].outcome.landed : nil }

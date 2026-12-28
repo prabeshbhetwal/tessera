@@ -37,12 +37,16 @@ extension CommandExecutor {
         let (display, found) = try await windowsOnDisplay(selector)
         try requireSettingsEditable()
         try beginChanges()
+        let context = windows.mutationContext, ticket = WindowMutationScope.ticket ?? context.capture()
         switch splitWatcher.save(found, display: display) {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
         case let .success((key, _)):
-            if found.count > 1 { splitWatcher.watch(found, display: display, learns: true) }
-            else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+            if found.count > 1 {
+                // Saving changes the display's layout, which retires the ticket the watch and its choice need.
+                let saved = context.acceptingLayoutChange(ticket, on: [display.id.storageKey]) ?? ticket
+                WindowMutationScope.$ticket.withValue(saved) { _ = splitWatcher.watch(found, display: display, learns: true) }
+            } else { splitWatcher.watchers[display.id.storageKey]?.stop() }
             return CommandResult(ok: true, message: "Remembered split · \(SplitLabel.apps(key)) · "
                 + SplitLabel.display(key, displays: [display]))
         }
@@ -159,18 +163,20 @@ extension CommandExecutor {
         let undoMarker: Int?
         let batch: Int?
         let constrained: Int
+        let learning = LearningEdits()
         if let plan {
             // Verify the whole arrangement before replacing the old group and its reservations.
-            let result = await movePlannedTiles(ordered, plan: plan, display: display, source: source, ticket: ticket)
+            let result = await movePlannedTiles(ordered, plan: plan, display: display, source: source, ticket: ticket,
+                                                learning: learning)
             landed = result.landed
             (undoMarker, batch) = (result.undoMarker, result.batch)
             constrained = 0
             if result.undone {
-                splitWatcher.putBack(splitWatcher.change(since: before, members: []))
+                splitWatcher.putBack(splitWatcher.change(since: before, members: [], learning: learning))
                 throw Self.tileUndone
             }
             guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-                throw await stoppedTile(batch, on: display, since: before, ticket: ticket)
+                throw await stoppedTile(batch, on: display, since: before, learning: learning, ticket: ticket)
             }
             guard landed.allSatisfy({ $0 != nil }) else {
                 splitWatcher.resumeInterrupted([before], ticket: ticket)
@@ -178,10 +184,10 @@ extension CommandExecutor {
                               + (undoMarker == nil ? "" : " · Undo to put them back") + skippedNote)
             }
         } else {
-            splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
+            splitWatcher.relinquish(display.id.storageKey, windows: ordered.map(\.window), recording: learning)
             let result = await moveTileWindows(ordered, slots: slots, display: display, source: source, ticket: ticket)
             if result.undone {
-                splitWatcher.putBack(splitWatcher.change(since: before, members: []))
+                splitWatcher.putBack(splitWatcher.change(since: before, members: [], learning: learning))
                 throw Self.tileUndone
             }
             (landed, undoMarker, batch, constrained) = (result.landed, result.undoMarker, result.batch, result.constrained)
@@ -192,18 +198,20 @@ extension CommandExecutor {
             observed[index] = await windows.frame(of: ordered[index].window)
         }
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else {
-            throw await stoppedTile(batch, on: display, since: before, ticket: ticket)
+            throw await stoppedTile(batch, on: display, since: before, learning: learning, ticket: ticket)
         }
         let n = ordered.count
         let placed: ManagedWindowGroup = zip(ordered, observed).compactMap { entry, frame in
             frame.map { (entry.window, $0) }
         }
         if placed.count == n {
-            if placed.count > 1 { splitWatcher.watch(placed, display: display, learns: !evenly) }
-            else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+            if placed.count > 1 {
+                splitWatcher.recordLearning(on: before.key.display, in: learning) { splitWatcher.watch(placed, display: display, learns: !evenly) }
+            } else { splitWatcher.watchers[display.id.storageKey]?.stop() }
         }
         let change = splitWatcher.change(since: before,
-                                         members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [])
+                                         members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [],
+                                         learning: learning)
         if let batch {
             guard await keep(change, with: batch) else { throw Self.tileUndone }
         } else {
@@ -241,8 +249,8 @@ extension CommandExecutor {
     }
 
     private func movePlannedTiles(_ ordered: ManagedWindowGroup, plan: GroupTilingPlan, display: DisplayContext,
-                                  source: CommandSource, ticket: WindowMutationContext.Ticket)
-        async -> GroupMoveResult {
+                                  source: CommandSource, ticket: WindowMutationContext.Ticket,
+                                  learning: LearningEdits) async -> GroupMoveResult {
         guard ordered.allSatisfy({ interactivePlacementAllowed(source: source, window: $0.window) }) else {
             return GroupMoveResult(landed: Array(repeating: nil, count: ordered.count), undoMarker: nil, outcome: .refused,
                                    usedFallback: false)
@@ -261,7 +269,7 @@ extension CommandExecutor {
                           ordered.allSatisfy({ self.interactivePlacementAllowed(source: source, window: $0.window) }),
                           GroupTiling.preservesMinimumTileSize(verified, on: display),
                           claim() else { return false }
-                    self.splitWatcher.relinquish([display.id.storageKey], windows: ordered.map(\.window))
+                    self.splitWatcher.relinquish(display.id.storageKey, windows: ordered.map(\.window), recording: learning)
                     return true
                 }
             })

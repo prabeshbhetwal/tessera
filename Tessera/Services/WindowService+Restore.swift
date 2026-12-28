@@ -46,6 +46,8 @@ extension WindowService {
         let written = await write(claimed, ticket: ticket)
 
         var restored = false, handedOver = false
+        // Why the windows in `retry` stayed: their app refused, or this Undo was no longer theirs to write.
+        var refusal: WindowRef?, stopped: (window: WindowRef, displays: Set<String>)?
         var retry: [WindowUndoHistory.Move] = []
         var frames: [CGRect] = []
         for (claim, result) in zip(claimed, written) {
@@ -58,8 +60,13 @@ extension WindowService {
                 else { newer.append(claim.move) }
                 continue
             }
-            guard let (error, actual) = result.attempt else { retry.append(claim.move); continue }
             let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
+            func keep() {
+                retry.append(claim.move)
+                if stillCurrent { refusal = refusal ?? window }
+                else { stopped = (stopped?.window ?? window, result.touched.union(stopped?.displays ?? [])) }
+            }
+            guard let (error, actual) = result.attempt else { keep(); continue }
             let verified = stillCurrent && (actual.map { Self.matches($0, claim.goal) } ?? false)
             if let actual {
                 let moved = result.leaving.map { !Self.matches($0, actual) } ?? true
@@ -73,7 +80,7 @@ extension WindowService {
             if verified {
                 restored = true
             } else if actual != nil || (error.map { !Self.isGone(window, error: $0) } ?? true) {
-                retry.append(claim.move)
+                keep()
             }
         }
         // Once any window has gone back (even to be moved on from there), so does the rest of what the command did.
@@ -82,8 +89,11 @@ extension WindowService {
         let refused = retry.map(\.ref)
         let outcome: UndoOutcome
         if restored { outcome = .restored }
-        else if let window = refused.first { outcome = .refused(window) }
+        else if let refusal { outcome = .refused(refusal) }
         else if let window = overtaken.first { outcome = .overtaken(window) }
+        else if let stopped {
+            outcome = mutationContext.isOvertaken(ticket, on: stopped.displays) ? .overtaken(stopped.window) : .changed
+        }
         else if excluded { outcome = .nothing }
         else { return nil }
         return UndoResult(outcome: outcome, frames: frames, changes: undone ? changes : nil, refused: refused, overtaken: overtaken)
