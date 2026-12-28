@@ -13,6 +13,7 @@ enum VerifyBlockedRecovery {
         await dropsForAWindowOnAnotherDisplay(checks)
         await waitsForUnreadWindows(checks)
         await keepsAHandMoveBeforeTheFirstLook(checks)
+        await keepsAHandMoveOfAWindowUnreadAtTheClose(checks)
         await waitsForUnreadWindowsWhereAWindowWouldGo(checks)
         await waitsForAHiddenGroupToReturn(checks)
         try checks.finish()
@@ -23,6 +24,8 @@ enum VerifyBlockedRecovery {
         let fixture: ClosePriorityFixture
         let model: SettingsModel
         let unread = OSAllocatedUnfairLock(initialState: [CGRect]())
+        /// Windows whose app doesn't answer when asked for a frame.
+        let silent = OSAllocatedUnfairLock(initialState: [WindowRef]())
         let watchers: SplitWatchers
         let display: DisplayContext
 
@@ -43,7 +46,8 @@ enum VerifyBlockedRecovery {
                 WindowTopology(primary: 1, displays: [.init(number: 1, key: key, bounds: display.frame)])
             }, workspaces: { [key: 1] })
             let service = WindowService(
-                readFrame: fixture.read, writeFrame: fixture.write,
+                readFrame: { [fixture, silent] window in silent.withLock { $0.contains(window) } ? nil : fixture.read(window) },
+                writeFrame: fixture.write,
                 visibleWindows: { [fixture] _, _, excluding, retaining in
                     fixture.visible(retaining: retaining).filter { !excluding.contains($0.window.bundleID ?? "") }
                 }, removalKind: fixture.removal, unreadWindows: { [unread] in unread.withLock { $0 } }, mutationContext: context)
@@ -181,6 +185,24 @@ enum VerifyBlockedRecovery {
             let done = await came { setup.watchesOnly([0, 2]) || !setup.untouched }
             checks.expect(done && setup.untouched,
                           "A window moved right after \(quits ? "an app quits" : "a window closes") stays where it was put")
+        }
+    }
+
+    /// One of the windows left doesn't answer at the close, and the first look that can read it comes after the move.
+    private static func keepsAHandMoveOfAWindowUnreadAtTheClose(_ checks: CheckList) async {
+        for moves in [true, false] {
+            let setup = Setup()
+            defer { setup.watchers.stop() }
+            let survivor = setup.fixture.windows[0]
+            setup.silent.withLock { $0 = [survivor] }
+            setup.close()
+            try? await Task.sleep(for: SplitWatcher.settle / 2)
+            if moves { setup.fixture.state.withLock { $0.frames[survivor.windowID!]?.size.width = 900 } }
+            setup.silent.withLock { $0 = [] }
+            let done = await came { setup.watchesOnly([0, 2]) || !setup.untouched }
+            checks.expect(done && setup.untouched == moves, moves
+                              ? "A window moved while its app didn't answer at a close stays where it was put"
+                              : "The space is still filled when a window that didn't answer at a close hasn't moved")
         }
     }
 
