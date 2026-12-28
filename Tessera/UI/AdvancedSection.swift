@@ -19,7 +19,8 @@ struct AutomationPane: View {
             guard !repairs.isEmpty else { return summary }
             let notes = repairs.prefix(6).joined(separator: "\n")
             let more = repairs.count - min(repairs.count, 6)
-            return "\(summary)\n\n\(notes)" + (more == 0 ? "" : "\nPlus \(more) more repairs.")
+            let noun = more == 1 ? "repair" : "repairs"
+            return "\(summary)\n\n\(notes)" + (more == 0 ? "" : "\nPlus \(more) more \(noun).")
         }
     }
 
@@ -175,7 +176,8 @@ struct AutomationPane: View {
                 guard let apply = model.applyReviewedImport else { throw CocoaError(.fileWriteUnknown) }
                 let repairs = try await apply(reviewed)
                 let backup = "Settings imported. Previous settings were backed up in Tessera’s settings folder."
-                ioMessage = .success(repairs.isEmpty ? backup : "\(backup) Repaired \(repairs.count) settings.")
+                let noun = repairs.count == 1 ? "setting" : "settings"
+                ioMessage = .success(repairs.isEmpty ? backup : "\(backup) Repaired \(repairs.count) \(noun).")
             } catch SettingsError.invalid(let problem) {
                 ioMessage = .failure("Import wasn’t saved: \(problem)", retry: .importing)
             } catch let conflict as SettingsStore.ExternalChange {

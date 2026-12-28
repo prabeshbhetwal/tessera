@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quit is held for the settings flush (see `applicationShouldTerminate`).
     private var awaitingSave = false
     private var quitCanAsk = true
-    private var showingQuitChoice = false
+    private var quitAlert: NSAlert?
     private var quittingWithoutSaving = false
     /// The event tap failed and the alert has shown; it shows again only after a start succeeds or the grant is lost.
     private var tapFailing = false
@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.settings = loaded.settings
             applyAppearance(model.settings.appearance)
 
-            let coordinator = Coordinator(model: model, store: store)
+            let coordinator = prepareCoordinator(store: store)
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
             coordinator.onPermissionLost = { [weak self] in
                 guard let self else { return }
@@ -72,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // The tap callback comes from another thread. Its observation can predate a fresh grant.
                 if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
             }
-            self.coordinator = coordinator
             wireHelp(coordinator)
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
@@ -123,16 +122,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func prepareCoordinator(store: SettingsStore) -> Coordinator {
+        let coordinator = Coordinator(model: model, store: store)
+        self.coordinator = coordinator
+        return coordinator
+    }
+
     /// Writes a settings change still waiting on its debounce (an edit just before Quit or a Sparkle relaunch).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quittingWithoutSaving, let coordinator else { return .terminateNow }
         let canAsk = SettingsQuitSave.canAskToQuit(event: NSAppleEventManager.shared().currentAppleEvent,
-                                                  relaunchingForUpdate: updates?.isRelaunchingForUpdate == true)
+                                                  relaunchingForUpdate: UpdateService.shared.isRelaunchingForUpdate)
         if awaitingSave {
             quitCanAsk = quitCanAsk && canAsk
             return .terminateLater
         }
-        if showingQuitChoice, canAsk { return .terminateCancel }
+        if quitAlert != nil {
+            if canAsk { return .terminateCancel }
+            dismissQuitChoice()
+        }
         quitCanAsk = canAsk
         awaitingSave = true
         Task {
@@ -146,18 +154,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func confirmQuit(_ outcome: SettingsQuitSave.Outcome, sender: NSApplication) {
-        showingQuitChoice = true
-        defer { showingQuitChoice = false }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Your settings haven’t been saved"
         alert.informativeText = outcome.message
-        alert.addButton(withTitle: "Keep Tessera Open")
-        alert.addButton(withTitle: "Quit Without Saving").keyEquivalent = ""
+        let keep = alert.addButton(withTitle: "Keep Tessera Open")
+        let quit = alert.addButton(withTitle: "Quit Without Saving")
+        alert.layout()
+        keep.target = self
+        keep.action = #selector(keepTesseraOpen)
+        quit.target = self
+        quit.action = #selector(quitWithoutSaving)
+        quit.keyEquivalent = ""
+        quitAlert = alert
+        alert.window.styleMask.remove(.closable)
         sender.activate()
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        alert.window.makeKeyAndOrderFront(nil)
+    }
+
+    private func dismissQuitChoice() {
+        quitAlert?.window.orderOut(nil)
+        quitAlert = nil
+    }
+
+    @objc private func keepTesseraOpen() {
+        dismissQuitChoice()
+        coordinator?.resumeSaveAfterQuit()
+    }
+
+    @objc private func quitWithoutSaving() {
+        dismissQuitChoice()
         quittingWithoutSaving = true
-        sender.terminate(nil)
+        NSApp.terminate(nil)
         quittingWithoutSaving = false
     }
 

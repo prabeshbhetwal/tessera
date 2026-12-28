@@ -10,8 +10,8 @@ enum SettingsQuitSave {
         var message: String {
             switch self {
             case .saved: ""
-            case .failed: "Tessera couldn’t save your latest changes. Keep Tessera open to try again."
-            case .timedOut: "Saving your latest changes is taking too long. Keep Tessera open to try again."
+            case .failed: "Tessera couldn’t finish writing your settings."
+            case .timedOut: "Saving your latest changes is taking too long."
             }
         }
     }

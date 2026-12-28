@@ -45,7 +45,7 @@ extension Coordinator {
             model.isAdjusting = false
             cancelSessionBeforeImport()
             saveTask?.cancel()
-            await saveTask?.value
+            _ = await saveTask?.value
             // Login Items status is XPC: read it off main, at the same point in the sequence as before.
             let loginStatus = await Task.detached(priority: .userInitiated) { SettingsModel.readLoginItemStatus() }.value
             let launchAtLogin = SettingsModel.currentLoginItemPreference(fallback: model.settings.launchAtLogin,
@@ -70,27 +70,42 @@ extension Coordinator {
 
     /// Writes `settings` once edits pause for 300 ms; a newer change replaces it.
     func scheduleSave(_ settings: TesseraSettings) {
-        let previous = saveTask
-        previous?.cancel()
         unsavedSettings = settings
         // A drag in progress is saved once, when it ends (quitting still flushes it).
-        guard !model.isAdjusting else { return }
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
-            await previous?.value
-            guard !Task.isCancelled else { return }
-            _ = await self?.writeUnsaved()
+        if model.isAdjusting {
+            saveTask?.cancel()
+        } else {
+            enqueueSave(after: .milliseconds(300))
         }
+    }
+
+    func resumeSaveAfterQuit() {
+        guard unsavedSettings != nil, model.retrySave != nil, importTask == nil else { return }
+        enqueueSave(after: .zero)
+    }
+
+    // Debounce and quit use the same queue, including a cancelled write that hasn't left file coordination yet.
+    @discardableResult
+    private func enqueueSave(after delay: Duration) -> Task<Bool, Never> {
+        let previous = saveTask
+        previous?.cancel()
+        let next = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            _ = await previous?.value
+            guard !Task.isCancelled, let self else { return false }
+            return await writeUnsaved()
+        }
+        saveTask = next
+        return next
     }
 
     /// Writes any change still waiting on the debounce, after a write already under way finishes.
     func flushSave() async -> Bool {
-        _ = await importTask?.result
-        let pending = saveTask
-        pending?.cancel()
-        await pending?.value
+        if let importTask, case .failure = await importTask.result { return false }
         while !Task.isCancelled, unsavedSettings != nil {
-            guard await writeUnsaved() else { return false }
+            let write = enqueueSave(after: .zero)
+            let saved = await withTaskCancellationHandler { await write.value } onCancel: { write.cancel() }
+            guard saved else { return false }
         }
         return !Task.isCancelled
     }
@@ -106,7 +121,9 @@ extension Coordinator {
         } catch is CancellationError {
             return false
         } catch let conflict as SettingsStore.ExternalChange {
-            model.saveError = conflict.localizedDescription
+            model.saveError = conflict.recovery == nil
+                ? "Tessera kept the settings file on disk. You can export your edits before quitting."
+                : conflict.localizedDescription
             if !saveFailing { showHUD(SettingsStore.ExternalChange.title, always: true) }
             saveFailing = true
         } catch let refusal as SettingsStore.SaveRefusal {
@@ -117,7 +134,7 @@ extension Coordinator {
             if !saveFailing { Self.saveLog.notice("settings not saved this run: \(String(describing: refusal), privacy: .public)") }
             saveFailing = true
         } catch {
-            model.saveError = "Your changes could not be saved. Try again."
+            model.saveError = (error as? SettingsError)?.localizedDescription ?? "Your changes could not be saved. Try again."
             Self.saveLog.error("settings save failed: \(error.localizedDescription, privacy: .public)")
             // Once per run of failures, even with messages turned off: the change would be lost silently otherwise.
             if !saveFailing { showHUD("Couldn’t save settings", always: true) }

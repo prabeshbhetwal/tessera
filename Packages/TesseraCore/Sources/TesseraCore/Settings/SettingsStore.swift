@@ -15,7 +15,7 @@ public actor SettingsStore {
     private var readBaseline = false
     private var liveBytes: Data?
     private var document: Document?
-    private var conflictCopy: (data: Data, url: URL)?
+    private var conflictCopy: (outside: Data?, saved: Data, url: URL)?
 
     /// `now` is only used to name quarantined files and repair copies; it is injectable for tests.
     public init(fileURL: URL, now: @escaping @Sendable () -> Date = Date.init) {
@@ -136,8 +136,12 @@ public actor SettingsStore {
             if let recovery {
                 return "Tessera kept the settings file on disk and saved your edits as “\(recovery.lastPathComponent)” in Tessera’s settings folder."
             }
-            return "Tessera kept the settings file on disk. Open Settings to export your edits before quitting."
+            return "The settings file changed outside Tessera. Tessera kept that file."
         }
+    }
+
+    private struct DiskChanged: Error {
+        let outside: Data?
     }
 
     private static func decodeInternal(_ data: Data) throws -> DecodedPayload {
@@ -169,7 +173,9 @@ public actor SettingsStore {
         let predatesHelp = object["help"] == nil
         let migration = try SettingsMigration.migrate(object: object, originalData: data)
         let decoded = try LenientSettingsDecoder.decode(migration.data)
-        let cleanData = try decoded.repairedJSON.map { try JSONSerialization.data(withJSONObject: $0) } ?? migration.data
+        let cleanData = try decoded.repairedJSON.map {
+            try JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
+        } ?? migration.data
         return try prepare(decoded.settings, data: cleanData, migratedFrom: migration.migratedFrom,
                            predatesHelp: predatesHelp, decodeRepairs: decoded.repairs)
     }
@@ -200,8 +206,9 @@ public actor SettingsStore {
         let edited = try encodeEdits(s)
         do {
             try commit(edited)
-        } catch is ExternalChange {
-            throw ExternalChange(recovery: preserveConflict(edited.data))
+        } catch let conflict as DiskChanged {
+            try Task.checkCancellation()
+            throw ExternalChange(recovery: preserveConflict(edited.data, outside: conflict.outside))
         }
     }
 
@@ -226,13 +233,17 @@ public actor SettingsStore {
         let pending = try previous.flatMap { current in
             current != document?.settings ? try encodeEdits(current).data : nil
         }
-        try commit(replacement) {
-            if let original = self.liveBytes ?? pending {
-                try self.backup(original, prefix: "settings.before-import-")
+        do {
+            try commit(replacement) {
+                if let original = self.liveBytes ?? pending {
+                    try self.backup(original, prefix: "settings.before-import-")
+                }
+                if self.liveBytes != nil, let pending {
+                    try self.backup(pending, prefix: "settings.edits-before-import-")
+                }
             }
-            if self.liveBytes != nil, let pending {
-                try self.backup(pending, prefix: "settings.edits-before-import-")
-            }
+        } catch is DiskChanged {
+            throw ExternalChange(recovery: nil)
         }
     }
 
@@ -340,8 +351,16 @@ public actor SettingsStore {
         }
     }
 
-    private func matchesLiveBytes(at url: URL) -> Bool {
-        do { return try Self.readIfPresent(url) == liveBytes } catch { return false }
+    private func requireMatchingLiveBytes(at url: URL) throws {
+        let outside: Data?
+        do {
+            outside = try Self.readIfPresent(url)
+        } catch let problem as SettingsError {
+            throw problem
+        } catch {
+            throw SettingsError.invalid(Self.readErrorMessage(for: error, fileName: url.lastPathComponent))
+        }
+        guard outside == liveBytes else { throw DiskChanged(outside: outside) }
     }
 
     private func commit(_ next: Document, beforeWrite: (() throws -> Void)? = nil) throws {
@@ -352,11 +371,12 @@ public actor SettingsStore {
             written = Result {
                 try Task.checkCancellation()
                 if let beforeWrite {
-                    guard matchesLiveBytes(at: url) else { throw ExternalChange(recovery: nil) }
+                    try requireMatchingLiveBytes(at: url)
                     try beforeWrite()
                 }
                 try Task.checkCancellation()
-                guard matchesLiveBytes(at: url) else { throw ExternalChange(recovery: nil) }
+                try requireMatchingLiveBytes(at: url)
+                try Task.checkCancellation()
                 try next.data.write(to: url, options: .atomic)
             }
         }
@@ -368,14 +388,19 @@ public actor SettingsStore {
         conflictCopy = nil
     }
 
-    private func preserveConflict(_ bytes: Data) -> URL? {
-        if let conflictCopy, conflictCopy.data == bytes, (try? Self.read(conflictCopy.url)) == bytes {
-            return conflictCopy.url
+    private func preserveConflict(_ bytes: Data, outside: Data?) -> URL? {
+        // Only replace the recovery file this session wrote, and only while it still holds our copy.
+        if let copy = conflictCopy, copy.outside == outside, (try? Self.read(copy.url)) == copy.saved {
+            if copy.saved != bytes {
+                guard (try? bytes.write(to: copy.url, options: .atomic)) != nil else { return nil }
+                conflictCopy = (outside, bytes, copy.url)
+            }
+            return copy.url
         }
         let url = fileURL.deletingLastPathComponent()
             .appendingPathComponent("settings.unsaved-\(UUID().uuidString).json")
         guard (try? bytes.write(to: url, options: .withoutOverwriting)) != nil else { return nil }
-        conflictCopy = (bytes, url)
+        conflictCopy = (outside, bytes, url)
         return url
     }
 
@@ -400,7 +425,8 @@ public actor SettingsStore {
     /// Moves the unusable file to `settings.corrupt-<stamp>.json`. Nil when it could not be moved, so the caller
     /// never reports a path as preserved that isn't.
     private func setAside() -> URL? {
-        guard matchesLiveBytes(at: fileURL), let destination = freeName("settings.corrupt-\(Self.timestamp(now()))") else {
+        guard (try? requireMatchingLiveBytes(at: fileURL)) != nil,
+              let destination = freeName("settings.corrupt-\(Self.timestamp(now()))") else {
             return nil
         }
         return (try? FileManager.default.moveItem(at: fileURL, to: destination)) != nil ? destination : nil

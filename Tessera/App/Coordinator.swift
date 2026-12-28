@@ -30,7 +30,7 @@ final class Coordinator {
     private var sessionCounter = 0
     /// Debounced settings write and what it will write (see Coordinator+Saving).
     var importTask: Task<[String], Error>?
-    var saveTask: Task<Void, Never>?
+    var saveTask: Task<Bool, Never>?
     var unsavedSettings: TesseraSettings?
     /// The last write failed; the next failure stays quiet until one succeeds.
     var saveFailing = false

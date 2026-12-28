@@ -118,6 +118,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
 
     /// Logs why an update cycle stopped; "no update found" and a cancelled authorisation are routine.
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        isRelaunchingForUpdate = false
         let error = error as NSError
         let routine = error.domain == SUSparkleErrorDomain
             && [Int(SUError.noUpdateError.rawValue), Int(SUError.installationCanceledError.rawValue)].contains(error.code)
@@ -127,6 +128,10 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
             let detail = "\(error.domain) \(error.code): \(error.localizedDescription)"
             Self.log.error("update cycle aborted (\(detail, privacy: .public))")
         }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        isRelaunchingForUpdate = false
     }
 
     /// Read from the file: `Bundle` keeps the Info.plist it loaded at launch for the life of the process.

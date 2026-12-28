@@ -77,12 +77,78 @@ import Testing
         let external = try JSONEncoder().encode(disk)
         try external.write(to: file, options: .atomic)
         edited.defaultPadding = 12
-        await #expect(throws: (any Error).self) { try await store.save(edited) }
+        let first = try await conflict(store, edited)
+        edited.hudSeconds = 6
+        let second = try await conflict(store, edited)
+        #expect(first == second)
+        #expect(try SettingsStore.decode(Data(contentsOf: second)).settings == edited)
         #expect(try Data(contentsOf: file) == external)
-        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        #expect(try files.filter { $0 != file }.contains {
-            try SettingsStore.decode(Data(contentsOf: $0)).settings == edited
-        })
+
+        let reopened = SettingsStore(fileURL: file)
+        _ = await reopened.load()
+        try sameBytes.write(to: file, options: .atomic)
+        let third = try await conflict(reopened, edited)
+        #expect(third != second)
+        #expect(try SettingsStore.decode(Data(contentsOf: second)).settings == edited)
+    }
+
+    @Test func unreadableReplacementReportsTheReadError() async throws {
+        let (folder, file) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SettingsStore(fileURL: file)
+        try await store.save(.defaults)
+        let original = folder.appendingPathComponent("original")
+        try FileManager.default.moveItem(at: file, to: original)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        await #expect(throws: SettingsError.invalid("Choose a regular settings file.")) {
+            try await store.save(.defaults)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["original", "settings.json"])
+    }
+
+    @Test func repairOnlyLoadUsesTheNormalJSONFormat() async throws {
+        let (folder, file) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var json = try object(JSONEncoder().encode(TesseraSettings.defaults))
+        json["excludedBundleIDs"] = [NSNull(), "com.example.keep"]
+        let original = try JSONSerialization.data(withJSONObject: json)
+        try original.write(to: file)
+        let loaded = await SettingsStore(fileURL: file).load()
+        let backup = try #require(loaded.repairBackup)
+        #expect(try Data(contentsOf: backup) == original)
+        json["excludedBundleIDs"] = ["com.example.keep"]
+        let formatted = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+        #expect(try Data(contentsOf: file) == formatted)
+    }
+
+    @Test func unknownFieldsFollowReorderedCyclesAndThemesAndDisappearWithDeletion() async throws {
+        let (folder, file) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var settings = TesseraSettings.defaults
+        settings.cycles.append(Cycle(name: "third", steps: [.action(.maximize)]))
+        settings.customThemes = ["first", "second", "third"].map { name in
+            var theme = Theme.default
+            theme.name = name
+            return theme
+        }
+        var json = try object(JSONEncoder().encode(settings))
+        for key in ["cycles", "customThemes"] {
+            var entries = try #require(json[key] as? [[String: Any]])
+            for index in entries.indices { entries[index]["future"] = entries[index]["name"] }
+            json[key] = entries
+        }
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let store = SettingsStore(fileURL: file)
+        var edited = await store.load().settings
+        edited.cycles = [edited.cycles[2], edited.cycles[0]]
+        edited.customThemes = [edited.customThemes[2], edited.customThemes[0]]
+        try await store.save(edited)
+        let output = try object(Data(contentsOf: file))
+        for (key, names) in [("cycles", ["third", "left"]), ("customThemes", ["third", "first"])] {
+            let entries = try #require(output[key] as? [[String: Any]])
+            #expect(entries.compactMap { $0["name"] as? String } == names)
+            #expect(entries.compactMap { $0["future"] as? String } == names)
+        }
     }
 
     @Test func pointingCanBeReenabledWithoutResizingTheRing() throws {
@@ -114,12 +180,27 @@ import Testing
         #expect(decoded.repairs.count == 2)
     }
 
-    @Test func manyMalformedExclusionsKeepTheValidEntries() throws {
+    @Test(arguments: ["excludedBundleIDs", "autoTileExcludedBundleIDs"])
+    func manyMalformedExclusionsKeepTheValidEntries(_ key: String) throws {
         var json = try object(JSONEncoder().encode(TesseraSettings.defaults))
-        json["excludedBundleIDs"] = ["com.example.first"] + (0..<2_000).map { _ in NSNull() as Any } + ["com.example.last"]
+        let names = ["com.example.first", "com.example.last"]
+        json[key] = [names[0]] + (0..<2_001).map { _ in NSNull() as Any } + [names[1]]
         let decoded = try SettingsStore.decode(JSONSerialization.data(withJSONObject: json))
-        #expect(decoded.settings.excludedBundleIDs == ["com.example.first", "com.example.last"])
-        #expect(!decoded.repairs.isEmpty)
+        let actual = key == "excludedBundleIDs" ? decoded.settings.excludedBundleIDs : decoded.settings.autoTileExcludedBundleIDs
+        #expect(actual == names)
+        #expect(decoded.repairs.count == 1)
+    }
+
+    private func conflict(_ store: SettingsStore, _ settings: TesseraSettings) async throws -> URL {
+        do {
+            try await store.save(settings)
+            Issue.record("Expected an external settings change")
+            throw CocoaError(.fileWriteUnknown)
+        } catch let conflict as SettingsStore.ExternalChange {
+            let recovery = try #require(conflict.recovery)
+            #expect(recovery.lastPathComponent.hasPrefix("settings.unsaved-"))
+            return recovery
+        }
     }
 
     private func fixture() throws -> (URL, URL) {
