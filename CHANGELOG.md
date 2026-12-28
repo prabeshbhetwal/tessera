@@ -4,6 +4,41 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.48] — 2026-12-29
+
+### Added
+- **What Just Happened?** now covers Ring and shortcut snaps, cycles, rebalancing and Undo, and shows how long ago each happened. It also says why a command stopped, and offers Undo only when it will work.
+- Tessera asks what to do if your settings can’t be saved when you quit. You can keep Tessera open or quit without saving.
+- If Tessera’s keyboard and mouse access stops working, **Fix Permission** appears in the alert and in **General**.
+
+### Changed
+- A fast flick on the Ring now always follows its direction, however far you move. Slow down or pause to pick a column.
+- Tessera waits until you let go of the mouse before it moves windows on its own.
+- Splits you keep with **Remember Split** are never dropped to make room for others. If all 50 places are taken, Tessera asks you to forget one.
+- Remembered splits follow changes to your gap. Splits saved before this version do so once you save or adjust them again.
+- If a space can’t be filled after a few tries, it stays open instead of filling much later.
+- Column changes made while the Ring is open are saved only when you apply them.
+- Tessera does less in the background when your Mac is idle or locked.
+
+### Fixed
+- Remembered splits with narrow windows come back when you open apps or start Tessera.
+- Dragging a divider too far no longer makes windows overlap.
+- Closing a window no longer leaves the remaining windows unwatched, or undoes a change you made by hand while the space was waiting to be filled.
+- Tessera avoids covering windows it can’t read, such as those of an app that has stopped responding.
+- **Undo** no longer skips a position when you snap a window while an earlier Undo is waiting for a slow app. Undoing several Tiles in a row also puts remembered splits back correctly.
+- **Undo** says when a newer command or a display change stopped it, instead of blaming the app.
+- **Remember Split** works again after you even out the same windows, and undoing an interrupted Tile no longer turns off a split you chose to remember.
+- The Ring opens only for the exact keys you chose, and closes if you lock your Mac, switch users or change displays.
+- Column shortcuts follow your keyboard layout, and accept plus, equals and minus on the keypad.
+- Settings search finds everyday words such as “halves”, “quarters”, “mouse”, “sound” and “don’t tile this app”.
+- **Choose App…** adds the app you pick.
+- Settings no longer covers System Settings or permission requests, and the Dock icon brings unfinished setup back.
+- Clicking elsewhere stops a shortcut recorder, and tips close when you switch Spaces, disconnect a display or put your Mac to sleep.
+- Ring previews in Settings are easier to see in light mode.
+- **Restore Defaults** says what will be lost in every section, and turning Pointing back on keeps your Ring size.
+- Settings changed outside Tessera are no longer overwritten, and settings from newer versions survive editing, exporting and importing. Importing keeps an exact backup of what you had.
+- Tessera repairs unusable Ring triggers, duplicate cycle names and damaged app exclusions in a settings file.
+
 ## [0.2.0-beta.47] — 2026-12-27
 
 ### Changed
