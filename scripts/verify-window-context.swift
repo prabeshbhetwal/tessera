@@ -106,6 +106,14 @@ enum VerifyWindowContext {
               fixture.state.withLock({ $0.writes.count }) == before else { throw Failure.fullscreenMoved }
         print("PASS: Full-screen placement is refused before any write or Undo entry")
 
+        let silent = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context,
+                                   fullscreen: { _ in nil })
+        let unknownRefused = await silent.apply(.zero, to: window, primaryHeight: 900, crossingDisplays: false)
+        let silentUndo = await silent.undoLast()
+        guard unknownRefused == .failed(WindowService.unreadableMessage), !silentUndo.restored,
+              fixture.state.withLock({ $0.writes.count }) == before else { throw Failure.fullscreenMoved }
+        print("PASS: A window whose app doesn't say whether it is full screen is left alone")
+
         let batchFixture = ContextFixture()
         let batchContext = WindowMutationContext(topology: batchFixture.topology, workspaces: batchFixture.spaces)
         let batchService = WindowService(readFrame: batchFixture.read, writeFrame: batchFixture.write, mutationContext: batchContext)

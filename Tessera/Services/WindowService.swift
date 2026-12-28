@@ -40,7 +40,7 @@ actor WindowService {
     let unreadOverride: (@Sendable () -> [CGRect])?
     nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
-    private let fullscreen: @Sendable (WindowRef) -> Bool
+    private let fullscreen: @Sendable (WindowRef) -> Bool?
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -50,7 +50,7 @@ actor WindowService {
          removalKind: (@Sendable (WindowRef) -> Bool?)? = nil,
          unreadWindows: (@Sendable () -> [CGRect])? = nil,
          mutationContext: WindowMutationContext = WindowMutationContext(),
-         fullscreen: @escaping @Sendable (WindowRef) -> Bool = { AX.bool($0.element, "AXFullScreen") == true },
+         fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
         self.readFrame = readFrame
         writeOverride = writeFrame
@@ -59,7 +59,7 @@ actor WindowService {
         removalOverride = removalKind
         unreadOverride = unreadWindows
         self.mutationContext = mutationContext
-        self.fullscreen = fullscreen
+        self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)
     }
 
@@ -158,7 +158,7 @@ actor WindowService {
         /// The ticket no longer holds: a newer command took the display, or the display or Space itself changed.
         func stopped() -> ApplyResult { failed(stoppedMessage(ticket, on: involved)) }
 
-        let current: CGRect?, isFullScreen: Bool
+        let current: CGRect?, isFullScreen: Bool?
         if let start = glideStart[key] {
             // Another move or an Undo is still writing. Take the window over now, then read it on its app's lane, after
             // the request already there: a slow app keeps only this move waiting. A correction never takes over.
@@ -175,7 +175,7 @@ actor WindowService {
             current = readFrame(window)
             isFullScreen = fullscreen(window)
         }
-        guard let now = current, AX.isUsableFrame(now) else { return failed(Self.unreadableMessage) }
+        guard let now = current, AX.isUsableFrame(now), let isFullScreen else { return failed(Self.unreadableMessage) }
         let resting = claimed?.resting ?? RestingFrame()
         let before = resting.found(now, in: topology)
         // A full-screen window accepts a write and stays put: refuse before writing, with nothing to undo.
