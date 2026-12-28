@@ -101,22 +101,15 @@ enum SettingsJSONPatch {
         return try zip(matches, uniqueMatches(by: nil)).map { $0 ?? $1 }
     }
 
-    /// A cycle has only its name to go by, so a renamed one is recognised as `SettingsModel.updateCycles` does it for
-    /// shortcuts: its steps and display are the same. Anything less could be one cycle deleted and another added.
-    private static func followingRenames(_ named: [Int?], _ prior: [[String: Any]], _ next: [[String: Any]]) -> [Int?] {
+    /// A cycle has only its name to go by, so one left unmatched on both sides is taken as renamed when its steps and
+    /// display are the same, as `SettingsModel.updateCycles` does for shortcuts, and no other unmatched cycle has them.
+    private static func followingRenames(_ matches: [Int?], _ prior: [[String: Any]], _ next: [[String: Any]]) -> [Int?] {
         func contents(_ cycle: [String: Any]) -> NSDictionary { cycle.filter { $0.key != "name" } as NSDictionary }
-        let old = prior.map(contents), new = next.map(contents)
-        /// The entry of `olds` with the same contents as `entry`, when no other entry on either side has them.
-        func twin(of entry: Int, among olds: [Int], and news: [Int]) -> Int? {
-            let same = olds.filter { old[$0] == new[entry] }
-            return same.count == 1 && news.filter { new[$0] == new[entry] }.count == 1 ? same[0] : nil
+        let old = prior.indices.filter { !matches.contains($0) }, new = next.indices.filter { matches[$0] == nil }
+        return next.indices.map { entry in
+            if let match = matches[entry] { return match }
+            let same = old.filter { contents(prior[$0]) == contents(next[entry]) }
+            return same.count == 1 && new.filter { contents(next[$0]) == contents(next[entry]) }.count == 1 ? same[0] : nil
         }
-        let twins = next.indices.map { twin(of: $0, among: Array(prior.indices), and: Array(next.indices)) }
-        // Two renames can pass a name on. It then belongs to another cycle, and both cycles have a clear twin.
-        let matches = zip(named, twins).map { match, twin in
-            match != nil && twin != nil && twin != match && twins.contains(match) ? nil : match
-        }
-        let olds = prior.indices.filter { !matches.contains($0) }, news = next.indices.filter { matches[$0] == nil }
-        return next.indices.map { matches[$0] ?? twin(of: $0, among: olds, and: news) }
     }
 }
