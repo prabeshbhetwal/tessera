@@ -259,7 +259,7 @@ enum VerifyHelpOutcomes {
     }
 
     @MainActor private static func partialTileOffersUndoOnlyForMoves(_ checks: CheckList) async {
-        for (ignored, moved) in [([0, 1], 0), ([1], 1)] {
+        for (ignored, moved) in [([0, 1], false), ([1], true)] {
             let scene = Scene([Fixture.rect(100, 700), slots[1]])
             defer { scene.fixture.watchers.stop() }
             scene.fixture.model.settings.learnedSplits = [
@@ -267,10 +267,12 @@ enum VerifyHelpOutcomes {
             ]
             scene.ignore(ignored)
             _ = await scene.tile(evenly: false).value
-            var counted = false
-            if case .tilePartial(moved, 2, _) = scene.kinds.last { counted = true }
-            checks.expect(counted && scene.offersUndo == (moved > 0),
-                          "A Tile that moved \(moved) of 2 windows \(moved > 0 ? "offers" : "doesn't offer") Undo")
+            // The refused window leaves a gap, and the Tile counts neither window beside a gap as tiled.
+            var partial = false
+            if case .tilePartial(0, 2, _) = scene.kinds.last { partial = true }
+            checks.expect(partial && scene.offersUndo == moved && (scene.fixture.frame(0).minX == 0) == moved
+                              && scene.fixture.frame(1) == slots[1],
+                          "A Tile that couldn't fit its windows \(moved ? "offers Undo for the one it moved" : "doesn't offer Undo when none moved")")
         }
     }
 }
