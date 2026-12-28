@@ -460,8 +460,7 @@ final class Coordinator {
                 loadContext(for: id, target: found.window)
             case .unavailable where allowsRingTarget(nil):
                 guard let s = session else { return }
-                if canTapToTile(s) {
-                    // Tile uses the display under the pointer and does not need a front window.
+                if canContinueWithoutFrontWindow(s) {
                     session?.frontWindowUnavailable = true
                 } else {
                     cancelForNoFrontWindow()
@@ -586,7 +585,7 @@ final class Coordinator {
         if selection != .none || s.stroke.distance > SelectionEngine.jitterTolerance {
             s.leftDeadZone = true
         }
-        if s.frontWindowUnavailable, !canTapToTile(s), s.leftDeadZone || s.grid.changedDisplays.isEmpty {
+        if s.frontWindowUnavailable, !canContinueWithoutFrontWindow(s) {
             cancelForNoFrontWindow()
             return
         }
@@ -680,6 +679,10 @@ final class Coordinator {
 
     private func canTapToTile(_ s: Session) -> Bool {
         s.selection == .none && !s.leftDeadZone && s.grid.changedDisplays.isEmpty && model.settings.ring.tapTilesWindows
+    }
+
+    private func canContinueWithoutFrontWindow(_ s: Session) -> Bool {
+        canTapToTile(s) || (!s.leftDeadZone && !s.grid.changedDisplays.isEmpty)
     }
 
     private func apply(allowTapToTile: Bool) {
