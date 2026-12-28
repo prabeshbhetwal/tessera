@@ -60,6 +60,8 @@ struct UndoResult: Sendable {
     var alreadyInPlace = 0
     /// The display (storage key) of the unfinished Tile it stopped.
     var stoppedTile: String?
+    /// The windows that the unfinished command it stopped was still moving.
+    var stopped: [WindowRef] = []
     /// The display (storage key) of the first window that did not go back.
     var leftOn: String?
     var changes: UndoStepChanges?

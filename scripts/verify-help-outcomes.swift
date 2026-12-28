@@ -5,11 +5,11 @@ import TesseraCore
 /// What Just Happened? after a command stopped early (PRO-178), through the real `CommandExecutor` and journal. A `Gate`
 /// holds the older command, so the order never depends on timing.
 enum VerifyHelpOutcomes {
-    private typealias Fixture = ExecutorFixture
-    private typealias Kind = HelpEventKind
+    typealias Fixture = ExecutorFixture
+    typealias Kind = HelpEventKind
 
     /// Fixture windows whose writes can be held, dropped or refused, and the journal of what the executor reports.
-    @MainActor private final class Scene {
+    @MainActor final class Scene {
         struct Writes { var heldX: CGFloat?, droppingHeld = false, ignored: Set<CGWindowID> = [] }
         let writes = OSAllocatedUnfairLock(initialState: Writes())
         let write = Gate(), scan = Gate()
@@ -18,20 +18,20 @@ enum VerifyHelpOutcomes {
         var journal = HelpJournal()
         var kinds: [Kind] { journal.events.map(\.kind) }
 
-        init(_ slots: [CGRect]) {
+        init(_ slots: [CGRect], secondDisplay: Bool = false) {
             let windows = ClosePriorityFixture(slots.enumerated().map { ("fixture.\($0)", $1) }, frontToBack: Array(slots.indices))
             let (writes, write, scan) = (writes, write, scan)
             self.windows = windows
-            fixture = Fixture(windows, write: { frame, window, crossing in
+            fixture = Fixture(windows, secondDisplay: secondDisplay, write: { frame, window, crossing in
                 let now = writes.withLock { $0 }
                 if frame.minX == now.heldX {
                     write.pass()
                     if now.droppingHeld { return true }
                 }
                 return now.ignored.contains(window.windowID!) || windows.write(frame, window, crossing)
-            }, visible: { _, _, _, retaining in
+            }, visible: { display, _, _, retaining in
                 scan.pass()
-                return windows.visible(retaining: retaining)
+                return windows.visible(on: display, retaining: retaining)
             })
             fixture.model.settings.splitRebalancesOnSnap = false
             fixture.executor.onEvent = { [weak self] in self?.journal.record($0) }
@@ -43,17 +43,22 @@ enum VerifyHelpOutcomes {
         }
         func ignore(_ indices: [Int]) { writes.withLock { $0.ignored = Set(indices.map { windows.windows[$0].windowID! }) } }
 
-        func tile(evenly: Bool = true) -> Task<CommandResult, Never> {
-            Task { await fixture.executor.execute(evenly ? .tileEvenly(display: .index(1)) : .tileWindows(display: .index(1)), source: .automation) }
+        func tile(evenly: Bool = true, display: Int = 1) -> Task<CommandResult, Never> {
+            Task {
+                await fixture.executor.execute(evenly ? .tileEvenly(display: .index(display)) : .tileWindows(display: .index(display)),
+                                               source: .automation)
+            }
         }
 
         /// What a shortcut, cycle or menu item does once it knows its window.
-        func snap(_ index: Int, to x: CGFloat) -> Task<CommandResult, Never> {
+        func snap(_ index: Int, to x: CGFloat, on display: DisplayContext? = nil,
+                  cycle: HelpEvent.CycleStep? = nil) -> Task<CommandResult, Never> {
             Task {
                 do throws(CommandExecutor.Failure) {
                     let goal = Fixture.rect(x, fixture.frame(index).width)
                     _ = try await fixture.executor.move(windows.windows[index], from: fixture.frame(index), to: goal,
-                                                        destination: fixture.display, source: .automation)
+                                                        destination: display ?? fixture.display, source: .automation,
+                                                        cycle: cycle)
                     return .success
                 } catch { return error.result }
             }
@@ -87,9 +92,9 @@ enum VerifyHelpOutcomes {
         try checks.finish()
     }
 
-    @MainActor private static let slots = [ExecutorFixture.rect(0, 1000), ExecutorFixture.rect(2000, 900)]
-    private static func isSnap(_ kind: Kind?) -> Bool { if case .snapped = kind { true } else { false } }
-    private static func isSnapStopped(_ kind: Kind?, _ reason: HelpEvent.StopReason) -> Bool {
+    @MainActor static let slots = [ExecutorFixture.rect(0, 1000), ExecutorFixture.rect(2000, 900)]
+    static func isSnap(_ kind: Kind?) -> Bool { if case .snapped = kind { true } else { false } }
+    static func isSnapStopped(_ kind: Kind?, _ reason: HelpEvent.StopReason) -> Bool {
         if case .stopped(.snap, reason) = kind { true } else { false }
     }
 
@@ -105,9 +110,10 @@ enum VerifyHelpOutcomes {
         checks.expect(undone && scene.kinds == [.stopped(.tile, .undone)] && !scene.offersUndo,
                       "A Tile that Undo called off: Undo stopped it and no windows moved")
         _ = await scene.snap(1, to: 2500).value
+        let stillScanning = scene.scan.holding
         scene.scan.release()
         let result = await tile.value
-        checks.expect(result.superseded == true && scene.kinds.count == 2 && isSnap(scene.kinds.last) && scene.fixture.frame(0) == slots[0],
+        checks.expect(stillScanning && result.superseded == true && scene.kinds.count == 2 && isSnap(scene.kinds.last) && scene.fixture.frame(0) == slots[0],
                       "A snap made before the called-off Tile returns stays the latest entry")
     }
 
@@ -147,9 +153,10 @@ enum VerifyHelpOutcomes {
             let tile = scene.tile()
             await gate.waitUntilHolding()
             _ = await scene.snap(0, to: 500).value
+            let stillRunning = gate.holding
             gate.release()
             let result = await tile.value
-            checks.expect(result.superseded == true && scene.kinds.count == 2 && scene.kinds.first == .stopped(.tile, .overtaken)
+            checks.expect(stillRunning && result.superseded == true && scene.kinds.count == 2 && scene.kinds.first == .stopped(.tile, .overtaken)
                               && isSnap(scene.kinds.last) && !scene.offersUndo,
                           "A Tile taken over while \(scanning ? "reading" : "moving") windows: a newer command took over, behind that command")
         }

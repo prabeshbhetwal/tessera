@@ -75,6 +75,7 @@ final class HelpCenter {
             return
         }
         journal.record(event)
+        dropStaleUndo()
         guard display(for: event) != nil else { return }
         let context = CoachContext(
             ringOpen: isRingOpen(), mouseDown: NSEvent.pressedMouseButtons != 0,
@@ -105,9 +106,30 @@ final class HelpCenter {
             return
         }
         rememberSeen()
+        guard event.undoMarker != nil else { return show(requested(event, canUndoMove: false)) }
+        let shown = generation
+        Task {
+            let canUndoMove = await executor.windows.canUndo(event.undoMarker)
+            if shown == generation { show(requested(event, canUndoMove: canUndoMove)) }
+        }
+    }
+
+    private func requested(_ event: HelpEvent, canUndoMove: Bool) -> Tour {
         // Undo has no windows to spotlight, so a dim would only darken the screen.
-        show(Tour(event: event, steps: steps(for: event), presentation: event.frames.isEmpty ? .light : dimmed(.full),
-                  keyable: true))
+        Tour(event: event, steps: steps(for: event, canUndoMove: canUndoMove),
+             presentation: event.frames.isEmpty ? .light : dimmed(.full), keyable: true)
+    }
+
+    /// Something newer has happened, so the Undo on an open card may have nothing left to take back.
+    private func dropStaleUndo() {
+        guard let tour, tour.steps.contains(where: { $0.actions.contains(.undoMove) }) else { return }
+        let shown = generation
+        Task {
+            guard await !executor.windows.canUndo(tour.event.undoMarker), shown == generation else { return }
+            var current = tour
+            current.steps = steps(for: tour.event, canUndoMove: false)
+            show(current)
+        }
     }
 
     private func browse(_ delta: Int) {
@@ -118,9 +140,9 @@ final class HelpCenter {
 
     /// `.light` when Settings › Motion & Feedback › Tips › Dim the screen behind tips is off.
     /// The drag tour needs both learning and neighbour resizing; without either the drag could never finish it.
-    func steps(for event: HelpEvent) -> [CoachStep] {
+    private func steps(for event: HelpEvent, canUndoMove: Bool = true) -> [CoachStep] {
         let s = model.settings
-        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours,
+        return CoachScript.steps(for: event, dragTour: s.learnSplits && s.splitReflowsNeighbours, canUndoMove: canUndoMove,
                                  tileShortcut: tileAllShortcutLabel)
     }
 
@@ -197,6 +219,6 @@ final class HelpCenter {
     }
 
     private func display(for event: HelpEvent) -> DisplayContext? {
-        displays.displays.first { $0.id.storageKey == event.displayKey }
+        event.cardDisplay(in: displays.displays)
     }
 }

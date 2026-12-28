@@ -23,7 +23,9 @@ extension CommandExecutor {
             case nil: reason = .overtaken
             }
         }
-        reportStop(.snap(app: HelpEvent.appName(window)), reason, on: DisplayResolver.display(containing: goal, in: displays.displays),
+        // The display it was sent to may have gone, and that is what the entry has to say.
+        reportStop(.snap(app: HelpEvent.appName(window)), reason,
+                   on: DisplayResolver.display(containing: goal, in: displays.displays) ?? displays.displays.inUse,
                    began: began, source: source)
     }
 

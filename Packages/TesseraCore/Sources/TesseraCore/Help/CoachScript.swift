@@ -48,15 +48,16 @@ public enum CoachScript {
     public static let changed = "These windows have changed since then."
 
     /// `dragTour` false (learning or neighbour resizing is off) leaves out the "drag this edge" steps for a Tile:
-    /// a drag would neither move the neighbours nor teach a split, so the step could never finish.
-    public static func steps(for event: HelpEvent, dragTour: Bool = true,
+    /// a drag would neither move the neighbours nor teach a split, so the step could never finish. `canUndoMove` false (a
+    /// newer move has been made since) leaves out an Undo that could only fail.
+    public static func steps(for event: HelpEvent, dragTour: Bool = true, canUndoMove: Bool = true,
                              tileShortcut: String? = "⌃⌥T by default") -> [CoachStep] {
         let tileAction = tileShortcut.map { "Tile All Windows (\($0))" } ?? "Tile All Windows"
         let apps = event.apps
         let n = apps.count
         let followers = CoachCopy.list(Array(apps.dropFirst()))
         // Without a marker the moves left no undo step of their own, so there is nothing for the card to undo.
-        let undo: [CoachAction] = event.undoMarker == nil ? [] : [.undoMove]
+        let undo: [CoachAction] = event.undoMarker == nil || !canUndoMove ? [] : [.undoMove]
         switch event.kind {
         case .tiled(let usedSplit):
             if let grid = event.groupGrid, !usedSplit {
@@ -190,10 +191,17 @@ public enum CoachScript {
                               actions: [.done, .openSplitsSettings])]
         case .undone(let windows, let stoppedTile, let left):
             let back = windows == 1 ? "put the window back where it was." : "put \(windows) windows back where they were."
-            let missed = left.isEmpty ? "" : " \(CoachCopy.list(left)) \(left.count == 1 ? "wasn’t" : "weren’t") moved back."
+            let done: String? = if windows > 0 {
+                (stoppedTile ? "Undo stopped it partway and " : "Tessera ") + back
+            } else if stoppedTile {
+                "Undo stopped it partway."
+            } else {
+                left.isEmpty ? "Nothing had to move: everything was already back where it was." : nil
+            }
+            let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "wasn’t" : "weren’t") moved back."
             return [CoachStep(
                 title: stoppedTile ? "Tiling didn’t finish" : "Last move undone",
-                body: (stoppedTile ? "Undo stopped it partway and " : "Tessera ") + back + missed,
+                body: [done, missed].compactMap { $0 }.joined(separator: " "),
                 actions: [.done])]
         case .stopped(let command, let reason):
             let title = switch command {

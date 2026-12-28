@@ -45,17 +45,25 @@ extension HelpEvent {
                     source: source, display: display, group: group, split: nil, previous: nil)
     }
 
-    /// An Undo that put windows back, or stopped a Tile before there were any to put back.
+    /// An Undo that put windows back, or stopped a command before it had moved any.
     @MainActor
     static func undone(_ result: UndoResult, displays: [DisplayContext]) -> HelpEvent? {
         let tile = result.stoppedTile, moved = result.restored.count - result.alreadyInPlace
         guard let display = displays.first(where: { $0.id.storageKey == tile })
                 ?? result.restored.last.flatMap({ DisplayResolver.display(containing: $0, in: displays) }) else { return nil }
         let left = (result.refused + result.overtaken).map(appName)
-        if tile != nil, moved == 0, left.isEmpty { return windowless(.stopped(.tile, .undone), source: .coach, display: display) }
-        // A stopped Tile's other windows had not begun to move, so only a finished move counts those already in place.
-        return windowless(.undone(windows: tile == nil || moved == 0 ? result.restored.count : moved, stoppedTile: tile != nil,
-                                  left: left), source: .coach, display: display)
+        if moved == 0, left.isEmpty, tile != nil || !result.stopped.isEmpty {
+            let command: StoppedCommand = tile != nil ? .tile : .snap(app: CoachCopy.list(result.stopped.map(appName)))
+            return windowless(.stopped(command, .undone), source: .coach, display: display)
+        }
+        return windowless(.undone(windows: moved, stoppedTile: tile != nil, left: left), source: .coach, display: display)
+    }
+
+    /// Where the card for this event opens: its own display. An event with no windows to spotlight can still say what
+    /// happened once that display has gone.
+    @MainActor
+    func cardDisplay(in displays: [DisplayContext]) -> DisplayContext? {
+        displays.first { $0.id.storageKey == displayKey } ?? (frames.isEmpty ? displays.inUse : nil)
     }
 
     /// An event with no windows to spotlight.
@@ -84,6 +92,11 @@ extension HelpEvent {
         }
         return identities
     }
+}
+
+extension [DisplayContext] {
+    /// The display under the pointer.
+    @MainActor var inUse: DisplayContext? { display(at: NSEvent.mouseLocation) ?? first }
 }
 
 /// The windows a balanced snap moved along with the one the person placed, on either display.

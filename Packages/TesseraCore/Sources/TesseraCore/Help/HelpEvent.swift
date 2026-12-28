@@ -31,7 +31,7 @@ public enum HelpEventKind: Equatable, Sendable {
     /// One window went where a Ring flick, shortcut, cycle or menu item sent it. `neighbours` moved to fit around it, and
     /// `filled` grew into the space it left on another display.
     case snapped(app: String, frame: CGRect, neighbours: [String], filled: [String] = [], cycle: HelpEvent.CycleStep? = nil)
-    /// Undo put this many windows back, which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
+    /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
     /// windows did not go back.
     case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
     /// A command ended before it was done.

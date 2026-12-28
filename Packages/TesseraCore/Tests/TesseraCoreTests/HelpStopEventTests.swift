@@ -34,6 +34,14 @@ import Testing
             == "Undo stopped it partway and put 2 windows back where they were. Notes and Dia weren’t moved back.")
     }
 
+    @Test func undoNeverClaimsAWindowItDidNotMove() {
+        #expect(step(.undone(windows: 0)).body == "Nothing had to move: everything was already back where it was.")
+        #expect(step(.undone(windows: 0, left: ["Notes"])).body == "Notes wasn’t moved back.")
+        #expect(step(.undone(windows: 0, stoppedTile: true, left: ["Notes"])).body == "Undo stopped it partway. Notes wasn’t moved back.")
+        #expect(step(.stopped(.snap(app: "Notes"), .undone))
+            == CoachStep(title: "Notes didn’t finish moving", body: "Undo stopped it, and no windows moved.", actions: [.done]))
+    }
+
     @Test func aStoppedCommandNeverShowsATip() {
         var policy = CoachPolicy()
         let context = CoachContext(ringOpen: false, mouseDown: false, secondsSinceTyping: 10, coachShowing: false, now: Date())
@@ -62,6 +70,8 @@ import Testing
             let without = CoachScript.steps(for: event(kind))[0], with = CoachScript.steps(for: event(kind, undoMarker: 4))[0]
             #expect(!without.actions.contains(.undoMove) && !without.body.contains("Undo"))
             #expect(with.actions.contains(.undoMove))
+            // Another window has moved since: the button could only fail.
+            #expect(CoachScript.steps(for: event(kind, undoMarker: 4), canUndoMove: false)[0] == without)
         }
     }
 }
