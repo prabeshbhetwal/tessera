@@ -246,6 +246,7 @@ extension SplitWatchers {
         workspaceStore[key]?.recoveryPending = false
         workspaceStore[key]?.recovery = nil
         workspaceStore[key]?.retryAfter = nil
+        workspaceStore[key]?.survivors = nil
     }
 
     func publishJoinedGroup(_ group: ManagedWindowGroup, joined: [WindowRef], replacing reservations: [SplitWorkspaceStore.ReopenedReservation],

@@ -24,14 +24,19 @@ extension SplitWatchers {
             // record's is among them, the space it kept is gone: let them be watched, or nothing joins here again.
             let related = found.contains { entry in record.members.contains { $0.window == entry.window } }
             // An app that did not answer may hold the recovery's own windows: no evidence the space is gone.
-            guard !related, found.count > 1, read.skipped == 0 else {
-                if record.retryAfter.map({ $0 <= .now }) ?? true { resumeWorkspace(origin) }
+            let displaced = !related && found.count > 1 && read.skipped == 0
+            // Out of retries, the windows left are watched where they stand. A group with every window away (hidden)
+            // has none to watch: it waits for their return.
+            let exhausted = record.recoveryRetries >= Self.recoveryRetryLimit && !record.group.isEmpty
+            guard displaced || exhausted else {
+                if record.retryAfter.map({ $0 <= .now }) ?? true {
+                    workspaceStore[origin]?.recoveryRetries += 1
+                    resumeWorkspace(origin)
+                }
                 return
             }
-            lifecycleLog.notice("Recovery abandoned: other windows hold the display")
-            workspaceStore[origin]?.recoveryPending = false
-            workspaceStore[origin]?.recovery = nil
-            workspaceStore[origin]?.retryAfter = nil
+            lifecycleLog.notice("Recovery abandoned: \(displaced ? "other windows hold the display" : "out of retries", privacy: .public)")
+            recoveredWorkspace(found.filter { entry in record.members.contains { $0.window == entry.window } }, displayKey: origin.display)
         }
         await arm(found, on: display, completeRead: read.skipped == 0)
     }

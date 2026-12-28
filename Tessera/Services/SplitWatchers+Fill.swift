@@ -17,7 +17,11 @@ extension SplitWatchers {
         if let previous = workspaceStore[origin], baselineAt < previous.baselineAt,
            !(expectedRevision != nil && previous.recovery?.baselineAt == baselineAt) { return }
         let sourceTopology = topology ?? workspaceStore[origin]?.topology ?? ticket.topology
-        if workspaceStore[origin]?.recovery == nil { workspaceStore[origin]?.recoveryRetries = 0 }
+        // A close starts afresh; a retry (which names the revision it continues) doesn't.
+        if expectedRevision == nil || workspaceStore[origin]?.recovery == nil {
+            workspaceStore[origin]?.recoveryRetries = 0
+            workspaceStore[origin]?.survivors = nil
+        }
         let reserved = workspaceStore[origin].map { $0.project($0.reserved, into: sourceTopology) } ?? []
         let unresolved = workspaceStore[origin]?.recovery?.frames(in: sourceTopology) ?? []
         var merged = group
@@ -113,7 +117,6 @@ extension SplitWatchers {
             return .skipped
         }
         guard ticket.topology.contains(display) else { return .notYet }
-        guard !group.contains(where: { settings.tilingExcludedBundleIDs.contains($0.window.bundleID ?? "") }) else { return .skipped }
         guard ownMoves == 0 else { return .busy }
         // Front-most first, so the most recently used window comes first.
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
@@ -121,12 +124,18 @@ extension SplitWatchers {
         let visible = read.found
         let members = group.map(\.window)
         var left = visible.filter { members.contains($0.window) }
+        let excluded = members.filter { settings.tilingExcludedBundleIDs.contains($0.bundleID ?? "") }
+        guard excluded.isEmpty else {
+            return abandonRecovery(left, leaving: excluded, on: display, origin: origin, revision: revision, because: "excluded app")
+        }
+        let moved = survivorsMoved(left, origin: origin, topology: ticket.topology)
+        guard !unreadWindowMayHoldSpace(read.unread, group: group, origin: origin) else { return .notYet }
         let absent = group.filter { entry in !left.contains { $0.window == entry.window } }
         var closed: [(window: WindowRef, frame: CGRect)] = []
         var miniRefs: [WindowRef] = []
         var protected: ManagedWindowGroup = []
         var protectedMinis: [WindowRef] = []
-        var closedRefs: [WindowRef] = []
+        var closedRefs: [WindowRef] = [], strayed: [WindowRef] = []
         for entry in absent {
             let removal: Bool?
             if record?.closedReservations.contains(entry.window) == true { removal = false }
@@ -149,7 +158,7 @@ extension SplitWatchers {
                 let frame = await windows.frame(of: entry.window)
                 guard !Task.isCancelled, windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
                       displays.displays.first(where: { $0.id.storageKey == displayKey }) == display else { return .notYet }
-                if let frame, !display.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { return .skipped }
+                if let frame, !display.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { strayed.append(entry.window); continue }
                 return .notYet
             }
         }
@@ -175,6 +184,10 @@ extension SplitWatchers {
         for ref in closedRefs where !left.isEmpty {
             if let bundle = ref.bundleID { closedOutOf[bundle, default: [:]][displayKey] = left.map(\.window) }
         }
+        guard strayed.isEmpty else {
+            return abandonRecovery(left, leaving: strayed + closed.map(\.window), on: display, origin: origin,
+                                   revision: workspaceStore[origin]?.revision, because: "a window moved to another display")
+        }
         guard !closed.isEmpty else {
             if !protected.isEmpty { recoveredWorkspace(left, displayKey: displayKey); return .skipped }
             return .notYet
@@ -185,9 +198,10 @@ extension SplitWatchers {
             workspaceStore[origin]?.recoveryPending = true
             return .suspended
         }
-        guard revealedBackgroundWindows(in: visible, group: group, departed: closed, origin: origin) else {
-            lifecycleLog.notice("Window recovery skipped: unrelated exposed window")
-            return .skipped
+        guard !moved, revealedBackgroundWindows(in: visible, group: group, departed: closed, origin: origin) else {
+            return abandonRecovery(left, leaving: closed.map(\.window), on: display, origin: origin,
+                                   revision: workspaceStore[origin]?.revision,
+                                   because: moved ? "a remaining window has moved" : "unrelated exposed window")
         }
 
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
@@ -308,6 +322,7 @@ extension SplitWatchers {
             return .skipped
         }
 
+        workspaceStore[origin]?.survivors = nil
         beginOwnMove()
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
         let (landed, undoMarker) = await windows.moveTogether(
@@ -331,6 +346,7 @@ extension SplitWatchers {
         if incomplete {
             workspaceStore.remember(finals, at: origin, topology: ticket.topology, baselineAt: .now)
             workspaceStore[origin]?.recoveryPending = true
+            workspaceStore[origin]?.survivors = (finals, ticket.topology)
             lifecycleLog.notice("Window recovery incomplete: a window refused or the remaining tiles did not fit")
         } else {
             workspaceStore.consumeReserved(closed.map(\.window), at: origin)

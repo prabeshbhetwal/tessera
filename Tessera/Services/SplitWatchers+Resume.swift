@@ -5,7 +5,7 @@ extension SplitWatchers {
     /// Two delayed retries complement each recovery's bounded AX polling. Persistent refusals wait for a new event.
     func retryPendingRecoveries() {
         for key in currentWorkspaceKeys() {
-            guard let record = workspaceStore[key], record.recoveryPending, record.recoveryRetries < 2,
+            guard let record = workspaceStore[key], record.recoveryPending, record.recoveryRetries < Self.recoveryRetryLimit,
                   let due = record.retryAfter, due <= .now,
                   pendingFills[key.display] == nil, pendingResumes[key.display] == nil else { continue }
             workspaceStore[key]?.recoveryRetries += 1

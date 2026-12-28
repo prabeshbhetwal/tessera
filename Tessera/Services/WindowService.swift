@@ -37,6 +37,7 @@ actor WindowService {
     let writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?
     let visibleOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
     let coveredWindowsOverride: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])?
+    let unreadOverride: (@Sendable () -> [CGRect])?
     nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
     private let fullscreen: @Sendable (WindowRef) -> Bool
@@ -47,6 +48,7 @@ actor WindowService {
          visibleWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          coveredWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          removalKind: (@Sendable (WindowRef) -> Bool?)? = nil,
+         unreadWindows: (@Sendable () -> [CGRect])? = nil,
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: @escaping @Sendable (WindowRef) -> Bool = { AX.bool($0.element, "AXFullScreen") == true },
          enhancedUI: EnhancedUI? = nil) {
@@ -55,6 +57,7 @@ actor WindowService {
         visibleOverride = visibleWindows
         coveredWindowsOverride = coveredWindows
         removalOverride = removalKind
+        unreadOverride = unreadWindows
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)

@@ -136,7 +136,15 @@ enum VerifyClosePriority {
             return after.map(\.window) == [fixture.windows[0], fixture.windows[4]]
                 && zip(after.map(\.frame), [rect(0, 2284), rect(2284, 1556)]).allSatisfy { WindowService.matches($0, $1) }
         }
-        guard model.settings.learnedSplits == history else { throw Failure.changedHistory }
+        // Restoring a split marks it as used; the splits themselves stay as they were.
+        func undated(_ splits: [LearnedSplit]) -> [LearnedSplit] {
+            splits.map { split in
+                var split = split
+                split.updated = .distantPast
+                return split
+            }.sorted { "\($0.key)" < "\($1.key)" }
+        }
+        guard undated(model.settings.learnedSplits) == undated(history) else { throw Failure.changedHistory }
         print("PASS: Legacy saved splits restore the browser through two closes, then restore the exact pair on minimise")
     }
 
@@ -184,6 +192,10 @@ enum VerifyClosePriority {
         } else {
             try await wait(for: .unexpectedPanelRecovery) { watchers.pendingFills[displayKey] == nil }
             guard fixture.state.withLock({ $0.writes.isEmpty }) else { throw Failure.unexpectedPanelRecovery }
+            // Nothing is left waiting for the panel to go: the pair is watched where it stands.
+            let pair = fixture.visible().filter { $0.window != background }
+            guard watchers.watchers[displayKey]?.watches(pair) == true,
+                  watchers.workspaceStore[workspace]?.recoveryPending == false else { throw Failure.unwatchedSurvivors }
         }
     }
 
@@ -246,6 +258,6 @@ enum VerifyClosePriority {
 
     enum Failure: Error {
         case firstClose, secondClose, exactPair, changedHistory, overlappingRecovery, reservationLost, infeasibleRecovery
-        case invalidPanelFixture, revealedPanelBlocked, unexpectedPanelRecovery, panelMoved, joinTiledPanel
+        case invalidPanelFixture, revealedPanelBlocked, unexpectedPanelRecovery, panelMoved, joinTiledPanel, unwatchedSurvivors
     }
 }
