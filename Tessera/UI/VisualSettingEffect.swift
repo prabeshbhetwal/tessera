@@ -73,6 +73,7 @@ enum VisualSettingEffect {
             case "Dim strength": return "Covered windows and the background behind tips share this strength (\(percent(p.dimStrength))). You can turn each effect on separately."
             case "Dim the windows the preview covers":
                 return p.showNeighbours ? "A window covered by the destination dims by \(percent(p.dimStrength))." : "Covered windows retain their usual brightness."
+            case "Outline where neighbours will move": return p.showNeighbourGoals ? "A thin outline marks where a neighbour that makes room will end up. Nothing is drawn when Tessera can’t be sure." : "Neighbours that make room move without being outlined first."
             default: return p.showCurrentOutline ? "A dashed outline marks the window’s starting frame while the filled rectangle marks its destination." : "Only the destination is outlined. The moving window’s starting frame has no dashed outline."
             }
         default:
