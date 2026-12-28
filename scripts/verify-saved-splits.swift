@@ -51,9 +51,10 @@ enum VerifySavedSplits {
 
     /// The last look goes ahead without an app that doesn't answer, but not over a window of it that stands clear.
     private static func verifyJoinLeavesSilentWindowsClear(_ checks: CheckList) async {
-        for clear in [true, false] {
+        // The group covers 900 to 2900: a silent window stands clear of it, partly under it, or wholly under it.
+        for left: CGFloat in [3200, 2700, 1500] {
             let fixture = ClosePriorityFixture([(editor, rect(900, 2000)), (chat, rect(0, 1200))], frontToBack: [1, 0], usable: usable)
-            let silent = CGRect(x: clear ? 3200 : 1500, y: 100, width: 500, height: 700)
+            let silent = CGRect(x: left, y: 100, width: 500, height: 700)
             let (watchers, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable, unread: { [silent] })
             defer { watchers.stop() }
             let key = display.id.storageKey, old = fixture.windows[0]
@@ -62,9 +63,9 @@ enum VerifySavedSplits {
                 pid: fixture.windows[1].pid, trigger: "test", origin: watchers.windows.mutationContext.capture(), known: [key: [old]],
                 groups: [key: [old]], startsGroups: false, restored: false, existing: [], restoringMinimised: false,
                 freshApp: true, holds: false, settles: false, waiting: nil, lastAttempt: true, displaysOnly: [key]))
-            if clear {
+            if left != 1500 {
                 checks.expect(look == .notFound && reason == "appNotAnswering" && fixture.state.withLock { $0.writes.isEmpty },
-                              "A join doesn't cover a window that doesn't answer and stands clear of the group")
+                              "A join covers no more of a window that doesn't answer and stands \(left == 3200 ? "clear of" : "partly under") the group")
             } else {
                 checks.expect(look == .tiled && matches(fixture, [rect(400, 3440), rect(0, 400)]),
                               "A silent window already under the group doesn't stop its last attempt")

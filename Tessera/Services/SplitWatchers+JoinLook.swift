@@ -193,10 +193,12 @@ extension SplitWatchers {
                 reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
             }
         }
-        // The last attempt goes ahead without an app that hangs, but never over a window of it that stands clear.
-        let present = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map(\.frame)
+        // The last attempt goes ahead without an app that hangs, but covers no more of its windows than the group already
+        // does. The gaps between the tiles count as covered.
+        let seam = -display.profile.gap / 2
+        let present = ordered.filter { entry in !joined.contains { $0.window == entry.window } }.map { $0.frame.insetBy(dx: seam, dy: seam) }
         guard !unread.contains(where: { silent in
-            goals.contains { overlapsWindow($0, silent) } && !present.contains { overlapsWindow($0, silent) }
+            goals.contains { WindowVisibility.exposedIndices(present + [$0.intersection(silent)]).contains(present.count) }
         }) else { return .retryable("appNotAnswering") }
         let opening = ordered.map(\.window) + reopened.map(\.previous)
         let reserved = record.map { value in
