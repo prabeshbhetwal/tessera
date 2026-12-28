@@ -95,7 +95,7 @@ struct OnboardingView: View {
                 .frame(height: 160)
             VStack(spacing: 8) {
                 Text("Snap windows with the ring").font(.largeTitle.weight(.bold))
-                Text("Hold the trigger, then move towards an edge for a half, a corner for a quarter, or up to fill the screen. Keep going further out to point at a column of your display’s grid instead.")
+                Text("Hold the trigger and flick towards an edge for a half, a corner for a quarter, or up to fill the screen. To point at a column, move past the icons and slow down or pause.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +143,7 @@ struct OnboardingView: View {
         ) {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 GestureHint("arrow.up.left.and.arrow.down.right", "Move a little: an edge is a half, a corner a quarter, up maximises.")
-                GestureHint("rectangle.split.3x1", "Keep going further out to point at a column. Click to span several.")
+                GestureHint("rectangle.split.3x1", "Move past the icons and slow down to pick a column. Click to span several.")
                 GestureHint("scroll", "Scroll while holding to change how many columns the display has.")
                 GestureHint("return", "Release to snap. To cancel, release in the middle, press Esc or right-click.")
             }

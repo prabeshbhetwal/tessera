@@ -42,6 +42,23 @@ public struct SelectionEngine: Sendable {
         guard ring.pointing, let display = displays.display(at: cursor) else {
             return edgeDirections && ring.directions ? wedge(dx: dx, dy: dy) : .none
         }
+        return span(at: cursor, in: display, anchor: anchor)
+    }
+
+    /// A flick uses physical travel through the edge. A grid span uses the real pointer on the screen.
+    public func select(stroke: RingStroke, cursor: CGPoint, displays: [DisplayContext], anchor: SpanAnchor?,
+                       at time: TimeInterval) -> Selection {
+        guard stroke.distance >= ring.cancelRadius else { return .none }
+        let spanning = ring.pointing && anchor != nil && stroke.distance >= ring.flickDistance
+        if spanning || stroke.isPointing(at: time, ring: ring) {
+            guard let display = displays.display(at: cursor) ?? displays.display(at: stroke.origin) else { return .none }
+            return span(at: cursor, in: display, anchor: anchor)
+        }
+        guard ring.directions else { return .none }
+        return wedge(dx: stroke.cursor.x - stroke.origin.x, dy: stroke.cursor.y - stroke.origin.y)
+    }
+
+    private func span(at cursor: CGPoint, in display: DisplayContext, anchor: SpanAnchor?) -> Selection {
         let here = cell(at: cursor, in: display)
         var columns = here.column...here.column
         var band = here.band
