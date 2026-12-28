@@ -180,7 +180,7 @@ enum VerifyBlockedRecovery {
             } else {
                 setup.close()
             }
-            try? await Task.sleep(for: SplitWatcher.settle / 2)
+            await eventually { setup.record?.survivors != nil }  // where the windows stood at the close is noted
             setup.fixture.state.withLock { [moved = setup.fixture.windows[0]] in $0.frames[moved.windowID!]?.size.width = 900 }
             let done = await came { setup.watchesOnly([0, 2]) || !setup.untouched }
             checks.expect(done && setup.untouched,
@@ -196,7 +196,7 @@ enum VerifyBlockedRecovery {
             let survivor = setup.fixture.windows[0]
             setup.silent.withLock { $0 = [survivor] }
             setup.close()
-            try? await Task.sleep(for: SplitWatcher.settle / 2)
+            await eventually { setup.record?.survivors != nil }  // where the windows stood at the close is noted
             if moves { setup.fixture.state.withLock { $0.frames[survivor.windowID!]?.size.width = 900 } }
             setup.silent.withLock { $0 = [] }
             let done = await came { setup.watchesOnly([0, 2]) || !setup.untouched }
