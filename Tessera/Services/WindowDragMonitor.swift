@@ -155,8 +155,7 @@ final class WindowDragMonitor: @unchecked Sendable {
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
     /// When the event happened, which can be a while before this thread gets to it. Nil when it doesn't credibly say.
     private static func time(of event: CGEvent) -> Double? {
-        let happened = Double(event.timestamp) / 1e9
-        return (-0.01...1).contains(now - happened) ? happened : nil
+        EventTime.seconds(event.timestamp, now: now, age: -0.01...1)
     }
 
     private func perform(_ block: @escaping @Sendable (WindowDragMonitor) -> Void) {

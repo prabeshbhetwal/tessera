@@ -92,7 +92,7 @@ extension CommandExecutor {
         if result.outcome == .preflightRefused {
             // If a neighbour shifted in the narrow window after `canBeginGroupMove` while `next` is still current,
             // fall back cleanly to single-window placement under `next` instead of hard-failing or stranding the epoch.
-            guard !Task.isCancelled, mayClaimLayout else { return .superseded }
+            guard !Task.isCancelled, mayClaimLayout else { return superseded(interrupted, ticket: next) }
             guard windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else { return stopped(next, on: relevant) }
             let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: next)
             let extra = overrides.subtracting(relevant)
@@ -108,9 +108,7 @@ extension CommandExecutor {
             return await placeAlone(window, goal: goal, destinationKey: destinationKey, ticket: fallbackTicket,
                                     leaving: overrides, interrupted: interrupted)
         }
-        if result.outcome == .cancelled {
-            return .superseded
-        }
+        if result.outcome == .cancelled { return superseded(interrupted, ticket: next) }
 
         guard let targetLanded = result.landed.first ?? nil else {
             splitWatcher.resumeInterrupted(interrupted, ticket: next)

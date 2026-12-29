@@ -24,6 +24,8 @@ final class DragHand {
     var isAllowed = true
     /// False for a window whose app doesn't answer, or that is no standard window.
     var answers = true
+    /// Stamps events as `mach_absolute_time` counts instead of nanoseconds. On Apple silicon the two differ.
+    var stampsTicks = false
 
     init(_ f: ExecutorFixture, dragging index: Int = 0, isReady: Bool = true) {
         self.f = f
@@ -70,7 +72,8 @@ final class DragHand {
     func send(_ type: CGEventType, _ point: CGPoint, happened: Double? = nil) async {
         let at = CGPoint(x: point.x, y: f.windows.usable.height - point.y)
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!
-        event.timestamp = CGEventTimestamp((happened ?? ProcessInfo.processInfo.systemUptime) * 1e9)
+        let timebase = stampsTicks ? EventTime.timebase : 1
+        event.timestamp = CGEventTimestamp((happened ?? ProcessInfo.processInfo.systemUptime) * 1e9 / timebase)
         controller.deliver(type, event)
         try? await Task.sleep(for: .milliseconds(12))
     }

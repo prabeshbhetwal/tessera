@@ -93,8 +93,7 @@ extension TapSession {
                 at suppliedTime: TimeInterval? = nil) -> Bool {
         // CGEvent timestamps retain the spacing of movement that arrived between callback turns.
         let received = Self.timestamp
-        let eventTime = Double(event.timestamp) / 1e9
-        let time = suppliedTime ?? ((0...0.250).contains(received - eventTime) ? eventTime : received)
+        let time = suppliedTime ?? EventTime.seconds(event.timestamp, now: received, age: 0...0.250) ?? received
         guard !isStopped else { return false }
         let snapshot = service.snapshot()
         synchronize(snapshot)

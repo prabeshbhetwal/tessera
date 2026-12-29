@@ -175,6 +175,7 @@ private final class InputFixture {
         fixture.verify([], "A stable chord remains pending after 34 ms")
         fixture.advance(0.002)
         fixture.verify([.open(origin: origin)], "A stable chord opens by the end of the 35 ms settle interval")
+        verifyEventTimes(at: point, bounds: bounds)
         fixture.modifiers(InputFixture.hotkeyFlags.union(.maskShift), at: point)
         precondition(fixture.key(124, flags: InputFixture.hotkeyFlags.union(.maskShift)))
         fixture.verify([.nav(.extendRight)], "Adding Shift after opening extends the selection")
@@ -200,6 +201,26 @@ private final class InputFixture {
         fixture.modifiers([], at: point)
         fixture.verify([.cancel], "Session activation also flushes a stale Ring and prevents applying")
         print("PASS both user-session notifications cancel and resynchronise the tap")
+    }
+
+    /// A chord that went down 100 ms before its event was handled has settled already, whichever unit its stamp is in.
+    private static func verifyEventTimes(at point: CGPoint, bounds: CGRect) {
+        let origin = CoordinateSpace.pointFromCG(point, primaryHeight: bounds.height)
+        for (name, ticksPerSecond) in [("nanoseconds", 1e9), ("ticks", 1e9 / EventTime.timebase), ("nothing", 0)] {
+            let fixture = InputFixture(height: bounds.height, displayBounds: [bounds], liveModifiers: { InputFixture.hotkeyFlags })
+            fixture.service.updateChord(TriggerChord(keyCodes: [59, 58]))
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+            event.type = .flagsChanged
+            event.flags = InputFixture.hotkeyFlags
+            event.location = point
+            let handled = TapSession.timestamp
+            event.timestamp = CGEventTimestamp((handled - 0.1) * ticksPerSecond)
+            precondition(!fixture.tap.handle(.flagsChanged, event), "modifier events must pass through")
+            fixture.tap.settleCandidate(at: handled)
+            // Without a stamp, all it can go by is when it was handled.
+            fixture.verify(ticksPerSecond == 0 ? [] : [.open(origin: origin)], "A chord stamped in \(name)")
+        }
+        print("PASS event times in nanoseconds, in ticks and missing")
     }
 
     private static func verifyKeypad(on bounds: CGRect) {

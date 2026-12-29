@@ -108,7 +108,9 @@ extension CommandExecutor {
                 undoingIfRefused: origin, expectedFrames: Array(standing))
             switch result.outcome {
             case .landed: break
-            case .cancelled: return result.undone || !isOn(drop) ? Failure.overtaken.result : failed(.overtaken)
+            case .cancelled:
+                if pause.isCalledOff { splitWatcher.resumeInterrupted([before], ticket: next) }
+                return result.undone || !isOn(drop) ? Failure.overtaken.result : failed(.overtaken)
             case .preflightRefused:
                 splitWatcher.resumeInterrupted([before], ticket: next)
                 return await refuse("a window beside them moved")

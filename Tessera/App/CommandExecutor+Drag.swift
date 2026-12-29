@@ -59,7 +59,11 @@ extension CommandExecutor {
         releaseDrop()
         windowDrop = drop
         splitWatcher.beginOwnMove()
-        splitWatcher.cancelLayouts(Set(displays.displays.map(\.id.storageKey)))
+        // A gap being filled only waits, for the drop may yet be called off.
+        for key in displays.displays.map(\.id.storageKey) {
+            splitWatcher.stopSolo(on: key)
+            splitWatcher.cancelLearning(on: key)
+        }
         dropHold = Task { [weak self] in
             // Should the command never arrive, the display isn't held for good.
             try? await Task.sleep(for: .seconds(10))

@@ -102,7 +102,7 @@ extension VerifyWindowDrags {
         await hand.pickUp()
         await hand.carry(to: middle(halves[1]))
         let lit = hand.shown != nil
-        windows.state.withLock { $0.frontToBack.remove(at: 1) }
+        _ = windows.state.withLock { $0.frontToBack.remove(at: 1) }
         await hand.letGo(at: middle(halves[1]))
         let message = hand.results.first?.message ?? ""
         checks.expect(lit && message.contains("the windows there changed") && !message.contains("is over"),
@@ -154,6 +154,12 @@ extension VerifyWindowDrags {
             checks.expect(hand.previews == 0 && hand.results.isEmpty, "A press whose first movement gives \(name) is left alone")
             hand.close()
         }
+        let (_, f) = tiles()
+        let hand = DragHand(f)
+        hand.stampsTicks = true
+        await hand.drag(to: middle(halves[1]))
+        checks.expect(same(hand.frames, [halves[1], halves[0]]), "Events stamped in ticks, as the hardware may, drag as well as any")
+        hand.close()
     }
 
     private static func optionHeld(_ checks: CheckList) async {

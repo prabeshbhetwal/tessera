@@ -117,7 +117,7 @@ You can also place a window by dragging it. In **Settings › Ring › Drag to s
 | A corner | That quarter |
 | Top edge | The whole display |
 
-The preview shows the destination before you let go. Move away from the edge, or press **Esc**, and the window stays wherever you drop it. Each place has its own switch.
+The preview shows the destination before you let go. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch.
 
 Where two displays meet, the pointer can pass straight through, so it has to rest at the edge first. **Pause at shared edges** sets for how long (0.5 seconds unless you change it).
 

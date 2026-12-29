@@ -51,6 +51,13 @@ extension CommandExecutor {
     /// ticket that no longer holds, so this is asked right before each claim, with nothing awaited in between.
     var mayClaimLayout: Bool { WindowMutationScope.handPause?.isCalledOff != true }
 
+    /// For a move that stopped after claiming its displays. A drop that was called off has moved nothing, so what its
+    /// claim `interrupted` carries on, except where a newer command has the display.
+    func superseded(_ interrupted: [WorkspaceSnapshot], ticket: WindowMutationContext.Ticket) -> ApplyResult {
+        if !mayClaimLayout { splitWatcher.resumeInterrupted(interrupted, ticket: ticket) }
+        return .superseded
+    }
+
     /// Moves one window under `ticket`, neighbours untouched. The splits it leaves (`leaving`) are given up once it has
     /// landed: when its app refuses instead, they and the work the move interrupted carry on.
     func placeAlone(_ window: WindowRef, goal: CGRect, batch: Int? = nil, destinationKey: String?,
