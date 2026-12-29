@@ -4,6 +4,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.49</title>
+            <pubDate>Tue, 29 Dec 2026 06:13:48 +0000</pubDate>
+            <sparkle:version>20261229.060118</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.49</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- The Ring now outlines the window that is about to move, so you can see it before you let go. When its neighbours will make room, a fainter outline shows where they will go. Switch either outline off in **Window Preview › Around the preview**.
+- **Pause Automatic Tiling** in the menu bar menu stops Tessera tiling by itself until you turn it back on or quit. Your own snaps and tiles still work.
+- **Don’t Tile**, in the same menu, leaves the app in front out of automatic tiling.
+
+### Changed
+- First-time setup now teaches you with a real window: flick it, see where it went, and undo it. You can close setup at any point and pick it up again from **Finish Setup…** in the menu.
+- New installs leave your windows where they are when apps open and close, until you choose otherwise in setup. If you already use Tessera, your settings stay as they are.
+- The menu bar menu is grouped and easier to scan, and nothing in it moves while it’s open. **Last Window** and **Undo and Don’t Auto-Tile** are now at the end of **Snap Front Window**.
+- **Columns** in the menu changes the display it showed, even if another window comes to the front first.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.49/Tessera-0.2.0-beta.49.zip" length="7872386" type="application/octet-stream" sparkle:edSignature="h21uKFbRGw/XT19To9wGdgGoIhUGPJP+PdTn7mRZQFzFBwYsiU+lw9T6fiOVSGgviVEUKu1E83TKj1UtZXOPBg=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.48</title>
             <pubDate>Mon, 28 Dec 2026 23:58:51 +0000</pubDate>
             <sparkle:version>20261228.233854</sparkle:version>
@@ -466,24 +485,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - The sidebar ends with Tessera's icon, name and version; click it for About.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.20/Tessera-0.2.0-beta.20.zip" length="5166139" type="application/octet-stream" sparkle:edSignature="WDQ0iirZFHBAu0LT/ax6VJDLY6n2Dw+iyk/HgAqxQpBIFbvAdafpHbTkyLtGwRwJP72svV6byouVDsR6/OUlAQ=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.19</title>
-            <pubDate>Tue, 10 Nov 2026 02:31:07 +0000</pubDate>
-            <sparkle:version>20261110.022351</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.19</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings sidebar: fits its names, resizes, blends in
-
-- The sidebar now shares the window's background, so it no longer looks like a separate grey panel.
-- It is narrower, sized to fit the longest pane name in full at your Mac's sidebar text size.
-- **Drag its edge** to make it wider, or narrower down to that fitted width. Keep dragging and it switches to icons only; drag back out to see names again. Your width is remembered.
-- The search field shows its **⌘F** shortcut until you start typing.
-- Search results wrap onto more lines instead of being cut off.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.19/Tessera-0.2.0-beta.19.zip" length="5045709" type="application/octet-stream" sparkle:edSignature="rBTgSf26zPS3lj/iKQzszZu+NqSZOkLF1Vxoe2yIUEjpPeOdA14x9i4Tzu+q5dKA1QyzevAgz1BjLG4DKHWXBw=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: wBervCHvaehxBx5t/UT5WjXUQGlrzbVwKccsnJefv6r/Tg+kfdRT4AIFG6haqerLGQFFYZ1E6Rf5P4UE+mFCAA==
-length: 51521
+edSignature: cNMm5jjRSdE46CLtSqEXCjZuy9898Is9OelpuHNBbhZIHN8qHlP4s+UMQp3VZ9qEt+k2abWjqZlEtMP/CH8xDw==
+length: 52120
 -->
