@@ -8,18 +8,20 @@ struct OnboardingView: View {
 
     let model: SettingsModel
     let snap: SetupSnap
-    let onFinish: () -> Void
+    let progress: SetupProgress
+    let onClose: () -> Void
     @State private var step: Int
     @State private var showFix = false
     @State private var fixTimer: Task<Void, Never>?
     private let access = TriggerAccess.shared
 
     init(startStep: Int = 0, model: SettingsModel = SettingsModel(), snap: SetupSnap = SetupSnap(),
-         onFinish: @escaping () -> Void) {
+         progress: SetupProgress = SetupProgress(), onClose: @escaping () -> Void) {
         _step = State(initialValue: min(max(startStep, 0), Self.stepCount - 1))
         self.model = model
         self.snap = snap
-        self.onFinish = onFinish
+        self.progress = progress
+        self.onClose = onClose
     }
 
     var body: some View {
@@ -42,7 +44,7 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 600, height: 500)
-        .onChange(of: step, initial: true) { _, now in Self.saveStep(now) }
+        .onChange(of: step, initial: true) { _, now in progress.moved(to: now) }
         .onChange(of: access.state) { _, state in
             if state != .missing { showFix = false }
             if state == .working, step == Self.accessibilityStep { step += 1 }
@@ -51,15 +53,6 @@ struct OnboardingView: View {
     }
 
     static let accessibilityStep = 1
-
-    /// Step of a setup still in progress, kept across a relaunch. Cleared when the window closes.
-    private static let savedStepKey = "onboardingStep"
-    static var savedStep: Int? { UserDefaults.standard.object(forKey: savedStepKey) as? Int }
-    static func saveStep(_ step: Int?) {
-        if let step { UserDefaults.standard.set(step, forKey: savedStepKey) } else {
-            UserDefaults.standard.removeObject(forKey: savedStepKey)
-        }
-    }
 
     /// Accessibility (and a working event tap) is required: nothing past its step is reachable until healthy.
     private var isBlocked: Bool { step == Self.accessibilityStep && access.state != .working }
@@ -77,13 +70,17 @@ struct OnboardingView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(isBlocked)
             } else {
-                Button("Start using Tessera", action: onFinish)
-                    .keyboardShortcut(.defaultAction)
+                Button("Start using Tessera") {
+                    progress.finish()
+                    onClose()
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            // Esc closes the window, as it does everywhere else. Setup reopens until Accessibility is granted.
+            // Esc closes the window, as it does everywhere else. Setup reopens until Accessibility is granted, and
+            // Finish Setup… in the menu comes back to this page.
             KeyCommand(.cancelAction) {
                 guard !isBlocked else { return }
-                onFinish()
+                onClose()
             }
         }
         .controlSize(.large)

@@ -57,7 +57,7 @@ System font (SF Pro) throughout. One family.
 - **Appearance › Tessera windows** offers Match System, Light or Dark for Tessera's own windows, chosen from window thumbnails.
 - Forms: `.formStyle(.grouped)`; one `Section` per idea, sections in order of how often they are changed. Exception: a pane whose main job is a status and one action (Updates) puts that first, as System Settings › Software Update does.
 - Menu bar menu (`MenuBarMenu`): status, undo and explain, tile, automatic tiling, then Settings and Quit, with a separator between groups. What shows is decided before the menu opens. A later answer may only enable an item or change its text; it never adds, hides or moves one.
-- Onboarding: fixed 600 × 500. Centred hero (demo or icon tile), title, 440 pt body column, step controls, footer with step dots and buttons.
+- Onboarding: fixed 600 × 500. Centred hero (demo or icon tile), title, 440 pt body column, step controls, footer with step dots and buttons. Closing it early keeps **Finish Setup…** in the menu, which returns to that page. It never claims a move that didn’t happen: a window already in place gets an info callout, not the success one.
 - Spacing scale: 4, 8, 12, 16, 20, 24, 36.
 
 ## Customisation rule

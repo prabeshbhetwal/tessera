@@ -55,6 +55,14 @@ extension SettingsStore {
 }
 
 extension SettingsStore.LoadResult {
+    /// `settings` are plain defaults: there was no file, or none of it could be used.
+    public var isFallback: Bool {
+        switch saveRefusal {
+        case .newerSchema, .unreadable, .notSetAside: true
+        default: foundNoFile || recoveredFrom != nil
+        }
+    }
+
     /// The alert to show after this load, or nil when there is nothing to tell the person.
     public var notice: (title: String, message: String)? {
         let notSaved = "changes made now are not saved."

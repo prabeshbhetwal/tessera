@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 /// Pause Automatic Tiling stops what Tessera starts and nothing the person asks for, resuming moves nothing, and setup's
@@ -16,18 +17,21 @@ enum VerifyPausedTiling {
             await verifyRestore(checks, paused: paused)
         }
         await verifyPauseDuringLook(checks)
+        await verifyPauseAfterLookBegan(checks)
         await verifyResume(checks)
+        await verifyResumeAfterHandResize(checks)
         await verifyPersonStillMoves(checks)
         await verifyExactUndo(checks)
+        await verifyReceipt(checks)
         try checks.finish()
     }
 
-    private static func makePair(_ fixture: ClosePriorityFixture) -> (SplitWatchers, SettingsModel, DisplayContext) {
+    private static func makePair(_ fixture: ClosePriorityFixture, onLook: @escaping @Sendable () -> Void = {}) -> (SplitWatchers, SettingsModel, DisplayContext) {
         let old = fixture.windows[0], new = fixture.windows[1]
         let probe = SplitWatchers.ProcessProbe(
             onScreenWindows: { [old.pid: [old.windowID!], new.pid: [new.windowID!]] }, hiddenPIDs: { [] },
             appInfo: { ($0 == new.pid ? new.bundleID : old.bundleID, false, $0 == new.pid) })
-        let made = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable, probe: probe)
+        let made = VerifySplitReopen.makeWatchers(fixture: fixture, usable: usable, probe: probe, unread: { onLook(); return [] })
         made.1.settings.learnedSplits = [Saved.narrowSplit(made.2.id.storageKey)]
         return made
     }
@@ -84,6 +88,54 @@ enum VerifyPausedTiling {
         checks.expect(untouched(fixture), "Pausing stops a tile that was queued but had not begun")
     }
 
+    /// The person pauses once the look that is about to tile has read the windows. Left alone, that is the last look.
+    private static func verifyPauseAfterLookBegan(_ checks: CheckList) async {
+        /// Returns how many looks there were, whether one was under way at the pause, and whether nothing moved.
+        func open(pausingInLook look: Int?) async -> (looks: Int, paused: Bool, untouched: Bool) {
+            let fixture = pair(front: [1, 0])
+            let looks = OSAllocatedUnfairLock(initialState: 0)
+            let pause = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+            let (watchers, model, _) = makePair(fixture, onLook: {
+                let now = looks.withLock { $0 += 1; return $0 }
+                guard now == look, let pause = pause.withLock({ $0 }) else { return }
+                DispatchQueue.main.sync { MainActor.assumeIsolated(pause) }
+            })
+            defer { watchers.stop() }
+            pause.withLock { $0 = { if !watchers.pendingJoins.isEmpty { watchers.setPaused(true) } } }
+            watchers.joinSoon(pid: fixture.windows[1].pid, launched: true)
+            await eventually { watchers.pendingJoins.isEmpty }
+            return (looks.withLock { $0 }, model.isTilingPaused, untouched(fixture))
+        }
+        let left = await open(pausingInLook: nil)
+        checks.expect(left.looks > 0 && !left.untouched, "Left alone, that look tiles the window")
+        let stopped = await open(pausingInLook: left.looks)
+        checks.expect(stopped.paused && stopped.untouched, "Pausing stops a tile whose look had begun but not its move")
+    }
+
+    /// Resume pressed while a divider the person just dragged still waits to be followed and learned.
+    private static func verifyResumeAfterHandResize(_ checks: CheckList) async {
+        let fixture = ClosePriorityFixture([(Saved.chat, Saved.rect(0, 1200)), (Saved.editor, Saved.rect(1200, 2640))],
+                                           frontToBack: [0, 1], usable: usable)
+        let (watchers, model, display) = makePair(fixture)
+        defer { watchers.stop() }
+        watchers.setPaused(true)
+        watchers.watch(fixture.visible(), display: display)
+        let hand = fixture.windows[0], watcher = watchers.watchers[display.id.storageKey]
+        await eventually { watcher?.isBusy == false }
+        fixture.state.withLock { $0.frames[hand.windowID!]?.size.width = 1000 }
+        watcher?.handle(kAXResizedNotification, element: hand.element)
+        // As it is when a drag's first change arrives with the button still down.
+        watcher?.handWindow = hand
+        watchers.setPaused(false)
+        checks.expect(model.isTilingPaused, "Resuming waits for a hand resize still being handled")
+        await eventually { !model.isTilingPaused }
+        let split = SplitMemory.lookup(SplitKey(display: display.id.storageKey, bundleIDs: [Saved.chat, Saved.editor]), in: model.settings.learnedSplits)
+        let width = split?.slots.first { $0.bundleID == Saved.chat }?.rect.width
+        checks.expect(!model.isTilingPaused && Saved.matches(fixture, [Saved.rect(0, 1000), Saved.rect(1000, 2840)]),
+                      "Its neighbour still follows, then tiling resumes")
+        checks.expect(width.map { abs($0 * usable.width - 1000) < 2 } == true, "The split still learns it")
+    }
+
     private static func verifyResume(_ checks: CheckList) async {
         let fixture = pair(front: [1, 0])
         let (watchers, model, display) = makePair(fixture)
@@ -126,21 +178,21 @@ enum VerifyPausedTiling {
                                                            frontToBack: [0, 1]))
         defer { fixture.watchers.stop() }
         fixture.model.settings.splitRebalancesOnSnap = false
-        var seen: [(HelpEvent, Int?)] = []
-        fixture.executor.onSnap = { seen.append(($0, $1)) }
+        var seen: [(HelpEvent, MoveReceipt)] = []
+        fixture.executor.onSnap = { event, receipt, _ in seen.append((event, receipt)) }
         func move(_ index: Int, to goal: CGRect) async {
             _ = try? await fixture.executor.move(fixture.windows.windows[index], from: fixture.frame(index), to: goal,
                                                  destination: fixture.display, source: .menu)
         }
         let start = fixture.frame(0), right = ExecutorFixture.rect(1920, 1920)
         await move(0, to: right)
-        checks.expect(seen.count == 1 && seen.last?.1 != nil, "A snap that landed is reported with the marker of its own move")
+        checks.expect(seen.count == 1 && seen.last?.1.moved == true && seen.last?.1.undoMarker != nil, "A snap that landed is reported with the marker of its own move")
         checks.expect(seen.last.map { SnapPosition.phrase(for: $0.0.frames[0], in: $0.0.usable) } == "is on the right",
                       "The report names where the window landed")
         await move(0, to: right)
-        checks.expect(seen.count == 2 && seen.last?.1 == nil, "Snapping a window to where it already is offers no older move to undo")
+        checks.expect(seen.count == 2 && seen.last?.1 == MoveReceipt(), "Snapping a window to where it already is counts as no move, with nothing to undo")
         await move(0, to: ExecutorFixture.rect(0, 1920))
-        let marker = seen.last?.1
+        let marker = seen.last?.1.undoMarker
         await move(1, to: right)
         let editor = fixture.frame(1)
         do {
@@ -151,11 +203,34 @@ enum VerifyPausedTiling {
         }
         checks.expect(await fixture.undo(), "The newer move undoes on its own")
         await move(0, to: start)
-        let last = seen.last?.1
+        let last = seen.last?.1.undoMarker
         _ = try? await fixture.executor.undoLast(expectedMarker: last ?? -1)
         checks.expect(last != nil && WindowService.matches(fixture.frame(0), ExecutorFixture.rect(0, 1920)), "Undo it puts back exactly that move")
         let count = seen.count
         await fixture.executor.reportSnap(fixture.windows.windows[0], .failed("refused"), goal: right, began: Date(), source: .ring)
         checks.expect(seen.count == count, "A snap that failed is never reported as a success")
+    }
+
+    /// Undo it belongs to the snap that offered it, even when the same window moves again before that snap is reported.
+    private static func verifyReceipt(_ checks: CheckList) async {
+        for balanced in [false, true] {
+            let how = balanced ? "balanced" : "single"
+            let fixture = ExecutorFixture(ClosePriorityFixture([(Saved.chat, ExecutorFixture.rect(0, 1200)), (Saved.editor, ExecutorFixture.rect(1200, 2640))],
+                                                               frontToBack: [0, 1]))
+            defer { fixture.watchers.stop() }
+            fixture.model.settings.splitRebalancesOnSnap = balanced
+            var receipt: MoveReceipt?
+            fixture.executor.onSnap = { receipt = $1; _ = ($0, $2) }
+            let window = fixture.windows.windows[0], goal = ExecutorFixture.rect(0, 1920), later = ExecutorFixture.rect(960, 1920)
+            let landed = await fixture.snap(0, to: goal)
+            let own = await fixture.service.latestUndoMarker
+            _ = await fixture.service.apply(later, to: window, primaryHeight: fixture.windows.usable.height, crossingDisplays: false)
+            await fixture.executor.reportSnap(window, landed, goal: goal, began: .distantPast, source: .ring)
+            let newest = await fixture.service.latestUndoMarker
+            checks.expect(receipt?.moved == true && own != nil && receipt?.undoMarker == own && own != newest,
+                          "A \(how) snap reports its own marker, not that of a later move of the same window")
+            _ = try? await fixture.executor.undoLast(expectedMarker: receipt?.undoMarker ?? -1)
+            checks.expect(WindowService.matches(fixture.frame(0), later), "Its Undo leaves the later move alone (\(how))")
+        }
     }
 }

@@ -18,11 +18,14 @@ extension AppDelegate {
     }
 
     /// What to start with. On a Mac new to Tessera, nothing rearranges by itself until setup has asked; that is saved
-    /// at once, so closing setup early or a relaunch keeps it. Anyone else gets exactly what was loaded.
-    static func startingSettings(_ loaded: SettingsStore.LoadResult, ranBefore: Bool, store: SettingsStore) async -> TesseraSettings {
-        guard loaded.foundNoFile, !ranBefore else { return loaded.settings }
+    /// at once, so closing setup early or a relaunch keeps it. Anyone else gets exactly what was loaded. Whether this Mac
+    /// is new is settled before the save, so one that fails leaves the next launch to try again, still unanswered.
+    static func startingSettings(_ loaded: SettingsStore.LoadResult, ranBefore: Bool, store: SettingsStore,
+                                 progress: SetupProgress = SetupProgress()) async -> TesseraSettings {
+        let isNew = progress.isNewInstall(foundNoFile: loaded.foundNoFile, ranBefore: ranBefore)
+        guard isNew, loaded.isFallback else { return loaded.settings }
         do { try await store.save(.newInstall) } catch {
-            // Still waits this time; the next settings change saves it.
+            // Still waits this time; the next settings change or launch saves it.
             Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "app")
                 .error("Could not save first settings: \(error.localizedDescription, privacy: .public)")
         }
@@ -31,7 +34,7 @@ extension AppDelegate {
 
     func wireSetup(_ coordinator: Coordinator) {
         let snap = coordinator.presenter.setupSnap
-        coordinator.executor.onSnap = { [weak snap] in snap?.record($0, undoMarker: $1) }
+        coordinator.executor.onSnap = { [weak snap] in snap?.record($0, receipt: $1, began: $2) }
         snap.undo = { event in
             let result = await CommandBridge.execute(.undo, source: .coach, coachRequest: .init(event: event, action: .undoMove))
             if result.ok, result.message == nil { return nil }

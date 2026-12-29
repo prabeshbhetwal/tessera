@@ -93,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
             // picks up at the step it was on.
-            let resumeStep = OnboardingView.savedStep
+            let resumeStep = SetupProgress().openStep
             if tapStarted {
                 lastAccessibilityGranted = true
                 tapWorks()

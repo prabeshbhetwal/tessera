@@ -32,11 +32,13 @@ A short setup window walks you through five steps:
 |---|---|
 | Snap windows with the ring | An animation of the gesture. |
 | Allow Accessibility | **Required.** Tessera moves and resizes other apps’ windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
-| Move your first window | Hold the trigger and flick a real window. Setup tells you where it went, and **Undo it** puts back that exact move. You can continue without trying it. |
+| Move your first window | Hold the trigger and flick a real window. Setup tells you where it went, and **Undo it** puts back that exact move. If the window was already there, setup says so; try another direction. You can continue without trying it. |
 | Should Tessera tidy up for you? | **Only when I ask**: windows stay put until you move them. **Automatically**: when you open an app, the others make room for it, and they fill the space when one closes. |
 | You’re ready | Your three main shortcuts, where Tessera lives, and **Open Tessera when I log in**. |
 
 On a new Mac, **Only when I ask** is already chosen, so nothing rearranges by itself until you choose otherwise, even if you close setup early. If you already use Tessera, updating changes nothing. Setup shows how it behaves now and changes it only if you pick the other choice. If your own mix in **Settings › Splits** matches neither, setup says so and leaves it alone.
+
+You can close setup at any point. **Finish Setup…** stays in the menu bar menu and brings you back to the page you left, until you choose **Start using Tessera**. If you set Tessera up before this was added, you won’t see it.
 
 > **Want window thumbnails in the preview?** Choose **Window snapshot** in **Settings › Window Preview** at any time; Tessera will ask for optional Screen Recording permission only when you turn that style on.
 
@@ -347,18 +349,18 @@ The buttons only act on the windows the card is about. If a window was closed an
 
 | Item | What it does |
 |---|---|
-| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). The separate **Finish Setup…** item opens the Accessibility step. |
+| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). Without either, **Finish Setup…** opens the Accessibility step; otherwise it shows only while setup is unfinished and opens the page you left. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
-| Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. |
+| Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. Your choice changes that display, even if another window comes to the front first. |
 | Don’t Tile Safari | Names the app in front. Ticked when Tessera leaves that app out of automatic tiling; choose it again to undo that. The same list is in **Settings › Excluded Apps**. |
-| Pause Automatic Tiling | Stops Tessera tiling by itself when windows open, close or are minimised, or after sleep. Your own snaps and tiles still work. Ticked while on. It lasts until you choose it again or quit Tessera. Resuming leaves your windows where they are. |
-| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. When permission or the trigger needs attention, **Finish Setup…** opens setup at the Accessibility step. |
-| Shortcuts… | Opens Settings › Shortcuts. Off by default. |
-| Update Available… | Shown when a new version is waiting. **Check for Updates…** can stay in the menu all the time, but is off by default. |
+| Pause Automatic Tiling | Stops Tessera tiling by itself when windows open, close or are minimised, or after sleep. Your own snaps and tiles still work. Ticked while on. It lasts until you choose it again or quit Tessera. Resuming leaves your windows where they are, and waits a moment if you’ve just resized one so that isn’t lost. |
+| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. |
+| Shortcuts… | Opens Settings › Shortcuts. Off on a new install. |
+| Update Available… | Shown when a new version is waiting. **Check for Updates…** can stay in the menu all the time, but is off on a new install. |
 | Quit Tessera (⌘Q) | Quits. |
 
 Nothing appears, disappears or moves while the menu is open. An item that needs a moment to check starts greyed and is enabled in place.
@@ -372,7 +374,7 @@ The icon turns into a warning triangle when Accessibility isn't granted. Otherwi
 | Pause disc, bottom-right | Hotkeys are off (**Settings › Shortcuts**). Holding the trigger still opens the ring. |
 | Dot, top-right | An update is waiting. |
 
-Choose which items show, and the icon's picture, in **Settings › General › Menu bar**. If you used Tessera before **Shortcuts…** and **Check for Updates…** became optional extras, they stay in your menu until you turn them off there. For the version, links and **Report an Issue**, open **About** at the foot of the Settings sidebar.
+Choose which items show, and the icon's picture, in **Settings › General › Menu bar**. If you used Tessera before new installs started without **Shortcuts…** and **Check for Updates…**, both stay in your menu until you turn them off there or use **Restore Defaults**. For the version, links and **Report an Issue**, open **About** at the foot of the Settings sidebar.
 
 > If you hide the menu bar icon, open Tessera from Finder or Spotlight to reach Settings.
 

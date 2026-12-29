@@ -29,7 +29,7 @@ final class MenuFixture {
         range: ColumnRange(minCols: 1, maxCols: 6, defaultCols: 3, maxRows: 2, isPortrait: true),
         profile: DisplayProfile(columns: 3, gap: 8, padding: 8))
 
-    init(_ settings: TesseraSettings = .defaults, granted: Bool = true, on display: DisplayContext = MenuFixture.display) {
+    init(_ settings: TesseraSettings = .defaults, granted: Bool = true, unfinished: Int? = nil, on display: DisplayContext = MenuFixture.display) {
         let model = SettingsModel(settings: settings)
         self.model = model
         model.setTilingPaused = { model.isTilingPaused = $0 }
@@ -52,7 +52,7 @@ final class MenuFixture {
             canUndo: { [weak self] in await self?.late(); return true },
             tiled: { ("Studio Display", 3) }, displays: { [Self.display, Self.portrait] },
             frontApp: { [weak self] in self?.front }, stopTiling: { [weak self] in self?.stopped.append($0) },
-            isEnteringPassword: { false }))
+            isEnteringPassword: { false }, unfinishedSetup: { unfinished }))
         menu.accessibilityGranted = granted
     }
 
@@ -94,17 +94,18 @@ enum VerifySetupAndMenu {
         verifyPause(checks)
         try await verifyStartingSettings(checks, in: work)
         await verifySetupSnap(checks)
-        verifyLogin(checks)
+        await verifyLogin(checks)
+        try verifyFinishSetup(checks)
         try await renderEverything(checks, to: output)
         checks.finish()
     }
 
     private static func verifyOrder(_ checks: Checks) async {
-        let fixture = MenuFixture()
+        let fixture = MenuFixture(.newInstall)
         fixture.open()
         checks.expect(fixture.shown == ["Studio Display · 3 windows tiled", "-", "Undo Last Move", "What Just Happened?", "-",
                                         "Tile All Windows", "Snap Front Window", "Columns", "-", "Don’t Tile Safari", "Pause Automatic Tiling",
-                                        "-", "Settings…", "Quit Tessera"], "The default menu has the approved items in the approved order")
+                                        "-", "Settings…", "Quit Tessera"], "A new install’s menu has the approved items in the approved order")
         checks.expect(Array(fixture.menu.snap.submenu!.items.prefix(2)).map(\.title) == ["Remember Split", "Tile Evenly"],
                       "Remember Split and Tile Evenly come first under Snap Front Window")
         checks.expect(fixture.menu.tileAll.keyEquivalent == "t" && fixture.menu.tileAll.keyEquivalentModifierMask == [.control, .option]
@@ -122,6 +123,10 @@ enum VerifySetupAndMenu {
         checks.expect(mine.shown == ["Studio Display · 3 windows tiled", "Resume Shortcuts", "-", "Snap Front Window", "Columns", "-",
                                      "Don’t Tile Safari", "Pause Automatic Tiling", "-", "Settings…", "Shortcuts…", "Check for Updates…", "Quit Tessera"],
                       "Saved choices still decide which items show, with no stray separator")
+        let earlier = MenuFixture()
+        earlier.open()
+        checks.expect(Array(earlier.shown.suffix(4)) == ["Settings…", "Shortcuts…", "Check for Updates…", "Quit Tessera"],
+                      "Anyone who used Tessera before keeps Shortcuts… and Check for Updates…")
         fixture.menu.updateWaiting = true
         fixture.open()
         checks.expect(Array(fixture.shown.suffix(3)) == ["Settings…", "Update Available…", "Quit Tessera"], "A waiting update shows by Settings…")
@@ -154,6 +159,10 @@ enum VerifySetupAndMenu {
                 : ["One More Column", "One Fewer Column", "2 Columns", "3 Columns", "4 Columns"])
                 && menu.columns.submenu!.items.filter { $0.state == .on }.map(\.representedCount) == [3],
                 "Only the counts the front display allows can be chosen, the current one ticked")
+            if let two = menu.columns.submenu!.items.first(where: { $0.representedCount == 2 }) { fixture.click(two) }
+            checks.expect(fixture.ran == [.columns(.set(2), display: .id(display.id.storageKey))],
+                          "Columns changes the display it showed, whichever is in front by then")
+            fixture.ran = []
             fixture.click(menu.undoAndSkip)
             checks.expect(fixture.ran == [.undoAndSkipAutoTile(bundleID: "com.apple.Safari", appName: "Safari", expectedMarker: 5)],
                           "Undo and Don’t Auto-Tile is still reachable")
@@ -207,31 +216,6 @@ enum VerifySetupAndMenu {
         checks.expect(!idle.menu.pause.isEnabled, "With automatic tiling off there is nothing to pause")
     }
 
-    private static func verifyStartingSettings(_ checks: Checks, in work: URL) async throws {
-        func start(_ name: String, saved: TesseraSettings?, ranBefore: Bool) async throws -> (TesseraSettings, URL) {
-            let file = work.appendingPathComponent(name).appendingPathComponent("settings.json")
-            if let saved { try await SettingsStore(fileURL: file).save(saved) }
-            let store = SettingsStore(fileURL: file)
-            return (await AppDelegate.startingSettings(await store.load(), ranBefore: ranBefore, store: store), file)
-        }
-        let (fresh, file) = try await start("new", saved: nil, ranBefore: false)
-        checks.expect(fresh.tidyChoice == .onlyWhenAsked, "A new install rearranges nothing by itself")
-        checks.expect(await SettingsStore(fileURL: file).load().settings == fresh, "That is saved at once, so closing setup early keeps it")
-        let (earlier, untouched) = try await start("earlier", saved: nil, ranBefore: true)
-        checks.expect(earlier == .defaults && !FileManager.default.fileExists(atPath: untouched.path),
-                      "Someone who never changed a setting keeps the behaviour they had")
-        var mix = TesseraSettings.defaults
-        mix.splitFillsClosedGap = false
-        for saved in [mix, .defaults] {
-            let (kept, _) = try await start(UUID().uuidString, saved: saved, ranBefore: false)
-            checks.expect(kept == saved, "Saved settings are kept exactly")
-        }
-        checks.expect(!AppDelegate.hasRunBefore([:]) && !AppDelegate.hasRunBefore(["AppleLanguages": 1]), "A clean Mac counts as new")
-        for key in ["SULastCheckTime", "NSStatusItem VisibleCC TesseraStatusItem", "NSWindow Frame TesseraSettings", "onboardingStep"] {
-            checks.expect(AppDelegate.hasRunBefore([key: 1]), "\(key) shows an earlier Tessera")
-        }
-    }
-
     static func event(_ frame: CGRect, source: CommandSource = .ring) -> HelpEvent {
         HelpEvent(kind: .snapped(app: "Safari", frame: frame, neighbours: []), source: source, displayKey: "d", displayName: "Studio Display",
                   apps: ["Safari"], frames: [frame], usable: CGRect(x: 0, y: 0, width: 1000, height: 800), portrait: false,
@@ -241,35 +225,39 @@ enum VerifySetupAndMenu {
     private static func verifySetupSnap(_ checks: Checks) async {
         let snap = SetupSnap()
         var raised = 0, undone: [HelpEvent] = [], failure: String?
-        snap.onSuccess = { raised += 1 }
+        snap.onResult = { raised += 1 }
         snap.undo = { undone.append($0); return failure }
         let left = event(CGRect(x: 0, y: 0, width: 500, height: 800))
-        snap.record(left, undoMarker: 3)
+        func record(_ event: HelpEvent, marker: Int? = 3, moved: Bool = true, began: Date = Date()) {
+            snap.record(event, receipt: MoveReceipt(moved: moved, undoMarker: marker), began: began)
+        }
+        record(left)
         checks.expect(snap.phase == .waiting, "A snap made on another step isn’t counted")
-        snap.isListening = true
-        for source in [CommandSource.automation, .coach] { snap.record(event(left.frames[0], source: source), undoMarker: 3) }
+        snap.listeningSince = Date()
+        record(left, began: Date().addingTimeInterval(-1))
+        checks.expect(snap.phase == .waiting, "Nor is one that began before the move page showed")
+        for source in [CommandSource.automation, .coach] { record(event(left.frames[0], source: source)) }
         checks.expect(snap.phase == .waiting && raised == 0, "Only a snap the person made counts")
-        snap.record(left, undoMarker: 3)
+        record(left, marker: nil, moved: false)
+        checks.expect(snap.phase == .alreadyThere(position: "is on the left") && raised == 1 && !snap.canUndo,
+                      "A window already in place is no success, and offers no undo")
+        checks.expect(SetupSnap.alreadyThere("is on the left") == "Your window is already on the left. Try another direction."
+                          && SetupSnap.alreadyThere("fills the screen") == "Your window already fills the screen. Try another direction.",
+                      "It says where the window already is")
+        raised = 0
+        record(left)
         checks.expect(snap.phase == .worked(position: "is on the left") && raised == 1, "Any direction counts, and the text says where it really went")
+        record(left, marker: nil, moved: false)
+        checks.expect(snap.phase == .worked(position: "is on the left") && snap.canUndo, "Repeating the flick that worked keeps its Undo")
         await snap.undoMove()
         checks.expect(undone.map(\.undoMarker) == [3] && undone.first?.id == left.id && snap.phase == .undone, "Undo it asks for exactly that move")
-        snap.record(left, undoMarker: nil)
+        record(left, marker: nil)
         await snap.undoMove()
-        checks.expect(undone.count == 1 && !snap.canUndo, "A window that was in place already offers no undo")
+        checks.expect(undone.count == 1 && !snap.canUndo, "A move something newer is already on top of offers no undo")
         failure = "Too late"
-        snap.record(left, undoMarker: 4)
+        record(left, marker: 4)
         await snap.undoMove()
         checks.expect(snap.phase == .undoFailed("Too late"), "An undo that failed says so")
-    }
-
-    private static func verifyLogin(_ checks: Checks) {
-        let model = SettingsModel(), login = LoginItem()
-        login.change = { _ in throw CocoaError(.fileNoSuchFile) }
-        login.set(true, in: model)
-        checks.expect(!model.settings.launchAtLogin && login.error != nil, "A login item macOS refused stays off and says why")
-        login.change = { _ in }
-        login.set(true, in: model)
-        checks.expect(model.settings.launchAtLogin && login.error == nil, "One it accepted is on")
     }
 }
 

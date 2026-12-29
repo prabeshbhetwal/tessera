@@ -49,6 +49,9 @@ final class SplitWatcher {
     private var ownMoves = 0
     private var ignoreUntil: ContinuousClock.Instant = .now
     var pending: Task<Void, Never>?
+    private var scheduled = 0
+    /// An adjustment is waiting out its debounce, or being followed and learned.
+    var hasPendingAdjustment: Bool { pending != nil }
     var baselineTask: Task<Void, Never>?
     var baselineTaskID: UUID?
     /// Bumped by every `stop()` and `cancelAdjustment()`, so a debounce or learn begun earlier never writes.
@@ -261,10 +264,14 @@ final class SplitWatcher {
         pending?.cancel()
         let generation = self.generation
         let ticket = watchContext
+        scheduled += 1
+        let mine = scheduled
         pending = Task { [weak self] in
             await WindowMutationScope.$ticket.withValue(ticket) {
                 do { try await Task.sleep(for: Self.debounce) } catch { return }
                 await self?.learnNow(generation)
+                // Unless that pass asked for another look.
+                if let self, self.scheduled == mine { self.pending = nil }
             }
         }
     }

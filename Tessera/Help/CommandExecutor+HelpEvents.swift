@@ -7,15 +7,16 @@ extension CommandExecutor {
     /// `window` landed where a command sent it, or didn't. `cycle` when a cycle chose the place.
     func reportSnap(_ window: WindowRef, _ result: ApplyResult, goal: CGRect, began: Date, source: CommandSource,
                     cycle: HelpEvent.CycleStep? = nil) async {
-        let followers = snapFollowers
+        let followers = snapFollowers, receipt = snapReceipt
         snapFollowers = nil
+        snapReceipt = nil
         let reason: HelpEvent.StopReason
         switch result {
         case let .applied(landed), let .constrained(landed):
             if let event = HelpEvent.snapped(window, landed: landed, followers: followers, cycle: cycle, source: source,
                                              displays: displays.displays) {
                 onEvent?(event)
-                if let onSnap { onSnap(event, await windows.undoMarker(placing: window, since: began)) }
+                onSnap?(event, receipt ?? MoveReceipt(), began)
             }
             return
         case let .failed(message): reason = .failed(message)

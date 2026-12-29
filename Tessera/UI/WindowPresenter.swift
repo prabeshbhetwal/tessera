@@ -95,14 +95,14 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
         let clampedStep = min(max(startStep, 0), OnboardingView.stepCount - 1)
         if let window = onboardingWindow, window.isVisible,
-           (OnboardingView.savedStep ?? onboardingStartStep) == clampedStep {
+           (SetupProgress().openStep ?? onboardingStartStep) == clampedStep {
             if activate { present(window, activate: true) }
             return
         }
         onboardingStartStep = clampedStep
         setupSnap.reset()
         // Over the window that just moved, without taking its focus.
-        setupSnap.onSuccess = { [weak self] in
+        setupSnap.onResult = { [weak self] in
             guard let window = self?.onboardingWindow, window.isVisible else { return }
             window.orderFrontRegardless()
         }
@@ -204,10 +204,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
-        // Closing setup (Done, Esc or the close button) ends it; quitting the app does not close windows,
+        // Closing setup (its last button, Esc or the close button) stops it opening by itself; quitting the app does not close windows,
         // so a "Quit & Reopen" keeps the saved step and setup resumes there.
         if closing === onboardingWindow {
-            OnboardingView.saveStep(nil)
+            SetupProgress().windowClosed()
             onboardingStartStep = nil
         }
         // A drag cut short by the window closing never reports its end: release the save it was holding.

@@ -10,6 +10,8 @@ final class SetupSnap {
         case waiting
         /// "is on the right"
         case worked(position: String)
+        /// The snap landed on the frame the window already had.
+        case alreadyThere(position: String)
         case undone
         case undoFailed(String)
     }
@@ -20,12 +22,13 @@ final class SetupSnap {
     private(set) var move: HelpEvent?
     /// Another app has a window on screen to try it on.
     var hasWindow = true
-    @ObservationIgnored var isListening = false
+    /// When the move page came up; nil while another page shows. A snap that began before it doesn't count.
+    @ObservationIgnored var listeningSince: Date?
     /// Replaced by the native checks.
     @ObservationIgnored var lookForWindow = SetupSnap.otherWindowOnScreen
     /// Undoes one move and returns why it couldn't, or nil once it has.
     @ObservationIgnored var undo: ((HelpEvent) async -> String?)?
-    @ObservationIgnored var onSuccess: (() -> Void)?
+    @ObservationIgnored var onResult: (() -> Void)?
 
     var canUndo: Bool { move?.undoMarker != nil && !isUndoing }
 
@@ -34,15 +37,22 @@ final class SetupSnap {
         move = nil
     }
 
-    func record(_ event: HelpEvent, undoMarker: Int?) {
-        guard isListening, event.source != .automation, event.source != .coach,
+    func record(_ event: HelpEvent, receipt: MoveReceipt, began: Date) {
+        guard let listeningSince, began >= listeningSince, event.source != .automation, event.source != .coach,
               case let .snapped(_, frame, _, _, _) = event.kind else { return }
         let position = SnapPosition.phrase(for: frame, in: event.usable)
-        move = event
-        move?.undoMarker = undoMarker
-        phase = .worked(position: position)
-        VoiceOverAnnouncement.post(Self.success(position))
-        onSuccess?()
+        if receipt.moved {
+            move = event
+            move?.undoMarker = receipt.undoMarker
+            phase = .worked(position: position)
+            VoiceOverAnnouncement.post(Self.success(position))
+        } else {
+            // A repeat of the flick that worked: that success, and its Undo, still stand.
+            if case .worked = phase { return }
+            phase = .alreadyThere(position: position)
+            VoiceOverAnnouncement.post(Self.alreadyThere(position))
+        }
+        onResult?()
     }
 
     func undoMove() async {
@@ -58,6 +68,10 @@ final class SetupSnap {
     }
 
     static func success(_ position: String) -> String { "That worked. Your window \(position)." }
+    static func alreadyThere(_ position: String) -> String {
+        let place = position.hasPrefix("is ") ? "is already \(position.dropFirst(3))" : "already \(position)"
+        return "Your window \(place). Try another direction."
+    }
     static let undoneText = "Undone. Your window is back where it was."
 
     /// Whether any other app shows an ordinary window. Reads the window list only: no titles, no permission.
@@ -94,8 +108,8 @@ struct OnboardingMoveStep: View {
             // Room for two lines, so the step stays still when the message changes.
             status.frame(maxWidth: 440, minHeight: 52, alignment: .top)
         }
-        .onAppear { snap.isListening = true }
-        .onDisappear { snap.isListening = false }
+        .onAppear { snap.listeningSince = Date() }
+        .onDisappear { snap.listeningSince = nil }
         .task {
             while !Task.isCancelled {
                 snap.hasWindow = snap.lookForWindow()
@@ -118,11 +132,12 @@ struct OnboardingMoveStep: View {
             }
         case let .worked(position):
             Callout(.success, SetupSnap.success(position)) {
-                // Nothing to undo when the window was in place already.
+                // No longer offered once something else has moved.
                 if snap.move?.undoMarker != nil {
                     Button("Undo it") { Task { await snap.undoMove() } }.disabled(!snap.canUndo)
                 }
             }
+        case let .alreadyThere(position): Callout(.info, SetupSnap.alreadyThere(position))
         case .undone: Callout(.info, SetupSnap.undoneText + " Flick again, or continue.")
         case let .undoFailed(reason): Callout(.warning, reason)
         }

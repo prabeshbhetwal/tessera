@@ -20,7 +20,6 @@ struct WindowUndoHistory {
         /// When the command behind it started (`WindowService` orders moves and batches on one counter). Undo takes
         /// the step whose command started last, so a hotkey move made during a Tile undoes before the Tile does.
         let order: Int
-        let pushed = Date()
         /// What the command changed besides frames (see `attach`).
         var changes: UndoStepChanges?
     }
@@ -39,12 +38,15 @@ struct WindowUndoHistory {
         return nextBatch
     }
 
-    /// Records `frame` as where `ref` was before a move, as its own step tagged `batch`.
+    /// Records `frame` as where `ref` was before a move, as its own step tagged `batch`. Returns `marker` while the next
+    /// undo takes back exactly this step; nil when a move that started later is already recorded.
+    @discardableResult
     mutating func push(_ frame: CGRect, for ref: WindowRef, key: Key, batch: Int?, order: Int,
-                       placement: WindowPlacementSnapshot? = nil) {
+                       placement: WindowPlacementSnapshot? = nil) -> Int? {
         marker += 1
         steps.append(Step(moves: [(key, ref, frame, placement)], batch: batch, order: order))
         if steps.count > Self.maxSteps { steps.removeFirst(steps.count - Self.maxSteps) }
+        return latestIndex == steps.indices.last ? marker : nil
     }
 
     /// Joins the steps tagged `batch` into the first of them. A tagged step for a window that another step moved in
@@ -97,13 +99,6 @@ struct WindowUndoHistory {
     /// Latest observed write order for a specific window. A rollback must still own that write.
     func latestMoveBelongs(to batch: Int, for key: Key) -> Bool {
         steps.last { step in step.moves.contains { $0.key == key } }?.batch == batch
-    }
-
-    /// `marker` while the latest step moved the window `key` at or after `date`.
-    func marker(moving key: Key, since date: Date) -> Int? {
-        guard let latestIndex, steps[latestIndex].pushed >= date,
-              steps[latestIndex].moves.contains(where: { $0.key == key }) else { return nil }
-        return marker
     }
 
     /// True when a command started after `order` has moved the window too.

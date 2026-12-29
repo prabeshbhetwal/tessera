@@ -165,6 +165,7 @@ extension CommandExecutor {
         }
         // After the last wait, so a snap that reports meanwhile can't take them.
         snapFollowers = SnapFollowers(allMoves, before: beforeFrames, result: result)
+        snapReceipt = MoveReceipt(moved: !CommandExecutor.sameFrame(beforeFrames[0], targetLanded), undoMarker: result.undoMarker)
         return CommandExecutor.sameFrame(targetLanded, goal) ? .applied(targetLanded) : .constrained(targetLanded)
     }
 

@@ -141,6 +141,8 @@ extension MenuBarMenu {
             item.title = entry?.title ?? (portrait ? item.title.replacingOccurrences(of: "Column", with: "Row") : item.title)
             item.isEnabled = entry?.enabled ?? false
             item.state = entry?.checked == true ? .on : .off
+            // The display these counts belong to, whichever is in front by the time of the click.
+            item.representedObject = CommandBox(.columns(change, display: .id(display.id.storageKey)))
         }
     }
 }

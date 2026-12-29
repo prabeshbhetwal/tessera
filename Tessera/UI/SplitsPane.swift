@@ -28,7 +28,6 @@ struct SplitsPane: View {
 
     var body: some View {
         Form {
-            PausedTilingNote(model: model)
             Section {
                 Toggle("Learn from my adjustments", isOn: $model.settings.learnSplits).settingAnchor("Learn from my adjustments")
                 Toggle("Resize neighbours to fill the display", isOn: $model.settings.splitReflowsNeighbours).settingAnchor("Resize neighbours to fill the display")
@@ -120,8 +119,11 @@ struct SplitsPane: View {
             } header: {
                 Text("Closing and opening windows")
             } footer: {
-                if model.settings.learnSplits && !model.settings.splitFillsClosedGap {
-                    Footer("Closing and minimise rules need “Fill the space when a window closes”.")
+                VStack(spacing: 6) {
+                    if model.settings.learnSplits && !model.settings.splitFillsClosedGap {
+                        Footer("Closing and minimise rules need “Fill the space when a window closes”.")
+                    }
+                    PausedTilingNote(model: model)
                 }
             }
 

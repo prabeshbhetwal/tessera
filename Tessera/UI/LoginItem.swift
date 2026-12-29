@@ -8,6 +8,8 @@ import TesseraCore
 @MainActor @Observable
 final class LoginItem {
     private(set) var error: String?
+    /// What the change that failed asked for.
+    private var wanted = false
     /// `SMAppService.status` is IPC: read off main, never in a view's `body`.
     private(set) var needsApproval = false
     /// Bumped to read the status again: on appearance, after an edit and on return from System Settings.
@@ -16,6 +18,8 @@ final class LoginItem {
     @ObservationIgnored var change: (Bool) throws -> Void = { on in
         if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
     }
+    /// Replaced by the native checks; nil asks macOS.
+    @ObservationIgnored var readStatus: (@Sendable () async -> SMAppService.Status)?
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
 
     func set(_ on: Bool, in model: SettingsModel) {
@@ -25,19 +29,23 @@ final class LoginItem {
             model.settings.launchAtLogin = on
             error = nil
             if !on { needsApproval = false }
-            // Whether macOS wants approval, read off main once the change is made.
-            requestStatus()
         } catch {
             Self.log.error("Login item change failed: \(error.localizedDescription, privacy: .private)")
+            wanted = on
             self.error = "Couldn’t change the login item. Try again, or check Login Items in System Settings."
         }
+        // Whether macOS wants approval, and after a refusal what is really set, read off main.
+        requestStatus()
     }
 
     func requestStatus() { statusRequest += 1 }
 
     func refresh(_ model: SettingsModel) async {
-        guard let status = await model.refreshLoginStatus() else { return }
+        let read = if let readStatus { await model.refreshLoginStatus(read: readStatus) } else { await model.refreshLoginStatus() }
+        guard let status = read else { return }
         needsApproval = status == .requiresApproval
+        // It took after all: the switch shows that, so the error would contradict it.
+        if model.settings.launchAtLogin == wanted { error = nil }
     }
 }
 

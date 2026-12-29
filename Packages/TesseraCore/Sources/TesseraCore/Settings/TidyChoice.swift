@@ -26,10 +26,13 @@ extension TesseraSettings {
         if automatic { learnSplits = true }
     }
 
-    /// Defaults for a Mac that has never run Tessera: nothing rearranges by itself until setup has asked.
+    /// Defaults for a Mac that has never run Tessera: nothing rearranges by itself until setup has asked, and the menu
+    /// is short. Anyone who used Tessera before gets `defaults`, which keep what they had.
     public static var newInstall: TesseraSettings {
         var settings = TesseraSettings.defaults
         settings.choose(.onlyWhenAsked)
+        settings.menuBarItems.shortcuts = false
+        settings.menuBarItems.checkForUpdates = false
         return settings
     }
 }

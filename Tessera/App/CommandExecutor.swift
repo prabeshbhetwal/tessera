@@ -31,10 +31,12 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
-    /// A window the person snapped has landed. The marker undoes exactly that move (nil when nothing moved).
-    var onSnap: ((HelpEvent, _ undoMarker: Int?) -> Void)?
+    /// A window the person snapped has landed, by a move that began at the date.
+    var onSnap: ((HelpEvent, MoveReceipt, Date) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
     var snapFollowers: SnapFollowers?
+    /// What the last placed window's move did, until `reportSnap` passes it on.
+    var snapReceipt: MoveReceipt?
     var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
     private var cycles = CycleTracker()

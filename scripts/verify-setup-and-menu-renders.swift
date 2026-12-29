@@ -6,7 +6,7 @@ import TesseraCore
 extension VerifySetupAndMenu {
     static func renderEverything(_ checks: Checks, to output: URL) async throws {
         let access = TriggerAccess.shared
-        defer { OnboardingView.saveStep(nil) }
+        defer { SetupProgress().windowClosed() }
         for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             func setup(_ step: Int, _ title: String, model: SettingsModel = SettingsModel(settings: .newInstall), snap: SetupSnap = SetupSnap()) throws {
                 try picture(OnboardingView(startStep: step, model: model, snap: snap) {}, size: CGSize(width: 600, height: 500),
@@ -21,8 +21,12 @@ extension VerifySetupAndMenu {
             try setup(2, "3-move-before", snap: snap)
             snap.lookForWindow = { false }
             try setup(2, "3-move-no-window", snap: snap)
-            snap.isListening = true
-            snap.record(event(CGRect(x: 500, y: 0, width: 500, height: 800)), undoMarker: 1)
+            snap.listeningSince = Date()
+            let right = event(CGRect(x: 500, y: 0, width: 500, height: 800))
+            snap.record(right, receipt: MoveReceipt(), began: Date())
+            try setup(2, "3-move-already-there", snap: snap)
+            snap.listeningSince = Date()
+            snap.record(right, receipt: MoveReceipt(moved: true, undoMarker: 1), began: Date())
             try setup(2, "3-move-after", snap: snap)
             snap.undo = { _ in nil }
             await snap.undoMove()
@@ -53,13 +57,14 @@ extension VerifySetupAndMenu {
                 }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
                             size: CGSize(width: submenus ? 1400 : 380, height: submenus ? 500 : 400), scheme, "menu-\(title)-\(name)", output)
             }
-            try await menu("normal", MenuFixture(), submenus: true)
+            try await menu("normal", MenuFixture(.newInstall), submenus: true)
+            try await menu("earlier-install", MenuFixture())
+            try await menu("finish-setup", MenuFixture(.newInstall, unfinished: 2))
             let paused = MenuFixture()
             paused.model.isTilingPaused = true
             try await menu("paused", paused)
-            try await menu("no-permission", MenuFixture(granted: false))
-            try picture(Form { PausedTilingNote(model: paused.model) }.formStyle(.grouped), size: CGSize(width: 640, height: 110),
-                        scheme, "splits-paused-note-\(name)", output)
+            try await menu("no-permission", MenuFixture(.newInstall, granted: false))
+            try picture(SplitsPane(model: paused.model, displays: []), size: CGSize(width: 640, height: 900), scheme, "splits-paused-note-\(name)", output)
         }
     }
 

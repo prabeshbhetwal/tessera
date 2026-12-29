@@ -24,6 +24,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         /// Drops any automatic move already on its way for an app that was just excluded.
         var stopTiling: (_ bundleID: String) -> Void
         var isEnteringPassword: () -> Bool = { IsSecureEventInputEnabled() }
+        /// The setup page the person left, until they finish setup.
+        var unfinishedSetup: () -> Int? = { SetupProgress().unfinishedStep }
     }
 
     /// Mirrors what `StatusItemController` knows.
@@ -95,7 +97,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         status.title = line ?? ""
         status.isHidden = line == nil || (granted && !secureInput && !items.statusLine)
         resume.isHidden = s.hotkeysEnabled
-        setup.isHidden = granted
+        setup.isHidden = granted && source.unfinishedSetup() == nil
         undo.isHidden = !items.undo
         explain.isHidden = !items.explain
         tileAll.isHidden = !items.tileAll
@@ -183,6 +185,12 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         return (bundleID, app.localizedName ?? bundleID)
     }
 
+    /// Where Finish Setup… opens: Accessibility while that is what's wrong, otherwise the page they left.
+    var setupStep: Int {
+        let granted = accessibilityGranted && !tapFailed
+        return (granted ? source.unfinishedSetup() : nil) ?? OnboardingView.accessibilityStep
+    }
+
     // MARK: - Actions
 
     @objc func runCommand(_ sender: NSMenuItem) {
@@ -191,7 +199,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func undoLastMove() { source.run((undo.representedObject as? CommandBox)?.command ?? .undo) }
-    @objc private func openSetup() { source.presenter()?.showOnboarding(startStep: OnboardingView.accessibilityStep) }
+    @objc private func openSetup() { source.presenter()?.showOnboarding(startStep: setupStep) }
     @objc private func openSettings() { source.presenter()?.showSettings() }
     @objc private func openShortcuts() { source.presenter()?.showSettings(pane: .shortcuts) }
     @objc private func resumeShortcuts() { model.settings.hotkeysEnabled = true }

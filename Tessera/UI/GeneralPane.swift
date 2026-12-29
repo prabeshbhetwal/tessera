@@ -132,7 +132,7 @@ struct GeneralPane: View {
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true
                 next.menuBarIcon = .tiles
-                next.menuBarItems = MenuBarItems()
+                next.menuBarItems = TesseraSettings.newInstall.menuBarItems
                 next.searchUsesAppleIntelligence = TesseraSettings.defaults.searchUsesAppleIntelligence
                 model.settings = next
                 if model.settings.launchAtLogin { login.set(false, in: model) }

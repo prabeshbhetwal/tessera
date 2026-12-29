@@ -239,7 +239,7 @@ private func verifyRepairLeavesAWorkingTriggerAlone() throws {
 private func verifyTriggerAccess(in output: URL) throws {
     let access = TriggerAccess.shared
     let original = access.state
-    defer { access.state = original; OnboardingView.saveStep(nil) }
+    defer { access.state = original; SetupProgress().windowClosed() }
     access.state = .missing
     let setup = FixtureWindow.holding(OnboardingView(startStep: OnboardingView.accessibilityStep) {},
                                       size: CGSize(width: 600, height: 500), appearance: .aqua)
@@ -247,10 +247,10 @@ private func verifyTriggerAccess(in output: URL) throws {
     _ = try setup.bitmap()
     access.state = .broken
     try writeBitmap(try setup.bitmap(), named: "setup-trigger-broken", in: output)
-    try require(OnboardingView.savedStep == OnboardingView.accessibilityStep, "Setup moved on with a dead trigger")
+    try require(SetupProgress().openStep == OnboardingView.accessibilityStep, "Setup moved on with a dead trigger")
     access.state = .working
     _ = try setup.bitmap()
-    try require(OnboardingView.savedStep == OnboardingView.accessibilityStep + 1, "Setup did not move on once the trigger worked")
+    try require(SetupProgress().openStep == OnboardingView.accessibilityStep + 1, "Setup did not move on once the trigger worked")
 
     let general = SettingsFixture(.general, appearance: .aqua)
     defer { general.window.close() }

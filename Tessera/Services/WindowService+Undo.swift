@@ -18,12 +18,6 @@ extension WindowService {
     /// Whether Undo would take back exactly the step a card remembers by `marker`.
     func canUndo(_ marker: Int?) -> Bool { marker != nil && latestUndoMarker == marker }
 
-    /// The marker of the step that placed `window` since `began`, for undoing exactly that. Nil when it was in place
-    /// already, so an older step is never offered instead, or when anything has moved after it.
-    func undoMarker(placing window: WindowRef, since began: Date) -> Int? {
-        latestUndoMarker == nil ? nil : undo.marker(moving: Self.key(for: window), since: began)
-    }
-
     /// Whether Undo, rather than a newer command, has taken `window` since `began`: nil when it hasn't, and false when it
     /// had nothing to put back.
     func undoTook(_ window: WindowRef, since began: Date) -> Bool? {

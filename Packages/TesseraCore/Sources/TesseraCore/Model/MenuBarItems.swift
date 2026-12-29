@@ -12,12 +12,13 @@ public struct MenuBarItems: Codable, Equatable, Sendable {
     public var dontTile = true
     /// "Pause Automatic Tiling".
     public var pauseTiling = true
-    /// Off for new installs: Settings › Shortcuts is one click away. A saved choice is kept.
-    public var shortcuts = false
+    /// On here, which is what a file without it had; `TesseraSettings.newInstall` starts without it, as Settings ›
+    /// Shortcuts is one click away.
+    public var shortcuts = true
     public var undo = true
     /// "Check for Updates…". It still shows while an update waits, so the person can reach it.
-    /// Off for new installs, as `shortcuts` is.
-    public var checkForUpdates = false
+    /// On and off as `shortcuts` is.
+    public var checkForUpdates = true
     /// "Explain", which opens the help coach.
     public var explain = true
     /// Each item's hotkey at its right edge, as in any Mac menu.

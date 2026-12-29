@@ -26,6 +26,6 @@ for SOURCE in Tessera/{App,Automation,Help,Intents,Overlay,Services,UI}/*.swift;
 done
 xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -j 2 -I "$MODULES" \
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \
-  "${SOURCES[@]}" scripts/verify-setup-and-menu{,-renders}.swift "${CORE_OBJECTS[@]}" -o "$APP/MacOS/setup-fixture"
+  "${SOURCES[@]}" scripts/verify-setup-and-menu{,-progress,-renders}.swift "${CORE_OBJECTS[@]}" -o "$APP/MacOS/setup-fixture"
 "$APP/MacOS/setup-fixture" "$WORK" "$OUTPUT"
 echo "Pictures: $OUTPUT"
