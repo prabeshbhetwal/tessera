@@ -11,7 +11,7 @@ This guide covers every feature, with examples. Jump to the part you need:
 5. [Cycles](#5-cycles)
 6. [Tiling every window](#6-tiling-every-window)
 7. [Learned splits](#7-learned-splits)
-8. [Undo](#8-undo)
+8. [Undo and Redo](#8-undo-and-redo)
    - [8a. What Just Happened?](#8a-what-just-happened)
 9. [The menu bar menu](#9-the-menu-bar-menu)
 10. [Settings, pane by pane](#10-settings-pane-by-pane)
@@ -196,10 +196,11 @@ These work without the ring. You can rebind every one of them in **Settings › 
 | ⌃⌥N / ⌃⌥P | Move to the next / previous display |
 | ⌃⌥T | Tile All Windows |
 | ⌃⌥Z | Undo the last move |
+| ⌃⌥⇧Z | Redo the last move you undid |
 | ⌃⌥/ | What Just Happened? (see [8a](#8a-what-just-happened)) |
 | ⌃⌥⌘, | Open Settings |
 
-**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
+**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move, Redo Last Move or Open Settings), then record the keys.
 
 **Recording keys:** click the shortcut (or select it and press Space), then type the new one. Esc cancels; Delete clears.
 
@@ -347,7 +348,7 @@ Below the settings, **Learned splits** lists each display once, with how many sp
 
 ---
 
-## 8. Undo
+## 8. Undo and Redo
 
 **⌃⌥Z** (or **Undo Last Move** in the menu bar) puts back the most recent move. Each press goes one step further back, up to 500 steps.
 
@@ -358,6 +359,12 @@ One step can cover several windows:
 - two windows that swapped
 
 A window you dragged to an edge or onto another goes back to where it was before the drag.
+
+**⌃⌥⇧Z** (or **Redo Last Move**) puts back what the last Undo took away, along with any split that Undo removed. Undo three times and you can redo three times, in order. You can undo a redone move again.
+
+As in other Mac apps, anything new clears Redo: another Tessera command, automatic tiling, or moving one of those windows yourself. When there is nothing left to redo, Tessera says **Nothing to redo** and moves nothing. If an app won't take its window back, Tessera says which one, and you can try again.
+
+**Updating from an earlier version:** Redo gets ⌃⌥⇧Z only if you don't already use those keys in Tessera. If you do, your shortcut stays as it is, and you can give Redo other keys in **Settings › Shortcuts**. Once you delete the shortcut, it stays deleted unless you choose **Restore Defaults**.
 
 ---
 
@@ -394,6 +401,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
+| Redo Last Move | Same as ⌃⌥⇧Z. Greyed when there is nothing to redo. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
@@ -542,6 +550,7 @@ tessera remember                         # save the current arrangement
 tessera explain                          # open What Just Happened? for the latest event
 tessera forget [--display D]             # forget the learned split for the apps on the display now
 tessera undo
+tessera redo                             # put back what the last undo took away
 tessera displays --json
 tessera window --json                    # the front window's app and frame
 tessera settings open
@@ -578,11 +587,11 @@ tell application "Tessera" to apply columns "2-4" band top
 tell application "Tessera" to tile evenly
 ```
 
-Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, remember split, undo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
+Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, remember split, undo move, redo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
 
 ### Shortcuts and Spotlight
 
-Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Undo Move, List Displays, Describe Window, Open Settings.
+Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Undo Move, Redo Move, List Displays, Describe Window, Open Settings.
 
 ---
 
