@@ -33,6 +33,7 @@ OUTPUT="$(cd "$OUTPUT" && pwd -P)"
 cd "$(dirname "$0")/.."
 source scripts/core-objects.sh
 bash scripts/verify-settings-quit.sh "$FRAMEWORKS"
+bash scripts/verify-setup-and-menu.sh "$FRAMEWORKS" "$OUTPUT/setup-and-menu"
 
 FIXTURE="$WORK/SettingsPreviewFixture.app/Contents"
 mkdir -p "$FIXTURE/MacOS" "$FIXTURE/Resources" "$WORK/source/Tessera"

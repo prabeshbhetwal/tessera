@@ -31,6 +31,8 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
+    /// A window the person snapped has landed. The marker undoes exactly that move (nil when nothing moved).
+    var onSnap: ((HelpEvent, _ undoMarker: Int?) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
     var snapFollowers: SnapFollowers?
     var soloMenuSnapshot: SoloMenuSnapshot?

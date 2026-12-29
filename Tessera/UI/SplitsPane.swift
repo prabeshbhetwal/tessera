@@ -28,6 +28,7 @@ struct SplitsPane: View {
 
     var body: some View {
         Form {
+            PausedTilingNote(model: model)
             Section {
                 Toggle("Learn from my adjustments", isOn: $model.settings.learnSplits).settingAnchor("Learn from my adjustments")
                 Toggle("Resize neighbours to fill the display", isOn: $model.settings.splitReflowsNeighbours).settingAnchor("Resize neighbours to fill the display")

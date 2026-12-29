@@ -63,7 +63,7 @@ extension SplitWatchers {
         // An AX creation with an unresolved ID provides no authority to move another window of that app.
         if windowCreated, creationOrigin != nil, createdWindowID == nil { return }
         let settings = model.settings
-        guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
+        guard !model.isTilingPaused, settings.learnSplits, settings.splitTilesNewWindow || restoring != nil, pid != ProcessInfo.processInfo.processIdentifier
         else { return }
         // An app relaunched after quitting out of a group (the rest covered its space) comes back to the windows it left.
         let info = probe.appInfo(pid)
@@ -180,7 +180,7 @@ extension SplitWatchers {
                            restoring: (others: [WindowRef], displayKey: String)?,
                            contexts: [String: [WindowRef]], restored: Bool, bufferedCreations: Set<CGWindowID> = []) {
         let settings = model.settings
-        guard settings.learnSplits, settings.splitTilesNewWindow || restoring != nil else { return }
+        guard !model.isTilingPaused, settings.learnSplits, settings.splitTilesNewWindow || restoring != nil else { return }
         if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
         // Normal Cmd-Tab / clicks between already-known windows have no unknown on-screen windows: skip 3 s polling.
         if !launched, !reopened, !windowCreated, restoring == nil, activatedOrFocused, let nowOnScreen {

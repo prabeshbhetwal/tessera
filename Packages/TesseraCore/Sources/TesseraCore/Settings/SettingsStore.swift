@@ -44,7 +44,7 @@ public actor SettingsStore {
         let original: Data
         do {
             guard let bytes = try Self.readIfPresent(fileURL) else {
-                return LoadResult(settings: .defaults, recoveredFrom: nil)
+                return LoadResult(settings: .defaults, recoveredFrom: nil, foundNoFile: true)
             }
             original = bytes
             liveBytes = bytes

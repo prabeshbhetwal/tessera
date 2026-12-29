@@ -1,21 +1,24 @@
 import SwiftUI
 import TesseraCore
 
-/// Four-step first-run flow: welcome, Accessibility, tiling, try it.
+/// First-run flow: welcome, Accessibility, a first real snap, whether to tidy up automatically, what to remember.
 /// Optional Screen Recording is requested just-in-time in Settings › Window Preview.
 struct OnboardingView: View {
-    static let stepCount = 4
+    static let stepCount = 5
 
-    let chord: TriggerChord
+    let model: SettingsModel
+    let snap: SetupSnap
     let onFinish: () -> Void
     @State private var step: Int
     @State private var showFix = false
     @State private var fixTimer: Task<Void, Never>?
     private let access = TriggerAccess.shared
 
-    init(startStep: Int = 0, chord: TriggerChord = .default, onFinish: @escaping () -> Void) {
+    init(startStep: Int = 0, model: SettingsModel = SettingsModel(), snap: SetupSnap = SetupSnap(),
+         onFinish: @escaping () -> Void) {
         _step = State(initialValue: min(max(startStep, 0), Self.stepCount - 1))
-        self.chord = chord
+        self.model = model
+        self.snap = snap
         self.onFinish = onFinish
     }
 
@@ -25,8 +28,9 @@ struct OnboardingView: View {
                 switch step {
                 case 0: welcome
                 case 1: accessibility
-                case 2: OnboardingTilingStep()
-                default: tryIt
+                case 2: OnboardingMoveStep(model: model, snap: snap)
+                case 3: OnboardingTidyStep(model: model)
+                default: OnboardingReadyStep(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,7 +77,7 @@ struct OnboardingView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(isBlocked)
             } else {
-                Button("Done", action: onFinish)
+                Button("Start using Tessera", action: onFinish)
                     .keyboardShortcut(.defaultAction)
             }
             // Esc closes the window, as it does everywhere else. Setup reopens until Accessibility is granted.
@@ -91,7 +95,7 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         VStack(spacing: 24) {
-            FlickDemo()
+            FlickDemo(settings: model.settings)
                 .frame(height: 160)
             VStack(spacing: 8) {
                 Text("Snap windows with the ring").font(.largeTitle.weight(.bold))
@@ -101,7 +105,7 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 440)
             }
-            KeycapRow(keys: ModifierKey.names(chord.keyCodes), prominent: true)
+            KeycapRow(keys: ModifierKey.names(model.settings.trigger.keyCodes), prominent: true)
         }
     }
 
@@ -132,26 +136,6 @@ struct OnboardingView: View {
                     }
                 }
                 .frame(maxWidth: 440)
-            }
-        }
-    }
-
-    private var tryIt: some View {
-        StepPage(
-            symbol: "hand.point.up.left.fill", title: "Try it",
-            text: "Click another app’s window, then hold \(ModifierKey.describe(chord.keyCodes))."
-        ) {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
-                GestureHint("arrow.up.left.and.arrow.down.right", "Move a little: an edge is a half, a corner a quarter, up maximises.")
-                GestureHint("rectangle.split.3x1", "Move past the icons and slow down to pick a column. Click to span several.")
-                GestureHint("scroll", "Scroll while holding to change how many columns the display has.")
-                GestureHint("return", "Release to snap. To cancel, release in the middle, press Esc or right-click.")
-            }
-            .frame(maxWidth: 480)
-            if access.state != .working {
-                Caption(access.state == .broken
-                    ? "Tessera can’t read the trigger yet, so the gesture won’t work. Go back to Allow Accessibility to fix it."
-                    : "Accessibility isn’t granted yet, so the gesture won’t move other windows. Go back to Allow Accessibility to grant it.")
             }
         }
     }

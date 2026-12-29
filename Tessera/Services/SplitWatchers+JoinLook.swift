@@ -13,6 +13,7 @@ extension SplitWatchers {
         var request = request
         let settings = model.settings, pid = request.pid
         guard settings.learnSplits, settings.splitTilesNewWindow || request.restoringMinimised else { return (.stopped, "settingOff") }
+        guard !model.isTilingPaused else { return (.stopped, Self.paused) }
         guard Permissions.isAccessibilityTrusted else { return (.stopped, "noAccessibility") }
         guard ownMoves == 0 else { return (.notFound, "tesseraMoving") }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
@@ -171,6 +172,7 @@ extension SplitWatchers {
                         restored: Bool, settings: TesseraSettings, usedLearnedSplit: Bool = false,
                         usesOpenCorner: Bool = false, unread: [CGRect] = []) async -> TileInOutcome {
         // Nothing below suspends before the move begins.
+        guard !model.isTilingPaused else { return .retryable(Self.paused) }
         guard !mouseDown() else { return .retryable(Self.mouseHeld) }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import TesseraCore
 
 /// `WindowService`'s undo state: chronological steps, each holding the windows one ⌃⌥Z restores and the frame each
@@ -19,6 +20,7 @@ struct WindowUndoHistory {
         /// When the command behind it started (`WindowService` orders moves and batches on one counter). Undo takes
         /// the step whose command started last, so a hotkey move made during a Tile undoes before the Tile does.
         let order: Int
+        let pushed = Date()
         /// What the command changed besides frames (see `attach`).
         var changes: UndoStepChanges?
     }
@@ -95,6 +97,13 @@ struct WindowUndoHistory {
     /// Latest observed write order for a specific window. A rollback must still own that write.
     func latestMoveBelongs(to batch: Int, for key: Key) -> Bool {
         steps.last { step in step.moves.contains { $0.key == key } }?.batch == batch
+    }
+
+    /// `marker` while the latest step moved the window `key` at or after `date`.
+    func marker(moving key: Key, since date: Date) -> Int? {
+        guard let latestIndex, steps[latestIndex].pushed >= date,
+              steps[latestIndex].moves.contains(where: { $0.key == key }) else { return nil }
+        return marker
     }
 
     /// True when a command started after `order` has moved the window too.

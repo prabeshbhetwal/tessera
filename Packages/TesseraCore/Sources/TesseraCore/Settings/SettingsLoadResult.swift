@@ -38,14 +38,18 @@ extension SettingsStore {
         public let repairBackup: URL?
         /// Set when this session must not save over the file.
         public let saveRefusal: SaveRefusal?
+        /// There was no settings file at all, so `settings` are plain defaults nobody chose.
+        public let foundNoFile: Bool
 
         public init(settings: TesseraSettings, recoveredFrom: URL?, repairs: [String] = [], repairBackup: URL? = nil,
-                    saveRefusal: SaveRefusal? = nil) {
+                    saveRefusal: SaveRefusal? = nil,
+                    foundNoFile: Bool = false) {
             self.settings = settings
             self.recoveredFrom = recoveredFrom
             self.repairs = repairs
             self.repairBackup = repairBackup
             self.saveRefusal = saveRefusal
+            self.foundNoFile = foundNoFile
         }
     }
 }

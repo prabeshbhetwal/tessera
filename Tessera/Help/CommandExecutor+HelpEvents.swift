@@ -13,7 +13,10 @@ extension CommandExecutor {
         switch result {
         case let .applied(landed), let .constrained(landed):
             if let event = HelpEvent.snapped(window, landed: landed, followers: followers, cycle: cycle, source: source,
-                                             displays: displays.displays) { onEvent?(event) }
+                                             displays: displays.displays) {
+                onEvent?(event)
+                if let onSnap { onSnap(event, await windows.undoMarker(placing: window, since: began)) }
+            }
             return
         case let .failed(message): reason = .failed(message)
         case .superseded:

@@ -116,7 +116,7 @@ extension SplitWatchers {
         let reserved = record.map { $0.project($0.reserved, into: ticket.topology) } ?? []
         let group = initialGroup + reserved.filter { entry in !initialGroup.contains { $0.window == entry.window } }
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true) else { return .skipped }
-        guard settings.learnSplits, settings.splitFillsClosedGap, !group.isEmpty,
+        guard !model.isTilingPaused, settings.learnSplits, settings.splitFillsClosedGap, !group.isEmpty,
               let display = displays.displays.first(where: { $0.id.storageKey == displayKey }) else {
             workspaceStore[origin]?.recoveryPending = false
             return .skipped
@@ -179,6 +179,10 @@ extension SplitWatchers {
         }
         // Nothing below suspends before the move begins.
         guard !Task.isCancelled, ownMoves == 0, !mouseDown() else { return .busy }
+        guard !model.isTilingPaused else {
+            workspaceStore[origin]?.recoveryPending = false
+            return .skipped
+        }
         // Revalidate after the last AX await, before policy-dependent exits as well as moves.
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
               displays.displays.first(where: { $0.id.storageKey == displayKey }) == display,

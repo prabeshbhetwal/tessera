@@ -12,6 +12,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var onboardingStartStep: Int?
+    /// The snap setup is waiting for or has seen; the app delegate reports snaps to it.
+    let setupSnap = SetupSnap()
     private(set) var settingsLevel = SettingsWindowLevel()
     /// Replaced by the native checks.
     var isPromptOnScreen: () -> Bool = SettingsWindowLevel.isPromptOnScreen
@@ -98,7 +100,13 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             return
         }
         onboardingStartStep = clampedStep
-        let view = OnboardingView(startStep: clampedStep, chord: model.settings.trigger) { [weak self] in
+        setupSnap.reset()
+        // Over the window that just moved, without taking its focus.
+        setupSnap.onSuccess = { [weak self] in
+            guard let window = self?.onboardingWindow, window.isVisible else { return }
+            window.orderFrontRegardless()
+        }
+        let view = OnboardingView(startStep: clampedStep, model: model, snap: setupSnap) { [weak self] in
             self?.onboardingWindow?.close()
         }
         let controller = NSHostingController(rootView: view)
