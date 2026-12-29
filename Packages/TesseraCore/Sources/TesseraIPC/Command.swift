@@ -68,6 +68,8 @@ public enum Command: Codable, Equatable, Sendable {
     /// Opens the help coach on request.
     case explain
     case undo
+    /// Does again what the last Undo took back.
+    case redo
     case soloWindow(SoloAction, token: String)
     /// Carries out what a window dragged by hand was let go on. The token is good once, for the drag Tessera made it for.
     case finishDrag(token: String)

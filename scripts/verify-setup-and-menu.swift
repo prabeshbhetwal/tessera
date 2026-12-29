@@ -18,6 +18,7 @@ final class MenuFixture {
     private(set) var menu: MenuBarMenu!
     var ran: [Command] = [], stopped: [String] = []
     var front: (bundleID: String, name: String)? = ("com.apple.Safari", "Safari")
+    var canRedo = true
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var answered = false
     static let display = DisplayContext(
@@ -50,6 +51,7 @@ final class MenuFixture {
                 SoloMenuSnapshot(window: window, frame: frame, appName: "Safari", display: display, ticket: ticket, marker: 4, hasPreference: true)
             },
             canUndo: { [weak self] in await self?.late(); return true },
+            canRedo: { [weak self] in await self?.late(); return self?.canRedo ?? false },
             tiled: { ("Studio Display", 3) }, displays: { [Self.display, Self.portrait] },
             frontApp: { [weak self] in self?.front }, stopTiling: { [weak self] in self?.stopped.append($0) },
             isEnteringPassword: { false }, unfinishedSetup: { unfinished }))
@@ -105,11 +107,14 @@ enum VerifySetupAndMenu {
     private static func verifyOrder(_ checks: Checks) async {
         let fixture = MenuFixture(.newInstall)
         fixture.open()
-        checks.expect(fixture.shown == ["Studio Display · 3 windows tiled", "-", "Undo Last Move", "What Just Happened?", "-",
+        checks.expect(fixture.shown == ["Studio Display · 3 windows tiled", "-", "Undo Last Move", "Redo Last Move", "What Just Happened?", "-",
                                         "Tile All Windows", "Restore My Desk", "Snap Front Window", "Columns", "-", "Don’t Tile Safari", "Pause Automatic Tiling",
                                         "-", "Settings…", "Quit Tessera"], "A new install’s menu has the approved items in the approved order")
         checks.expect(Array(fixture.menu.snap.submenu!.items.prefix(2)).map(\.title) == ["Remember Split", "Tile Evenly"],
                       "Remember Split and Tile Evenly come first under Snap Front Window")
+        let redo = fixture.menu.redo
+        checks.expect(redo.keyEquivalent.lowercased() == "z" && redo.keyEquivalentModifierMask == [.control, .option, .shift],
+                      "Redo shows ⌃⌥⇧Z")
         checks.expect(fixture.menu.tileAll.keyEquivalent == "t" && fixture.menu.tileAll.keyEquivalentModifierMask == [.control, .option]
                           && fixture.menu.settings.keyEquivalent == ",", "Items show their shortcuts")
 
@@ -119,6 +124,7 @@ enum VerifySetupAndMenu {
         saved.menuBarItems.tileAll = false
         saved.menuBarItems.restoreDesk = false
         saved.menuBarItems.undo = false
+        saved.menuBarItems.redo = false
         saved.menuBarItems.explain = false
         saved.hotkeysEnabled = false
         let mine = MenuFixture(saved)
@@ -126,6 +132,11 @@ enum VerifySetupAndMenu {
         checks.expect(mine.shown == ["Studio Display · 3 windows tiled", "Resume Shortcuts", "-", "Snap Front Window", "Columns", "-",
                                      "Don’t Tile Safari", "Pause Automatic Tiling", "-", "Settings…", "Shortcuts…", "Check for Updates…", "Quit Tessera"],
                       "Saved choices still decide which items show, with no stray separator")
+        saved.menuBarItems.redo = true
+        let redoOnly = MenuFixture(saved)
+        redoOnly.open()
+        checks.expect(redoOnly.shown.prefix(4) == ["Studio Display · 3 windows tiled", "Resume Shortcuts", "-", "Redo Last Move"],
+                      "Undo and Redo are hidden one by one")
         let earlier = MenuFixture()
         earlier.open()
         checks.expect(Array(earlier.shown.suffix(4)) == ["Settings…", "Shortcuts…", "Check for Updates…", "Quit Tessera"],
@@ -148,12 +159,12 @@ enum VerifySetupAndMenu {
             let fixture = MenuFixture(on: display), menu = fixture.menu!
             fixture.open()
             let before = fixture.layout
-            checks.expect(!menu.undo.isEnabled && !menu.solo.isEnabled && !menu.undoAndSkip.isEnabled
+            checks.expect(!menu.undo.isEnabled && !menu.redo.isEnabled && !menu.solo.isEnabled && !menu.undoAndSkip.isEnabled
                               && menu.columns.submenu!.items.allSatisfy { !$0.isEnabled || $0.isSeparatorItem },
                           "Items that need an answer start greyed")
             await fixture.answer()
             checks.expect(fixture.layout == before, "Late answers add, remove, hide and move nothing (\(display.range.isPortrait ? "portrait" : "landscape"))")
-            checks.expect(menu.undo.isEnabled && menu.solo.isEnabled && menu.solo.title == "Last Window · Safari"
+            checks.expect(menu.undo.isEnabled && menu.redo.isEnabled && menu.solo.isEnabled && menu.solo.title == "Last Window · Safari"
                               && menu.undoAndSkip.isEnabled && menu.undoAndSkip.title == "Undo and Don’t Auto-Tile Safari",
                           "They enable and name the items they are about")
             let counts = menu.columns.submenu!.items.filter { $0.isEnabled && !$0.isSeparatorItem }.map(\.title)
@@ -166,15 +177,25 @@ enum VerifySetupAndMenu {
             checks.expect(fixture.ran == [.columns(.set(2), display: .id(display.id.storageKey))],
                           "Columns changes the display it showed, whichever is in front by then")
             fixture.ran = []
+            fixture.click(menu.redo)
+            checks.expect(fixture.ran == [.redo], "Redo Last Move redoes")
+            fixture.ran = []
             fixture.click(menu.undoAndSkip)
             checks.expect(fixture.ran == [.undoAndSkipAutoTile(bundleID: "com.apple.Safari", appName: "Safari", expectedMarker: 5)],
                           "Undo and Don’t Auto-Tile is still reachable")
+            let nothing = MenuFixture(on: display)
+            nothing.canRedo = false
+            nothing.open()
+            await nothing.answer()
+            checks.expect(nothing.menu.undo.isEnabled && !nothing.menu.redo.isEnabled && nothing.layout.count == before.count,
+                          "With nothing to redo, Redo Last Move stays in its place, greyed")
             // Closed before the answers arrive.
             let closed = MenuFixture(on: display)
             closed.open()
             closed.menu.menuDidClose(closed.menu.menu)
             await closed.answer()
-            checks.expect(!closed.menu.solo.isEnabled && !closed.menu.undo.isEnabled, "An answer for a menu that closed is dropped")
+            checks.expect(!closed.menu.solo.isEnabled && !closed.menu.undo.isEnabled && !closed.menu.redo.isEnabled,
+                          "An answer for a menu that closed is dropped")
         }
     }
 

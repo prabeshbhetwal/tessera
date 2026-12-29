@@ -292,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // URLs have a narrower command list than trusted local automation.
         switch command {
         case .apply, .cycle, .columns, .moveToDisplay, .tileWindows, .tileEvenly, .rememberSplit,
-             .explain, .undo, .openSettings, .applyLayout:
+             .explain, .undo, .redo, .openSettings, .applyLayout:
             await coordinator.run(command, source: .automation)
         case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile, .soloWindow,
              .saveLayout, .restoreDesk, .finishDrag:

@@ -42,6 +42,17 @@ import Testing
             == CoachStep(title: "Notes didn’t finish moving", body: "Undo stopped it, and no windows moved.", actions: [.done]))
     }
 
+    @Test func redoSaysWhatItMoved() {
+        #expect(step(.redone(windows: 1)) == CoachStep(
+            title: "Last move redone", body: "Tessera moved the window back to where it was before Undo.", actions: [.done]))
+        #expect(step(.redone(windows: 3, left: ["Notes"])).body
+            == "Tessera moved 3 windows back to where they were before Undo. Notes isn’t back in place.")
+        #expect(step(.redone(windows: 0, left: ["Notes", "Dia"])).body == "Notes and Dia aren’t back in place.")
+        #expect(step(.stopped(.redo, .failed("Couldn’t redo the move for Notes")))
+            == CoachStep(title: "Redo didn’t finish", body: "Couldn’t redo the move for Notes.", actions: [.done]))
+        #expect(event(.redone(windows: 1)).moment == nil)
+    }
+
     @Test func aStoppedCommandNeverShowsATip() {
         var policy = CoachPolicy()
         let context = CoachContext(ringOpen: false, mouseDown: false, secondsSinceTyping: 10, coachShowing: false, now: Date())

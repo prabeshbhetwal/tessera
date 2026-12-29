@@ -347,7 +347,7 @@ extension WindowService {
 
 extension SettingsModel {
     /// Seconds a window takes to glide to a new frame: the snap speed, or 0 with Reduce Motion on.
-    var glideSeconds: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : settings.snapSeconds }
+    var glideSeconds: Double { reducesMotion() ? 0 : settings.snapSeconds }
     /// Seconds a window takes to roll back when a group layout cannot fit.
     var rollbackSeconds: Double { settings.splitInstantRollback ? 0 : glideSeconds }
 }

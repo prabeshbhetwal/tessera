@@ -37,6 +37,8 @@ public enum HelpEventKind: Equatable, Sendable {
     /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
     /// windows did not go back.
     case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
+    /// Redo moved this many windows again. `left` names the apps whose windows it couldn't.
+    case redone(windows: Int, left: [String] = [])
     /// A named layout was applied, or the desk was put back. `reasons` says why windows were skipped, one phrase each.
     case arranged(ArrangeReport, reasons: [String])
     /// The windows on screen were saved as a named layout, or `updated` one that was there.
@@ -61,7 +63,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
-    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo, arrange(ArrangeReport.Subject) }
+    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo, redo, arrange(ArrangeReport.Subject) }
 
     public enum StopReason: Equatable, Sendable {
         /// Undo called it off before any window moved.
@@ -176,7 +178,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
-        case .snapped, .swapped, .undone, .arranged, .layoutSaved, .stopped: nil
+        case .snapped, .swapped, .undone, .redone, .arranged, .layoutSaved, .stopped: nil
         }
     }
 

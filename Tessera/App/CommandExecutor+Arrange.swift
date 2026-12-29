@@ -193,8 +193,8 @@ extension CommandExecutor {
 
     // MARK: - What a command placed
 
-    /// Tells Restore My Desk which windows `body` has put somewhere, and where: that is where the person wants them. Undo
-    /// doesn't count.
+    /// Tells Restore My Desk which windows `body` has put somewhere, and where: that is where the person wants them. Redo
+    /// counts and Undo doesn't.
     func notingPlaced<Result: Sendable>(by command: Command? = nil, _ body: () async -> Result) async -> Result {
         if WindowMutationScope.placed != nil { return await body() }
         switch command {

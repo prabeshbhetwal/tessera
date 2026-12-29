@@ -12,6 +12,7 @@ import TesseraCore
         case .undo:
             try? await Task.sleep(for: .seconds(3))
             return .success
+        case .redo: return .failure("Nothing to redo")
         case .listDisplays:
             return CommandResult(ok: true, displays: [DisplayInfo(index: 1, id: "fixture", name: "Fixture", frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
                                                                  columns: 4, minColumns: 2, maxColumns: 6)])
@@ -54,6 +55,7 @@ extension VerifyAutomation {
                 try await expect(1, ["tile", "--json"], "\"superseded\":true")
                 try await expect(4, ["undo"], "stopped the command")
                 try await expect(4, ["undo", "--json"], "\"errorCode\":\"timeout\"")
+                try await expect(1, ["redo"], "Nothing to redo")
             }
             executor.received = []
             try await expect(0, ["apply", "--cols", "2-4", "--band", "top", "--display", "id:fixture"], "")

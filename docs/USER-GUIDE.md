@@ -13,7 +13,7 @@ This guide covers every feature, with examples. Jump to the part you need:
 7. [Learned splits](#7-learned-splits)
    - [7a. Named layouts](#7a-named-layouts)
    - [7b. Restore My Desk](#7b-restore-my-desk)
-8. [Undo](#8-undo)
+8. [Undo and Redo](#8-undo-and-redo)
    - [8a. What Just Happened?](#8a-what-just-happened)
 9. [The menu bar menu](#9-the-menu-bar-menu)
 10. [Settings, pane by pane](#10-settings-pane-by-pane)
@@ -198,10 +198,11 @@ These work without the ring. You can rebind every one of them in **Settings › 
 | ⌃⌥N / ⌃⌥P | Move to the next / previous display |
 | ⌃⌥T | Tile All Windows |
 | ⌃⌥Z | Undo the last move |
+| ⌃⌥⇧Z | Redo the last move you undid |
 | ⌃⌥/ | What Just Happened? (see [8a](#8a-what-just-happened)) |
 | ⌃⌥⌘, | Open Settings |
 
-**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move or Open Settings), then record the keys.
+**Adding a shortcut:** in **Settings › Shortcuts**, choose **Add Shortcut**. The new recorder stays under the button until you add another shortcut or leave the pane. Pick a command (Move Window, Run Cycle, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Remember Split, Forget This Split, What Just Happened?, Undo Last Move, Redo Last Move or Open Settings), then record the keys.
 
 **Recording keys:** click the shortcut (or select it and press Space), then type the new one. Esc cancels; Delete clears.
 
@@ -377,7 +378,7 @@ Tessera keeps the last **5** arrangements for each set of connected displays, so
 - **The first time**, it goes to the newest arrangement that differs from what’s on screen.
 - **Again**, with nothing else moved in between, it goes back one further. At the oldest, it says so.
 - **If an app wouldn’t move its window**, the next press tries that arrangement once more, then goes further back.
-- **Once anything else moves a window**, it starts from the newest again. That includes you, a Tessera command, Undo and automatic tiling.
+- **Once anything else moves a window**, it starts from the newest again. That includes you, a Tessera command, Undo, Redo and automatic tiling.
 
 The message says when the arrangement is from: "Desk from 9:40 am: 7 of 8 windows back in place". Going back never changes what is remembered. **⌃⌥Z** returns to where things were before that press.
 
@@ -391,7 +392,7 @@ What it remembers is each window’s app, display and position, and never a titl
 - **Forget Remembered Desks…** deletes the file, after asking, and tells you if it couldn’t. Your windows stay where they are. Your named layouts stay.
 
 For both features:
-- One **⌃⌥Z** puts every window back.
+- One **⌃⌥Z** puts every window back, and **⌃⌥⇧Z** after that puts them where the layout or desk had them.
 - A window you are dragging, or move while Tessera is getting ready, stays where you put it.
 - Only windows that really moved are counted. If none did, the message says so.
 - Automatic tiling takes the result as it stands and doesn’t rearrange it.
@@ -399,7 +400,7 @@ For both features:
 
 ---
 
-## 8. Undo
+## 8. Undo and Redo
 
 **⌃⌥Z** (or **Undo Last Move** in the menu bar) puts back the most recent move. Each press goes one step further back, up to 500 steps.
 
@@ -411,6 +412,12 @@ One step can cover several windows:
 - everything a named layout or Restore My Desk moved
 
 A window you dragged to an edge or onto another goes back to where it was before the drag.
+
+**⌃⌥⇧Z** (or **Redo Last Move**) puts back what the last Undo took away, along with any split that Undo removed. Undo three times and you can redo three times, in order. You can undo a redone move again.
+
+As in other Mac apps, any new move clears Redo: another Tessera command, automatic tiling, or moving one of those windows yourself. A command that moves nothing keeps it. When there is nothing left to redo, Tessera says **Nothing to redo** and moves nothing. If a newer move is still under way, it says **Wait for the current move to finish**. If a window doesn't end up back in place, Tessera says which app it belongs to. If the app wouldn't take it, you can try again.
+
+**Updating from an earlier version:** Redo gets ⌃⌥⇧Z only if you don't already use those keys in Tessera. If you do, your shortcut stays as it is, and you can give Redo other keys in **Settings › Shortcuts**. Once you delete the shortcut, it stays deleted unless you choose **Restore Defaults**.
 
 ---
 
@@ -447,6 +454,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
+| Redo Last Move | Same as ⌃⌥⇧Z. Greyed when there is nothing it can redo. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
 | Restore My Desk | Goes to the newest remembered arrangement for the connected displays that differs from what’s on screen. Choose it again to go back one further. See [Restore My Desk](#7b-restore-my-desk). |
@@ -598,6 +606,7 @@ tessera remember                         # save the current arrangement
 tessera explain                          # open What Just Happened? for the latest event
 tessera forget [--display D]             # forget the learned split for the apps on the display now
 tessera undo
+tessera redo                             # put back what the last undo took away
 tessera displays --json
 tessera window --json                    # the front window's app and frame
 tessera settings open
@@ -636,11 +645,11 @@ tell application "Tessera" to apply columns "2-4" band top
 tell application "Tessera" to tile evenly
 ```
 
-Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, apply layout, remember split, undo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
+Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, apply layout, remember split, undo move, redo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
 
 ### Shortcuts and Spotlight
 
-Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Apply Layout, Undo Move, List Displays, Describe Window, Open Settings.
+Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Apply Layout, Undo Move, Redo Move, List Displays, Describe Window, Open Settings.
 
 ---
 

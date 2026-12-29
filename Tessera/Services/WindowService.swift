@@ -80,6 +80,7 @@ actor WindowService {
     }
 
     var undo = WindowUndoHistory()
+    var redo = RedoSteps(limit: WindowUndoHistory.maxSteps)
     var undoReports = UndoReports()
     /// Verified landings, so a close that arrives before a watch refreshes its baseline still knows where a window was.
     /// Windows confirmed closed by ordering out (`markOrderedOut`), keyed to the monotonic generation when marked,
@@ -98,7 +99,7 @@ actor WindowService {
     /// the real starting frame, not from mid-air.
     var glideStart: [UndoKey: RestingFrame] = [:]
     /// Moves not yet recorded for undo (gliding, or waiting to re-check a write), so ⌃⌥Z can stop and reverse them.
-    var inFlight: [UndoKey: (window: WindowRef, resting: RestingFrame, batch: Int?, generation: Int, order: Int)] = [:]
+    var inFlight: [UndoKey: (window: WindowRef, resting: RestingFrame, goal: CGRect, batch: Int?, generation: Int, order: Int)] = [:]
     /// Batches handed out and not yet merged, with the order they started in (see `WindowUndoHistory.Step.order`),
     /// and those of them Undo cancelled midway.
     var batchOrders: [Int: Int] = [:]
@@ -176,7 +177,7 @@ actor WindowService {
             // The drag itself left the window where it is, so on its own it is nothing to undo.
             let dropped = batch == nil ? drag.map { CoordinateSpace.toAX($0.now, primaryHeight: primaryHeight) } : nil
             if let before = claimed.resting.value, observed.map({ !Self.matches($0, dropped ?? before.frame) }) ?? attemptedWrite {
-                undo.push(before.frame, for: window, key: key, batch: batch, order: claimed.order, placement: before.placement)
+                record(before, of: window, batch: batch, order: claimed.order)
                 if let observed, isValid(on: involved, refresh: true) { rememberPlacement(observed, of: window, from: before.frame) }
             }
             return .failed(reason)
@@ -190,7 +191,7 @@ actor WindowService {
             // the request already there: a slow app keeps only this move waiting. A correction never takes over.
             guard expectedFrame == nil else { return .superseded }
             guard reachable != nil, isValid(on: involved) else { return stopped() }
-            let takeover = beginMove(of: window, from: start, batch: batch)
+            let takeover = beginMove(of: window, from: start, to: goal, batch: batch)
             claimed = takeover
             attemptedWrite = true
             (current, isFullScreen) = await FrameWriteLane.run(for: window.pid) { [readFrame, fullscreen] in
@@ -229,7 +230,7 @@ actor WindowService {
             rememberPlacement(now, of: window, from: now)
             return .applied(target)
         }
-        let claim = claimed ?? beginMove(of: window, from: resting, batch: batch)
+        let claim = claimed ?? beginMove(of: window, from: resting, to: goal, batch: batch)
         claimed = claim
         let (generation, permit) = (claim.generation, claim.permit)
         let first = WindowMutationScope.handPause.map { FirstWrite(mouseHeld: $0.holdsFirstWrite) }
@@ -308,13 +309,10 @@ actor WindowService {
             return failed("The app didn’t move the window to the requested display")
         }
         if sizes.quits == quits { sizes.learn(window, asked: goal.size, landed: actual.size) }
-        // Acknowledged but never moved, or resized and left somewhere else: not placed.
-        let unmoved = Self.matches(actual, now) && !Self.matches(now, goal)
-            && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2
-        guard !unmoved, !Self.strayed(actual, from: goal, display: bounds) else { return failed(Self.refusedMessage) }
+        guard Self.isPlaced(actual, from: now, goal: goal, anchored: anchored, display: bounds) else { return failed(Self.refusedMessage) }
         rememberPlacement(actual, of: window, from: before.frame)
         if !Self.matches(actual, before.frame) {
-            let marker = undo.push(before.frame, for: window, key: key, batch: batch, order: claim.order, placement: before.placement)
+            let marker = record(before, of: window, batch: batch, order: claim.order)
             receipt?.withLock { $0 = MoveReceipt(moved: true, undoMarker: marker) }
         }
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)
@@ -369,6 +367,12 @@ actor WindowService {
         undoReports.tiles[batch] = nil
         undoReports.stopped[batch] = nil
         return undo.merge(batch: batch)
+    }
+
+    /// Makes `batch` part of the step of the earlier `first`. Returns the undo marker as `mergeMoves` does.
+    func joinBatch(_ batch: Int, to first: Int) -> Int? {
+        undo.retag(batch, as: first)
+        return undo.merge(batch: first)
     }
 
     /// See `WindowUndoHistory.attach`.

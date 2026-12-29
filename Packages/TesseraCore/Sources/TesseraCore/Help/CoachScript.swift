@@ -210,6 +210,15 @@ public enum CoachScript {
                 title: stoppedTile ? "Tiling didn’t finish" : "Last move undone",
                 body: [done, missed].compactMap { $0 }.joined(separator: " "),
                 actions: [.done])]
+        case .redone(let windows, let left):
+            let done: String? = switch windows {
+            case 0: left.isEmpty ? "Nothing had to move: everything was already there." : nil
+            case 1: "Tessera moved the window back to where it was before Undo."
+            default: "Tessera moved \(windows) windows back to where they were before Undo."
+            }
+            let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "isn’t" : "aren’t") back in place."
+            return [CoachStep(title: "Last move redone", body: [done, missed].compactMap { $0 }.joined(separator: " "),
+                              actions: [.done])]
         case .arranged(let report, let reasons):
             return [arranged(report, reasons: reasons, undo: undo)]
         case .layoutSaved(let name, let windows, let updated):
@@ -220,6 +229,7 @@ public enum CoachScript {
             case .snap(let app): "\(app) didn’t finish moving"
             case .swap(let app, let other): "\(app) and \(other) didn’t swap"
             case .undo: "Undo didn’t finish"
+            case .redo: "Redo didn’t finish"
             case .arrange(.desk): "Restore My Desk didn’t finish"
             case .arrange(.layout(let name)): "“\(name)” wasn’t applied"
             }

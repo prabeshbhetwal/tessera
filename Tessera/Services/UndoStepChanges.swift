@@ -7,6 +7,10 @@ import TesseraCore
 struct UndoStepChanges: Sendable {
     var split: SplitChange?
     var workspaces: [WorkspaceChange] = []
+    /// Groups that waited behind a window covering them until Undo took it away, for Redo to have wait again.
+    var focusPaused: Set<SplitWorkspaceStore.Key> = []
+
+    var isEmpty: Bool { split == nil && workspaces.isEmpty && focusPaused.isEmpty }
 }
 
 /// A display's tiled group as it was before a command, and the members the command left watched there.
@@ -50,7 +54,7 @@ struct WorkspaceSnapshot: Sendable {
     let recovering: Bool
 }
 
-/// What one Undo did: the outcome, both ends of every window it moved (AppKit frames), and the restored step's changes.
+/// What one Undo or Redo did: the outcome, both ends of every window it moved (AppKit frames), and the restored step's changes.
 struct UndoResult: Sendable {
     let outcome: UndoOutcome
     var frames: [CGRect] = []
@@ -68,6 +72,23 @@ struct UndoResult: Sendable {
     /// Live windows of the step that did not go back: their app refused, or a newer command has them.
     var refused: [WindowRef] = []
     var overtaken: [WindowRef] = []
+    /// The windows it moved, the other way round.
+    var reversed: [ReversedMove] = []
+    /// The moves still to be made, and where each window stands now.
+    var kept: [(move: WindowUndoHistory.Move, standing: CGRect?)] = []
+    /// The step that reverses this one, to attach its other changes to: a redo step's ID after an Undo, an undo batch after
+    /// a Redo.
+    var reverseStep: Int?
+    /// A Redo left a window alone because someone had just moved it.
+    var movedByHand = false
+    /// When the Redo ran, in the order of commands (`WindowUndoHistory`).
+    var redoOrder: Int?
+}
+
+/// A window an Undo or Redo has moved: `move` puts it back where it was, from where it is `standing` now.
+struct ReversedMove: Sendable {
+    let move: WindowUndoHistory.Move
+    let standing: RestingFrame.Value
 }
 
 /// What the window actor remembers so that What Just Happened? can say what Undo stopped. Undo itself never reads it.

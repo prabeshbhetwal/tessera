@@ -35,10 +35,11 @@ extension SplitWatchers {
     }
 
     /// Puts back the group, watch and reserved slots `change` replaced, unless something newer has changed them since.
-    /// A recovery that was under way stays off: Undo supersedes it (see `undoSupersedesRecovery`).
-    func putBack(_ change: WorkspaceChange) {
+    /// A recovery that was under way stays off: Undo supersedes it (see `undoSupersedesRecovery`). False when it left the
+    /// group alone.
+    @discardableResult func putBack(_ change: WorkspaceChange) -> Bool {
         let before = change.before, display = before.key.display
-        guard Self.sameWindows(workspaceStore[before.key]?.group.map(\.window) ?? [], change.members) else { return }
+        guard Self.sameWindows(workspaceStore[before.key]?.group.map(\.window) ?? [], change.members) else { return false }
         restoreLearning(change)
         var record = before.record
         record?.recoveryPending = false
@@ -50,7 +51,7 @@ extension SplitWatchers {
             minimisedWindows.add(entry.window, others: entry.others, displayKey: display)
         }
         let ticket = windows.mutationContext.capture()
-        guard workspaceKey(display, ticket: ticket) == before.key else { return }
+        guard workspaceKey(display, ticket: ticket) == before.key else { return true }
         // Watched at once: a window Undo put back over the group would keep a re-arm from recognising it.
         guard let record, record.group.count > 1, !before.recovering, before.record?.recoveryPending == false,
               let context = displays.displays.first(where: { $0.id.storageKey == display }),
@@ -58,8 +59,9 @@ extension SplitWatchers {
                   watch(record.project(record.group, into: ticket.topology), display: context)
               }) else {
             watchers[display]?.stop()
-            return
+            return true
         }
+        return true
     }
 
     /// Puts back whether the display's groups learn, and who chose that, wherever nobody has chosen since `change`.

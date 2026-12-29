@@ -34,6 +34,7 @@ final class ExecutorFixture {
         self.windows = windows
         let model = model
         model.settings.snapSeconds = 0
+        model.reducesMotion = { false }
         model.settings.splitSnapRebalanceScope = .everyDisplay
         let display = DisplayContext(
             id: DisplayID(vendor: 81, model: 82, serial: 83, uuid: nil), visibleFrame: windows.usable,
@@ -116,9 +117,12 @@ final class ExecutorFixture {
 final class CheckList {
     private var failures: [String] = []
 
-    func expect(_ passed: Bool, _ claim: String) {
+    /// `seen` is printed with a failure.
+    func expect(_ passed: Bool, _ claim: String, seen: [String] = []) {
         print(passed ? "PASS: \(claim)" : "FAIL: \(claim)")
-        if !passed { failures.append(claim) }
+        guard !passed else { return }
+        failures.append(claim)
+        for line in seen { print("  \(line)") }
     }
 
     func finish() throws { if !failures.isEmpty { throw Failed(claims: failures) } }

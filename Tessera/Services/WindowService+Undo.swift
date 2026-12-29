@@ -44,7 +44,7 @@ extension WindowService {
     /// `ceiling` (a `nextGeneration`), which is when this call began unless the caller says otherwise.
     func undoLastWithFrames(excluding: Set<String>, expectedMarker: Int?, expectedDisplay: String? = nil,
                             startedBy ceiling: Int? = nil) async -> UndoResult {
-        let ceiling = ceiling ?? nextGeneration
+        let ceiling = ceiling ?? nextGeneration, era = redo.era
         if let expectedDisplay {
             guard let ticket = WindowMutationScope.ticket,
                   mutationContext.isCurrent(ticket, on: [expectedDisplay], refreshSpaces: true) else { return UndoResult(outcome: .nothing) }
@@ -62,12 +62,14 @@ extension WindowService {
             if var result = await restore(unfinished.moves, order: unfinished.order, changes: nil, resting: unfinished.resting,
                                             excluding: excluding) {
                 (result.stoppedTile, result.stopped) = (unfinished.tile, unfinished.stopped)
-                return result
+                return keepForRedo(result, order: unfinished.order, since: era, heading: unfinished.goals)
             }
             if expectedMarker != nil { return UndoResult(outcome: .nothing) }
         }
         while let step = undo.popStep(upTo: ceiling) {
-            if let result = await restore(step.moves, order: step.order, changes: step.changes, excluding: excluding) { return result }
+            if let result = await restore(step.moves, order: step.order, changes: step.changes, excluding: excluding) {
+                return keepForRedo(result, order: step.order, since: era)
+            }
             if expectedMarker != nil { break }
         }
         return UndoResult(outcome: .nothing)
@@ -77,7 +79,7 @@ extension WindowService {
     /// not yet merged or not yet begun. Its moves stop and come back with what the batch already landed; the batch is
     /// cancelled so nothing more of it lands. Nil when the latest command is finished, so Undo pops the latest step.
     private func takeUnfinishedMoves(upTo ceiling: Int)
-        -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame], tile: String?, stopped: [WindowRef])? {
+        -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame], goals: [UndoKey: CGRect], tile: String?, stopped: [WindowRef])? {
         let latestInFlight = inFlight.values.filter { $0.order <= ceiling }.max { $0.order < $1.order }
         let latestBatch = batchOrders.filter { $0.value <= ceiling && !cancelledBatches.contains($0.key) }.max { $0.value < $1.value }
         let finished = undo.lastOrder(upTo: ceiling)
@@ -110,7 +112,7 @@ extension WindowService {
         for key in stopping.keys { undoReports.taken[key] = (Date(), !moves.isEmpty) }
         if let batch { undoReports.stopped[batch] = !moves.isEmpty }
         var seen = Set<UndoKey>()
-        return (moves.filter { seen.insert($0.key).inserted }, order, stopping.mapValues(\.resting),
+        return (moves.filter { seen.insert($0.key).inserted }, order, stopping.mapValues(\.resting), stopping.mapValues(\.goal),
                 batch.flatMap { undoReports.tiles[$0] }, inOrder.map(\.value.window))
     }
 }

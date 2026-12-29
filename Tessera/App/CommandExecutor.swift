@@ -53,9 +53,11 @@ final class CommandExecutor: CommandExecuting {
     var tileDisplay: DisplayContext?
     /// Hotkey, ring and menu placements so far.
     var manualPlacements = 0
-    /// ⌃⌥Z runs one at a time: a second press waits here for the first to finish, then takes the step before it.
+    /// ⌃⌥Z and ⌃⌥⇧Z run one at a time: a second press waits here for the first to finish, then takes the next step.
     var undoing = false
-    var undoWaiters: [CheckedContinuation<Void, Never>] = []
+    var undoWaiters: [Turn] = []
+    /// When the last Redo ran, in the order of commands: an Undo pressed while it ran takes back that Redo.
+    var lastRedoOrder = 0
 
     init(model: SettingsModel, displays: DisplayService, windows: WindowService,
          presenter: WindowPresenter, store: SettingsStore) {
@@ -174,6 +176,11 @@ final class CommandExecutor: CommandExecuting {
             let note = try await undoLast(expectedMarker: expectedMarker,
                                           expectedDisplay: event?.coversDisplays == true ? nil : event?.displayKey)
             return CommandResult(ok: true, message: note)
+        case .redo:
+            guard Permissions.isAccessibilityTrusted else {
+                throw Failure(message: "Tessera needs Accessibility permission to move windows")
+            }
+            return CommandResult(ok: true, message: try await redoLast())
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")

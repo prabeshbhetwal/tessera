@@ -19,7 +19,7 @@ extension SplitWatchers {
         let sourceTopology = topology ?? workspaceStore[origin]?.topology ?? ticket.topology
         // A close starts afresh; a retry (which names the revision it continues) doesn't.
         if expectedRevision == nil || workspaceStore[origin]?.recovery == nil { workspaceStore[origin]?.recoveryRetries = 0 }
-        if expectedRevision == nil { workspaceStore[origin]?.survivors = nil }
+        if expectedRevision == nil { workspaceStore[origin]?.survivors = nil; stoppedFills[origin] = nil }
         let reserved = workspaceStore[origin].map { $0.project($0.reserved, into: sourceTopology) } ?? []
         let unresolved = workspaceStore[origin]?.recovery?.frames(in: sourceTopology) ?? []
         var merged = group
@@ -225,6 +225,8 @@ extension SplitWatchers {
             used = restored?.used ?? []
             return restored?.frames
         }
+        let live = left
+        left = beforeStoppedFill(left, origin: origin)
         let current = left.map(\.frame)
         let previousFrames = current + closed.map(\.frame)
         let preCloseCovered = LearnedSplit.coverage(of: previousFrames, in: usable, gap: display.profile.gap) >= SplitBalancer.fullCoverageThreshold
@@ -312,6 +314,7 @@ extension SplitWatchers {
                 lifecycleLog.notice("Window recovery rebuilding managed tiles: no neighbour could fill the vacancy")
             }
         }
+        left = Self.placing(left, as: live)
         guard !unreadWindowMayHoldSpace(read.unread, frames: goals, origin: origin) else { return .notYet }
         let moves = left.indices.filter { !CommandExecutor.sameFrame(left[$0].frame, goals[$0]) }
         // A minimised window waits to be tiled back in beside the windows left (a closed one can't be watched, so
@@ -338,16 +341,16 @@ extension SplitWatchers {
         }
 
         workspaceStore[origin]?.survivors = nil
-        beginOwnMove()
         // The whole group, so a window beside one that lands short of its goal (a fixed-size app) can follow it.
-        let (landed, undoMarker) = await WindowMutationScope.$handPause.withValue(handPause(on: displayKey, ticket: ticket)) {
-            await windows.moveTogether(
-                left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
-                duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,
-                undoingIfRefused: rebuiltGrid ? left.map(\.frame) : nil,
-                expectedFrames: left.map(\.frame), requiringExactLandings: rebuiltGrid)
+        let (landed, undoMarker) = await moveFill(left, origin: origin) {
+            await WindowMutationScope.$handPause.withValue(handPause(on: displayKey, ticket: ticket)) {
+                await windows.moveTogetherDetailed(
+                    left.indices.map { (window: left[$0].window, goal: goals[$0]) }, primaryHeight: ticket.topology.primaryHeight,
+                    duration: model.glideSeconds, gap: rebuiltGrid ? nil : display.profile.gap,
+                    undoingIfRefused: rebuiltGrid ? left.map(\.frame) : nil,
+                    expectedFrames: left.map(\.frame), requiringExactLandings: rebuiltGrid)
+            }
         }
-        endOwnMove()  // re-arms the watchers from where the windows ended up
 
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), !Task.isCancelled,
               layoutSettingsMatch(settings, on: displayKey), workspaceStore[origin]?.revision == revision else { return .skipped }

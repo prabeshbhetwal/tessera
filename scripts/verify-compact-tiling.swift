@@ -230,8 +230,9 @@ enum VerifyCompactTiling {
     private static func verifyRollbackSpeed() async throws {
         let model = SettingsModel()
         model.settings.snapSeconds = 0.25
+        model.reducesMotion = { false }
         model.settings.splitInstantRollback = false
-        guard model.rollbackSeconds == model.glideSeconds else { throw Failure.rollbackTiming }
+        guard model.rollbackSeconds == 0.25 else { throw Failure.rollbackTiming }
         model.settings.splitInstantRollback = true
         guard model.rollbackSeconds == 0 else { throw Failure.rollbackTiming }
 

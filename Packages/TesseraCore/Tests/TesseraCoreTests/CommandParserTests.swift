@@ -90,6 +90,7 @@ import Testing
 
     @Test func urlUndoAndSettings() throws {
         #expect(try Self.url("tessera://undo") == .undo)
+        #expect(try Self.url("tessera://redo") == .redo)
         #expect(try Self.url("tessera://settings/open") == .openSettings)
     }
 
@@ -216,6 +217,7 @@ import Testing
         #expect(try Self.cli("move next") == .moveToDisplay(.next))
         #expect(try Self.cli("move 2") == .moveToDisplay(.index(2)))
         #expect(try Self.cli("undo") == .undo)
+        #expect(try Self.cli("redo") == .redo)
     }
 
     @Test func cliQueriesAcceptJsonFlag() throws {
@@ -254,6 +256,7 @@ import Testing
     @Test func cliUnknownOptionAndExtraArguments() {
         Self.expectInvalid("--wat") { try Self.cli("undo --wat") }
         Self.expectInvalid("extra") { try Self.cli("undo extra") }
+        Self.expectInvalid("extra") { try Self.cli("redo extra") }
         Self.expectInvalid("action") { try Self.cli("action") }
         Self.expectInvalid("path") { try Self.cli("settings export") }
         Self.expectInvalid("bogus") { try Self.cli("settings bogus") }
@@ -261,7 +264,7 @@ import Testing
     }
 
     @Test func usageListsEveryVerb() {
-        for verb in ["apply", "action", "cycle", "columns", "move", "undo", "displays", "window", "settings"] {
+        for verb in ["apply", "action", "cycle", "columns", "move", "undo", "redo", "displays", "window", "settings"] {
             #expect(CommandParser.usage.contains(verb))
         }
     }

@@ -26,6 +26,7 @@ public enum SettingsCatalog {
         E("general", "Menu bar", "Pause Automatic Tiling", ["menu item stop resume"]),
         E("general", "Menu bar", "Shortcuts…", ["menu item"]),
         E("general", "Menu bar", "Undo Last Move", ["menu revert"]),
+        E("general", "Menu bar", "Redo Last Move", ["menu item again repeat undone"]),
         E("general", "Menu bar", "Show Check for Updates in the menu", anchor: "Check for Updates…", ["menu item"]),
         E("general", "", "Restore Defaults", ["reset general"]),
     ]

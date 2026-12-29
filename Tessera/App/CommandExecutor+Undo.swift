@@ -48,11 +48,12 @@ extension CommandExecutor {
         let began = Date()
         if expectedMarker == nil, callOffDrop() || callOffTileScan() { return nil }
         releaseDrop()
-        // A press that has to wait still means the moves made before it, not one made while it waited.
-        let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
-        if undoing { await withCheckedContinuation { undoWaiters.append($0) } } else { undoing = true }
-        // `undoing` stays set while it passes to the next in line, so no later Undo can slip in between.
-        defer { if undoWaiters.isEmpty { undoing = false } else { undoWaiters.removeFirst().resume() } }
+        // A press that has to wait still means the moves made before it, not one made while it waited. It takes its place
+        // before asking which those are, so nothing pressed later gets ahead of it.
+        let turn = joinQueue()
+        let ceiling: Int? = if turn != nil { await windows.nextGeneration } else { nil }
+        await turn?.wait()
+        defer { endTurn() }
         if expectedMarker == nil {
             splitWatcher.undoSupersedesRecovery()
             splitWatcher.cancelPendingWork(includingLooks: false)
@@ -66,33 +67,16 @@ extension CommandExecutor {
         // Apps excluded since the move are left alone: no command moves an excluded app's windows.
         let result = await WindowMutationScope.$ticket.withValue(ticket) {
             await windows.undoLastWithFrames(excluding: Set(model.settings.excludedBundleIDs), expectedMarker: expectedMarker,
-                                             expectedDisplay: expectedDisplay, startedBy: ceiling)
+                                             expectedDisplay: expectedDisplay,
+                                             // A Redo that ran while this waited was pressed first, so its step counts too.
+                                             startedBy: ceiling.map { max($0, lastRedoOrder) })
         }
-        // Only the displays Undo touched: a pending look elsewhere (an app still opening) carries on. A display that a
-        // newer command took while the frames were going back is that command's.
-        let epochs = context.snapshot().layoutEpochs
-        let isOurs = { (key: String) in ticket.layoutEpochs[key, default: 0] == epochs[key, default: 0] }
-        let touched = Set(result.frames.compactMap { frame in
-            displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey
-        }).filter(isOurs)
-        if !touched.isEmpty {
-            context.supersedeLayouts(on: touched)
-            for key in touched { splitWatcher.workspaceStore.setFocusPaused(false, at: splitWatcher.workspaceKey(key)) }
-            if expectedMarker != nil { splitWatcher.explicitLayout(on: touched, ticket: context.capture()) }
-        }
-        if var changes = result.changes {
-            // Learning first: it says for itself whether anyone has chosen since, whoever has the display now.
-            for change in changes.workspaces { splitWatcher.restoreLearning(change) }
-            // A group with a window that a newer command has taken is that command's now.
-            changes.workspaces.removeAll { change in
-                !isOurs(change.before.key.display) || change.members.contains(where: result.overtaken.contains)
-            }
-            takeBack(changes)
-        }
+        let again = settle(result, ticket: ticket, forCard: expectedMarker != nil)
         switch result.outcome {
         case .restored:
             lastAutoTileAction = nil
             reportUndo(result)
+            if let step = result.reverseStep, !again.isEmpty { await windows.attachToRedo(again, step: step) }
             let left = result.refused + result.overtaken
             guard let first = left.first else { return nil }
             return "Undone · \(left.count == 1 ? "\(HelpEvent.appName(first)) wasn’t" : "\(left.count) windows weren’t") moved back"
@@ -104,15 +88,6 @@ extension CommandExecutor {
         case .changed: throw stoppedUndo(Failure(message: WindowService.changedMessage), result, began: began)
         case .layoutChanged: throw stoppedUndo(Failure(message: WindowService.layoutChangedMessage), result, began: began)
         }
-    }
-
-    /// Takes back what an undone command changed besides frames, leaving anything a newer edit has replaced.
-    func takeBack(_ changes: UndoStepChanges) {
-        for change in changes.workspaces { splitWatcher.putBack(change) }
-        guard let split = changes.split, !model.isReplacingSettings,
-              let splits = split.reverted(in: model.settings.learnedSplits) else { return }
-        splitWatcher.cancelLearning(on: split.key.display)
-        model.learn(splits)
     }
 
     /// A Tile that is still reading windows has nothing to put back yet, but it is the latest command unless a window

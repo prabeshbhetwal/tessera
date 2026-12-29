@@ -24,4 +24,12 @@ extension WindowService {
         let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
         return [goal.origin, anchored].allSatisfy { max(abs(actual.minX - $0.x), abs(actual.minY - $0.y)) > 2 }
     }
+
+    /// False for a window that acknowledged a move to `goal` but never left `start`, or was resized and left somewhere
+    /// else. `anchored` is where the size its app kept belongs.
+    static func isPlaced(_ actual: CGRect, from start: CGRect, goal: CGRect, anchored: CGPoint, display: CGRect) -> Bool {
+        let unmoved = matches(actual, start) && !matches(start, goal)
+            && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2
+        return !unmoved && !strayed(actual, from: goal, display: display)
+    }
 }

@@ -120,6 +120,10 @@
             <cocoa class="TesseraUndoMoveCommand"/>
         </command>
 
+        <command name="redo move" code="TessRedo" description="Redo the last window move that was undone.">
+            <cocoa class="TesseraRedoMoveCommand"/>
+        </command>
+
         <command name="list displays" code="TessLdsp" description="Describe every display.">
             <cocoa class="TesseraListDisplaysCommand"/>
             <result>

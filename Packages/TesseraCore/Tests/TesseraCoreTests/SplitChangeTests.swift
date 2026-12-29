@@ -41,6 +41,27 @@ import Testing
         #expect(undone.map { SplitChange.saving(new, into: $0).splits } == saved)
     }
 
+    @Test func redoMakesTheEditAgainAndCanBeUndone() throws {
+        let full = (0..<SplitMemory.capacity).map { split(["app\($0)"], at: TimeInterval($0)) }
+        let before = split(["a", "b"], at: 1), after = split(["a", "b"], at: 2)
+        let evicting = SplitChange.saving(split(["new"], at: 99), into: full)
+        let edits: [([LearnedSplit], SplitChange)] = [
+            ([after], SplitChange(key: after.key, before: before, after: after)),
+            ([after], SplitChange(key: after.key, before: nil, after: after)),
+            ([], SplitChange(key: before.key, before: before, after: nil)),
+            (evicting.splits, evicting.change),
+        ]
+        for (made, change) in edits {
+            let undone = try #require(change.reversed(in: made))
+            let redone = try #require(undone.again.reversed(in: undone.splits))
+            #expect(undone.splits != made && redone.splits == made)
+            #expect(redone.again.reverted(in: made) == undone.splits)
+            // Someone has saved another split since: that one stays.
+            let newer = SplitMemory.upsert(split(change.key.apps, at: 200), into: undone.splits)
+            #expect(undone.again.reversed(in: newer) == nil)
+        }
+    }
+
     @Test func evictedSplitDoesNotPushOutANewerOne() {
         let full = (0..<SplitMemory.capacity).map { split(["app\($0)"], at: TimeInterval($0)) }
         let (saved, change) = SplitChange.saving(split(["new"], at: 99), into: full)

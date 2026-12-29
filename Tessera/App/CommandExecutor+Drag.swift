@@ -59,7 +59,9 @@ extension CommandExecutor {
         releaseDrop()
         windowDrop = drop
         splitWatcher.beginOwnMove()
-        // A gap being filled only waits, for the drop may yet be called off.
+        // A gap whose windows are already moving would resize the one just dropped. One only waiting is left to wait, for
+        // the drop may yet be called off.
+        splitWatcher.stopMovingFills()
         for key in displays.displays.map(\.id.storageKey) {
             splitWatcher.stopSolo(on: key)
             splitWatcher.cancelLearning(on: key)
@@ -94,6 +96,7 @@ extension CommandExecutor {
         dropHold?.cancel()
         dropHold = nil
         splitWatcher.endOwnMove()
+        splitWatcher.resumeStoppedFills()
     }
 
     func finishDrag(_ token: String, source: CommandSource) async throws(Failure) -> CommandResult {

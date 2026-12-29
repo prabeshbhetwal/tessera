@@ -12,14 +12,14 @@ struct GeneralPane: View {
     @State var menuItemsExpanded = false
 
     private static let menuItemAnchors: Set<String> = [
-        "Status line", "Undo Last Move", "What Just Happened?", "Tile All Windows", "Restore My Desk", "Layouts submenu",
+        "Status line", "Undo Last Move", "Redo Last Move", "What Just Happened?", "Tile All Windows", "Restore My Desk", "Layouts submenu",
         "Snap Front Window submenu",
         "Columns submenu", "Don’t Tile the front app", "Pause Automatic Tiling", "Shortcuts…", "Check for Updates…",
     ]
 
     private var shownMenuItemCount: Int {
         let items = model.settings.menuBarItems
-        return [items.statusLine, items.undo, items.explain, items.tileAll, items.restoreDesk, items.layoutsSubmenu,
+        return [items.statusLine, items.undo, items.redo, items.explain, items.tileAll, items.restoreDesk, items.layoutsSubmenu,
                 items.snapSubmenu, items.columnsSubmenu,
                 items.dontTile, items.pauseTiling, items.shortcuts, items.checkForUpdates].count(where: \.self)
     }
@@ -100,6 +100,7 @@ struct GeneralPane: View {
                 DisclosureGroup(isExpanded: $menuItemsExpanded) {
                     Toggle("Status line", isOn: $model.settings.menuBarItems.statusLine).settingAnchor("Status line")
                     Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
+                    Toggle("Redo Last Move", isOn: $model.settings.menuBarItems.redo).settingAnchor("Redo Last Move")
                     Toggle("What Just Happened?", isOn: $model.settings.menuBarItems.explain).settingAnchor("What Just Happened?")
                     Toggle("Tile All Windows", isOn: $model.settings.menuBarItems.tileAll).settingAnchor("Tile All Windows")
                     Toggle("Restore My Desk", isOn: $model.settings.menuBarItems.restoreDesk).settingAnchor("Restore My Desk")
@@ -115,7 +116,7 @@ struct GeneralPane: View {
                     HStack {
                         Text("Customise menu items")
                         Spacer()
-                        Text("\(shownMenuItemCount) of 12 shown")
+                        Text("\(shownMenuItemCount) of 13 shown")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()

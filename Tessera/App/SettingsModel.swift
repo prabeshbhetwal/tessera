@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import ServiceManagement
 import TesseraCore
@@ -32,6 +32,9 @@ final class SettingsModel {
     var hasDeskFile = false
     /// Deletes the file and what it held. Returns why it couldn't, or nil once the file is gone.
     @ObservationIgnored var forgetDesks: (() async -> String?)?
+
+    /// The Mac's Reduce Motion setting. Checks give their own, so they come out the same on every Mac.
+    @ObservationIgnored var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     var saveError: String?
     /// Starting or finishing a replacement drops any Login Items read begun before it, even when the replacement

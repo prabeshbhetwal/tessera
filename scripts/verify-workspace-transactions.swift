@@ -68,6 +68,7 @@ enum VerifyWorkspaceTransactions {
             state.visible[key.display]?[11] = [520001, 520002]; state.removed = [:]; state.writes = []
         }
         model.settings.snapSeconds = 0.5
+        model.reducesMotion = { false }
         watchers.watch(fixture.visible(display.frame), display: display)
         fixture.state.withLock { $0.visible[key.display]?[11] = [520002]; $0.removed[520001] = false }
         watchers.watchers[key.display]?.closed()

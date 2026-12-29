@@ -12,7 +12,7 @@ Tessera is free, open source (GPL-3.0) and in public beta. It needs macOS 15 Seq
 - **A grid per display.** Column counts come from each display's usable size. A 14" MacBook gets halves and quarters; a 49" 32:9 ultrawide starts at five columns. Scroll while holding to change the count, and Tessera remembers it per display. Click while pointing to span several columns.
 - **A clear preview.** Before you let go, Tessera shows the window in its new spot with its size, dims the windows it will cover and outlines where it was.
 - **Tile every window.** Tile All Windows and Tile Evenly arrange a whole display at once. Tessera learns the splits you adjust by hand and reuses them.
-- **Undo and explain.** ⌃⌥Z undoes any move. **What Just Happened?** in the menu bar says what the last move did and why.
+- **Undo, redo and explain.** ⌃⌥Z undoes any move and ⌃⌥⇧Z puts it back. **What Just Happened?** in the menu bar says what the last move did and why.
 - **Keyboard first.** Every action has a hotkey, and the open ring works with arrow keys, numbers, Return and Esc.
 - **Automation.** Move and tile windows through the command-line tool, URL links, AppleScript or Shortcuts. The CLI also supports settings files and queries.
 - **Yours to change.** Trigger, hotkeys, cycles, column counts, colours, themes and motion are all settings. Export and import them as one JSON file.
@@ -66,6 +66,7 @@ Tessera has no analytics, no accounts and no telemetry. Settings stay on your Ma
 | ⌃⌥N / ⌃⌥P | Next or previous display |
 | ⌃⌥T | Tile All Windows |
 | ⌃⌥Z | Undo Last Move |
+| ⌃⌥⇧Z | Redo Last Move |
 | ⌃⌥/ | What Just Happened? |
 | ⌃⌥⌘, | Open Settings |
 

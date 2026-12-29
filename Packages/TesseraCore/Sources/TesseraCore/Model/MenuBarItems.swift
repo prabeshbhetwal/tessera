@@ -20,6 +20,8 @@ public struct MenuBarItems: Codable, Equatable, Sendable {
     /// Shortcuts is one click away.
     public var shortcuts = true
     public var undo = true
+    /// Added after `undo`: a file without it is older than Redo (`RedoDefaults`).
+    public var redo = true
     /// "Check for Updates…". It still shows while an update waits, so the person can reach it.
     /// On and off as `shortcuts` is.
     public var checkForUpdates = true
