@@ -114,16 +114,17 @@ extension VerifySetupAndMenu {
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
                         size: CGSize(width: 690, height: 430), scheme, "layouts-menu-\(name)", output)
 
-            let desk = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("Preview")], away: 1)
+            let desk = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("Preview")], away: 1, from: "9:40 am")
+            let oldest = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "Mon 9:40 am", isOldest: true)
             let layout = ArrangeReport(subject: .layout("Coding"), moved: 3, settled: 0, skips: [.displayMissing("Notes"), .notOpen("Terminal")])
-            let kinds: [HelpEventKind] = [.arranged(desk, reasons: desk.reasons { $0 }), .arranged(layout, reasons: layout.reasons { $0 }),
+            let kinds: [HelpEventKind] = [.arranged(desk, reasons: desk.reasons { $0 }), .arranged(oldest, reasons: []), .arranged(layout, reasons: layout.reasons { $0 }),
                                           .layoutSaved(name: "Writing", windows: 2, updated: false)]
             let steps: [CoachStep] = kinds.flatMap { kind in
                 var event = HelpEvent.windowless(kind, source: .menu, display: MenuFixture.display)
                 if case .arranged = kind { event.undoMarker = 1 }
                 return CoachScript.steps(for: event)
             }
-            let lines: [String] = [desk, layout].map { report in report.message { $0 } } + ["Nothing to restore yet for these displays", "Saved Writing · 2 windows"]
+            let lines: [String] = [desk, oldest, layout].map { report in report.message { $0 } } + ["Nothing to restore yet for these displays", "Saved Writing · 2 windows"]
             try picture(VStack(alignment: .leading, spacing: 14) {
                 ForEach(steps.indices, id: \.self) { index in
                     CoachCardView(step: steps[index], index: 0, count: 1, age: "1 minute ago", keyable: true, canBrowseEarlier: true, canBrowseLater: false,
@@ -131,7 +132,7 @@ extension VerifySetupAndMenu {
                         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
                 }
                 ForEach(lines, id: \.self) { Text($0).padding(.horizontal, 20).padding(.vertical, 10).background(Capsule().fill(.quaternary)) }
-            }.padding(24), size: CGSize(width: 640, height: 860), scheme, "layouts-messages-\(name)", output)
+            }.padding(24), size: CGSize(width: 640, height: 1120), scheme, "layouts-messages-\(name)", output)
         }
     }
 }

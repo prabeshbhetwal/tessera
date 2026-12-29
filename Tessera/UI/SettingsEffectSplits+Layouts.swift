@@ -38,11 +38,17 @@ extension SettingsSplitsEffect {
         comparison("Moved around", Self.messy, ["A", "B", "C"], "Back in place", Self.desk, ["A", "B", "C"])
     }
 
+    /// What Restore Defaults leaves alone; nothing to list when there is none.
+    var kept: [SettingsEffect.Fact] {
+        [("Splits kept", settings.learnedSplits.count), ("Layouts kept", settings.namedLayouts.count)]
+            .filter { $0.1 > 0 }.map { .init($0.0, $0.1.formatted()) }
+    }
+
     var layoutEffect: SettingsEffect {
         switch anchor {
         case "Named layouts":
             SettingsEffect(summary: "Applying a layout moves the windows that are open to their saved places. Other windows stay where they are.",
-                facts: [.init("Layouts", settings.namedLayouts.count.formatted())])
+                facts: settings.namedLayouts.isEmpty ? [] : [.init("Layouts", settings.namedLayouts.count.formatted())])
         case "Remember where windows settle":
             SettingsEffect(summary: settings.remembersDesk
                 ? "Windows count as settled once they have stayed put for about ten minutes. Tessera keeps the last \(DeskMemory.historyCapacity) different arrangements for these displays."

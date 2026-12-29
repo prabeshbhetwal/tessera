@@ -125,11 +125,6 @@ struct SettingsSplitsEffect: View {
             : "When you \(action) B, A keeps its size and B’s space remains available."
     }
 
-    /// What Restore Defaults leaves alone; nothing to list when there is none.
-    var kept: [SettingsEffect.Fact] {
-        [("Splits kept", settings.learnedSplits.count), ("Layouts kept", settings.namedLayouts.count)]
-            .filter { $0.1 > 0 }.map { .init($0.0, $0.1.formatted()) }
-    }
     private var savedCount: String { settings.learnedSplits.count.formatted() }
 
     private var openingPrerequisite: String {
