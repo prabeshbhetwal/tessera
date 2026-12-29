@@ -45,23 +45,47 @@ public enum SnapBalance {
     }
 }
 
-/// The sizes a window is known to refuse, from the times it landed at another size than it was given. macOS doesn't say
-/// what an app's limits are, so nothing is known until it has refused once.
+/// The sizes a window is known to refuse, from the times it landed at another size than it was given, and the smallest it
+/// is known to take. macOS doesn't say what an app's limits are, so nothing is known until it has been asked.
 public struct WindowSizeLimits: Equatable, Sendable {
     public private(set) var minimum = CGSize.zero
     public private(set) var maximum = CGSize(width: CGFloat.infinity, height: .infinity)
+    /// The smallest width and height the window has had.
+    public private(set) var smallest = CGSize(width: CGFloat.infinity, height: .infinity)
+    /// Ordinary apps go down to this size.
+    static let ordinary = CGSize(width: 900, height: 500)
 
     public init() {}
-    public var isEmpty: Bool { self == WindowSizeLimits() }
+
+    /// What another window of the same app can be taken to refuse. The sizes this one took say nothing about that one.
+    public var refusals: WindowSizeLimits {
+        var limits = self
+        limits.smallest = WindowSizeLimits().smallest
+        return limits
+    }
+
+    /// The window had `size`, so a limit that rules it out no longer holds.
+    public mutating func saw(_ size: CGSize) {
+        func update(_ side: WritableKeyPath<CGSize, CGFloat>) {
+            let size = size[keyPath: side]
+            if size < minimum[keyPath: side] - 2 { minimum[keyPath: side] = 0 }
+            if size > maximum[keyPath: side] + 2 { maximum[keyPath: side] = .infinity }
+            smallest[keyPath: side] = min(smallest[keyPath: side], size)
+        }
+        update(\.width)
+        update(\.height)
+    }
 
     /// `shortfall` is how far under its goal an app may land just by rounding, as Terminal does to whole characters.
     public mutating func learn(asked: CGSize, landed: CGSize, shortfall: CGFloat) {
+        saw(landed)
         func update(_ side: WritableKeyPath<CGSize, CGFloat>) {
             let asked = asked[keyPath: side], landed = landed[keyPath: side]
-            if landed > asked + 2 { minimum[keyPath: side] = landed }
-            else if landed < minimum[keyPath: side] - 2 { minimum[keyPath: side] = 0 }
+            if landed > asked + 2 {
+                minimum[keyPath: side] = landed
+                smallest[keyPath: side] = landed
+            }
             if landed < asked - shortfall { maximum[keyPath: side] = landed }
-            else if landed > maximum[keyPath: side] + 2 { maximum[keyPath: side] = .infinity }
         }
         update(\.width)
         update(\.height)
@@ -71,10 +95,21 @@ public struct WindowSizeLimits: Equatable, Sendable {
         size.width >= minimum.width - 2 && size.height >= minimum.height - 2
             && size.width <= maximum.width + 2 && size.height <= maximum.height + 2
     }
+
+    /// Whether a neighbour now at `current` can be shown at `size`: it hasn't refused it, and in each direction it isn't
+    /// shrinking, has been that small before, or stays at a size ordinary apps take.
+    /// shortcut: a window with a minimum above `ordinary` that has never been tried is still shown at a size the snap then
+    /// takes back, once. Read the minimum instead if macOS ever reports one.
+    public func expects(_ size: CGSize, from current: CGSize) -> Bool {
+        func fits(_ side: KeyPath<CGSize, CGFloat>) -> Bool {
+            size[keyPath: side] + 2 >= min(current[keyPath: side], smallest[keyPath: side], Self.ordinary[keyPath: side])
+        }
+        return allow(size) && fits(\.width) && fits(\.height)
+    }
 }
 
-/// The windows around the one the Ring will move, read once when it opens. Each selection is worked out from these
-/// alone, so following the pointer asks no app anything.
+/// The windows around the one the Ring will move, read when it opens and again when they change. Each selection is worked
+/// out from these alone, so following the pointer asks no app anything.
 public struct SnapSurroundings: Equatable, Sendable {
     public struct Neighbour: Equatable, Sendable {
         public let frame: CGRect
@@ -113,10 +148,12 @@ public struct SnapSurroundings: Equatable, Sendable {
         self.limits = limits
     }
 
-    /// `nearby` windows in sight on one display, for the examples in Settings.
+    /// `nearby` windows in sight on one display, for the examples in Settings, which take any size.
     public init(current: CGRect, nearby: [CGRect], on display: DisplayContext) {
         self.init(current: current)
-        groups[display.id.storageKey] = Group(neighbours: nearby.map { Neighbour(frame: $0) }, isLoose: true)
+        var limits = WindowSizeLimits()
+        limits.saw(.zero)
+        groups[display.id.storageKey] = Group(neighbours: nearby.map { Neighbour(frame: $0, limits: limits) }, isLoose: true)
     }
 
     /// Where the neighbours that would move for a snap to `goal` end up, on both displays when it changes display.
@@ -139,7 +176,7 @@ public struct SnapSurroundings: Equatable, Sendable {
                 }
             }
         }
-        guard moves.allSatisfy({ $0.0.limits.allow($0.1.size) }) else { return [] }
+        guard moves.allSatisfy({ $0.0.limits.expects($0.1.size, from: $0.0.frame.size) }) else { return [] }
         return moves.filter { !Self.same($0.0.frame, $0.1) }.map(\.1)
     }
 

@@ -28,8 +28,7 @@ extension CommandExecutor {
         }
 
         // Gather the destination candidate cohort and remember which apps were already watched before this snap.
-        guard let near = await snapNeighbours(of: window, on: destDisplay, ticket: original,
-                                              frame: { await self.windows.frame(of: $0) }) else { return nil }
+        guard let near = await snapNeighbours(of: window, on: destDisplay, ticket: original) else { return nil }
         let preSnapWatchedBundles = Set((near.cohort ?? []).compactMap(\.window.bundleID))
         let targetFrame = if let current { current } else { await windows.frame(of: window) ?? goal }
         guard let destGoals = SnapBalance.makingRoom(for: goal, from: targetFrame, others: near.windows.map(\.frame),
@@ -43,8 +42,7 @@ extension CommandExecutor {
            sourceDisplay.id.storageKey != destKey, original.topology.contains(sourceDisplay),
            let sourceCohort = splitWatcher.activeManagedCohort(on: sourceDisplay.id.storageKey, ticket: original),
            sourceCohort.contains(where: { $0.window == window }),
-           let survivors = await snapNeighbours(of: window, on: sourceDisplay, ticket: original,
-                                                frame: { await self.windows.frame(of: $0) })?.windows,
+           let survivors = await snapNeighbours(of: window, on: sourceDisplay, ticket: original)?.windows,
            let filled = SnapBalance.fillingSpace(leftBy: current, survivors: survivors.map(\.frame), on: sourceDisplay) {
             sourceInfo = (sourceDisplay, survivors, filled)
         }

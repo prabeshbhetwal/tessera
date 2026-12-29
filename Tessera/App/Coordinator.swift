@@ -77,7 +77,7 @@ final class Coordinator {
         var cursor: CGPoint
         var anchor: SpanAnchor?
         var neighbours: [CGRect] = []
-        /// The windows a snap may move, read once for the neighbour preview.
+        /// The windows a snap may move, for the neighbour preview. Nil while they are changing.
         var around: SnapPreviewContext?
         /// Window snapshot or app icon, per `PreviewSettings.style`.
         var image: CGImage?
@@ -507,8 +507,8 @@ final class Coordinator {
             let task = Task { [weak self, executor] in
                 // The display the ring opened on first: flicks act there.
                 let ordered = s.displays.filter { $0.frame.contains(s.origin) } + s.displays.filter { !$0.frame.contains(s.origin) }
-                await executor.readSnapSurroundings(of: target, current: current, displays: ordered,
-                                                    ticket: s.mutationTicket) { [weak self] around in
+                await executor.followSnapSurroundings(of: target, current: current, displays: ordered,
+                                                      ticket: s.mutationTicket) { [weak self] around in
                     guard let self, allowsPreview(for: id, target: target) else { return }
                     session?.around = around
                     refreshSelection()

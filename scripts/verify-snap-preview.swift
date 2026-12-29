@@ -11,16 +11,19 @@ enum VerifySnapPreview {
         await showsNothingWhenUnsure(checks)
         await learnsAMinimumSize(checks)
         await readsOnceOffTheMainThread(checks)
+        await showsASmallSizeOnceItWasTaken(checks)
+        await forgetsSizesWhenAnAppQuits(checks)
+        await VerifySnapFollowing.run(checks)
         try checks.finish()
     }
 
-    private static let wide = ClosePriorityFixture.usable  // 3840 × 1000
+    static let wide = ClosePriorityFixture.usable  // 3840 × 1000
 
     private static func slots(_ frames: [CGRect]) -> [(String, CGRect)] {
         frames.enumerated().map { ("fixture.\($0)", $1) }
     }
 
-    private static func fixture(_ frames: [CGRect], usable: CGRect = wide, minimumWidths: [Int: CGFloat] = [:]) -> ClosePriorityFixture {
+    static func fixture(_ frames: [CGRect], usable: CGRect = wide, minimumWidths: [Int: CGFloat] = [:]) -> ClosePriorityFixture {
         ClosePriorityFixture(slots(frames), frontToBack: Array(frames.indices), minimumWidths: minimumWidths, usable: usable)
     }
 
@@ -31,12 +34,12 @@ enum VerifySnapPreview {
         return context
     }
 
-    private static func preview(_ f: ExecutorFixture, _ context: SnapPreviewContext?, _ goal: CGRect, changed: Set<String> = []) -> [CGRect] {
+    static func preview(_ f: ExecutorFixture, _ context: SnapPreviewContext?, _ goal: CGRect, changed: Set<String> = []) -> [CGRect] {
         context.map { f.executor.previewedNeighbours(for: goal, in: $0, displays: f.displays.displays, changed: changed) } ?? []
     }
 
     /// Snaps window 0 as the Ring does, and returns the frames of the others that moved.
-    private static func snap(_ f: ExecutorFixture, to goal: CGRect) async -> [CGRect] {
+    static func snap(_ f: ExecutorFixture, to goal: CGRect) async -> [CGRect] {
         let before = f.windows.windows.indices.map(f.frame)
         _ = await WindowMutationScope.$ticket.withValue(f.service.mutationContext.capture()) {
             await f.executor.place(f.windows.windows[0], current: before[0], goal: goal)
@@ -44,7 +47,7 @@ enum VerifySnapPreview {
         return before.indices.dropFirst().map(f.frame).enumerated().filter { !WindowService.near($1, before[$0 + 1]) }.map(\.element)
     }
 
-    private static func same(_ a: [CGRect], _ b: [CGRect]) -> Bool {
+    static func same(_ a: [CGRect], _ b: [CGRect]) -> Bool {
         let order = { (l: CGRect, r: CGRect) in (l.minX, l.minY) < (r.minX, r.minY) }
         return a.count == b.count && zip(a.sorted(by: order), b.sorted(by: order)).allSatisfy(WindowService.matches)
     }
@@ -144,6 +147,52 @@ enum VerifySnapPreview {
         checks.expect(!written.contains { $0.width < 1800 }, "The snap doesn't write it either")
     }
 
+    /// Below what ordinary apps take, nothing is promised until the window has been that small once.
+    private static func showsASmallSizeOnceItWasTaken(_ checks: CheckList) async {
+        let halves = [ExecutorFixture.rect(0, 1200), ExecutorFixture.rect(1200, 1200)], goal = ExecutorFixture.rect(0, 1600)
+        let f = ExecutorFixture(fixture(halves, usable: CGRect(x: 0, y: 0, width: 2400, height: 1000)))
+        defer { f.watchers.stop() }
+        f.watchers.watch(f.windows.visible(), display: f.display)
+        checks.expect(preview(f, await read(f), goal).isEmpty, "A first shrink to 800 pt isn't previewed")
+        checks.expect(await snap(f, to: goal) == [ExecutorFixture.rect(1600, 800)], "The snap does shrink it")
+        f.windows.state.withLock { state in
+            for (window, frame) in zip(f.windows.windows, halves) {
+                state.frames[window.windowID!] = CoordinateSpace.toAX(frame, primaryHeight: f.windows.usable.height)
+            }
+        }
+        f.watchers.watch(f.windows.visible(), display: f.display)
+        checks.expect(preview(f, await read(f), goal) == [ExecutorFixture.rect(1600, 800)], "It is previewed at 800 pt from then on")
+    }
+
+    /// A minimum learnt from one run of an app says nothing about the next.
+    private static func forgetsSizesWhenAnAppQuits(_ checks: CheckList) async {
+        let f = ExecutorFixture(fixture([ExecutorFixture.rect(0, 1920), ExecutorFixture.rect(1920, 1920)]))
+        defer { f.watchers.stop() }
+        // Tessera's own process stands in for the app: the workspace only announces real ones.
+        let app = NSRunningApplication.current, small = CGSize(width: 1000, height: 1000)
+        func window(_ id: CGWindowID) -> WindowRef {
+            WindowRef(element: f.windows.windows[0].element, pid: app.processIdentifier, windowID: id, bundleID: "fixture.quits")
+        }
+        func refuses(_ id: CGWindowID) async -> Bool { await !f.service.limits(of: window(id)).allow(small) }
+        await f.service.learn(window(390_000), asked: small, landed: CGSize(width: 1800, height: 1000))
+        let (own, sibling) = (await refuses(390_000), await refuses(390_001))
+        checks.expect(own && sibling, "A refusal counts for the window and for the app's next one")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didTerminateApplicationNotification, object: NSWorkspace.shared,
+                                                   userInfo: [NSWorkspace.applicationUserInfoKey: app])
+        await eventually { let (own, sibling) = (await refuses(390_000), await refuses(390_001)); return !own && !sibling }
+        let (after, next) = (await refuses(390_000), await refuses(390_001))
+        checks.expect(!after && !next, "Its refusals go when the app quits")
+
+        var history = WindowSizeHistory()
+        func other(_ index: Int) -> WindowRef {
+            WindowRef(element: f.windows.windows[0].element, pid: pid_t(900_000 + index), windowID: CGWindowID(400_000 + index), bundleID: nil)
+        }
+        for index in 0...500 { history.learn(other(index), asked: small, landed: CGSize(width: 1800, height: 1000)) }
+        let neighbour = WindowRef(element: f.windows.windows[0].element, pid: 900_000, windowID: 1, bundleID: nil)
+        checks.expect(history.limits(of: neighbour) == WindowSizeLimits() && history.limits(of: other(500)) != WindowSizeLimits(),
+                      "What is remembered about apps is bounded too")
+    }
+
     /// Reads happen when the Ring opens. Following the pointer reads nothing, and stays far under a frame (8.3 ms at 120 Hz).
     private static func readsOnceOffTheMainThread(_ checks: CheckList) async {
         let windows = fixture([ExecutorFixture.rect(0, 960), ExecutorFixture.rect(960, 960), ExecutorFixture.rect(1920, 960),
@@ -170,4 +219,9 @@ enum VerifySnapPreview {
         checks.expect(reads.withLock { $0.all } == opened.all, "Following the pointer reads no window")
         checks.expect(median < .milliseconds(1), "Following the pointer costs under 1 ms")
     }
+}
+
+private extension WindowService {
+    func learn(_ window: WindowRef, asked: CGSize, landed: CGSize) { sizes.learn(window, asked: asked, landed: landed) }
+    func limits(of window: WindowRef) -> WindowSizeLimits { sizes.limits(of: window) }
 }

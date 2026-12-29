@@ -14,13 +14,17 @@ extension WindowService {
     )
     private static let maxConcurrentScans = 6
     // A single limit across invocations, including watched-group reads and abandoned scans.
-    private static let axWorkers: OperationQueue = {
+    private static let axWorkers = workers("ax-workers")
+    /// The snap preview's own, so a snap's scan never waits for one the Ring left behind.
+    private static let previewWorkers = workers("preview-workers")
+
+    private static func workers(_ name: String) -> OperationQueue {
         let queue = OperationQueue()
-        queue.name = "com.prabeshbhetwal.Tessera.ax-workers"
+        queue.name = "com.prabeshbhetwal.Tessera.\(name)"
         queue.qualityOfService = .userInitiated
         queue.maxConcurrentOperationCount = maxConcurrentScans
         return queue
-    }()
+    }
 
     /// Cancellation releases the caller immediately. The worker still occupies its operation-queue slot
     /// until an outstanding AX request returns, and late results cannot resume the caller twice.
@@ -118,7 +122,7 @@ extension WindowService {
                                keepingCoveredByNewcomer: Bool = false,
                                patient: Bool = false, includeCovered: Bool = false,
                                ignoringOcclusionOf ignoredWindow: WindowRef? = nil,
-                               requireZoomable: Bool = false, soloCandidate: WindowRef? = nil)
+                               requireZoomable: Bool = false, soloCandidate: WindowRef? = nil, forPreview: Bool = false)
         async -> (found: [(window: WindowRef, frame: CGRect)], skipped: Int, unread: [CGRect]) {
         if let read = (includeCovered ? coveredWindowsOverride : nil) ?? visibleOverride {
             // Off the actor, as a real scan is, so a check that holds it holds up nothing else.
@@ -132,7 +136,7 @@ extension WindowService {
                 joiningPID: joiningPID, existingWindowIDs: existingWindowIDs, admittedNewcomerIDs: admittedNewcomerIDs,
                 keepingCoveredByNewcomer: keepingCoveredByNewcomer, patient: patient,
                 includeCovered: includeCovered, ignoredWindow: ignoredWindow, requireZoomable: requireZoomable,
-                soloCandidate: soloCandidate)
+                soloCandidate: soloCandidate, workers: forPreview ? Self.previewWorkers : Self.axWorkers)
             return (result, result.onScreenIDs)
         }
         guard !Task.isCancelled else { return ([], 0, []) }
@@ -181,7 +185,7 @@ extension WindowService {
         joiningPID: pid_t?, existingWindowIDs: Set<CGWindowID>, admittedNewcomerIDs: Set<CGWindowID>?,
         keepingCoveredByNewcomer: Bool,
         patient: Bool, includeCovered: Bool, ignoredWindow: WindowRef?, requireZoomable: Bool,
-        soloCandidate: WindowRef?
+        soloCandidate: WindowRef?, workers: OperationQueue
     ) async -> VisibleScanResult {
         let cancellation = ScanCompletion(empty: VisibleScanResult(found: [], skipped: 0, unread: [], onScreenIDs: []))
         return await withTaskCancellationHandler {
@@ -271,7 +275,7 @@ extension WindowService {
                     let group = DispatchGroup()
                     for _ in 0..<workerCount {
                         group.enter()
-                        axWorkers.addOperation {
+                        workers.addOperation {
                             defer { group.leave() }
                             Self.runScanWorker(targets: scanTargets, shared: shared, display: display,
                                                primaryHeight: primaryHeight, requireZoomable: requireZoomable,

@@ -152,7 +152,9 @@ enum VerifyPreviewRendering {
         let beside = GridGeometry.frame(for: .rightHalf, display: display, current: .zero)
         let goal = target.intersection(usable)
         var around = SnapSurroundings(current: start)
-        around.groups[display.id.storageKey] = .init(neighbours: [.init(frame: beside)], holdsWindow: true)
+        var limits = WindowSizeLimits()
+        limits.saw(.zero)  // it has been small before
+        around.groups[display.id.storageKey] = .init(neighbours: [.init(frame: beside, limits: limits)], holdsWindow: true)
         let index = target.minX == 0 ? 6 : 2
         var settings = PreviewSettings()
         settings.labelShowsSlot = false

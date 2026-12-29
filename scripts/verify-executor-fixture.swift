@@ -25,7 +25,7 @@ final class ExecutorFixture {
 
     init(_ windows: ClosePriorityFixture, secondDisplay: Bool = false, gap: Double = 0, read: (@Sendable (WindowRef) -> CGRect?)? = nil,
          write: Write? = nil, visible: Visible? = nil, unread: (@Sendable () -> [CGRect])? = nil,
-         onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
+         rows: (@Sendable () -> [[String: Any]])? = nil, onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
         self.windows = windows
         let model = model
         model.settings.snapSeconds = 0
@@ -53,7 +53,8 @@ final class ExecutorFixture {
         }, workspaces: { [space] in spaces.merging([key: space.withLock { $0 }]) { $1 } }, fallbackInterval: .zero)
         service = WindowService(readFrame: read ?? windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
-                                removalKind: windows.removal, unreadWindows: unread, mutationContext: context, enhancedUI: enhancedUI)
+                                removalKind: windows.removal, unreadWindows: unread, windowRows: rows ?? windows.windowServerRows,
+                                mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays
         let settingsFile = FileManager.default.temporaryDirectory.appending(path: "tessera-verify-executor.json")

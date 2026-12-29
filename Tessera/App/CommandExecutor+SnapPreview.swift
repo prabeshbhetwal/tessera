@@ -1,7 +1,7 @@
 import AppKit
 import TesseraCore
 
-/// What the neighbour preview read when the Ring opened, and which tiled groups it read, to notice when one changes.
+/// What the neighbour preview last read, and which tiled groups it read, to notice when one changes.
 struct SnapPreviewContext {
     let window: WindowRef
     let ticket: WindowMutationContext.Ticket
@@ -28,13 +28,15 @@ extension CommandExecutor {
     }
 
     /// The windows a snap onto `display` may move: its tiled group, or, when it has none and snaps balance every
-    /// display, the windows in sight. The snap and its preview both gather here.
+    /// display, the windows in sight. The snap and its preview both gather here; a preview reads on queues of its own.
     func snapNeighbours(of window: WindowRef, on display: DisplayContext, ticket: WindowMutationContext.Ticket,
-                        frame: (WindowRef) async -> CGRect?) async -> SnapNeighbours? {
+                        forPreview: Bool = false) async -> SnapNeighbours? {
         if let cohort = splitWatcher.activeManagedCohort(on: display.id.storageKey, ticket: ticket) {
             var found: ManagedWindowGroup = [], isComplete = true
             for entry in cohort where entry.window != window {
-                guard let frame = await frame(entry.window) else { isComplete = false; continue }
+                let read = forPreview ? await windows.previewFrame(of: entry.window, primaryHeight: ticket.topology.primaryHeight)
+                    : await windows.frame(of: entry.window)
+                guard let frame = read else { isComplete = false; continue }
                 if display.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) { found.append((entry.window, frame)) }
             }
             return SnapNeighbours(windows: found, cohort: cohort, isComplete: isComplete)
@@ -42,24 +44,55 @@ extension CommandExecutor {
         guard model.settings.splitSnapRebalanceScope == .everyDisplay else { return nil }
         let read = await windows.visibleWindowsCounted(
             on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-            excluding: model.settings.tilingExcludedBundleIDs, ignoringOcclusionOf: window)
+            excluding: model.settings.tilingExcludedBundleIDs, ignoringOcclusionOf: window, forPreview: forPreview)
         return SnapNeighbours(windows: read.found.filter { $0.window != window }, cohort: nil, isComplete: read.skipped == 0)
     }
+
+    /// Reads the windows around `window` for as long as the Ring is open. `update` gets nil as soon as a window opens,
+    /// closes, moves or changes order, or a tiled group changes, and what is there now once that has stopped. Noticing
+    /// asks the window server alone, off the main thread; apps are asked again only after a change.
+    func followSnapSurroundings(of window: WindowRef, current: CGRect, displays: [DisplayContext],
+                                ticket: WindowMutationContext.Ticket, update: (SnapPreviewContext?) -> Void) async {
+        guard snapMovesNeighbours(of: window) else { return }
+        func cohorts() -> [[WindowRef]?] {
+            displays.map { splitWatcher.activeManagedCohort(on: $0.id.storageKey, ticket: ticket)?.map(\.window) }
+        }
+        var seen = (await windows.windowsInSight(), cohorts()), settled = true
+        await readSnapSurroundings(of: window, current: current, displays: displays, ticket: ticket, update: update)
+        // With neither, no snap moves a neighbour.
+        while model.settings.splitSnapRebalanceScope == .everyDisplay || cohorts().contains(where: { $0 != nil }) {
+            do { try await Task.sleep(for: Self.surroundingsInterval) } catch { return }
+            let now = (await windows.windowsInSight(), cohorts())
+            guard !Task.isCancelled else { return }
+            if now != seen {
+                seen = now
+                if settled { update(nil) }
+                settled = false
+            } else if !settled {
+                settled = true
+                await readSnapSurroundings(of: window, current: current, displays: displays, ticket: ticket, update: update)
+            }
+        }
+    }
+
+    /// How long an outline can outlast a change, besides the look itself.
+    static let surroundingsInterval = Duration.milliseconds(200)
 
     /// Reads the windows around `window` once, for `previewedNeighbours`. `update` gets the result after each of
     /// `displays`, so the first one can be shown while another is still being read. No read runs on the main thread.
     func readSnapSurroundings(of window: WindowRef, current: CGRect, displays: [DisplayContext],
                               ticket: WindowMutationContext.Ticket, update: (SnapPreviewContext) -> Void) async {
-        guard snapMovesNeighbours(of: window), let limits = await windows.restingLimits(of: [window])?.first else { return }
-        let height = ticket.topology.primaryHeight
+        // The snap goes by where the window was when the Ring opened, and leaves the neighbours alone if it has moved since.
+        guard snapMovesNeighbours(of: window),
+              let now = await windows.previewFrame(of: window, primaryHeight: ticket.topology.primaryHeight),
+              WindowService.matches(now, current),
+              let limits = await windows.restingLimits(of: [(window, now)])?.first else { return }
         var context = SnapPreviewContext(window: window, ticket: ticket,
                                          surroundings: SnapSurroundings(current: current, limits: limits))
         for display in displays where ticket.topology.contains(display) {
-            let near = await snapNeighbours(of: window, on: display, ticket: ticket) { [windows] in
-                await windows.previewFrame(of: $0, primaryHeight: height)
-            }
+            let near = await snapNeighbours(of: window, on: display, ticket: ticket, forPreview: true)
             let found = near?.windows ?? []
-            let limits = await windows.restingLimits(of: found.map(\.window))
+            let limits = await windows.restingLimits(of: found)
             guard !Task.isCancelled else { return }
             let key = display.id.storageKey
             context.cohorts[key] = near?.cohort?.map(\.window)
