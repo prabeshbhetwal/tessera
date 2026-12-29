@@ -233,7 +233,11 @@ extension VerifyRedo {
     }
 
     private static func whatItSaysMeanwhile(_ checks: CheckList) async {
-        let f = pair()
+        let gate = Gate()
+        let f = pair(write: { windows in { frame, window, crossing in
+            defer { if window == windows.windows[1] { gate.pass() } }
+            return windows.write(frame, window, crossing)
+        } })
         defer { f.watchers.stop() }
         _ = await move(f, 0, to: Fixture.rect(0, 1280))
         _ = await f.undo()
@@ -243,11 +247,13 @@ extension VerifyRedo {
         checks.expect(!excluded, "Redo is grey when every app in the step is excluded")
         checks.expect(await f.executor.canRedo(), "And the step is still there once they aren't")
 
+        gate.arm()
         let glide = Task { await move(f, 1, to: Fixture.rect(2600, 1240), duration: 1) }
-        await eventually { f.frame(1) != halves[1] }
+        await gate.waitUntilHolding()
         let could = await f.executor.canRedo(), during = await redo(f)
         // The same when it begins just after Redo has looked.
         let late = await f.service.redoLast(excluding: [])
+        gate.release()
         _ = await glide.value
         let after = await redo(f)
         checks.expect(!could && late == nil && during.message == "Wait for the current move to finish" && f.frame(0) == halves[0],

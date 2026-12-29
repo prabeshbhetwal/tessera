@@ -7,7 +7,7 @@ extension CommandExecutor {
     func redoLast() async throws(Failure) -> String? {
         try beginChanges()
         let began = Date()
-        await takeTurn()
+        await joinQueue()?.wait()
         defer { endTurn() }
         let excluded = Set(model.settings.excludedBundleIDs)
         switch await redoState() {
@@ -54,14 +54,36 @@ extension CommandExecutor {
 
     // MARK: - Shared with Undo
 
-    /// Waits for the Undo or Redo under way. `undoing` stays set while it passes to the next in line, so no later one can
-    /// slip in between.
-    func takeTurn() async {
-        if undoing { await withCheckedContinuation { undoWaiters.append($0) } } else { undoing = true }
+    /// A press's place in the queue, held from the moment it joins.
+    @MainActor final class Turn {
+        private var hasCome = false
+        private var waiter: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            if !hasCome { await withCheckedContinuation { waiter = $0 } }
+        }
+
+        func come() {
+            hasCome = true
+            waiter?.resume()
+            waiter = nil
+        }
+    }
+
+    /// Nil when no Undo or Redo is under way, so this one can go ahead. `undoing` stays set while it passes to the next in
+    /// line, so no later one can slip in between.
+    func joinQueue() -> Turn? {
+        guard undoing else {
+            undoing = true
+            return nil
+        }
+        let turn = Turn()
+        undoWaiters.append(turn)
+        return turn
     }
 
     func endTurn() {
-        if undoWaiters.isEmpty { undoing = false } else { undoWaiters.removeFirst().resume() }
+        if undoWaiters.isEmpty { undoing = false } else { undoWaiters.removeFirst().come() }
     }
 
     /// Once an Undo or Redo has moved its windows, takes over their displays and does the same to what the command changed

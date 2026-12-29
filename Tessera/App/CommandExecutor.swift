@@ -53,7 +53,7 @@ final class CommandExecutor: CommandExecuting {
     var manualPlacements = 0
     /// ⌃⌥Z and ⌃⌥⇧Z run one at a time: a second press waits here for the first to finish, then takes the next step.
     var undoing = false
-    var undoWaiters: [CheckedContinuation<Void, Never>] = []
+    var undoWaiters: [Turn] = []
     /// When the last Redo ran, in the order of commands: an Undo pressed while it ran takes back that Redo.
     var lastRedoOrder = 0
 

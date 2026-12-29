@@ -28,39 +28,62 @@ extension WindowService {
     }
 
     /// What the next Redo would do. Finding a window of its step moved by hand clears Redo, for its place is newer than what
-    /// was undone. Windows of apps in `excluding` don't count. Only that step is read, off the lanes that windows are moved
-    /// on, so an app that hangs holds up nothing else. Cancelling skips the reads still waiting.
+    /// was undone, and a step whose windows have all closed gives way to the one before it. Windows of apps in `excluding`
+    /// don't count. Only that step is read, off the lanes that windows are moved on, so an app that hangs holds up nothing
+    /// else. Cancelling skips the reads still waiting.
     func redoState(excluding: Set<String> = []) async -> RedoState {
-        guard let next = redo.next else { return .nothing }
-        let moves = next.moves.map(\.move).filter { !($0.move.ref.bundleID.map(excluding.contains) ?? false) }
-        guard !moves.isEmpty else { return .nothing }
-        guard inFlight.isEmpty else { return .busy }
-        // Undo or Redo is still moving windows, so where they stand says nothing yet.
-        guard generations.isEmpty else { return .ready }
-        guard !isMovingForANewCommand else { return .busy }
-        let era = redo.era, displays = (WindowMutationScope.ticket ?? mutationContext.capture()).topology.recoveryDisplays
-        let moved = await withTaskGroup(of: Bool.self) { group in
+        while let next = redo.next {
+            let moves = next.moves.map(\.move).filter { !($0.move.ref.bundleID.map(excluding.contains) ?? false) }
+            guard !moves.isEmpty else { return .nothing }
+            guard inFlight.isEmpty else { return .busy }
+            // Undo or Redo is still moving windows, so where they stand says nothing yet.
+            guard generations.isEmpty else { return .ready }
+            guard !isMovingForANewCommand else { return .busy }
+            let era = redo.era, looks = await look(at: moves)
+            guard redo.era == era else { return .nothing }
+            guard !Task.isCancelled else { return .ready }
+            // An Undo or Redo has run meanwhile, and left the windows where it says.
+            guard generations.isEmpty, redo.next?.id == next.id else { continue }
+            if looks.contains(.moved) {
+                redo.clear()
+                return .nothing
+            }
+            guard looks.allSatisfy({ $0 == .closed }) else { return .ready }
+            // An excluded app's window holds its step, as it does for Undo.
+            guard moves.count == next.moves.count else { return .nothing }
+            _ = redo.pop()
+        }
+        return .nothing
+    }
+
+    private enum Look { case unmoved, moved, closed }
+
+    /// Stops at the first window found moved.
+    private func look(at moves: [RedoMove]) async -> [Look] {
+        let displays = (WindowMutationScope.ticket ?? mutationContext.capture()).topology.recoveryDisplays
+        return await withTaskGroup(of: Look.self) { group in
             for move in moves {
                 group.addTask { [readFrame] in
                     let window = move.move.ref
-                    // No answer: closed or stuck, which the Redo itself finds out.
                     return await Self.previewRead(on: PreviewReadLane.queue(for: window.pid)) {
                         AXUIElementSetMessagingTimeout(window.element, Self.timeout)
-                        return readFrame(window)
-                    }.map { move.hasLeft(for: $0, displays: displays) } ?? false
+                        if let now = readFrame(window) { return move.hasLeft(for: now, displays: displays) ? .moved : .unmoved }
+                        // A stuck app doesn't answer either. The Redo itself finds that out.
+                        let error: AXError = AX.isValid(window.element) ? .cannotComplete : .invalidUIElement
+                        return Self.isGone(window, error: error) ? .closed : .unmoved
+                    } ?? .unmoved
                 }
             }
-            for await hasMoved in group where hasMoved {
-                group.cancelAll()
-                return true
+            var looks: [Look] = []
+            for await look in group {
+                looks.append(look)
+                if look == .moved {
+                    group.cancelAll()
+                    break
+                }
             }
-            return false
+            return looks
         }
-        guard redo.era == era else { return .nothing }
-        // An Undo or Redo has run meanwhile, and left the windows where it says.
-        guard moved, generations.isEmpty, redo.next?.id == next.id else { return .ready }
-        redo.clear()
-        return .nothing
     }
 
     /// A command newer than anything undone has windows still to move.
@@ -72,25 +95,36 @@ extension WindowService {
     /// tries the one before, and keeps windows that did not go for another try. Call it once `redoState` says so, one at a
     /// time with Undo. Nil when a newer command has begun since, and still has windows to move.
     func redoLast(excluding: Set<String>) async -> UndoResult? {
-        guard !redo.isEmpty else { return UndoResult(outcome: .nothing) }
-        guard !isMovingForANewCommand else { return nil }
-        let era = redo.era, batch = newBatch(), order = nextGeneration
-        defer { mergeMoves(batch) }
-        while let step = redo.pop() {
-            guard var result = await restore(step.moves.map(\.move.move), order: order, changes: step.changes, excluding: excluding,
-                                             redoing: step) else { continue }
-            // Someone moved one of its windows while the others were going back: that is newer than all of this.
-            if result.movedByHand { redo.clear() }
-            redo.push(result.kept.map { kept in
-                let old = step.moves.first { $0.window == kept.move.key }?.move
-                let standing = kept.standing.map { ($0, mutationContext.capture().topology.placement($0)) } ?? old?.standing
-                return (kept.move.key, RedoMove(move: kept.move, standing: standing, neverLanded: old?.neverLanded ?? false))
-            }, changes: result.changes == nil ? step.changes : nil, since: era)
-            undo.reinstate(result.reversed.map(\.move), order: order, changes: nil, batch: batch)
-            (result.reverseStep, result.redoOrder) = (batch, order)
-            return result
+        while !redo.isEmpty {
+            guard !isMovingForANewCommand else { return nil }
+            if let result = await redoNext(excluding: excluding) { return result }
+            // The windows of the step before haven't been looked at yet.
+            switch await redoState(excluding: excluding) {
+            case .ready: continue
+            case .busy: return nil
+            case .nothing: return UndoResult(outcome: .nothing)
+            }
         }
         return UndoResult(outcome: .nothing)
+    }
+
+    /// Nil when every window of the step is gone.
+    private func redoNext(excluding: Set<String>) async -> UndoResult? {
+        guard let step = redo.pop() else { return nil }
+        let era = redo.era, batch = newBatch(), order = nextGeneration
+        defer { mergeMoves(batch) }
+        guard var result = await restore(step.moves.map(\.move.move), order: order, changes: step.changes, excluding: excluding,
+                                         redoing: step) else { return nil }
+        // Someone moved one of its windows while the others were going back: that is newer than all of this.
+        if result.movedByHand { redo.clear() }
+        redo.push(result.kept.map { kept in
+            let old = step.moves.first { $0.window == kept.move.key }?.move
+            let standing = kept.standing.map { ($0, mutationContext.capture().topology.placement($0)) } ?? old?.standing
+            return (kept.move.key, RedoMove(move: kept.move, standing: standing, neverLanded: old?.neverLanded ?? false))
+        }, changes: result.changes == nil ? step.changes : nil, since: era)
+        undo.reinstate(result.reversed.map(\.move), order: order, changes: nil, batch: batch)
+        (result.reverseStep, result.redoOrder) = (batch, order)
+        return result
     }
 
     /// Keeps what the Undo of the command at `order` took away, unless something newer has been done since. `heading` is

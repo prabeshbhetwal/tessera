@@ -3,7 +3,8 @@ import os
 import TesseraCore
 
 /// ⌃⌥⇧Z puts back what Undo took away, and nothing on top of newer work (PRO-202). Refusals, Spaces, displays and quick
-/// presses are in `verify-redo-limits.swift`, and what it must never do in `verify-redo-care.swift`.
+/// presses are in `verify-redo-limits.swift`, what it must never do in
+/// `verify-redo-care.swift`, and which step comes next in `verify-redo-steps.swift`.
 @MainActor
 enum VerifyRedo {
     typealias Fixture = ExecutorFixture
@@ -21,6 +22,7 @@ enum VerifyRedo {
         await aStoppedGlide(checks)
         await limits(checks)
         await care(checks)
+        await steps(checks)
         try checks.finish()
     }
 
