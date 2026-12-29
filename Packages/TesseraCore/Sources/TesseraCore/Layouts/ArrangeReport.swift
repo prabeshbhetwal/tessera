@@ -8,7 +8,7 @@ public struct ArrangeReport: Equatable, Sendable {
     /// There was no older desk to go back to, so nothing was tried.
     public enum Oldest: Equatable, Sendable {
         case inPlace
-        /// A window never got to its place there.
+        /// A window of it isn't in its place.
         case notReached
     }
 

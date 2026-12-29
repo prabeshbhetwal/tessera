@@ -12,7 +12,7 @@ extension CoachScript {
         }
         if let oldest = report.oldest {
             let from = report.from.map { from in
-                oldest == .inPlace ? "This desk is from \(from). " : "The oldest is from \(from), and not every window would go back to it. "
+                oldest == .inPlace ? "This desk is from \(from). " : "The oldest is from \(from), and not every window went back to it. "
             }
             return CoachStep(title: title, body: (from ?? "")
                 + "Tessera remembers no older one that’s different. Move a window and Restore My Desk starts again from the newest.",

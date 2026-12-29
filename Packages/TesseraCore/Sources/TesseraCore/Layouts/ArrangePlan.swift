@@ -40,6 +40,9 @@ public struct ArrangePlan: Equatable, Sendable {
     /// Remembered windows that are minimised, hidden, full screen or on another desktop. They are left there.
     public internal(set) var away = 0
 
+    /// Every remembered window is here and in its place.
+    var isInPlace: Bool { moves.isEmpty && skips.isEmpty && away == 0 }
+
     /// Nothing to move.
     public init() {}
 

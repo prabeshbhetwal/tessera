@@ -16,6 +16,8 @@ extension WindowService {
         var isPlaced = false
         /// Someone moved the window after Undo left it, so a Redo wrote nothing.
         var movedByHand = false
+        /// The window has closed although its app still answers for it, so a Redo wrote nothing.
+        var isClosed = false
     }
 
     /// Puts each window of `moves` back. Nil when every window is gone, so the caller tries the step before. A move
@@ -79,6 +81,8 @@ extension WindowService {
                 newer.append(claim.move)
                 continue
             }
+            // Like a window that is gone, it leaves the step.
+            if result.isClosed { continue }
             let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
             func keep() {
                 retry.append(claim.move)
@@ -142,9 +146,12 @@ extension WindowService {
                 for (index, claim) in claimed.enumerated() {
                     let (window, goal, permit, resting) = (claim.move.ref, claim.goal, claim.permit, claim.resting)
                     let redo = redoing?.moves.first { $0.window == claim.move.key }?.move
-                    group.addTask { [readFrame, writeOverride, enhancedUI, mutationContext] in
+                    group.addTask { [readFrame, writeOverride, enhancedUI, mutationContext, windowRows, facts] in
                         (index, await FrameWriteLane.run(for: window.pid) {
-                            Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit, resting: resting, redo: redo,
+                            if redo != nil, Self.isPutAway(window, rows: windowRows, facts: facts) {
+                                return RestoredFrame(touched: [], leaving: nil, isClosed: true)
+                            }
+                            return Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit, resting: resting, redo: redo,
                                          readFrame: readFrame, writeOverride: writeOverride, enhancedUI: enhancedUI)
                         })
                     }

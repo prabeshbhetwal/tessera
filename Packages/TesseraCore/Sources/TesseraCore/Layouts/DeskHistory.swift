@@ -51,8 +51,8 @@ public enum DeskChoice: Equatable, Sendable {
     case restore(SavedDesk, ArrangePlan)
     /// Nothing remembered would move a window. The plan is the newest one's.
     case inPlace(SavedDesk, ArrangePlan)
-    /// There is nothing different further back than this one, which was restored last. Not `isInPlace` when a window never
-    /// got to its place there.
+    /// There is nothing different further back than this one, which was restored last. Not `isInPlace` when a window of it
+    /// isn't in its place: it never got there, was skipped, or is away.
     case oldest(SavedDesk, isInPlace: Bool)
 
     /// `history` is newest first; `last` is the `SavedDesk.id` restored last, with nothing moved since. `again` tries that
@@ -67,6 +67,6 @@ public enum DeskChoice: Equatable, Sendable {
                 return
             }
         }
-        self = current.map { .oldest(history[$0], isInPlace: plan(history[$0]).moves.isEmpty) } ?? .inPlace(newest, plan(newest))
+        self = current.map { .oldest(history[$0], isInPlace: plan(history[$0]).isInPlace) } ?? .inPlace(newest, plan(newest))
     }
 }

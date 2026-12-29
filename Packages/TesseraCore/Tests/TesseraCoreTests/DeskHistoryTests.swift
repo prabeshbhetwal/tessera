@@ -71,11 +71,12 @@ import TesseraCore
 
     // MARK: Which one
 
-    private func choose(_ history: [SavedDesk], after last: String? = nil, again: Bool = false, now x: CGFloat) -> DeskChoice? {
+    private func choose(_ history: [SavedDesk], after last: String? = nil, again: Bool = false, now x: CGFloat,
+                        away: Set<OpenWindow.Identity> = []) -> DeskChoice? {
         let open = [LayoutFixtures.window("editor", 1, CGRect(x: x, y: 100, width: 600, height: 500))]
         return DeskChoice(history, after: last, again: again) { desk in
             ArrangePlan.desk(desk.windows, windows: open, displays: [main], running: LayoutFixtures.running,
-                             starts: LayoutFixtures.starts)
+                             starts: LayoutFixtures.starts, away: away)
         }
     }
 
@@ -113,6 +114,15 @@ import TesseraCore
         #expect(id(choose(history, after: "1", again: true, now: 100)) == "oldest 1")
         // Tried twice, and it never got there.
         #expect(id(choose(history, after: "1", now: 550)) == "oldest 1, not reached")
+    }
+
+    @Test func isNotAllInPlaceWithoutAWindowThatClosedOrIsAway() {
+        let mail = LayoutFixtures.saved("mail", 2, loose, main)
+        let history = [desk(2, [editor(at: 400), mail]), desk(1, [editor(at: 100), mail])]
+        let elsewhere: Set<OpenWindow.Identity> = [OpenWindow.Identity(pid: 10, windowID: 2)]
+        #expect(id(choose(history, after: "1", now: 100)) == "oldest 1, not reached")
+        #expect(id(choose(history, after: "1", now: 100, away: elsewhere)) == "oldest 1, not reached")
+        #expect(id(choose([desk(1, [editor(at: 100)])], after: "1", now: 100)) == "oldest 1")
     }
 
     // MARK: When it is from

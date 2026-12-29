@@ -19,6 +19,9 @@ extension WindowService {
         }
     }
     typealias RedoSteps = RedoHistory<UndoKey, RedoMove, UndoStepChanges>
+    /// The redo step holding the windows that didn't go with the undo step `batch`, `moves` as that Redo ended, and the
+    /// windows it did move, with where it left them.
+    typealias UnfinishedRedo = (step: Int, batch: Int, moves: Int, placed: [RedoMove])
 
     enum RedoState {
         case ready
@@ -97,8 +100,9 @@ extension WindowService {
     /// time with Undo. Nil when a newer command has begun since, and still has windows to move.
     func redoLast(excluding: Set<String>) async -> UndoResult? {
         while !redo.isEmpty {
+            let stands = await unfinishedRedoStands()
             guard !isMovingForANewCommand else { return nil }
-            if let result = await redoNext(excluding: excluding) { return result }
+            if let result = await redoNext(excluding: excluding, finishing: stands) { return result }
             // The windows of the step before haven't been looked at yet.
             switch await redoState(excluding: excluding) {
             case .ready: continue
@@ -109,11 +113,22 @@ extension WindowService {
         return UndoResult(outcome: .nothing)
     }
 
-    /// Nil when every window of the step is gone.
-    private func redoNext(excluding: Set<String>) async -> UndoResult? {
+    /// The windows an earlier press of the next step moved are still where it left them. `moves` doesn't count a drag while
+    /// Tessera isn't remembering the desk.
+    private func unfinishedRedoStands() async -> Bool {
+        guard let unfinishedRedo, unfinishedRedo.step == redo.next?.id else { return false }
+        return await !look(at: unfinishedRedo.placed).contains(.moved)
+    }
+
+    /// Nil when every window of the step is gone. `finishing` is `unfinishedRedoStands`.
+    private func redoNext(excluding: Set<String>, finishing: Bool) async -> UndoResult? {
         guard let step = redo.pop() else { return nil }
         // The other windows of this step went on an earlier press, and nothing has moved since: one Undo takes back both.
-        let begun = unfinishedRedo.flatMap { $0.step == step.id && $0.moves == moves.value && undo.isLatest(batch: $0.batch) ? $0.batch : nil }
+        var begun: UnfinishedRedo?
+        // No closure here: older Swift 6 compilers won't pass `step` on to `restore` once one has captured it.
+        if finishing, let last = unfinishedRedo, last.step == step.id, last.moves == moves.value, undo.isLatest(batch: last.batch) {
+            begun = last
+        }
         let era = redo.era, batch = newBatch(), order = nextGeneration
         defer { mergeMoves(batch) }
         guard var result = await restore(step.moves.map(\.move.move), order: order, changes: step.changes, excluding: excluding,
@@ -126,9 +141,11 @@ extension WindowService {
             return (kept.move.key, RedoMove(move: kept.move, standing: standing, neverLanded: old?.neverLanded ?? false))
         }, changes: result.changes == nil ? step.changes : nil, since: era)
         undo.reinstate(result.reversed.map(\.move), order: order, changes: nil, batch: batch)
-        if let begun { _ = joinBatch(batch, to: begun) }
-        unfinishedRedo = rest.map { ($0, begun ?? batch, moves.value) }
-        (result.reverseStep, result.redoOrder) = (begun ?? batch, order)
+        if let begun { _ = joinBatch(batch, to: begun.batch) }
+        let placed = result.reversed.map { RedoMove(move: $0.move, standing: $0.standing, neverLanded: false) }
+        let earlier = (begun?.placed ?? []).filter { old in !placed.contains { $0.move.key == old.move.key } }
+        unfinishedRedo = rest.map { ($0, begun?.batch ?? batch, moves.value, earlier + placed) }
+        (result.reverseStep, result.redoOrder) = (begun?.batch ?? batch, order)
         return result
     }
 
