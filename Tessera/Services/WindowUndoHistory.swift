@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import TesseraCore
 
 /// `WindowService`'s undo state: chronological steps, each holding the windows one ⌃⌥Z restores and the frame each
@@ -37,12 +38,15 @@ struct WindowUndoHistory {
         return nextBatch
     }
 
-    /// Records `frame` as where `ref` was before a move, as its own step tagged `batch`.
+    /// Records `frame` as where `ref` was before a move, as its own step tagged `batch`. Returns `marker` while the next
+    /// undo takes back exactly this step; nil when a move that started later is already recorded.
+    @discardableResult
     mutating func push(_ frame: CGRect, for ref: WindowRef, key: Key, batch: Int?, order: Int,
-                       placement: WindowPlacementSnapshot? = nil) {
+                       placement: WindowPlacementSnapshot? = nil) -> Int? {
         marker += 1
         steps.append(Step(moves: [(key, ref, frame, placement)], batch: batch, order: order))
         if steps.count > Self.maxSteps { steps.removeFirst(steps.count - Self.maxSteps) }
+        return latestIndex == steps.indices.last ? marker : nil
     }
 
     /// Joins the steps tagged `batch` into the first of them. A tagged step for a window that another step moved in

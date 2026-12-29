@@ -767,15 +767,16 @@ final class Coordinator {
             return
         }
         guard s.targetFrame != nil else { s.lookup.cancel(); return }
+        let released = Date()
         // Not awaited: a glide must never hold up the next ring or hotkey.
         Task {
             await WindowMutationScope.$ticket.withValue(s.mutationTicket) {
-                await applyReleased(s, inputGeneration: generation, epoch: epoch)
+                await applyReleased(s, at: released, inputGeneration: generation, epoch: epoch)
             }
         }
     }
 
-    private func applyReleased(_ s: Session, inputGeneration generation: Int, epoch: Int?) async {
+    private func applyReleased(_ s: Session, at released: Date, inputGeneration generation: Int, epoch: Int?) async {
         var resolved = s
         if resolved.target == nil {
             switch await s.lookup.value {
@@ -794,7 +795,7 @@ final class Coordinator {
         }
         let began = Date()
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
-        await executor.reportSnap(target, result, goal: frame, began: began, source: .ring)
+        await executor.reportSnap(target, result, goal: frame, began: began, source: .ring, asked: released)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")
             showHUD(WindowService.isSpecific(reason) ? reason : "Can’t move this window", always: true)

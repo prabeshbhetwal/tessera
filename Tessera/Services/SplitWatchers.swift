@@ -94,6 +94,7 @@ final class SplitWatchers {
     var pendingResumes: [String: Task<Void, Never>] = [:]
     var resumeIDs: [String: UUID] = [:]
     var startupRestore: Task<Void, Never>?
+    var pendingUnpause: Task<Void, Never>?
     var convergenceTask: Task<Void, Never>?
     var convergenceID: UUID?
     let lifecycle: WindowLifecycleMonitor

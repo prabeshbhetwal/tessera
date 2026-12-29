@@ -1,32 +1,25 @@
-import os
-import ServiceManagement
 import SwiftUI
 import TesseraCore
 
 struct GeneralPane: View {
     @Bindable var model: SettingsModel
-    @State private var loginError: String?
+    @State private var login = LoginItem()
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.settingsHighlight) private var highlight
     private let access = TriggerAccess.shared
-    /// `SMAppService.status` and `SystemLanguageModel.isAvailable` are IPC: read off main, never in `body`.
-    @State private var loginNeedsApproval = false
-    /// Bumped to read the Login Items status again: on appearance, after an edit and on return from System Settings.
-    @State private var loginStatusRequest = 0
+    /// `SystemLanguageModel.isAvailable` is IPC: read off main, never in `body`.
     private var assistantAvailable: Bool { AssistantAvailability.shared.isAvailable }
     @State private var menuItemsExpanded = false
 
-    private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "settings-ui")
-
     private static let menuItemAnchors: Set<String> = [
-        "Status line (how to snap)", "What Just Happened?", "Snap Front Window submenu",
-        "Columns submenu", "Shortcuts…", "Undo Last Move", "Check for Updates…",
+        "Status line", "Undo Last Move", "What Just Happened?", "Tile All Windows", "Snap Front Window submenu",
+        "Columns submenu", "Don’t Tile the front app", "Pause Automatic Tiling", "Shortcuts…", "Check for Updates…",
     ]
 
     private var shownMenuItemCount: Int {
         let items = model.settings.menuBarItems
-        return [items.statusLine, items.explain, items.snapSubmenu, items.columnsSubmenu,
-                items.shortcuts, items.undo, items.checkForUpdates].filter(\.self).count
+        return [items.statusLine, items.undo, items.explain, items.tileAll, items.snapSubmenu, items.columnsSubmenu,
+                items.dontTile, items.pauseTiling, items.shortcuts, items.checkForUpdates].count(where: \.self)
     }
 
     var body: some View {
@@ -56,13 +49,10 @@ struct GeneralPane: View {
             Section {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.settings.launchAtLogin },
-                    set: { setLaunchAtLogin($0) }
+                    set: { login.set($0, in: model) }
                 ))
                 .settingAnchor("Launch at login")
-                if let loginError { Callout(.warning, loginError) { loginItemsButton } }
-                if loginNeedsApproval {
-                    Callout(.warning, "Approve Tessera in System Settings › General › Login Items.") { loginItemsButton }
-                }
+                LoginItemNotes(login: login)
             } header: {
                 Text("Startup")
             }
@@ -106,18 +96,21 @@ struct GeneralPane: View {
                 Toggle("Show each item’s shortcut", isOn: $model.settings.menuBarItems.shortcutKeys).settingAnchor("Show each item's shortcut")
                     .disabled(!model.settings.showMenuBarIcon)
                 DisclosureGroup(isExpanded: $menuItemsExpanded) {
-                    Toggle("Status line (how to snap)", isOn: $model.settings.menuBarItems.statusLine).settingAnchor("Status line (how to snap)")
+                    Toggle("Status line", isOn: $model.settings.menuBarItems.statusLine).settingAnchor("Status line")
+                    Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
                     Toggle("What Just Happened?", isOn: $model.settings.menuBarItems.explain).settingAnchor("What Just Happened?")
+                    Toggle("Tile All Windows", isOn: $model.settings.menuBarItems.tileAll).settingAnchor("Tile All Windows")
                     Toggle("Snap Front Window submenu", isOn: $model.settings.menuBarItems.snapSubmenu).settingAnchor("Snap Front Window submenu")
                     Toggle("Columns submenu", isOn: $model.settings.menuBarItems.columnsSubmenu).settingAnchor("Columns submenu")
+                    Toggle("Don’t Tile the front app", isOn: $model.settings.menuBarItems.dontTile).settingAnchor("Don’t Tile the front app")
+                    Toggle("Pause Automatic Tiling", isOn: $model.settings.menuBarItems.pauseTiling).settingAnchor("Pause Automatic Tiling")
                     Toggle("Shortcuts…", isOn: $model.settings.menuBarItems.shortcuts).settingAnchor("Shortcuts…")
-                    Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
                     Toggle("Check for Updates…", isOn: $model.settings.menuBarItems.checkForUpdates).settingAnchor("Check for Updates…")
                 } label: {
                     HStack {
                         Text("Customise menu items")
                         Spacer()
-                        Text("\(shownMenuItemCount) of 7 shown")
+                        Text("\(shownMenuItemCount) of 10 shown")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -139,10 +132,10 @@ struct GeneralPane: View {
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true
                 next.menuBarIcon = .tiles
-                next.menuBarItems = MenuBarItems()
+                next.menuBarItems = TesseraSettings.newInstall.menuBarItems
                 next.searchUsesAppleIntelligence = TesseraSettings.defaults.searchUsesAppleIntelligence
                 model.settings = next
-                if model.settings.launchAtLogin { setLaunchAtLogin(false) }
+                if model.settings.launchAtLogin { login.set(false, in: model) }
             }
         }
         .formStyle(.grouped)
@@ -151,40 +144,14 @@ struct GeneralPane: View {
         }
         .onChange(of: appearsActive) { _, active in
             // Coming back from System Settings: Login Items approval may have changed.
-            if active { loginStatusRequest += 1 }
+            if active { login.requestStatus() }
         }
         .task(id: appearsActive) {
             if appearsActive, SettingsAssistant.supportsOS { await AssistantAvailability.shared.refresh() }
         }
         // The system owns the truth: the person may have removed Tessera from Login Items. Leaving the pane cancels
         // the read, and an edit made while it runs wins over its answer.
-        .task(id: loginStatusRequest) {
-            guard let status = await model.refreshLoginStatus() else { return }
-            loginNeedsApproval = status == .requiresApproval
-        }
-    }
-
-    private var loginItemsButton: some View {
-        Button("Open Login Items") {
-            NotificationCenter.default.post(name: Permissions.willOpenSystemPrompt, object: nil)
-            SMAppService.openSystemSettingsLoginItems()
-        }
-            .controlSize(.small)
-    }
-
-    private func setLaunchAtLogin(_ on: Bool) {
-        model.invalidateLoginStatus()
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            model.settings.launchAtLogin = on
-            loginError = nil
-            if !on { loginNeedsApproval = false }
-            // Whether macOS wants approval, read off main once the change is made.
-            loginStatusRequest += 1
-        } catch {
-            Self.log.error("Login item change failed: \(error.localizedDescription, privacy: .private)")
-            loginError = "Couldn’t change the login item. Try again, or check Login Items in System Settings."
-        }
+        .task(id: login.statusRequest) { await login.refresh(model) }
     }
 }
 

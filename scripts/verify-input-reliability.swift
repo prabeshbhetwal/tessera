@@ -95,6 +95,7 @@ private final class InputFixture {
     @discardableResult
     func mouse(_ type: CGEventType, at point: CGPoint, delta: CGSize = .zero) -> Bool {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
+        event.flags = []  // Quartz fills in the keys really held on this Mac.
         event.setDoubleValueField(.mouseEventDeltaX, value: delta.width)
         event.setDoubleValueField(.mouseEventDeltaY, value: delta.height)
         time += 0.001
@@ -103,6 +104,7 @@ private final class InputFixture {
     @discardableResult
     func scroll(_ points: Int32, momentum: Bool = false) -> Bool {
         let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0)!
+        event.flags = []
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: Double(points))
         event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum ? 1 : 0)

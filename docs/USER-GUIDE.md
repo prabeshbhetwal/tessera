@@ -26,14 +26,19 @@ This guide covers every feature, with examples. Jump to the part you need:
 
 ### First launch
 
-A short setup window walks you through four steps:
+A short setup window walks you through five steps:
 
 | Step | What it does |
 |---|---|
 | Snap windows with the ring | An animation of the gesture. |
 | Allow Accessibility | **Required.** Tessera moves and resizes other apps’ windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
-| Tiling that remembers | How Tile All Windows learns your layout, and how closing a window fills its space (see [Splits](#7-learned-splits)). |
-| Try it | Practise the gesture on a real window. |
+| Move your first window | Hold the trigger and flick a real window. Setup tells you where it went, and **Undo it** puts back that exact move. If the window was already there, setup says so; try another direction. You can continue without trying it. |
+| Should Tessera tidy up for you? | **Only when I ask**: windows stay put until you move them. **Automatically**: when you open an app, the others make room for it, and they fill the space when one closes. |
+| You’re ready | Your three main shortcuts, where Tessera lives, and **Open Tessera when I log in**. |
+
+On a new Mac, **Only when I ask** is already chosen, so nothing rearranges by itself until you choose otherwise, even if you close setup early. If you already use Tessera, updating changes nothing. Setup shows how it behaves now and changes it only if you pick the other choice. If your own mix in **Settings › Splits** matches neither, setup says so and leaves it alone.
+
+You can close setup at any point. **Finish Setup…** stays in the menu bar menu and brings you back to the page you left, until you choose **Start using Tessera**. If you set Tessera up before this was added, you won’t see it.
 
 > **Want window thumbnails in the preview?** Choose **Window snapshot** in **Settings › Window Preview** at any time; Tessera will ask for optional Screen Recording permission only when you turn that style on.
 
@@ -170,7 +175,7 @@ Open **Last-window preferences** on that display to choose what Tessera learns.
 
 Both options start off. Automatic placement and learning require **Learn from my adjustments** in Splits. Closing a neighbour also requires **Fill the space when a window closes**. A reserved space stays empty when **Leave the space empty** is selected.
 
-When just one eligible window is present, the **Last Window** menu lets you centre it at one third, remember the current frame for the app, or keep the app in place. After an automatic expansion, choose **Undo Automatic Expansion** or use **Undo Last Move** (⌃⌥Z by default) before making another move.
+When just one eligible window is present, **Snap Front Window › Last Window** in the menu bar lets you centre it at one third, remember the current frame for the app, or keep the app in place. After an automatic expansion, choose **Undo Automatic Expansion** or use **Undo Last Move** (⌃⌥Z by default) before making another move.
 
 **Moving to another display:** **⌃⌥N** (next) and **⌃⌥P** (previous). The window keeps its relative column position on the new display. If it wasn't in a column, it is scaled to the same proportion of the screen.
 
@@ -221,7 +226,7 @@ Edit cycles in **Settings › Cycles**. Each step is either an **Action** (such 
 
 ## 6. Tiling every window
 
-Open **Snap Front Window** in the menu bar to tile the windows on a display or save their arrangement.
+Tile All Windows is in the menu bar menu. Open **Snap Front Window** there for the other two.
 
 | Command | What it does |
 |---|---|
@@ -324,11 +329,11 @@ A split can be narrower than the display’s **Minimum tile width**: you chose i
 | Rebalance on | Tiled displays only | Where snapping rebalances neighbours. **Every display** includes displays that aren’t tiled yet. Needs **Rebalance neighbours after snapping** on. |
 | Learn splits from Ring and shortcut snaps | On | Remembers the arrangement after a snap has rebalanced its neighbours. Needs **Rebalance neighbours after snapping** on. |
 | Drag a tiled window onto another to swap them | On | See [Swapping two windows](#swapping-two-windows). Works whatever the other switches are set to. |
-| Fill the space when a window closes | On | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
+| Fill the space when a window closes | Your choice in setup | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a corner window closes | Expand the stacked window | For one of two windows stacked in a column. **Expand the stacked window**: the other takes the whole column. **Restore the saved split**: the remaining apps go back to their split, if there is one. Needs **Fill the space when a window closes** on. |
-| Make room when a window opens | On | A new window joins a tiled group, using your split for those apps or the default layout for that display. Needs **Learn from my adjustments** on. |
+| Make room when a window opens | Your choice in setup | A new window joins a tiled group, using your split for those apps or the default layout for that display. Needs **Learn from my adjustments** on. |
 | Make room on | Every display | Starts a layout on an untiled display when you open an app beside another: their split or the default layout for that display. **Also wherever the apps have a split** needs a split for exactly those apps. **Displays already tiled** only makes room on displays with a tiled group. |
 | Wait before tiling a new app | 0 | How long a window opened beside tiled windows must stay open before Tessera uses the default layout (up to 60 seconds). Apps you've arranged together before skip this wait: they take their split once the window has opened, usually within a second or two. 0 adds no extra wait, though starting a layout on an untiled display still takes about a second. Needs **Learn from my adjustments** and **Make room when a window opens** on. |
 | When a new window won’t fit in a row | Keep the group intact | **Keep the group intact** leaves the tiled windows as they were. **Arrange in a grid** tries more than one row. Needs **Make room when a window opens** on. |
@@ -384,17 +389,21 @@ The buttons only act on the windows the card is about. If a window was closed an
 
 | Item | What it does |
 |---|---|
-| About Tessera | Opens About: the version, links and **Report an Issue**. |
-| Hold ⌃⌥⌘ to snap | A reminder of your trigger. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). The separate **Finish Setup…** item opens the Accessibility step. |
-| Shortcuts Paused | Shown only while shortcuts are paused. Opens **Settings › Shortcuts**, where **Enable global shortcuts** turns them back on. |
-| What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
-| Snap Front Window › | Tile All Windows, Remember Split, Tile Evenly, then every layout (Maximise, Centre, halves, quarters). |
-| Columns › | One More Column, One Fewer Column, then one item for each column count the front window's display allows (see [Columns and displays](#3-columns-and-displays)). The current count is ticked, and One More or One Fewer is greyed at the ends of the range. |
-| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. When permission or the trigger needs attention, **Finish Setup…** opens setup at the Accessibility step. |
-| Shortcuts… | Opens Settings › Shortcuts. |
+| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
+| Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
-| Check for Updates… | Reads **Update Available…** when a new version is waiting. |
+| What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
+| Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
+| Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
+| Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. Your choice changes that display, even if another window comes to the front first. |
+| Don’t Tile Safari | Names the app in front. Ticked when Tessera leaves that app out of automatic tiling; choose it again to undo that. The same list is in **Settings › Excluded Apps**. |
+| Pause Automatic Tiling | Stops Tessera tiling by itself when windows open, close or are minimised, or after sleep. Your own snaps and tiles still work. Ticked while on. It lasts until you choose it again or quit Tessera. Resuming leaves your windows where they are, and waits a moment if you’ve just resized one so that isn’t lost. |
+| Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. |
+| Shortcuts… | Opens Settings › Shortcuts. Off on a new install. |
+| Update Available… | Shown when a new version is waiting. **Check for Updates…** can stay in the menu all the time, but is off on a new install. |
 | Quit Tessera (⌘Q) | Quits. |
+
+Nothing appears, disappears or moves while the menu is open. An item that needs a moment to check starts greyed and is enabled in place.
 
 Each item shows its hotkey at the right edge, the way any Mac menu does, and follows any change you make in **Settings › Shortcuts**. Items with no hotkey show none. Pausing global hotkeys also hides their menu labels. **Show each item's shortcut** controls the labels while global hotkeys are enabled.
 
@@ -405,7 +414,7 @@ The icon turns into a warning triangle when Accessibility isn't granted. Otherwi
 | Pause disc, bottom-right | Hotkeys are off (**Settings › Shortcuts**). Holding the trigger still opens the ring. |
 | Dot, top-right | An update is waiting. |
 
-Choose which items show, and the icon's picture, in **Settings › General › Menu bar**.
+Choose which items show, and the icon's picture, in **Settings › General › Menu bar**. If you used Tessera before new installs started without **Shortcuts…** and **Check for Updates…**, both stay in your menu until you turn them off there or use **Restore Defaults**. For the version, links and **Report an Issue**, open **About** at the foot of the Settings sidebar.
 
 > If you hide the menu bar icon, open Tessera from Finder or Spotlight to reach Settings.
 

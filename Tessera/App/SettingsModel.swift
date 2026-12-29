@@ -19,6 +19,11 @@ final class SettingsModel {
         }
     }
 
+    /// Pause Automatic Tiling. Never saved: it ends when Tessera quits. `SplitWatchers.setPaused` owns it; the menu and
+    /// Settings ask through `setTilingPaused`.
+    var isTilingPaused = false
+    @ObservationIgnored var setTilingPaused: ((Bool) -> Void)?
+
     var saveError: String?
     /// Starting or finishing a replacement drops any Login Items read begun before it, even when the replacement
     /// keeps the same Boolean.

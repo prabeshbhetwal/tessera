@@ -38,19 +38,31 @@ extension SettingsStore {
         public let repairBackup: URL?
         /// Set when this session must not save over the file.
         public let saveRefusal: SaveRefusal?
+        /// There was no settings file at all, so `settings` are plain defaults nobody chose.
+        public let foundNoFile: Bool
 
         public init(settings: TesseraSettings, recoveredFrom: URL?, repairs: [String] = [], repairBackup: URL? = nil,
-                    saveRefusal: SaveRefusal? = nil) {
+                    saveRefusal: SaveRefusal? = nil,
+                    foundNoFile: Bool = false) {
             self.settings = settings
             self.recoveredFrom = recoveredFrom
             self.repairs = repairs
             self.repairBackup = repairBackup
             self.saveRefusal = saveRefusal
+            self.foundNoFile = foundNoFile
         }
     }
 }
 
 extension SettingsStore.LoadResult {
+    /// `settings` are plain defaults: there was no file, or none of it could be used.
+    public var isFallback: Bool {
+        switch saveRefusal {
+        case .newerSchema, .unreadable, .notSetAside: true
+        default: foundNoFile || recoveredFrom != nil
+        }
+    }
+
     /// The alert to show after this load, or nil when there is nothing to tell the person.
     public var notice: (title: String, message: String)? {
         let notSaved = "changes made now are not saved."

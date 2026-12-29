@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 /// Moving one window: what every command and the ring end in. Kept apart from `CommandExecutor.swift` for its line limit.
@@ -53,9 +54,12 @@ extension CommandExecutor {
             // from its current readback, and validates the named destination against the same topology ticket.
             splitWatcher.beginOwnMove()
             defer { splitWatcher.endOwnMove() }
+            let receipt = OSAllocatedUnfairLock(initialState: MoveReceipt())
             let result = await windows.apply(goal, to: window, primaryHeight: ticket.topology.primaryHeight,
                                              crossingDisplays: false, duration: model.glideSeconds, batch: batch,
-                                             destinationKey: destinationKey)
+                                             destinationKey: destinationKey, receipt: receipt)
+            // Nothing is awaited between here and `reportSnap`, so no other snap's can take its place.
+            snapReceipt = receipt.withLock { $0 }
             if result.landed != nil {
                 // A display a newer command has taken since is no longer this move's to change.
                 let left = leaving.filter { windows.mutationContext.isCurrent(ticket, on: [$0], refreshSpaces: true) }
