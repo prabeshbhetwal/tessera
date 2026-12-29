@@ -4,7 +4,7 @@ import TesseraCore
 /// Ring › Drag to snap.
 struct DragSnapSection: View {
     @Bindable var model: SettingsModel
-    @State private var system = SystemTiling.off
+    private var system: SystemTiling { SystemTilingWatch.shared.value }
 
     var body: some View {
         let snap = model.settings.dragSnap
@@ -35,14 +35,11 @@ struct DragSnapSection: View {
                 }
             }
         }
-        .task { await readSystem() }
+        .task { await SystemTilingWatch.shared.refresh() }
         // Back from System Settings, perhaps with macOS tiling changed.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in Task { await readSystem() } }
-    }
-
-    private func readSystem() async {
-        let read = SystemTiling.current
-        system = await Task.detached { read() }.value
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            Task { await SystemTilingWatch.shared.refresh() }
+        }
     }
 
     /// What macOS keeps for itself of the places the person chose, and where to change that.
@@ -69,6 +66,7 @@ struct DragSnapSection: View {
 struct DragSnapSample: View {
     let settings: TesseraSettings
     let anchor: String
+    private var system: SystemTiling { SystemTilingWatch.shared.value }
 
     private var action: WindowAction {
         switch anchor {
@@ -110,8 +108,14 @@ struct DragSnapSample: View {
         }
     }
 
-    static func description(_ anchor: String, _ snap: DragSnapSettings) -> String {
-        guard snap.enabled else { return "Off. Windows dragged to an edge stay where you let go." }
+    static func description(_ anchor: String, _ snap: DragSnapSettings, _ system: SystemTiling = .off) -> String {
+        // macOS tiles by itself, with Tessera's switch on or off, and Esc cancels only Tessera's part.
+        let keeps = system.sides || system.top
+        let macOS = " macOS tiling is on, so it may still tile a window let go there. Turn it off in System Settings › Desktop & Dock."
+        guard snap.enabled else {
+            return "Off. Tessera leaves windows dragged to an edge where you let go." + (keeps ? macOS : "")
+        }
+        if let held = DragSnapSection.conflict(snap, system) { return held }
         let on = isOn(anchor, snap)
         switch anchor {
         case "Left and right edges":

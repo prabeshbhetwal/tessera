@@ -277,7 +277,9 @@ final class Coordinator {
             drags.cancel()
             cancelSession(markHint: false)
             updateFrontmostExcluded()
-        }, onEscape: drags.escape) { output, epoch in
+        }, onEscape: drags.escape) { [cancellation = drags.cancellation] output, epoch in
+            // The Ring opening ends any drag, even one whose release is already on its way.
+            if case .open = output { cancellation.bump() }
             let shouldWake = pendingOutputs.withLock { pending in
                 pending.append((output, epoch))
                 return pending.count == 1

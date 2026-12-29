@@ -19,7 +19,7 @@ import Testing
         var tracker = WindowDragTracker()
         #expect(tracker.down(at: Self.grip) == [])
         #expect(tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0) == [.find(Self.grip)])
-        #expect(tracker.found(Self.own, press: tracker.press) == [])
+        #expect(tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press) == [])
         #expect(tracker.dragged(to: CGPoint(x: 420, y: 1160), time: 0.1) == [.measure])
         #expect(tracker.measured(Self.own.offsetBy(dx: 18, dy: 0), press: tracker.press) == [.began])
         return tracker
@@ -62,7 +62,7 @@ import Testing
             var tracker = WindowDragTracker()
             _ = tracker.down(at: Self.grip)
             _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-            _ = tracker.found(Self.own, press: tracker.press)
+            _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
             _ = tracker.dragged(to: CGPoint(x: 420, y: 1160), time: 0.1)
             #expect(tracker.measured(resized, press: tracker.press) == [])
             #expect(!tracker.isDragging && tracker.dragged(to: overOther, time: 1) == [])
@@ -75,7 +75,7 @@ import Testing
         var tracker = WindowDragTracker(), looks = 0
         _ = tracker.down(at: Self.grip)
         _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-        _ = tracker.found(Self.own, press: tracker.press)
+        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
         for step in 1...500 {
             let actions = tracker.dragged(to: CGPoint(x: 410 + CGFloat(step), y: 600), time: Double(step) * 0.06)
             #expect(actions.isEmpty || actions == [.measure])
@@ -91,7 +91,7 @@ import Testing
         _ = tracker.down(at: Self.grip)
         _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
         #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.01) == [], "The window hasn't been found yet")
-        _ = tracker.found(Self.own, press: tracker.press)
+        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
         #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.02) == [.measure])
         #expect(tracker.dragged(to: CGPoint(x: 460, y: 1160), time: 0.5) == [], "One look at a time")
         _ = tracker.measured(Self.own, press: tracker.press)
@@ -103,7 +103,7 @@ import Testing
         var tracker = WindowDragTracker()
         _ = tracker.down(at: Self.grip)
         _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-        _ = tracker.found(Self.own, press: tracker.press)
+        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
         _ = tracker.dragged(to: CGPoint(x: 500, y: 1160), time: 0.1)
         #expect(tracker.measured(Self.own.offsetBy(dx: -80, dy: 0), press: tracker.press) == [])
         #expect(!tracker.isDragging)
@@ -179,7 +179,7 @@ import Testing
         _ = tracker.up(at: Self.grip, time: 0.1)
         _ = tracker.down(at: Self.grip)
         _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0.2)
-        _ = tracker.found(Self.own, press: first)
+        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: first)
         #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.3) == [], "The new press has found no window yet")
         #expect(tracker.prepared(plan(), press: first, time: 0.3) == [] && tracker.rested(press: first, time: 1) == [])
     }
@@ -199,5 +199,61 @@ import Testing
         #expect(tracker.dragged(to: overOther, time: 1, option: true) == [])
         #expect(tracker.dragged(to: overOther, time: 1.1) == [.show(.swap(slot: 1))])
         #expect(tracker.up(at: overOther, time: 1.2, option: true) == [.ended])
+    }
+
+    /// A quick flick: the window has moved a long way by the time Tessera looks for it.
+    @Test func aBriskDragStillFindsItsWindow() {
+        var tracker = WindowDragTracker()
+        _ = tracker.down(at: Self.grip)
+        #expect(tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0) == [.find(Self.grip)])
+        _ = tracker.found(Self.own.offsetBy(dx: 300, dy: 0), pointer: CGPoint(x: 700, y: 1160), press: tracker.press)
+        #expect(tracker.dragged(to: CGPoint(x: 730, y: 1160), time: 0.1) == [.measure])
+        #expect(tracker.measured(Self.own.offsetBy(dx: 330, dy: 0), press: tracker.press) == [.began])
+        #expect(tracker.before == Self.own, "Where it was picked up, not where it had got to")
+    }
+
+    @Test func aStillWindowUnderAMovingPointerIsNotDragged() {
+        var tracker = WindowDragTracker()
+        _ = tracker.down(at: Self.grip)
+        _ = tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0)
+        _ = tracker.found(Self.own, pointer: CGPoint(x: 700, y: 1160), press: tracker.press)
+        _ = tracker.dragged(to: CGPoint(x: 760, y: 1160), time: 0.1)
+        #expect(tracker.measured(Self.own, press: tracker.press) == [])
+        #expect(!tracker.isDragging && tracker.before == nil)
+    }
+
+    @Test func optionChangesWhatLettingGoWouldDoWithoutMovingTheMouse() {
+        var tracker = dragging(plan(system: SystemTiling(option: true)))
+        #expect(tracker.dragged(to: overOther, time: 1) == [.show(.swap(slot: 1))])
+        #expect(tracker.optionChanged(true, time: 1.1) == [.show(nil)], "macOS tiles with ⌥ held, so nothing of Tessera's is lit")
+        #expect(tracker.up(at: overOther, time: 1.2, option: true) == [.ended])
+        tracker = dragging(plan(system: SystemTiling(option: true)))
+        _ = tracker.dragged(to: overOther, time: 1, option: true)
+        #expect(tracker.optionChanged(false, time: 1.1) == [.show(.swap(slot: 1))])
+    }
+
+    @Test func aRestBeforeOptionWasHeldNoLongerCounts() {
+        let target = EdgeSnapTarget(action: .rightHalf, display: DragFixture.left.id.storageKey, isShared: true)
+        var tracker = dragging(plan(system: SystemTiling(option: true), swaps: false))
+        _ = tracker.dragged(to: CGPoint(x: 1915, y: 600), time: 1)
+        #expect(tracker.rested(press: tracker.press, time: 1.5) == [.show(.snap(target))])
+        #expect(tracker.optionChanged(true, time: 1.6) == [.show(nil)])
+        let again = tracker.optionChanged(false, time: 1.7)
+        #expect(again == [.wait(until: 2.2)], "It has to rest again, not take up where it left off")
+    }
+}
+
+@Suite struct SwapReportTests {
+    private func say(_ windows: [(String, SwapPosition)]) -> String {
+        SwapReport.message("Safari", "Notes", reason: "they don’t fit", windows: windows.map { (name: $0.0, position: $0.1) })
+    }
+
+    @Test func saysBothAreBackOnlyWhenBothAre() {
+        #expect(say([("Safari", .back), ("Notes", .back)]) == "Couldn’t swap Safari and Notes: they don’t fit, so both are back where they were")
+        #expect(say([("Safari", .back), ("Notes", .unknown)]) == "Couldn’t swap Safari and Notes: they don’t fit. Tessera couldn’t check where Notes is")
+        #expect(say([("Safari", .elsewhere), ("Notes", .back)]) == "Couldn’t swap Safari and Notes: they don’t fit. Safari isn’t back where it was")
+        #expect(say([("Safari", .elsewhere), ("Notes", .unknown)]).hasSuffix("Safari isn’t back where it was, and Tessera couldn’t check where Notes is"))
+        #expect(!say([("Safari", .unknown), ("Notes", .unknown)]).contains("both are back"))
+        #expect(say([("A", .back), ("B", .back), ("C", .back)]).hasSuffix("so all 3 are back where they were"))
     }
 }

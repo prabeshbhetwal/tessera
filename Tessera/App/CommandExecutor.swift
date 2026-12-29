@@ -41,6 +41,7 @@ final class CommandExecutor: CommandExecuting {
     var lastAutoTileAction: LastAutoTileAction?
     /// The drag that `Command.finishDrag` is about to carry out.
     var windowDrop: WindowDrop?
+    var dropHold: Task<Void, Never>?
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
     var tiling = false

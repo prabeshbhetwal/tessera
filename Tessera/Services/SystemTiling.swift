@@ -1,4 +1,5 @@
 import CoreFoundation
+import Observation
 import TesseraCore
 
 extension SystemTiling {
@@ -11,5 +12,17 @@ extension SystemTiling {
         let isOn = { (key: String) in CFPreferencesCopyAppValue(key as CFString, domain) as? Bool ?? true }
         return SystemTiling(sides: isOn("EnableTilingByEdgeDrag"), top: isOn("EnableTopTilingByEdgeDrag"),
                             option: isOn("EnableTilingOptionAccelerator"))
+    }
+}
+
+/// The last reading, for Settings to show beside Drag to snap, and to refresh when System Settings may have changed.
+@MainActor @Observable
+final class SystemTilingWatch {
+    static let shared = SystemTilingWatch()
+    private(set) var value = SystemTiling.off
+
+    func refresh() async {
+        let read = SystemTiling.current
+        value = await Task.detached { read() }.value
     }
 }

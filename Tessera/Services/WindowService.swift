@@ -211,9 +211,10 @@ actor WindowService {
         if let expectedFrame {
             let actual = CoordinateSpace.fromAX(now, primaryHeight: primaryHeight)
             guard Self.matches(actual, expectedFrame) else { return .superseded }
-            if Self.matches(actual, target) { return .applied(actual) }
+            // A window the hand dropped exactly on its goal still has to leave an undo step: back to before the drag.
+            if Self.matches(actual, target), drag == nil { return .applied(actual) }
         }
-        if now == goal, claimed == nil {
+        if now == goal, claimed == nil, drag == nil {
             invalidateGroupCommits(for: key)
             rememberPlacement(now, of: window)
             return .applied(target)

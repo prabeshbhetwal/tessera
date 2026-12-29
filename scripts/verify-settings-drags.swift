@@ -51,5 +51,12 @@ func verifyDragSettings(in output: URL) throws {
     (snap.sides, snap.corners) = (false, false)
     try require(DragSnapSection.conflict(snap, SystemTiling(sides: true)) == nil, "Edges that are off were reported as a conflict")
     try require(DragSnapSection.conflict(snap, both)?.contains("the top edge") == true, "The top edge isn't named")
+    let off = DragSnapSample.description("Corners", DragSnapSettings(), SystemTiling(sides: true))
+    try require(off.contains("macOS tiling is on") && !DragSnapSample.description("Corners", DragSnapSettings(), .off).contains("macOS"),
+                "With Drag to snap off, the preview doesn't say macOS may still tile the window")
+    var on = DragSnapSettings()
+    on.enabled = true
+    try require(DragSnapSample.description("Top edge", on, SystemTiling(top: true)).contains("macOS already tiles"),
+                "The preview promises a snap at an edge macOS keeps")
     print("PASS Drag to snap says which edges macOS keeps")
 }

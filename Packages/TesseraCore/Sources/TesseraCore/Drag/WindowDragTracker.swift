@@ -42,7 +42,9 @@ public struct WindowDragTracker {
         case ended
     }
 
-    private enum Phase { case idle, pressed, finding, following(CGRect), dragging, spent }
+    /// `frame` and `pointer` were read together, once the window had already begun to move.
+    private struct Sighting { let frame: CGRect, pointer: CGPoint }
+    private enum Phase { case idle, pressed, finding, following(Sighting), dragging, spent }
 
     /// The pointer moves this far before the window's frame is read again.
     static let slack: CGFloat = 4
@@ -52,6 +54,8 @@ public struct WindowDragTracker {
 
     /// Counts presses of the button.
     public private(set) var press = 0
+    /// Where the window stood before it was picked up, once it is known to be dragged.
+    public private(set) var before: CGRect?
     public var isDragging: Bool { if case .dragging = phase { true } else { false } }
 
     private var phase = Phase.idle
@@ -88,7 +92,7 @@ public struct WindowDragTracker {
             phase = .finding
             return [.find(origin)]
         case .following:
-            guard !isMeasuring, time >= nextMeasure, hypot(point.x - origin.x, point.y - origin.y) >= Self.slack else { return [] }
+            guard !isMeasuring, time >= nextMeasure else { return [] }
             guard measures < Self.maxMeasures else { phase = .spent; return [] }
             isMeasuring = true
             measures += 1
@@ -99,20 +103,28 @@ public struct WindowDragTracker {
         }
     }
 
-    /// `frame` is where the window stood as the button went down, or nil with no window there.
-    public mutating func found(_ frame: CGRect?, press: Int) -> [Action] {
+    /// The front window under the pointer now, and the pointer as it was read with it, or nil with no window there. A
+    /// brisk drag has moved the window by the time this is asked, so where it was picked up is worked out from the grip.
+    public mutating func found(_ frame: CGRect?, pointer: CGPoint, press: Int) -> [Action] {
         guard press == self.press, case .finding = phase else { return [] }
-        phase = frame.map(Phase.following) ?? .spent
+        phase = frame.map { .following(Sighting(frame: $0, pointer: pointer)) } ?? .spent
         return []
     }
 
+    /// A window that follows the pointer is being dragged. One that stays still under a moving pointer (text being
+    /// selected, a file being moved) is not.
     public mutating func measured(_ frame: CGRect?, press: Int) -> [Action] {
-        guard press == self.press, case let .following(before) = phase else { return [] }
+        guard press == self.press, case let .following(first) = phase else { return [] }
         isMeasuring = false
-        guard let frame, !Self.isResized(before, frame) else { phase = .spent; return [] }
-        let moved = CGVector(dx: frame.minX - before.minX, dy: frame.minY - before.minY)
-        // It goes the way the pointer does, or something else is moving it.
-        guard hypot(moved.dx, moved.dy) >= 2, moved.dx * (pointer.x - origin.x) + moved.dy * (pointer.y - origin.y) > 0 else { return [] }
+        guard let frame, !Self.isResized(first.frame, frame) else { phase = .spent; return [] }
+        let moved = CGVector(dx: frame.minX - first.frame.minX, dy: frame.minY - first.frame.minY)
+        let travelled = CGVector(dx: pointer.x - first.pointer.x, dy: pointer.y - first.pointer.y)
+        let distance = hypot(travelled.dx, travelled.dy)
+        guard distance >= Self.slack else { return [] }
+        // It goes with the pointer, to within what an app lags by.
+        guard hypot(moved.dx - travelled.dx, moved.dy - travelled.dy) <= max(8, distance / 2) else { return [] }
+        before = CGRect(x: first.frame.minX - (first.pointer.x - origin.x), y: first.frame.minY - (first.pointer.y - origin.y),
+                        width: first.frame.width, height: first.frame.height)
         phase = .dragging
         return [.began]
     }
@@ -160,11 +172,18 @@ public struct WindowDragTracker {
         return isDragging ? [.ended] : []
     }
 
+    /// ⌥ came up or went down: what letting go would do changes with it, though the pointer hasn't moved.
+    public mutating func optionChanged(_ option: Bool, time: Double) -> [Action] {
+        hasOption = option
+        return isDragging ? refresh(time) : []
+    }
+
     private mutating func refresh(_ time: Double) -> [Action] {
         guard let plan else { return [] }
         var goal: Goal?, actions: [Action] = []
-        // With ⌥ held macOS tiles by itself, wherever the pointer is.
-        if !(hasOption && plan.system.option) {
+        // With ⌥ held macOS tiles by itself, wherever the pointer is. A rest before that no longer counts afterwards.
+        if hasOption && plan.system.option { rest.reset() }
+        else {
             let edge = EdgeSnap.target(at: pointer, on: plan.displays, settings: plan.snap, system: plan.system)
             let wasReadyAt = rest.readyAt
             if rest.allows(edge, at: pointer, time: time, pause: plan.snap.sharedEdgePause) { goal = edge.map(Goal.snap) }

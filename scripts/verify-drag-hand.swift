@@ -17,7 +17,10 @@ final class DragHand {
     private var running = 0
     private let button = OSAllocatedUnfairLock(initialState: false)
     let looks = OSAllocatedUnfairLock(initialState: (all: 0, onMain: 0))
-    private var grip = CGPoint.zero
+    /// Where the button went down.
+    private var original = CGPoint.zero
+    /// Where the pointer is, in Core Graphics coordinates, as the monitor reads it.
+    private let pointer = OSAllocatedUnfairLock(initialState: CGPoint.zero)
     var isAllowed = true
     /// False for a window whose app doesn't answer, or that is no standard window.
     var answers = true
@@ -27,15 +30,16 @@ final class DragHand {
         self.index = index
         before = f.frame(index)
         var source = WindowDragMonitor.Source()
-        let windows = f.windows, looks = looks, height = f.windows.usable.height
+        let windows = f.windows, looks = looks, height = f.windows.usable.height, rows = f.service.windowRows, pointer = pointer
         source.taps = false
+        source.pointer = { pointer.withLock { $0 } }
         source.rows = {
             looks.withLock { $0.all += 1; if Thread.isMainThread { $0.onMain += 1 } }
-            return windows.windowServerRows()
+            return rows()
         }
         source.row = { id in
             looks.withLock { $0.all += 1; if Thread.isMainThread { $0.onMain += 1 } }
-            return windows.windowServerRows().first { $0[kCGWindowNumber as String] as? CGWindowID == id }
+            return rows().first { $0[kCGWindowNumber as String] as? CGWindowID == id }
         }
         source.isButtonDown = { [button] in button.withLock { $0 } }
         source.primaryHeight = { height }
@@ -64,6 +68,7 @@ final class DragHand {
 
     func send(_ type: CGEventType, _ point: CGPoint) async {
         let at = CGPoint(x: point.x, y: f.windows.usable.height - point.y)
+        pointer.withLock { $0 = at }
         controller.deliver(type, CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!)
         try? await Task.sleep(for: .milliseconds(12))
     }
@@ -71,8 +76,8 @@ final class DragHand {
     func place(_ frame: CGRect, of index: Int) { VerifySnapFollowing.set(f, index, to: frame) }
 
     /// Presses the title bar and moves until the monitor has seen the window follow, or has had long enough to.
-    func pickUp() async {
-        grip = CGPoint(x: before.midX, y: before.maxY - 10)
+    func pickUp(briskly: Bool = false) async {
+        original = CGPoint(x: before.midX, y: before.maxY - 10)
         if let watcher = f.watchers.watchers[f.key], !watcher.watched.isEmpty {
             await eventually { watcher.baselineTask == nil }
             // What the app's first moved notification does: the layout is the hand's now.
@@ -81,12 +86,13 @@ final class DragHand {
         }
         button.withLock { $0 = true }
         try? await Task.sleep(for: .milliseconds(150))  // the monitor's thread may only just be starting
-        await send(.leftMouseDown, grip)
-        await send(.leftMouseDragged, CGPoint(x: grip.x + 1, y: grip.y))
+        await send(.leftMouseDown, original)
+        // The window goes with the pointer: the first look at it may come when it has already gone a long way.
+        let jump: CGFloat = briskly ? 300 : 1
+        await carry(to: CGPoint(x: original.x + jump, y: original.y))
+        try? await Task.sleep(for: .milliseconds(60))
         for step in 1...8 {
-            let point = CGPoint(x: grip.x + CGFloat(step) * 5, y: grip.y - CGFloat(step) * 5)
-            place(before.offsetBy(dx: point.x - grip.x, dy: point.y - grip.y), of: index)
-            await send(.leftMouseDragged, point)
+            await carry(to: CGPoint(x: original.x + jump + CGFloat(step) * 5, y: original.y - CGFloat(step) * 5))
             try? await Task.sleep(for: .milliseconds(20))
         }
         // A busy Mac takes longer. A window that is to be left alone never gets a plan.
@@ -94,7 +100,7 @@ final class DragHand {
     }
 
     func carry(to point: CGPoint) async {
-        place(before.offsetBy(dx: point.x - grip.x, dy: point.y - grip.y), of: index)
+        place(before.offsetBy(dx: point.x - original.x, dy: point.y - original.y), of: index)
         await send(.leftMouseDragged, point)
         try? await Task.sleep(for: .milliseconds(40))
     }

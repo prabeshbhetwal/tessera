@@ -118,6 +118,12 @@ struct EdgeRest {
     /// When the target being waited for may act, if the pointer stays.
     private(set) var readyAt: Double?
 
+    mutating func reset() {
+        waiting = nil
+        hasRested = false
+        readyAt = nil
+    }
+
     mutating func allows(_ target: EdgeSnapTarget?, at point: CGPoint, time: Double, pause: Double) -> Bool {
         guard let target, target.isShared else {
             waiting = nil

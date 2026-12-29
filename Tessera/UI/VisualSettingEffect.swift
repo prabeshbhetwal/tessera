@@ -18,7 +18,7 @@ enum VisualSettingEffect {
             default: return "Restores Ring animation, snap speed, preview transitions, messages, tips and spoken feedback. Your tip history is kept."
             }
         }
-        if entry?.section == "Drag to snap" { return DragSnapSample.description(anchor, s.dragSnap) }
+        if entry?.section == "Drag to snap" { return DragSnapSample.description(anchor, s.dragSnap, SystemTilingWatch.shared.value) }
         switch pane {
         case .ring:
             switch anchor {

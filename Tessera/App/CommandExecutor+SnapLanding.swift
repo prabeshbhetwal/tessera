@@ -56,7 +56,7 @@ extension CommandExecutor {
     func learnArrangement(_ group: ManagedWindowGroup, on display: DisplayContext, coveringDisplay: Bool) -> SplitChange? {
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile), gap = display.profile.gap
         let key = SplitKey(group, on: display)
-        guard model.settings.learnSplits, !display.id.hasTransientStorageKey, !model.isReplacingSettings, !splitWatcher.noLearn.contains(key),
+        guard !model.isReplacingSettings, !splitWatcher.noLearn.contains(key),
               case .success(let slots) = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: gap)
         else { return nil }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)

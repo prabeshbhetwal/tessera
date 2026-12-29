@@ -123,7 +123,7 @@ Where two displays meet, the pointer can pass straight through, so it has to res
 
 A dragged window follows the same rules as one you place with the Ring: gaps, padding, excluded apps, minimum sizes and making room for neighbours. **⌃⌥Z** puts it back where it was before you picked it up.
 
-**If macOS already does this.** macOS 15 and later can tile a window you drag to an edge, and Tessera never changes that setting. While macOS handles an edge, Tessera leaves it alone, so only one of them moves your window. A note under the Drag to snap switches says which edges those are. To use Tessera there instead, open **System Settings › Desktop & Dock › Windows** and turn off **Drag windows to left or right edge of screen to tile** (it covers the corners too) and **Drag windows to menu bar to fill screen**. If **Hold ⌥ key while dragging windows to tile** is on, Tessera also does nothing while you hold ⌥.
+**If macOS already does this.** macOS 15 and later can tile a window you drag to an edge, and Tessera never changes that setting. While macOS handles an edge, Tessera leaves it alone, so only one of them moves your window. A note under the Drag to snap switches says which edges those are. macOS tiles by itself even while Tessera's switch is off, and **Esc** cancels only Tessera's part, so a window let go at such an edge can still be tiled by macOS. To use Tessera there instead, open **System Settings › Desktop & Dock › Windows** and turn off **Drag windows to left or right edge of screen to tile** (it covers the corners too) and **Drag windows to menu bar to fill screen**. If **Hold ⌥ key while dragging windows to tile** is on, Tessera also does nothing while you hold ⌥.
 
 ### Driving the ring with the keyboard
 
@@ -275,6 +275,8 @@ Drag a tiled window by its title bar, drop it on another window in the same tile
 - Each window takes the other's place and size. If an app won't take the size, the tiles close up around it. If that can't work, both windows go back and a message says why.
 - The new order becomes the group's saved split, as when you adjust it by hand. It isn't saved after Tile Evenly, or with **Learn from my adjustments** off.
 - One **⌃⌥Z** puts both back where they were before the drag, and gives the saved split back.
+- A window that sits over the other one (a picture in picture, say) stops it being lit, and if one comes over it before you let go, nothing swaps.
+- **Esc**, the Ring opening, a locked screen or sleep each cancel the drag, even a moment before you let go.
 - Swapping also works on windows you lined up yourself, as long as they fill the display. Windows that only sit apart from each other don't swap.
 
 Turn it off in **Settings › Splits › Swapping windows**.

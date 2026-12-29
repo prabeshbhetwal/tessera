@@ -19,6 +19,8 @@ struct WindowDrop {
     let token = UUID().uuidString
     let plan: DragPlan
     let goal: WindowDragTracker.Goal
+    /// Where the pointer was as the button came up, in AppKit coordinates.
+    let point: CGPoint
 }
 
 /// Finishing a drag: Swap (`CommandExecutor+Swap.swift`) and Drag to snap, which takes the Ring's own path.
@@ -50,9 +52,32 @@ extension CommandExecutor {
         return (display, TargetResolver.frame(for: .action(target.action), display: display, current: plan.before))
     }
 
+    /// The display is the drop's from the moment the button is up. Otherwise the watcher, whose debounce can end around
+    /// then, would start moving the neighbour for the hand's own move before the drop claimed it.
+    func holdForDrop(_ drop: WindowDrop) {
+        releaseDrop()
+        windowDrop = drop
+        splitWatcher.beginOwnMove()
+        splitWatcher.cancelLayouts(Set(displays.displays.map(\.id.storageKey)))
+        dropHold = Task { [weak self] in
+            // Should the command never arrive, the display isn't held for good.
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.releaseDrop() }
+        }
+    }
+
+    /// Gives the display back. Safe to call again.
+    func releaseDrop() {
+        guard windowDrop != nil else { return }
+        windowDrop = nil
+        dropHold?.cancel()
+        dropHold = nil
+        splitWatcher.endOwnMove()
+    }
+
     func finishDrag(_ token: String, source: CommandSource) async throws(Failure) -> CommandResult {
         guard source == .hand, let drop = windowDrop, drop.token == token else { throw Failure(message: "That drag is already over") }
-        windowDrop = nil
+        defer { if windowDrop?.token == token { releaseDrop() } }
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
         }
@@ -64,12 +89,11 @@ extension CommandExecutor {
     func finish(_ drop: WindowDrop) async -> CommandResult {
         let plan = drop.plan, window = plan.window
         guard allowsDrag(of: window.bundleID), !splitWatcher.attendance.isAway(),
-              await splitWatcher.mouseReleased(by: .now + .seconds(1)),
+              await splitWatcher.mouseReleased(by: .now + .seconds(3)),
               let now = await windows.settledFrame(of: window),
+              // Esc, a lock or the Ring came while it waited: the drag is over, and nothing moves.
+              windowDrop?.token == drop.token,
               !WindowDragTracker.isResized(plan.before, now) else { return Failure.overtaken.result }
-        // From here the window's own late notifications are part of this move, not a hand adjustment.
-        splitWatcher.beginOwnMove()
-        defer { splitWatcher.endOwnMove() }
         let ticket = windows.mutationContext.capture()
         guard let display = display(of: drop) else { return Failure(message: WindowService.changedMessage).result }
         let key = display.id.storageKey
@@ -83,7 +107,7 @@ extension CommandExecutor {
                 await WindowMutationScope.$handPause.withValue(pause) {
                     switch drop.goal {
                     case let .snap(target): await finishSnap(target, plan: plan)
-                    case let .swap(slot): await swap(plan, with: slot, on: display, now: now, pause: pause)
+                    case let .swap(slot): await swap(plan, with: slot, on: display, now: now, pointer: drop.point, pause: pause)
                     }
                 }
             }

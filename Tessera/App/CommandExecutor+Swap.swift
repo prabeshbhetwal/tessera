@@ -51,12 +51,21 @@ extension CommandExecutor {
 
     /// Both windows land in each other's places, with the group refitted around one that won't take the other's size, or
     /// both go back to where they were before the drag. Run by `finish(_:)`.
-    func swap(_ plan: DragPlan, with slot: Int, on display: DisplayContext, now: CGRect, pause: HandPause) async -> CommandResult {
+    func swap(_ plan: DragPlan, with slot: Int, on display: DisplayContext, now: CGRect, pointer: CGPoint, pause: HandPause) async -> CommandResult {
         let began = Date(), key = display.id.storageKey, members = plan.members
         guard let board = plan.board, members.indices.contains(slot), slot > 0 else { return Failure.overtaken.result }
         let names = (app: HelpEvent.appName(plan.window), other: HelpEvent.appName(members[slot].window))
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let goals = board.trading(with: slot), standing = [now] + board.slots.dropFirst()
+        /// Where each window stands against `slots`, as far as its app says.
+        func positions(of windows: [WindowRef], against slots: [CGRect]) async -> [(name: String, position: SwapPosition)] {
+            var found: [(name: String, position: SwapPosition)] = []
+            for (window, slot) in zip(windows, slots) {
+                let position: SwapPosition = if let frame = await self.windows.frame(of: window) { WindowService.near(frame, slot) ? .back : .elsewhere } else { .unknown }
+                found.append((HelpEvent.appName(window), position))
+            }
+            return found
+        }
         func failed(_ failure: Failure) -> CommandResult {
             reportStop(.swap(app: names.app, other: names.other), failure.stopReason, on: display, began: began, source: .hand)
             return failure.result
@@ -64,10 +73,10 @@ extension CommandExecutor {
         /// Something stood in the way before anything moved: only the dragged window is out of place.
         func refuse(_ reason: String) async -> CommandResult {
             guard !pause.handMoved, !pause.gaveUp else { return failed(.overtaken) }
-            let back = await windows.apply(board.slots[0], to: plan.window, primaryHeight: ticket.topology.primaryHeight,
-                                           crossingDisplays: false, duration: model.rollbackSeconds, expectedFrame: now)
-            return failed(Failure(message: "Couldn’t swap \(names.app) and \(names.other): \(reason)"
-                                  + (back.landed == nil ? "" : ", so \(names.app) is back where it was")))
+            _ = await windows.apply(board.slots[0], to: plan.window, primaryHeight: ticket.topology.primaryHeight,
+                                    crossingDisplays: false, duration: model.rollbackSeconds, expectedFrame: now)
+            let there = await positions(of: [plan.window], against: [board.slots[0]])
+            return failed(Failure(message: SwapReport.message(names.app, names.other, reason: reason, windows: there)))
         }
 
         if let cohort = splitWatcher.activeManagedCohort(on: key, ticket: ticket),
@@ -75,6 +84,9 @@ extension CommandExecutor {
             return await refuse("their group changed")
         }
         guard await windows.canBeginGroupMove(Array(zip(members.map(\.window), standing))) else { return await refuse("a window beside them moved") }
+        // Something may have come over the other tile, or opened there, since it was lit.
+        let top = await windows.topWindowID(at: pointer, ignoring: plan.window.windowID, primaryHeight: ticket.topology.primaryHeight)
+        guard top == members[slot].window.windowID else { return await refuse("another window is over \(names.other)") }
         let before = splitWatcher.snapshotWorkspace(key, ticket: ticket)
         guard let next = windows.mutationContext.overridingLayouts(ticket, on: [key]) else {
             return failed(failure(ticket, on: display, reason: WindowService.changedMessage))
@@ -95,15 +107,17 @@ extension CommandExecutor {
             case .unfitted, .refused:
                 splitWatcher.resumeInterrupted([before], ticket: next)
                 let reason = result.outcome == .unfitted ? "they don’t fit in each other’s places" : "one of them didn’t accept its new place"
-                let back = await windows.canBeginGroupMove(Array(zip(members.map(\.window), board.slots)))
-                return failed(failure(next, on: display, reason: "Couldn’t swap \(names.app) and \(names.other): \(reason)"
-                                      + (back ? ", so both are back where they were" : "")))
+                let there = await positions(of: members.map(\.window), against: board.slots)
+                // A changed Space or display keeps its own reason, and nothing is moved after it.
+                if windows.mutationContext.isOvertaken(next, on: [key]) { return failed(.overtaken) }
+                let cause = windows.mutationContext.isCurrent(next, on: [key], refreshSpaces: true) ? reason : "the display or Space changed"
+                return failed(Failure(message: SwapReport.message(names.app, names.other, reason: cause, windows: there)))
             }
             let finals = Self.landed(members, at: result.landed[...])
             var changes = UndoStepChanges()
             if model.settings.learnSplits, splitWatcher.watch(finals, display: display) {
                 changes.workspaces.append(splitWatcher.change(since: before, members: finals.map(\.window)))
-                changes.split = learnArrangement(finals, on: display, coveringDisplay: false)
+                changes.split = display.id.hasTransientStorageKey ? nil : learnArrangement(finals, on: display, coveringDisplay: false)
             }
             if let batch = result.batch, await !windows.attach(changes, toBatch: batch) {
                 takeBack(changes)

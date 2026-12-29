@@ -34,12 +34,26 @@ final class WindowDragController {
     /// Outputs of an earlier monitor can still be on their way.
     private var monitorID = 0
     private var drag: Drag?
+    let cancellation = DragCancellation()
     private var lastSettings: (swaps: Bool, snap: DragSnapSettings)?
 
     init(executor: CommandExecutor, hooks: Hooks) {
         self.executor = executor
         self.hooks = hooks
+        // A sleeping or locked Mac holds no drag.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cancel() }
+            }
+        }
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancel() }
+        }
     }
+
+    // The controller lives as long as the app, so its observers are never removed; they hold it weakly.
 
     var isListening: Bool { monitor != nil }
     /// A window is being dragged, and what it may do is known.
@@ -54,7 +68,7 @@ final class WindowDragController {
         guard monitor == nil else { return }
         monitorID += 1
         let id = monitorID
-        let monitor = WindowDragMonitor(source: hooks.source) { [weak self] output, press in
+        let monitor = WindowDragMonitor(source: hooks.source, cancellation: cancellation) { [weak self] output, press in
             guard let self, self.monitorID == id, self.monitor != nil else { return }
             self.receive(output, press: press)
         }
@@ -69,7 +83,9 @@ final class WindowDragController {
 
     /// Esc, the Ring, a locked screen, another Space or a change of displays. The window goes on following the hand.
     func cancel() {
+        cancellation.bump()
         monitor?.cancel()
+        executor.releaseDrop()
         finish()
     }
 
@@ -77,7 +93,11 @@ final class WindowDragController {
     func deliver(_ type: CGEventType, _ event: CGEvent) { monitor?.deliver(type, event) }
     /// Safe to call from the keyboard tap's thread.
     var escape: @Sendable () -> Void {
-        { [weak self] in Task { @MainActor in self?.cancel() } }
+        // The count first, on the keyboard's own thread: a release a moment later must already see it.
+        { [cancellation, weak self] in
+            cancellation.bump()
+            Task { @MainActor in self?.cancel() }
+        }
     }
 
     private func receive(_ output: WindowDragMonitor.Output, press: Int) {
@@ -91,8 +111,10 @@ final class WindowDragController {
             let plan = drag?.press == press ? drag?.plan : nil
             finish()
             guard let plan, hooks.isAllowed() else { return }
-            let drop = WindowDrop(plan: plan, goal: goal)
-            executor.windowDrop = drop
+            let point = CoordinateSpace.pointFromCG(hooks.source.pointer(), primaryHeight: hooks.source.primaryHeight())
+            let drop = WindowDrop(plan: plan, goal: goal, point: point)
+            // From this moment the display is the drop's: the watcher must not act on the hand's move first.
+            executor.holdForDrop(drop)
             hooks.run(.finishDrag(token: drop.token))
         case .ended:
             if drag?.press == press { finish() }

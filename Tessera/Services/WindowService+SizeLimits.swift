@@ -59,15 +59,17 @@ struct WindowInSight: Equatable, Sendable {
     /// Other apps' ordinary windows in the window server's `rows`, front to back, in AppKit coordinates. `included` counts
     /// whatever its level; `skippingClear` leaves out windows nobody can see.
     static func list(_ rows: [[String: Any]], including included: CGWindowID? = nil, primaryHeight: CGFloat,
-                     skippingClear: Bool = false) -> [WindowInSight] {
+                     upToLayer: Int = 0, skippingClear: Bool = false) -> [WindowInSight] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         return rows.compactMap { row in
             guard let id = row[kCGWindowNumber as String] as? CGWindowID,
-                  (row[kCGWindowLayer as String] as? Int) == 0 || id == included,
+                  (row[kCGWindowLayer as String] as? Int).map({ (0...upToLayer).contains($0) }) == true || id == included,
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
             if skippingClear, let alpha = row[kCGWindowAlpha as String] as? Double, alpha <= 0 { return nil }
+            // A sliver above the windows (a tooltip, a badge) hides nothing worth swapping.
+            if skippingClear, (row[kCGWindowLayer as String] as? Int) != 0, frame.width < 120 || frame.height < 80 { return nil }
             return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
         }
     }
