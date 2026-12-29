@@ -97,14 +97,17 @@ enum VerifyArrangeByHand {
     }
 
     private static func countsOnlyWhatMoved(_ checks: CheckList) async {
-        // The app says yes and leaves its window where it is.
-        let windows = VerifyLayouts.scrambled(), stuck = windows.windows[1]
-        let fixture = Fixture(windows, write: { frame, window, crossing in window == stuck ? true : windows.write(frame, window, crossing) })
-        defer { fixture.watchers.stop() }
-        VerifyLayouts.add("Coding", coding, to: fixture)
-        let result = await apply("Coding", fixture)
-        checks.expect(result.message == "Coding: 2 of 3 windows in place · 1 skipped: fixture.editor wouldn’t move",
-                      "A window whose frame didn’t change isn’t counted as moved: \(result.message ?? "nothing")")
+        // The app says yes and leaves its window as it is: somewhere else, or in the right corner and too wide.
+        for from in [rect(100, 1500), rect(0, 2100)] {
+            let windows = VerifyLayouts.scrambled(), stuck = windows.windows[1]
+            put(from, 1, in: windows)
+            let fixture = Fixture(windows, write: { frame, window, crossing in window == stuck ? true : windows.write(frame, window, crossing) })
+            defer { fixture.watchers.stop() }
+            VerifyLayouts.add("Coding", coding, to: fixture)
+            let result = await apply("Coding", fixture)
+            checks.expect(result.message == "Coding: 2 of 3 windows in place · 1 skipped: fixture.editor wouldn’t move",
+                          "A window whose frame didn’t change isn’t counted as moved: \(result.message ?? "nothing")")
+        }
     }
 
     private static func cardAfterSwitchingSpaces(_ checks: CheckList) async {

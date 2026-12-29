@@ -15,6 +15,7 @@ enum VerifyDeskFile {
         try await forgettingCanFail(checks)
         try await damagedFileCanBeForgotten(checks)
         await forgettingDuringALook(checks)
+        await forgettingStartsAgain(checks)
         try await findsATwinDisplayAlone(checks)
         try checks.finish()
     }
@@ -52,26 +53,19 @@ enum VerifyDeskFile {
         try await gone.value
         checks.expect(!files.fileExists(atPath: url.path), "Forgetting right after a save wins")
 
-        // Reading a pipe nobody writes to never ends, like a disk that has stopped answering.
-        let slow = try newURL()
-        guard mkfifo(slow.path, 0o600) == 0 else { return checks.expect(false, "The check has a slow file") }
-        Task { _ = await DeskFile(slow).load() }
-        let ticked = OSAllocatedUnfairLock(initialState: false)
-        Task {
-            try? await Task.sleep(for: .milliseconds(200))
-            ticked.withLock { $0 = true }
+        // A held queue stands for a disk that has stopped answering.
+        let queue = DispatchQueue(label: "held"), slow = DeskFile(try newURL(), queue: queue)
+        queue.suspend()
+        var asked = false
+        let saving = Task {
+            asked = true
+            try await slow.save(Data("late".utf8))
         }
-        await Task.detached {
-            // Up to 20 seconds, because a busy Mac can be slow to get to it.
-            for _ in 0..<200 {
-                if ticked.withLock({ $0 }) { return }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            // The main thread is stuck, so nothing after this could report it.
-            print("FAIL: A slow disk doesn’t hold up the main thread")
-            exit(1)
-        }.value
-        checks.expect(true, "A slow disk doesn’t hold up the main thread")
+        while !asked { await Task.yield() }
+        let early = files.fileExists(atPath: slow.url.path)
+        queue.resume()
+        try await saving.value
+        checks.expect(!early && files.fileExists(atPath: slow.url.path), "File work waits its turn off the main thread")
     }
 
     private static func forgettingCanFail(_ checks: CheckList) async throws {
@@ -97,6 +91,17 @@ enum VerifyDeskFile {
         checks.expect(desk.history.isEmpty && model.hasDeskFile, "A file that can’t be read can still be forgotten")
         _ = await model.forgetDesks?()
         checks.expect(!files.fileExists(atPath: url.path) && !model.hasDeskFile, "And then it is gone")
+    }
+
+    /// What it knew about the windows goes too, so they have to settle all over again.
+    private static func forgettingStartsAgain(_ checks: CheckList) async {
+        let desk = Desk(ExecutorFixture(VerifyLayouts.scrambled()))
+        defer { desk.stop() }
+        await desk.settle()
+        let forgotten = desk.now, problem = await desk.fixture.model.forgetDesks?()
+        await desk.settle()
+        let waited = desk.remembered.map { $0.updated.timeIntervalSince(forgotten) } ?? 0
+        checks.expect(problem == nil && waited >= DeskTracker.settleTime, "After forgetting, windows settle again before they are remembered: \(waited) s")
     }
 
     /// A desk saved beside an identical display, and Tessera started again with only one of them connected.

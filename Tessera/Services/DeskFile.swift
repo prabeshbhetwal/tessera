@@ -5,9 +5,11 @@ import Foundation
 @MainActor
 final class DeskFile {
     nonisolated let url: URL
-    private let queue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.desks", qos: .utility)
+    private let queue: DispatchQueue
 
-    init(_ url: URL) { self.url = url }
+    init(_ url: URL, queue: DispatchQueue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.desks", qos: .utility)) {
+        (self.url, self.queue) = (url, queue)
+    }
 
     /// Its contents, and whether there is a file at all: one that can't be read can still be deleted.
     func load() async -> (data: Data?, exists: Bool) {
