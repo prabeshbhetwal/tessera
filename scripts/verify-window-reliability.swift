@@ -458,6 +458,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifyUndoLearning.run()
         try await VerifyPlacementUndo.run()
         try await VerifyUndoRaces.run()
+        try await VerifyRedo.run()
         try await VerifyCommandTakeover.run()
         try await VerifyHelpOutcomes.run()
         try await VerifyHelpReports.run()

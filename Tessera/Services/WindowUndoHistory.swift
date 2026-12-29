@@ -16,7 +16,7 @@ struct WindowUndoHistory {
     /// One undo step: usually one window, several for a batch (a Tile, or neighbours following a resize).
     private struct Step {
         var moves: [Move]
-        let batch: Int?
+        var batch: Int?
         /// When the command behind it started (`WindowService` orders moves and batches on one counter). Undo takes
         /// the step whose command started last, so a hotkey move made during a Tile undoes before the Tile does.
         let order: Int
@@ -24,7 +24,7 @@ struct WindowUndoHistory {
         var changes: UndoStepChanges?
     }
 
-    private static let maxSteps = 500
+    static let maxSteps = 500
 
     private var steps: [Step] = []
     private var nextBatch = 0
@@ -76,6 +76,11 @@ struct WindowUndoHistory {
         return first == latestIndex ? marker : nil
     }
 
+    /// The steps tagged `batch` carry on what `first` began: `merge` joins them. They stay their own when it left none.
+    mutating func retag(_ batch: Int, as first: Int) {
+        for index in steps.indices where steps[index].batch == batch { steps[index].batch = first }
+    }
+
     /// Keeps what the finished command behind `batch` changed besides frames with its step, for Undo to take back too.
     /// False when the step is gone (Undo already took it): the caller takes the change back itself.
     mutating func attach(_ changes: UndoStepChanges, toBatch batch: Int) -> Bool {
@@ -125,11 +130,12 @@ struct WindowUndoHistory {
 
     /// Keeps only the unresolved members of an Undo at the original command order. `changes` goes back with them when
     /// Undo restored nothing, so the next try takes it back. The step goes in before any newer one: `latestMoveBelongs`
-    /// and `merge` read the order of the writes from the order of the steps.
-    mutating func reinstate(_ moves: [Move], order: Int, changes: UndoStepChanges?) {
+    /// and `merge` read the order of the writes from the order of the steps. A Redo adds its step the same way, tagged
+    /// `batch` for `attach`.
+    mutating func reinstate(_ moves: [Move], order: Int, changes: UndoStepChanges?, batch: Int? = nil) {
         guard !moves.isEmpty else { return }
         marker += 1
-        steps.insert(Step(moves: moves, batch: nil, order: order, changes: changes),
+        steps.insert(Step(moves: moves, batch: batch, order: order, changes: changes),
                      at: steps.firstIndex { $0.order > order } ?? steps.endIndex)
     }
 }

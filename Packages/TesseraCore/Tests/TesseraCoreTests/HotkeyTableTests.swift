@@ -68,7 +68,9 @@ private func binding(_ id: String, _ key: UInt16, _ mods: Modifiers, _ command: 
     @Test func defaultsDoNotMatchWithAnExtraModifier() {
         let t = HotkeyTable(HotkeyBinding.defaults)
         for b in HotkeyBinding.defaults {
-            #expect(t.match(keyCode: b.hotkey.keyCode, modifiers: b.hotkey.modifiers.union(.shift)) == nil, "\(b.id)")
+            // ⇧ turns Undo into Redo, as in any Mac app.
+            let expected: Command? = b.command == .undo || b.command == .redo ? .redo : nil
+            #expect(t.match(keyCode: b.hotkey.keyCode, modifiers: b.hotkey.modifiers.union(.shift)) == expected, "\(b.id)")
         }
     }
 

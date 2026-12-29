@@ -183,6 +183,12 @@ final class UndoMoveScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command { .undo }
 }
 
+/// `redo move`
+@objc(TesseraRedoMoveCommand)
+final class RedoMoveScriptCommand: TesseraScriptCommand {
+    override func makeCommand() throws(InvalidInput) -> Command { .redo }
+}
+
 /// `open settings`
 @objc(TesseraOpenSettingsCommand)
 final class OpenSettingsScriptCommand: TesseraScriptCommand {

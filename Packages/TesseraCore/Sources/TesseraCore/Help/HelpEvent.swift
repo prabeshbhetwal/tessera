@@ -37,6 +37,8 @@ public enum HelpEventKind: Equatable, Sendable {
     /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
     /// windows did not go back.
     case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
+    /// Redo moved this many windows again. `left` names the apps whose windows it couldn't.
+    case redone(windows: Int, left: [String] = [])
     /// A command ended before it was done.
     case stopped(HelpEvent.StoppedCommand, HelpEvent.StopReason)
 }
@@ -57,7 +59,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
-    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo }
+    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo, redo }
 
     public enum StopReason: Equatable, Sendable {
         /// Undo called it off before any window moved.
@@ -169,7 +171,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
-        case .snapped, .swapped, .undone, .stopped: nil
+        case .snapped, .swapped, .undone, .redone, .stopped: nil
         }
     }
 

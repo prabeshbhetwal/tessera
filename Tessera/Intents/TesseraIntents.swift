@@ -224,6 +224,18 @@ struct UndoIntent: AppIntent {
     }
 }
 
+struct RedoIntent: AppIntent {
+    static let title: LocalizedStringResource = "Redo Move"
+    static let description = IntentDescription("Does again what the last Undo took back.")
+    static let openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let result = try await IntentRunner.run(.redo)
+        return .result(dialog: "\(result.message ?? "Redone.")")
+    }
+}
+
 struct ListDisplaysIntent: AppIntent {
     static let title: LocalizedStringResource = "List Displays"
     static let description = IntentDescription("Returns the connected displays, left to right.")
@@ -294,6 +306,12 @@ struct TesseraShortcuts: AppShortcutsProvider {
             phrases: ["\(.applicationName) undo", "Undo \(.applicationName) move"],
             shortTitle: "Undo Move",
             systemImageName: "arrow.uturn.backward"
+        )
+        AppShortcut(
+            intent: RedoIntent(),
+            phrases: ["\(.applicationName) redo", "Redo \(.applicationName) move"],
+            shortTitle: "Redo Move",
+            systemImageName: "arrow.uturn.forward"
         )
         AppShortcut(
             intent: ListDisplaysIntent(),

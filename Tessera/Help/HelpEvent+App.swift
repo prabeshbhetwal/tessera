@@ -59,6 +59,15 @@ extension HelpEvent {
         return windowless(.undone(windows: moved, stoppedTile: tile != nil, left: left), source: .coach, display: display)
     }
 
+    /// A Redo that moved windows again.
+    @MainActor
+    static func redone(_ result: UndoResult, displays: [DisplayContext]) -> HelpEvent? {
+        guard let frame = result.restored.last,
+              let display = DisplayResolver.display(containing: frame, in: displays) else { return nil }
+        return windowless(.redone(windows: result.restored.count - result.alreadyInPlace,
+                                  left: (result.refused + result.overtaken).map(appName)), source: .coach, display: display)
+    }
+
     /// Where the card for this event opens: its own display. An event with no windows to spotlight can still say what
     /// happened once that display has gone.
     @MainActor

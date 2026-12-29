@@ -120,6 +120,7 @@ enum SettingNames {
         "menuBarItems.pauseTiling": "the Pause Automatic Tiling menu item",
         "menuBarItems.shortcuts": "the Shortcuts menu item",
         "menuBarItems.undo": "the Undo Last Move menu item",
+        "menuBarItems.redo": "the Redo Last Move menu item",
         "menuBarItems.checkForUpdates": "the Check for Updates menu item",
         "menuBarItems.explain": "the What Just Happened? menu item",
         "menuBarItems.shortcutKeys": "the menu shortcuts setting",

@@ -1,5 +1,5 @@
 /// One edit a command made to the remembered splits, kept with the command's undo step so Undo can take it back
-/// (and a later Redo can apply `after` again).
+/// (and a later Redo can make it again: see `reversed`).
 public struct SplitChange: Equatable, Sendable {
     public let key: SplitKey
     /// The split before and after the edit; nil when there was none.
@@ -30,5 +30,11 @@ public struct SplitChange: Equatable, Sendable {
         // Back in front, as the oldest, but never at the cost of a split saved since.
         let missing = evicted.filter { old in !restored.contains { $0.key == old.key } }
         return missing.suffix(max(0, SplitMemory.capacity - restored.count)) + restored
+    }
+    /// `splits` without this edit, and the edit that makes it again. Nil as for `reverted`.
+    public func reversed(in splits: [LearnedSplit]) -> (splits: [LearnedSplit], again: SplitChange)? {
+        guard let without = reverted(in: splits) else { return nil }
+        let dropped = splits.filter { old in old.key != key && !without.contains { $0.key == old.key } }
+        return (without, SplitChange(key: key, before: after, after: SplitMemory.lookup(key, in: without), evicted: dropped))
     }
 }

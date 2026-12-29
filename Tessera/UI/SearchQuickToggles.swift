@@ -42,6 +42,7 @@ enum SearchQuickToggles {
             "general/Pause Automatic Tiling": Switch(path: \.menuBarItems.pauseTiling, enabled: menuBar),
             "general/Shortcuts…": Switch(path: \.menuBarItems.shortcuts, enabled: menuBar),
             "general/Undo Last Move": Switch(path: \.menuBarItems.undo, enabled: menuBar),
+            "general/Redo Last Move": Switch(path: \.menuBarItems.redo, enabled: menuBar),
             "general/Check for Updates…": Switch(path: \.menuBarItems.checkForUpdates, enabled: menuBar),
             "motion/Show messages": Switch(path: \.showHUD),
             "motion/Show tips on their own": Switch(path: \.help.autoShow),

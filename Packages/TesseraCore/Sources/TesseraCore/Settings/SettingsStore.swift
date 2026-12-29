@@ -163,7 +163,7 @@ public actor SettingsStore {
                 throw DecodeFailure.newerSchema(direct.schemaVersion)
             }
             if direct.schemaVersion == current {
-                return try prepare(direct, data: data, migratedFrom: nil, predatesHelp: false)
+                return try prepare(direct, data: data, migratedFrom: nil, predatesHelp: false, predatesRedo: false)
             }
             guard direct.schemaVersion >= 1 else {
                 throw SettingsError.invalid("Not a valid Tessera settings file.")
@@ -180,20 +180,25 @@ public actor SettingsStore {
         guard version >= 1 else { throw SettingsError.invalid("Not a valid Tessera settings file.") }
         // A file with no "help" key predates help settings: offer it the ⌃⌥/ default once.
         let predatesHelp = object["help"] == nil
+        // The same for ⌃⌥⇧Z. Nothing is written for it: the offer only stops once a save adds the menu item's key, and
+        // deleting the shortcut is such a save. A damaged section can't say how old the file is, so it gets no offer.
+        let menuItems = object["menuBarItems"]
+        let predatesRedo = menuItems == nil || (menuItems as? [String: Any]).map { $0["redo"] == nil } == true
         let migration = try SettingsMigration.migrate(object: object, originalData: data)
         let decoded = try LenientSettingsDecoder.decode(migration.data)
         let cleanData = try decoded.repairedJSON.map {
             try JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
         } ?? migration.data
         return try prepare(decoded.settings, data: cleanData, migratedFrom: migration.migratedFrom,
-                           predatesHelp: predatesHelp, decodeRepairs: decoded.repairs)
+                           predatesHelp: predatesHelp, predatesRedo: predatesRedo, decodeRepairs: decoded.repairs)
     }
 
     private static func prepare(_ before: TesseraSettings, data: Data, migratedFrom: Int?, predatesHelp: Bool,
-                                decodeRepairs: [String] = []) throws -> DecodedPayload {
+                                predatesRedo: Bool, decodeRepairs: [String] = []) throws -> DecodedPayload {
         var retainedArrayIndices: [String: [Int]] = [:]
         let repaired = SettingsValidation.repair(before, retainedArrayIndices: &retainedArrayIndices)
-        let settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
+        var settings = predatesHelp ? HelpDefaults.offeringExplainHotkey(repaired.settings) : repaired.settings
+        if predatesRedo { settings = RedoDefaults.offeringHotkey(settings) }
         try SettingsValidation.validate(settings)
         let bytes = if predatesHelp || settings != before {
             try SettingsJSONPatch.applying(settings, to: data, before: before,

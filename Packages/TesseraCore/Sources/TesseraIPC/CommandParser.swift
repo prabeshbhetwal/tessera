@@ -28,6 +28,7 @@ public enum CommandParser {
           tessera explain                          (open What Just Happened? for the latest event)
           tessera forget [--display D]             (forget the learned split for the apps on the display now)
           tessera undo
+          tessera redo                             (do again what the last undo took back)
           tessera displays [--json]
           tessera window [--json]
           tessera settings open
@@ -37,7 +38,7 @@ public enum CommandParser {
         Use `..` for ranges that involve a negative column. Negative columns count from the right (-1 is the last).
         """
 
-    private static let verbs = "apply, action, cycle, columns, move, tile, remember, forget, explain, undo, displays, window, settings"
+    private static let verbs = "apply, action, cycle, columns, move, tile, remember, forget, explain, undo, redo, displays, window, settings"
 
     // MARK: Entry points
 
@@ -188,6 +189,10 @@ public enum CommandParser {
         case "undo":
             try finish()
             return .undo
+
+        case "redo":
+            try finish()
+            return .redo
 
         case "displays":
             try finish()

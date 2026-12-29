@@ -141,14 +141,15 @@ extension WindowService {
         }
     }
 
-    /// Claims the window for a move, from the frame Undo puts it back to.
-    func beginMove(of window: WindowRef, from resting: RestingFrame, batch: Int?) -> MoveClaim {
+    /// Claims the window for a move to `goal`, from the frame Undo puts it back to. Nothing undone before it can be redone.
+    func beginMove(of window: WindowRef, from resting: RestingFrame, to goal: CGRect, batch: Int?) -> MoveClaim {
         let key = Self.key(for: window)
+        redo.clear()
         invalidateGroupCommits(for: key)
         let (generation, permit) = claim(key, from: resting)
         // A Tile's moves all take the order of the Tile, so a move started after it undoes first.
         let order = batch.flatMap { batchOrders[$0] } ?? generation
-        inFlight[key] = (window, resting, batch, generation, order)
+        inFlight[key] = (window, resting, goal, batch, generation, order)
         return MoveClaim(generation: generation, permit: permit, resting: resting, order: order)
     }
 

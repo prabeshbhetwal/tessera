@@ -46,6 +46,8 @@ final class SplitWatchers {
     var pendingFills: [String: Task<Void, Never>] = [:]
     var fillIDs: [String: UUID] = [:]
     var fillGroups: [String: [(window: WindowRef, frame: CGRect)]] = [:]
+    /// See `stopMovingFills`.
+    var movingFills: [SplitWorkspaceStore.Key: MovingFill] = [:], stoppedFills: [SplitWorkspaceStore.Key: MovingFill] = [:]
     /// Tiling a newly opened window in (see `joinSoon`), one look per app, so another app's activation never cuts a
     /// look short.
     var pendingJoins: [pid_t: Task<Void, Never>] = [:]

@@ -16,6 +16,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         var autoTileAction: () async -> LastAutoTileAction?
         var solo: (MenuFrontContext) async -> SoloMenuSnapshot?
         var canUndo: () async -> Bool
+        var canRedo: () async -> Bool
         /// The display in use and how many windows are tiled there (nil while Tessera doesn't watch for it).
         var tiled: () -> (display: String, windows: Int?)?
         var displays: () -> [DisplayContext]
@@ -46,6 +47,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     let resume = NSMenuItem(title: "Resume Shortcuts", action: #selector(resumeShortcuts), keyEquivalent: "")
     let setup = NSMenuItem(title: "Finish Setup…", action: #selector(openSetup), keyEquivalent: "")
     let undo = NSMenuItem(title: "Undo Last Move", action: #selector(undoLastMove), keyEquivalent: "")
+    let redo = MenuBarMenu.command("Redo Last Move", .redo)
     let explain = MenuBarMenu.command("What Just Happened?", .explain)
     let tileAll = MenuBarMenu.command("Tile All Windows", .tileWindows(display: .current))
     let snap = NSMenuItem(title: "Snap Front Window", action: nil, keyEquivalent: "")
@@ -68,7 +70,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         self.source = source
         super.init()
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        groups = [(nil, [status, resume, setup]), (.separator(), [undo, explain]), (.separator(), [tileAll, snap, columns]),
+        groups = [(nil, [status, resume, setup]), (.separator(), [undo, redo, explain]), (.separator(), [tileAll, snap, columns]),
                   (.separator(), [dontTile, pause]), (.separator(), [settings, shortcuts, check, quit])]
         for group in groups {
             if let separator = group.separator { menu.addItem(separator) }
@@ -102,6 +104,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         resume.isHidden = s.hotkeysEnabled
         setup.isHidden = granted && source.unfinishedSetup() == nil
         undo.isHidden = !items.undo
+        redo.isHidden = !items.redo
         explain.isHidden = !items.explain
         tileAll.isHidden = !items.tileAll
         snap.isHidden = !items.snapSubmenu
@@ -174,7 +177,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         let keys = s.showsMenuShortcuts
         undo.showShortcut(for: .undo, in: s.hotkeys, visible: keys)
         settings.showShortcut(for: .openSettings, in: s.hotkeys, visible: keys, fallback: (",", .command))
-        for entry in [explain, tileAll] + (snap.submenu?.items ?? []) { showShortcut(on: entry) }
+        for entry in [redo, explain, tileAll] + (snap.submenu?.items ?? []) { showShortcut(on: entry) }
     }
 
     func showShortcut(on entry: NSMenuItem) {

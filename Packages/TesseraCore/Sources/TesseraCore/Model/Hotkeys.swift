@@ -93,6 +93,7 @@ public struct HotkeyBinding: Codable, Equatable, Sendable, Identifiable {
             HotkeyBinding(id: "display-next", hotkey: Hotkey(keyCode: 45, modifiers: co), command: .moveToDisplay(.next)),
             HotkeyBinding(id: "display-previous", hotkey: Hotkey(keyCode: 35, modifiers: co), command: .moveToDisplay(.previous)),
             HotkeyBinding(id: "undo", hotkey: Hotkey(keyCode: 6, modifiers: co), command: .undo),
+            HotkeyBinding(id: "redo", hotkey: RedoDefaults.hotkey, command: .redo),
             HotkeyBinding(id: "tile-windows", hotkey: Hotkey(keyCode: 17, modifiers: co),
                           command: .tileWindows(display: .current)),
             HotkeyBinding(id: "explain", hotkey: HelpDefaults.explainHotkey, command: .explain),

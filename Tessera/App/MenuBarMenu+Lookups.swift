@@ -62,6 +62,7 @@ extension MenuBarMenu {
         undo.title = "Undo Last Move"
         undo.representedObject = nil
         undo.isEnabled = false
+        redo.isEnabled = false
         undoAndSkip.title = Self.undoAndSkipTitle
         undoAndSkip.representedObject = nil
         undoAndSkip.isEnabled = false
@@ -79,6 +80,13 @@ extension MenuBarMenu {
                 undoAndSkip.representedObject = CommandBox(
                     .undoAndSkipAutoTile(bundleID: action.bundleID, appName: action.appName, expectedMarker: action.undoMarker))
                 undoAndSkip.isEnabled = true
+            })
+        }
+        if items.redo {
+            lookups.append(Task { [weak self, source] in
+                let canRedo = await source.canRedo()
+                guard !Task.isCancelled else { return }
+                self?.redo.isEnabled = canRedo
             })
         }
         let needsSolo = !secureInput && (items.undo || items.snapSubmenu)

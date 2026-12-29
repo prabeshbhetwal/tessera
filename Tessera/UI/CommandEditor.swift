@@ -11,11 +11,12 @@ struct CommandEditor: View {
         case apply = "Move Window", cycle = "Run Cycle", columns = "Change Columns", move = "Move to Display"
         case tile = "Tile All Windows", tileEvenly = "Tile Evenly", remember = "Remember Split"
         case forgetSplit = "Forget This Split", explain = "What Just Happened?"
-        case undo = "Undo Last Move", openSettings = "Open Settings", listDisplays = "List Displays"
+        case undo = "Undo Last Move", redo = "Redo Last Move", openSettings = "Open Settings", listDisplays = "List Displays"
         case describeWindow = "Describe Window", exportSettings = "Export Settings", importSettings = "Import Settings"
         var id: Self { self }
 
-        static let offered: [Kind] = [.apply, .cycle, .tile, .tileEvenly, .remember, .forgetSplit, .explain, .columns, .move, .undo, .openSettings]
+        static let offered: [Kind] = [.apply, .cycle, .tile, .tileEvenly, .remember, .forgetSplit, .explain, .columns, .move, .undo, .redo,
+                                      .openSettings]
     }
 
     private var kind: Kind {
@@ -30,6 +31,7 @@ struct CommandEditor: View {
         case .forgetSplit: .forgetSplit
         case .explain: .explain
         case .undo, .undoAndSkipAutoTile: .undo
+        case .redo: .redo
         case .soloWindow, .finishDrag: .apply
         case .openSettings: .openSettings
         case .listDisplays: .listDisplays
@@ -51,6 +53,7 @@ struct CommandEditor: View {
         case .forgetSplit: .forgetSplit(display: .current)
         case .explain: .explain
         case .undo: .undo
+        case .redo: .redo
         case .openSettings: .openSettings
         case .listDisplays: .listDisplays
         case .describeWindow: .describeWindow
@@ -91,7 +94,8 @@ struct CommandEditor: View {
             DisplaySelectorEditor(title: "Display", selector: Binding(get: { display }, set: { command = .forgetSplit(display: $0) }))
         case .exportSettings, .importSettings:
             Caption("Settings file shortcuts are no longer supported. Use Advanced › Settings files instead.")
-        case .soloWindow, .finishDrag, .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
+        case .soloWindow, .finishDrag, .undo, .undoAndSkipAutoTile, .redo, .openSettings, .listDisplays, .describeWindow,
+             .explain:
             EmptyView()
         }
     }
@@ -163,6 +167,7 @@ extension Command {
         case .soloWindow: return "Last Window"
         case .finishDrag: return "Finish Drag"
         case .undo: return "Undo Last Move"
+        case .redo: return "Redo Last Move"
         case let .undoAndSkipAutoTile(_, appName, _): return "Undo and Don’t Auto-Tile \(appName ?? "App")"
         case .openSettings: return "Open Settings"
         case .listDisplays: return "List Displays"
@@ -181,7 +186,7 @@ enum HotkeyGroup: String, CaseIterable {
 extension Command {
     var hotkeyGroup: HotkeyGroup {
         switch self {
-        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .soloWindow, .finishDrag: .windows
+        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .redo, .soloWindow, .finishDrag: .windows
         case .columns: .columns
         case .moveToDisplay, .listDisplays: .displays
         case .cycle: .cycles
