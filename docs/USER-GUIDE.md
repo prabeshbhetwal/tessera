@@ -289,7 +289,7 @@ This example has both automatic switches on. On a new install they are off unles
 
 ### Neighbours follow your edits
 
-When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on. The second is off on a new install unless you chose **Automatically** in setup.
+When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
 
 ### Swapping two windows
 
