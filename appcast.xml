@@ -4,6 +4,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.51</title>
+            <pubDate>Tue, 29 Dec 2026 19:26:00 +0000</pubDate>
+            <sparkle:version>20261229.190636</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.51</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- **Named layouts:** save where your windows are under a name, such as Writing or Meeting, then put them back from **Layouts** in the menu bar or with a shortcut. Save and manage them in **Splits › Named layouts**.
+- **Restore My Desk** puts windows back where they last settled on the displays you have connected. It only runs when you choose it, from the menu bar or **Splits**, and leaves alone any window it isn’t sure of. Choose it again to go back further.
+- **Redo Last Move** (⌃⌥⇧Z) puts back what you just undid. If you already use those keys in Tessera, your shortcut stays as it is.
+
+### Fixed
+- Tessera now stops filling a gap when you drop another window on a screen edge, so the drop is less likely to be ignored.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.51/Tessera-0.2.0-beta.51.zip" length="8753698" type="application/octet-stream" sparkle:edSignature="ZeyXckUVGkG11PJqSUMBNN/TZKamQq/FIr/R4Opa88AqmvwowxnaeEGm7ZUm+4b2ZrwJ5ctZ9ybNehXgzqU+Bg=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.50</title>
             <pubDate>Tue, 29 Dec 2026 12:04:13 +0000</pubDate>
             <sparkle:version>20261229.112259</sparkle:version>
@@ -466,23 +482,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - **New setting: Settings › Splits › When a window closes but its app keeps running.** Choose *Re-tile remaining windows* (the default) or *Leave the space empty* for apps that stay in the Dock after you click the close button. Search Settings for "close button" or "dock" to find it.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.22/Tessera-0.2.0-beta.22.zip" length="5183495" type="application/octet-stream" sparkle:edSignature="sxZdKs48Jd6J00cXfcpP/TmXF7enOn3uofe0iRd4HVQOXkhlGjDK8iG7LJtpAuC/D5IPZwudA4+k1I7bZXlADQ=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.21</title>
-            <pubDate>Tue, 10 Nov 2026 10:22:03 +0000</pubDate>
-            <sparkle:version>20261110.102104</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.21</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Menu bar: Columns submenu fits the display you're on
-
-- **The Columns submenu lists only the counts your front window's display allows**, instead of a fixed 2–8 on every screen that quietly clamped.
-- **The current count is ticked**, so you can see how many columns the display uses.
-- **One More / One Fewer Column grey out at the ends of the range**, so they never do nothing.
-- While Tessera finds the front window, the submenu briefly shows "Finding Front Window…"; with no window in front it says "No Window in Front".</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.21/Tessera-0.2.0-beta.21.zip" length="5181198" type="application/octet-stream" sparkle:edSignature="51tlz/nZj+GOYnfX3PmGxvVpd3rqcdvl2Kw5kHOXz+u7aQ6nMlXiA6gYq+IjZYooqEfw8GvQwBNcTw9oMqP2CQ=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: xeKUNPs9t/kfB31lswbXHOSaJlsyCyz84sooyNlmaxWy14QTmKWXsQpoXGJqpTlelkLLvlEysxRAZSr1FcOYAQ==
-length: 51751
+edSignature: FFRtfdbBxUyRHMFkxOR8y36OeuJ5yA9nG5ErF+LFQnpBXomOoAZjRIPWWBmXnMrF1Zssjw5Nrc7XNWBw647wCA==
+length: 51968
 -->
