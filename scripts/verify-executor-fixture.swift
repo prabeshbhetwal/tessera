@@ -23,7 +23,8 @@ final class ExecutorFixture {
     var key: String { display.id.storageKey }
     var origin: SplitWorkspaceStore.Key { watchers.workspaceKey(key) }
 
-    init(_ windows: ClosePriorityFixture, secondDisplay: Bool = false, gap: Double = 0, read: (@Sendable (WindowRef) -> CGRect?)? = nil,
+    init(_ windows: ClosePriorityFixture, secondDisplay: Bool = false, gap: Double = 0, layout: GroupLayoutSettings? = nil,
+         read: (@Sendable (WindowRef) -> CGRect?)? = nil,
          write: Write? = nil, visible: Visible? = nil, unread: (@Sendable () -> [CGRect])? = nil,
          rows: (@Sendable () -> [[String: Any]])? = nil, onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
         self.windows = windows
@@ -34,7 +35,7 @@ final class ExecutorFixture {
             id: DisplayID(vendor: 81, model: 82, serial: 83, uuid: nil), visibleFrame: windows.usable,
             range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 6, maxRows: 2,
                                isPortrait: windows.usable.height > windows.usable.width),
-            profile: DisplayProfile(columns: 6, gap: gap, padding: 0))
+            profile: DisplayProfile(columns: 6, gap: gap, padding: 0, groupLayout: layout))
         let second = secondDisplay ? DisplayContext(
             id: DisplayID(vendor: 81, model: 84, serial: 85, uuid: nil),
             visibleFrame: windows.usable.offsetBy(dx: windows.usable.width, dy: 0), range: display.range, profile: display.profile) : nil

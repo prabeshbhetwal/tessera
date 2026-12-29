@@ -52,8 +52,8 @@ public struct WindowSizeLimits: Equatable, Sendable {
     public private(set) var maximum = CGSize(width: CGFloat.infinity, height: .infinity)
     /// The smallest width and height the window has had.
     public private(set) var smallest = CGSize(width: CGFloat.infinity, height: .infinity)
-    /// Ordinary apps go down to this size.
-    static let ordinary = CGSize(width: 900, height: 500)
+    /// Ordinary apps go down to this size. It lets a first half or quarter of a laptop display show, but not a third.
+    static let ordinary = CGSize(width: 640, height: 400)
 
     public init() {}
 

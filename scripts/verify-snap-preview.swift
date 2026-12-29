@@ -147,21 +147,23 @@ enum VerifySnapPreview {
         checks.expect(!written.contains { $0.width < 1800 }, "The snap doesn't write it either")
     }
 
-    /// Below what ordinary apps take, nothing is promised until the window has been that small once.
+    /// Below what ordinary apps take, nothing is promised until the window has been that small once. On a laptop a first
+    /// half is above that and a first third isn't.
     private static func showsASmallSizeOnceItWasTaken(_ checks: CheckList) async {
-        let halves = [ExecutorFixture.rect(0, 1200), ExecutorFixture.rect(1200, 1200)], goal = ExecutorFixture.rect(0, 1600)
-        let f = ExecutorFixture(fixture(halves, usable: CGRect(x: 0, y: 0, width: 2400, height: 1000)))
+        func rect(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: 950) }
+        let full = rect(0, 1512), half = rect(756, 756), third = rect(1008, 504)
+        // The default smallest tile is 640 pt wide, so a third is only ever offered with a smaller one.
+        let windows = fixture([full, full], usable: full)
+        let f = ExecutorFixture(windows, layout: GroupLayoutSettings(minimumTileWidth: 400, minimumTileHeight: 300),
+                                visible: { _, _, _, _ in windows.visible(retaining: windows.windows) })
         defer { f.watchers.stop() }
-        f.watchers.watch(f.windows.visible(), display: f.display)
-        checks.expect(preview(f, await read(f), goal).isEmpty, "A first shrink to 800 pt isn't previewed")
-        checks.expect(await snap(f, to: goal) == [ExecutorFixture.rect(1600, 800)], "The snap does shrink it")
-        f.windows.state.withLock { state in
-            for (window, frame) in zip(f.windows.windows, halves) {
-                state.frames[window.windowID!] = CoordinateSpace.toAX(frame, primaryHeight: f.windows.usable.height)
-            }
-        }
-        f.watchers.watch(f.windows.visible(), display: f.display)
-        checks.expect(preview(f, await read(f), goal) == [ExecutorFixture.rect(1600, 800)], "It is previewed at 800 pt from then on")
+        checks.expect(preview(f, await read(f), rect(0, 756)) == [half], "A first shrink to half of a laptop display is previewed")
+        f.watchers.watch(windows.visible(retaining: windows.windows), display: f.display)
+        checks.expect(await snap(f, to: rect(0, 756)) == [half], "The snap does the same")
+        checks.expect(preview(f, await read(f), rect(0, 1008)).isEmpty, "A first shrink to a third of it isn't previewed")
+        checks.expect(await snap(f, to: rect(0, 1008)) == [third], "The snap does shrink it")
+        _ = await snap(f, to: rect(0, 756))
+        checks.expect(preview(f, await read(f), rect(0, 1008)) == [third], "It is previewed at a third from then on")
     }
 
     /// A minimum learnt from one run of an app says nothing about the next.

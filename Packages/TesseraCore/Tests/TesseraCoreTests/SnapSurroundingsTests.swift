@@ -150,15 +150,15 @@ struct SnapSurroundingsTests {
         let now = CGSize(width: 1600, height: 1000)
         var limits = WindowSizeLimits()
         #expect(limits.expects(CGSize(width: 1600, height: 1000), from: now) && limits.expects(CGSize(width: 2000, height: 1200), from: now))
-        #expect(limits.expects(CGSize(width: 900, height: 500), from: now), "ordinary apps take it")
-        #expect(!limits.expects(CGSize(width: 890, height: 1000), from: now) && !limits.expects(CGSize(width: 1600, height: 490), from: now))
-        #expect(limits.expects(CGSize(width: 700, height: 400), from: CGSize(width: 700, height: 400)), "it is already that small")
-        limits.learn(asked: CGSize(width: 700, height: 1000), landed: CGSize(width: 700, height: 1000), shortfall: 32)
-        #expect(limits.expects(CGSize(width: 700, height: 1000), from: now) && !limits.expects(CGSize(width: 690, height: 1000), from: now))
-        #expect(!limits.expects(CGSize(width: 700, height: 490), from: now), "known in one direction only")
+        #expect(limits.expects(CGSize(width: 640, height: 400), from: now), "ordinary apps take it")
+        #expect(!limits.expects(CGSize(width: 630, height: 1000), from: now) && !limits.expects(CGSize(width: 1600, height: 390), from: now))
+        #expect(limits.expects(CGSize(width: 500, height: 300), from: CGSize(width: 500, height: 300)), "it is already that small")
+        limits.learn(asked: CGSize(width: 500, height: 1000), landed: CGSize(width: 500, height: 1000), shortfall: 32)
+        #expect(limits.expects(CGSize(width: 500, height: 1000), from: now) && !limits.expects(CGSize(width: 490, height: 1000), from: now))
+        #expect(!limits.expects(CGSize(width: 500, height: 390), from: now), "known in one direction only")
         // A refusal wins over a size it took before, and over an ordinary one.
         limits.learn(asked: CGSize(width: 950, height: 1000), landed: CGSize(width: 1200, height: 1000), shortfall: 32)
-        #expect(!limits.expects(CGSize(width: 950, height: 1000), from: now) && !limits.expects(CGSize(width: 700, height: 1000), from: now))
+        #expect(!limits.expects(CGSize(width: 950, height: 1000), from: now) && !limits.expects(CGSize(width: 500, height: 1000), from: now))
         #expect(limits.expects(CGSize(width: 1200, height: 1000), from: now))
         #expect(!limits.refusals.expects(CGSize(width: 1100, height: 1000), from: now) && limits.refusals.smallest.width == .infinity)
     }
@@ -171,5 +171,17 @@ struct SnapSurroundingsTests {
         }
         #expect(goals(Neighbour(frame: right)).isEmpty)
         #expect(goals(Self.shrunk(right)) == [CGRect(x: 1000, y: 0, width: 600, height: 1000)])
+    }
+
+    @Test func aLaptopShowsAFirstHalfButNotAFirstThird() {
+        let display = Self.display(width: 1512, height: 950)
+        func goals(_ width: CGFloat, _ neighbour: Neighbour) -> [CGRect] {
+            Self.around(display.visibleFrame, [(display, Group(neighbours: [neighbour], isLoose: true))])
+                .neighbourGoals(for: CGRect(x: 0, y: 0, width: width, height: 950), displays: [display])
+        }
+        let full = Neighbour(frame: display.visibleFrame), third = CGRect(x: 1008, y: 0, width: 504, height: 950)
+        #expect(goals(756, full) == [CGRect(x: 756, y: 0, width: 756, height: 950)])
+        #expect(goals(1008, full).isEmpty)
+        #expect(goals(1008, Self.shrunk(full.frame)) == [third], "shown once it has been that small")
     }
 }
