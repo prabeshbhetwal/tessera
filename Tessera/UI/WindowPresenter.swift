@@ -12,6 +12,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var onboardingStartStep: Int?
+    /// The snap setup is waiting for or has seen; the app delegate reports snaps to it.
+    let setupSnap = SetupSnap()
     private(set) var settingsLevel = SettingsWindowLevel()
     /// Replaced by the native checks.
     var isPromptOnScreen: () -> Bool = SettingsWindowLevel.isPromptOnScreen
@@ -93,12 +95,18 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
         let clampedStep = min(max(startStep, 0), OnboardingView.stepCount - 1)
         if let window = onboardingWindow, window.isVisible,
-           (OnboardingView.savedStep ?? onboardingStartStep) == clampedStep {
+           (SetupProgress().openStep ?? onboardingStartStep) == clampedStep {
             if activate { present(window, activate: true) }
             return
         }
         onboardingStartStep = clampedStep
-        let view = OnboardingView(startStep: clampedStep, chord: model.settings.trigger) { [weak self] in
+        setupSnap.reset()
+        // Over the window that just moved, without taking its focus.
+        setupSnap.onResult = { [weak self] in
+            guard let window = self?.onboardingWindow, window.isVisible else { return }
+            window.orderFrontRegardless()
+        }
+        let view = OnboardingView(startStep: clampedStep, model: model, snap: setupSnap) { [weak self] in
             self?.onboardingWindow?.close()
         }
         let controller = NSHostingController(rootView: view)
@@ -196,10 +204,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
-        // Closing setup (Done, Esc or the close button) ends it; quitting the app does not close windows,
+        // Closing setup (its last button, Esc or the close button) stops it opening by itself; quitting the app does not close windows,
         // so a "Quit & Reopen" keeps the saved step and setup resumes there.
         if closing === onboardingWindow {
-            OnboardingView.saveStep(nil)
+            SetupProgress().windowClosed()
             onboardingStartStep = nil
         }
         // A drag cut short by the window closing never reports its end: release the save it was holding.

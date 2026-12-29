@@ -27,7 +27,7 @@ extension SplitWatchers {
 
     private func restoreKnownGroups(_ ticket: WindowMutationContext.Ticket) async {
         let settings = model.settings
-        guard settings.learnSplits, settings.splitTilesNewWindow else { return }
+        guard !model.isTilingPaused, settings.learnSplits, settings.splitTilesNewWindow else { return }
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
         var remaining = displays.displays[...]
         while let display = remaining.popFirst() {
@@ -58,7 +58,7 @@ extension SplitWatchers {
                     saved = match
                 }
             }
-            guard !Task.isCancelled, ownMoves == 0 else { return }
+            guard !Task.isCancelled, ownMoves == 0, !model.isTilingPaused else { return }
             guard !mouseDown() else { remaining.insert(display, at: remaining.startIndex); continue }
             guard !model.isReplacingSettings, layoutSettingsMatch(settings, on: key),
                   windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),

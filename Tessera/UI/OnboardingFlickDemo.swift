@@ -1,43 +1,54 @@
 import AppKit
 import SwiftUI
+import TesseraCore
 
-/// Looping sketch of a flick: a cursor dot leaves the centre and lights the wedge it heads for.
+/// Looping flick on the person's own Ring, drawn by the production layers: a dot leaves the centre and the direction it
+/// heads for lights up.
 struct FlickDemo: View {
+    let settings: TesseraSettings
+    /// Ring directions to flick to in turn, clockwise from the top.
+    var directions = [6, 2, 0, 3, 7]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// False while the onboarding window is hidden or covered, so the loop stops drawing.
+    /// False while the onboarding window is hidden or covered, so the loop stops.
     @State private var windowVisible = true
-    private let sequence = [6, 2, 0, 3, 7]
+    @State private var turn = 0
+    @State private var flicked = true
+
+    private var ring: RingSettings {
+        var ring = settings.ring
+        ring.showRing = true
+        ring.directions = true
+        ring.showBoundary = false
+        return ring
+    }
+
+    private var wedge: Int { directions[turn % directions.count] }
 
     var body: some View {
-        // 30 fps is plenty for a decorative demo; the default follows the display (120 Hz on ProMotion)
-        // and cost ~25% CPU for as long as onboarding stayed open.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !windowVisible)) { timeline in
-            Canvas { context, size in
-                let t = reduceMotion ? 0.6 : timeline.date.timeIntervalSinceReferenceDate
-                let cycle = Int(t / 1.6)
-                let phase = CGFloat(min(1, (t.truncatingRemainder(dividingBy: 1.6)) / 0.8))
-                let wedge = sequence[cycle % sequence.count]
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let outer = min(size.width, size.height) / 2 - 8
-                let inner = outer * 0.55
-
-                for i in 0..<8 {
-                    // RingLayer draws in y-up space; flip vertically for Canvas.
-                    let path = Path(RingLayer.wedgePath(index: i, center: .zero, inner: inner, outer: outer))
-                        .applying(CGAffineTransform(scaleX: 1, y: -1))
-                        .offsetBy(dx: center.x, dy: center.y)
-                    let lit = i == wedge && phase > 0.5
-                    context.fill(path, with: .color(lit ? .accentColor : .secondary.opacity(0.25)))
+        GeometryReader { area in
+            let angle = Double(wedge) * .pi / 4
+            // Short of the icons, so the dot never covers the one it heads for.
+            let reach = flicked ? min(area.size.width, area.size.height) * 0.2 : 0
+            DirectionDial(ring: ring, theme: settings.selectedTheme, active: wedge, focused: wedge, keyboardFocus: false,
+                          previewSelection: flicked ? .wedge(index: wedge, action: ring.wedges[wedge]) : Selection.none)
+                .overlay {
+                    Circle().fill(.primary).frame(width: 10, height: 10)
+                        .offset(x: sin(angle) * reach, y: -cos(angle) * reach)
                 }
-                let angle = CGFloat(wedge) * .pi / 4
-                let distance = (inner + outer) / 2 * phase
-                let dot = CGPoint(x: center.x + sin(angle) * distance, y: center.y - cos(angle) * distance)
-                context.fill(Path(ellipseIn: CGRect(x: dot.x - 6, y: dot.y - 6, width: 12, height: 12)), with: .color(.primary))
-            }
         }
         .background(WindowOcclusionReader(isVisible: $windowVisible))
+        .task(id: windowVisible && !reduceMotion) {
+            guard windowVisible, !reduceMotion else { flicked = true; return }
+            while !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.35)) { flicked = true }
+                do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
+                withAnimation(.easeOut(duration: 0.15)) { flicked = false }
+                do { try await Task.sleep(for: .seconds(0.5)) } catch { return }
+                turn += 1
+            }
+        }
         .accessibilityElement()
-        .accessibilityLabel("Animation: the cursor moves outward and the ring highlights the wedge it heads for.")
+        .accessibilityLabel("Animation: the pointer moves outward and the Ring highlights the direction it heads for.")
     }
 }
 

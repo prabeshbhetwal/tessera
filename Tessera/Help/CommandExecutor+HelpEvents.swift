@@ -4,16 +4,21 @@ import TesseraCore
 /// Journals the everyday moves for What Just Happened? Ring flicks, shortcuts, cycles and menu items all end here, and
 /// so does every command that stopped early. `CoachPolicy` never shows a tip for these.
 extension CommandExecutor {
-    /// `window` landed where a command sent it, or didn't. `cycle` when a cycle chose the place.
+    /// `window` landed where a command sent it, or didn't. `cycle` when a cycle chose the place. `asked` when the person
+    /// did so before the move `began`.
     func reportSnap(_ window: WindowRef, _ result: ApplyResult, goal: CGRect, began: Date, source: CommandSource,
-                    cycle: HelpEvent.CycleStep? = nil) async {
-        let followers = snapFollowers
+                    cycle: HelpEvent.CycleStep? = nil, asked: Date? = nil) async {
+        let followers = snapFollowers, receipt = snapReceipt
         snapFollowers = nil
+        snapReceipt = nil
         let reason: HelpEvent.StopReason
         switch result {
         case let .applied(landed), let .constrained(landed):
             if let event = HelpEvent.snapped(window, landed: landed, followers: followers, cycle: cycle, source: source,
-                                             displays: displays.displays) { onEvent?(event) }
+                                             displays: displays.displays) {
+                onEvent?(event)
+                onSnap?(window, event, receipt ?? MoveReceipt(), asked ?? began)
+            }
             return
         case let .failed(message): reason = .failed(message)
         case .superseded:

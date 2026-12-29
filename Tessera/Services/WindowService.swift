@@ -129,7 +129,8 @@ actor WindowService {
     /// next write: the producer's ticket (`WindowMutationScope`) no longer matches.
     func apply(_ target: CGRect, to window: WindowRef, primaryHeight: CGFloat, crossingDisplays: Bool,
                duration: Double = 0, batch: Int? = nil, expectedFrame: CGRect? = nil,
-               destinationKey: String? = nil, requiringBatchOwnership: Bool = false) async -> ApplyResult {
+               destinationKey: String? = nil, requiringBatchOwnership: Bool = false,
+               receipt: OSAllocatedUnfairLock<MoveReceipt>? = nil) async -> ApplyResult {
         // Undo already took this batch back; its remaining moves must not land after it.
         if let batch, cancelledBatches.contains(batch) {
             undoReports.taken[Self.key(for: window)] = (Date(), undoReports.stopped[batch] ?? true)
@@ -298,7 +299,8 @@ actor WindowService {
         guard !unmoved, !Self.strayed(actual, from: goal, display: bounds) else { return failed(Self.refusedMessage) }
         rememberPlacement(actual, of: window)
         if !Self.matches(actual, before.frame) {
-            undo.push(before.frame, for: window, key: key, batch: batch, order: claim.order, placement: before.placement)
+            let marker = undo.push(before.frame, for: window, key: key, batch: batch, order: claim.order, placement: before.placement)
+            receipt?.withLock { $0 = MoveReceipt(moved: true, undoMarker: marker) }
         }
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)
         return Self.isConstrained(landed: actual.size, goal: goal.size) ? .constrained(landed) : .applied(landed)

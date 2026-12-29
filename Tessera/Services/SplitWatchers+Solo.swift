@@ -59,7 +59,7 @@ extension SplitWatchers {
         let settings = model.settings
         let key = display.id.storageKey
         let origin = workspaceKey(key, ticket: ticket)
-        guard settings.learnSplits, settings.splitTilesNewWindow,
+        guard !model.isTilingPaused, settings.learnSplits, settings.splitTilesNewWindow,
               let policy = settings.soloLayout(on: display), policy.restoreOnOpen,
               !settings.tilingExcludedBundleIDs.contains(candidate.bundleID ?? ""),
               !model.isReplacingSettings, ownMoves == 0 else { return false }
@@ -72,7 +72,7 @@ extension SplitWatchers {
               layoutSettingsMatch(settings, on: key), pendingFills[key] == nil, pendingResumes[key] == nil,
               workspaceStore[origin]?.reserved.isEmpty != false, workspaceStore[origin]?.focusPaused != true,
               workspaceStore[origin]?.recoveryPending != true,
-              soloObservers[key]?.adjusting != true, !mouseDown() else { return false }
+              soloObservers[key]?.adjusting != true, !mouseDown(), !model.isTilingPaused else { return false }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         guard let goal = policy.target(for: candidate.bundleID, current: entry.frame, usable: usable),
               !CommandExecutor.sameFrame(goal, entry.frame) else {

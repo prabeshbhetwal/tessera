@@ -1,20 +1,118 @@
 import SwiftUI
+import TesseraCore
 
-/// Setup's tiling step: Tile All Windows, learned splits, and restoring remembered sizes after a window closes.
-struct OnboardingTilingStep: View {
+/// Asks once whether Tessera may move windows by itself. Shows what the settings do now and writes only on a change.
+struct OnboardingTidyStep: View {
+    let model: SettingsModel
+
     var body: some View {
-        StepPage(
-            symbol: "rectangle.split.3x1.fill", title: "Tiling that remembers",
-            text: "Tile All Windows (⌃⌥T by default) fits the eligible windows into a layout on their display. Tessera learns from how you arrange them."
-        ) {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
-                GestureHint("arrow.left.and.right", "Drag the edge between two windows: the one beside it follows, and Tessera saves the layout as your split for those apps.")
-                GestureHint("rectangle.3.group", "Tile All Windows again any time to put those apps back the way you left them.")
-                GestureHint("xmark.rectangle", "Close a tiled window and Tessera restores a saved split or gives your most-resized apps first choice of space.")
-                GestureHint("arrow.uturn.backward", "Not what you wanted? Undo Last Move (⌃⌥Z by default) puts the windows back. Settings › Splits turns any of this off.")
+        StepPage(symbol: "rectangle.split.3x1.fill", title: "Should Tessera tidy up for you?", text: "You can change this at any time.") {
+            VStack(spacing: 10) {
+                choice(.onlyWhenAsked, "Only when I ask", "Windows stay put until you move them.")
+                choice(.automatic, "Automatically", "When you open an app, the others make room for it.")
+                if model.settings.tidyChoice == nil {
+                    Callout(.info, "You have your own mix in Settings › Splits. It stays as it is unless you choose one of these.")
+                }
             }
-            .frame(maxWidth: 480)
+            .frame(maxWidth: 440)
         }
+    }
+
+    private func choice(_ choice: TidyChoice, _ title: String, _ text: String) -> some View {
+        let selected = model.settings.tidyChoice == choice
+        return Button { model.settings.choose(choice) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).fontWeight(.medium)
+                    Text(text).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+            .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title). \(text)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The three things to remember, where Tessera lives, and opening it at login.
+struct OnboardingReadyStep: View {
+    @Bindable var model: SettingsModel
+    @State private var login: LoginItem
+    @Environment(\.appearsActive) private var appearsActive
+
+    init(model: SettingsModel, login: LoginItem = LoginItem()) {
+        self.model = model
+        _login = State(initialValue: login)
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Text("You’re ready").font(.title.weight(.bold))
+                Text("Three things to remember.").foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                row("Snap a window", model.settings.trigger.keyCodes.isEmpty
+                    ? "Set a trigger in Settings › Ring" : "Hold \(model.settings.trigger.shortName)")
+                Divider()
+                row("Tile everything", key(for: .tileWindows(display: .current), inMenu: \.tileAll))
+                Divider()
+                row("Undo", key(for: .undo, inMenu: \.undo))
+            }
+            .padding(.horizontal, 14)
+            .background(.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            HStack(spacing: 10) {
+                if model.settings.showMenuBarIcon {
+                    Image(nsImage: model.settings.menuBarIcon.image()).accessibilityHidden(true)
+                    Text("Tessera lives in the menu bar, near the clock. Click this icon for its menu and Settings.")
+                } else {
+                    Text("Tessera’s menu bar icon is hidden. Open Tessera again to see Settings.")
+                }
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            VStack(spacing: 8) {
+                Toggle(isOn: Binding(get: { model.settings.launchAtLogin }, set: { login.set($0, in: model) })) {
+                    Text("Open Tessera when I log in").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .padding(.horizontal, 14)
+                LoginItemNotes(login: login)
+            }
+        }
+        .frame(maxWidth: 440)
+        .onChange(of: appearsActive) { _, active in if active { login.requestStatus() } }
+        .task(id: login.statusRequest) { await login.refresh(model) }
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).fontWeight(.medium)
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The shortcut that works now, else where to find the action.
+    private func key(for command: Command, inMenu item: KeyPath<MenuBarItems, Bool>) -> String {
+        let s = model.settings
+        if s.hotkeysEnabled, let bound = s.hotkeys.first(where: { $0.enabled && !$0.hotkey.isNone && $0.command == command }) {
+            return bound.hotkey.displayString
+        }
+        return s.showMenuBarIcon && s.menuBarItems[keyPath: item] ? "In Tessera’s menu" : "Set one in Settings › Shortcuts"
     }
 }
 
@@ -46,30 +144,5 @@ struct StepPage<Extra: View>: View {
             extra
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-/// Plain secondary symbol next to one gesture description.
-struct GestureHint: View {
-    let symbol: String
-    let text: String
-
-    init(_ symbol: String, _ text: String) {
-        self.symbol = symbol
-        self.text = text
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }

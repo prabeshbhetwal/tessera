@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        let ranBefore = Self.hasRunBefore(Self.ownPreferences())
         // After the single-instance guard, whose short startup window the socket also handles.
         let socketServer = SocketServer()
         self.socketServer = socketServer
@@ -63,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let loaded = await store.load()
             let initialLaunchAtLogin = loaded.settings.launchAtLogin
-            model.settings = loaded.settings
+            model.settings = await Self.startingSettings(loaded, ranBefore: ranBefore, store: store)
             applyAppearance(model.settings.appearance)
 
             let coordinator = prepareCoordinator(store: store)
@@ -75,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
             }
             wireHelp(coordinator)
+            wireSetup(coordinator)
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
                 model.saveError = loaded.notice?.message ?? refusal.localizedDescription
@@ -89,21 +91,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
             observePermission(trusted: trusted)
 
-            // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
-            // picks up at the step it was on.
-            let resumeStep = OnboardingView.savedStep
+            let setupStep = SetupProgress().launchStep(triggerWorks: tapStarted, accessibilityMissing: !trusted)
             if tapStarted {
                 lastAccessibilityGranted = true
                 tapWorks()
-                if let resumeStep { coordinator.presenter.showOnboarding(startStep: resumeStep) }
             } else if trusted {
                 lastAccessibilityGranted = true
                 tapFailed()
             } else {
                 lastAccessibilityGranted = false
                 setTriggerAccess(.missing)
-                coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
+            if let setupStep { coordinator.presenter.showOnboarding(startStep: setupStep) }
             readyForURLs = true
             drainURLs()
             // Show any non-fatal settings-repair notice after startup completes so a modal never blocks
@@ -312,20 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeStatusItem(accessibilityGranted: Bool, tapFailed: Bool) -> StatusItemController {
-        StatusItemController(
-            model: model,
-            accessibilityGranted: accessibilityGranted,
-            tapFailed: tapFailed,
-            presenter: { [weak self] in self?.coordinator?.presenter },
-            run: { [weak self] command in
-                guard let coordinator = self?.coordinator else { return }
-                Task { await coordinator.run(command, source: .menu) }
-            },
-            menuFrontContext: { [weak self] in await self?.coordinator?.executor.menuFrontContext() },
-            autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
-            soloMenu: { [weak self] front in await self?.coordinator?.executor.soloMenu(front: front) },
-            canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false }
-        )
+        StatusItemController(model: model, accessibilityGranted: accessibilityGranted, tapFailed: tapFailed,
+                             source: menuSource())
     }
 
     /// Startup work deferred past event-tap registration: Sparkle, CLI symlink repair and Login Items XPC.
