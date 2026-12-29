@@ -119,8 +119,8 @@ private struct LearnedSplitRow: View {
     }
 }
 
-/// Up to four app icons, overlapping a little, so a split is recognisable at a glance.
-private struct AppIconStack: View {
+/// Up to four app icons, overlapping a little, so a split or layout is recognisable at a glance.
+struct AppIconStack: View {
     let bundleIDs: [String]
 
     var body: some View {

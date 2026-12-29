@@ -10,6 +10,7 @@ enum LenientSettingsDecoder {
     /// (or, for a key with an obvious default, given that default), never the whole list.
     private static let items: [String: String] = [
         "hotkeys": "hotkey", "cycles": "cycle", "customThemes": "custom theme", "learnedSplits": "learned split",
+        "namedLayouts": "named layout",
         "excludedBundleIDs": "excluded app", "autoTileExcludedBundleIDs": "never-auto-tile app",
         "displayOverrides": "display setting",
     ]
@@ -129,6 +130,11 @@ enum LenientSettingsDecoder {
             if field == "custom" { return "Removed an unreadable custom single-window frame." }
             return "Removed an unreadable single-window setting."
         }
+        if first == "namedLayouts", let layouts = root[first] as? [Any], let readable = readableLayouts(layouts) {
+            root[first] = readable.layouts
+            mutated = true
+            return readable.repair
+        }
         if let item = items[first], path.count >= 2 {
             let element = path.prefix(2)
             let inner = path.dropFirst(2)
@@ -167,9 +173,10 @@ enum LenientSettingsDecoder {
         return path.map(\.stringValue).joined(separator: ".")
     }
 
-    private static func describe(_ item: String, _ element: Any?) -> String {
+    static func describe(_ item: String, _ element: Any?) -> String {
         let object = element as? [String: Any]
-        if let name = (object?["id"] ?? object?["name"] ?? element) as? String, !name.isEmpty {
+        let label = item == "named layout" ? object?["name"] : object?["id"] ?? object?["name"]
+        if let name = (label ?? element) as? String, !name.isEmpty {
             return "the \(item) “\(name)”"
         }
         return ("aeiou".contains(item.first ?? "x") ? "an " : "a ") + item

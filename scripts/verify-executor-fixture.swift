@@ -16,6 +16,10 @@ final class ExecutorFixture {
     /// To the right of `display` and the same size, with `secondDisplay`.
     let second: DisplayContext?
     private let connected: OSAllocatedUnfairLock<[DisplayContext]>
+    /// Apps that also have a minimised window.
+    let minimisedApps = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+    /// Windows that aren't on any desktop, such as a background tab.
+    let tabs = OSAllocatedUnfairLock(initialState: Set<CGWindowID>())
     let displays: DisplayService
     let service: WindowService
     let executor: CommandExecutor
@@ -30,6 +34,7 @@ final class ExecutorFixture {
         self.windows = windows
         let model = model
         model.settings.snapSeconds = 0
+        model.reducesMotion = { false }
         model.settings.splitSnapRebalanceScope = .everyDisplay
         let display = DisplayContext(
             id: DisplayID(vendor: 81, model: 82, serial: 83, uuid: nil), visibleFrame: windows.usable,
@@ -55,6 +60,10 @@ final class ExecutorFixture {
         service = WindowService(readFrame: read ?? windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
                                 removalKind: windows.removal, unreadWindows: unread, windowRows: rows ?? windows.windowServerRows,
+                                allWindowRows: windows.allWindowServerRows,
+                                facts: WindowFacts(hasMinimised: { [minimisedApps] pid in minimisedApps.withLock { $0.contains(pid) } },
+                                                   isOnADesktop: { [tabs] id in tabs.withLock { !$0.contains(id) } },
+                                                   started: { _ in 1000 }),
                                 mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays
@@ -67,6 +76,11 @@ final class ExecutorFixture {
 
     func unplugSecond() {
         connected.withLock { [display] in $0 = [display] }
+        displays.refresh()
+    }
+
+    func replugSecond() {
+        connected.withLock { [display, second] in $0 = [display] + [second].compactMap { $0 } }
         displays.refresh()
     }
 
@@ -103,9 +117,12 @@ final class ExecutorFixture {
 final class CheckList {
     private var failures: [String] = []
 
-    func expect(_ passed: Bool, _ claim: String) {
+    /// `seen` is printed with a failure.
+    func expect(_ passed: Bool, _ claim: String, seen: [String] = []) {
         print(passed ? "PASS: \(claim)" : "FAIL: \(claim)")
-        if !passed { failures.append(claim) }
+        guard !passed else { return }
+        failures.append(claim)
+        for line in seen { print("  \(line)") }
     }
 
     func finish() throws { if !failures.isEmpty { throw Failed(claims: failures) } }

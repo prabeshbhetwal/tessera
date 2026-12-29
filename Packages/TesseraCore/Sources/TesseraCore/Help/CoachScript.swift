@@ -219,6 +219,10 @@ public enum CoachScript {
             let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "isn’t" : "aren’t") back in place."
             return [CoachStep(title: "Last move redone", body: [done, missed].compactMap { $0 }.joined(separator: " "),
                               actions: [.done])]
+        case .arranged(let report, let reasons):
+            return [arranged(report, reasons: reasons, undo: undo)]
+        case .layoutSaved(let name, let windows, let updated):
+            return [layoutSaved(name, windows: windows, updated: updated)]
         case .stopped(let command, let reason):
             let title = switch command {
             case .tile: "Tiling didn’t finish"
@@ -226,6 +230,8 @@ public enum CoachScript {
             case .swap(let app, let other): "\(app) and \(other) didn’t swap"
             case .undo: "Undo didn’t finish"
             case .redo: "Redo didn’t finish"
+            case .arrange(.desk): "Restore My Desk didn’t finish"
+            case .arrange(.layout(let name)): "“\(name)” wasn’t applied"
             }
             let body = switch reason {
             case .undone: "Undo stopped it, and no windows moved."

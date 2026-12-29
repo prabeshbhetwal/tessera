@@ -96,7 +96,15 @@ extension WindowService {
                         .map { CoordinateSpace.fromAX($0, primaryHeight: ticket.topology.primaryHeight) }
                 }
                 // Even a cancelled glide that never left its starting frame confirms the newest placement.
-                if stillCurrent && (moved || verified) { rememberPlacement(actual, of: window) }
+                if stillCurrent && (moved || verified) {
+                    rememberPlacement(actual, of: window, from: result.leaving)
+                    // Set for a Redo and never for an Undo: the person wants the windows where a Redo puts them.
+                    if let leaving = result.leaving, let placed = WindowMutationScope.placed {
+                        let height = ticket.topology.primaryHeight
+                        placed.note(window, from: CoordinateSpace.fromAX(leaving, primaryHeight: height),
+                                    to: CoordinateSpace.fromAX(actual, primaryHeight: height))
+                    }
+                }
             }
             if verified, let actual {
                 restored.append(CoordinateSpace.fromAX(actual, primaryHeight: ticket.topology.primaryHeight))

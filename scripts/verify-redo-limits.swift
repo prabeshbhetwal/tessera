@@ -272,7 +272,7 @@ extension VerifyRedo {
         defer { f.watchers.stop() }
         _ = await f.snap(0, to: Fixture.rect(0, 1280))
         _ = await f.undo()
-        f.executor.tileScan = .init(placements: 0)
+        f.executor.tileScan = .init(command: .tile, placements: 0)
         let busy = await redo(f)
         f.executor.tileScan = nil
         checks.expect(busy.message == "Wait for the current move to finish" && frames(f) == halves, "A Tile about to move its windows is newer than anything undone")

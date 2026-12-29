@@ -51,6 +51,17 @@ import Testing
         }
     }
 
+    @Test func aLayoutsShortcutKeepsTheKeys() throws {
+        var mine = TesseraSettings.defaults
+        let place = WindowPlace(bundleID: "editor", frame: LayoutFixtures.main.visibleFrame, on: LayoutFixtures.main)
+        mine.saveLayout("Writing", places: [try #require(place)])
+        mine.hotkeys.append(HotkeyBinding(id: "writing", hotkey: RedoDefaults.hotkey, command: .applyLayout(name: "Writing")))
+        let read = try decode(older(mine))
+        #expect(redo(read).isEmpty)
+        #expect(read.hotkeys.last == mine.hotkeys.last)
+        #expect(read.menuBarItems.redo)
+    }
+
     @Test func aDeletedShortcutStaysDeleted() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tessera-redo-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

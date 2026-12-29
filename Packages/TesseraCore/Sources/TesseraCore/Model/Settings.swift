@@ -313,6 +313,11 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var learnedSplits: [LearnedSplit] = []
     /// Single-window preferences by stable `DisplayID.storageKey`, independent of profiles and learned splits.
     public var soloLayouts: [String: SoloLayout]?
+    /// Window arrangements saved by name, in the order they were made.
+    public var namedLayouts: [NamedLayout] = []
+    /// Remember where windows settle on each set of displays, for Restore My Desk. What is remembered is never here:
+    /// it stays in its own file on this Mac (`DeskMemory`).
+    public var remembersDesk = true
     public var updates = UpdateSettings()
     public var help = HelpSettings()
 

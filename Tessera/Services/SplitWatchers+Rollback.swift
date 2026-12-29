@@ -46,6 +46,10 @@ extension SplitWatchers {
         record?.recovery = nil
         record?.retryAfter = nil
         workspaceStore[before.key] = record
+        // Letting the group go also stopped watching the windows minimised out of it.
+        for entry in record?.restores ?? [] where !entry.restored && !minimisedWindows.isWatching(entry.window) {
+            minimisedWindows.add(entry.window, others: entry.others, displayKey: display)
+        }
         let ticket = windows.mutationContext.capture()
         guard workspaceKey(display, ticket: ticket) == before.key else { return true }
         // Watched at once: a window Undo put back over the group would keep a re-arm from recognising it.

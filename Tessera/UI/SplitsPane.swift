@@ -184,7 +184,10 @@ struct SplitsPane: View {
                 }
             }
 
-            ResetSection(keeps: "Keeps your learned splits.", changes: "You’ll lose every choice on this pane about learning, rebalancing, swapping, closed or minimised windows, new windows and restoring a split.") {
+            NamedLayoutsSection(model: model, displays: displays)
+            RestoreDeskSection(model: model, displays: displays)
+
+            ResetSection(keeps: "Keeps your learned splits, named layouts and remembered desks.", changes: "You’ll lose every choice on this pane about learning, rebalancing, swapping, closed or minimised windows, new windows and restoring a split. Tessera remembers where windows settle again.") {
                 let defaults = TesseraSettings.defaults
                 var settings = model.settings
                 settings.tileIncludesCoveredWindows = defaults.tileIncludesCoveredWindows
@@ -206,6 +209,7 @@ struct SplitsPane: View {
                 settings.splitRestoresOrder = defaults.splitRestoresOrder
                 settings.splitGapPlacement = defaults.splitGapPlacement
                 settings.splitGapWhenGrowing = defaults.splitGapWhenGrowing
+                settings.remembersDesk = defaults.remembersDesk
                 model.settings = settings
             }
         }

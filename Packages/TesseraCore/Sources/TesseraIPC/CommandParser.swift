@@ -25,6 +25,7 @@ public enum CommandParser {
           tessera tile [--display D]               (use the learned split or equal shares, including covered windows by default)
           tessera tile evenly [--display D]        (use equal shares, including covered windows by default)
           tessera remember [--display D]           (save how the windows are arranged now; Tile reuses it)
+          tessera layout <name>                    (move open windows to a named layout's places)
           tessera explain                          (open What Just Happened? for the latest event)
           tessera forget [--display D]             (forget the learned split for the apps on the display now)
           tessera undo
@@ -38,7 +39,7 @@ public enum CommandParser {
         Use `..` for ranges that involve a negative column. Negative columns count from the right (-1 is the last).
         """
 
-    private static let verbs = "apply, action, cycle, columns, move, tile, remember, forget, explain, undo, redo, displays, window, settings"
+    private static let verbs = "apply, action, cycle, columns, move, tile, layout, remember, forget, explain, undo, redo, displays, window, settings"
 
     // MARK: Entry points
 
@@ -49,7 +50,9 @@ public enum CommandParser {
         guard c.scheme?.lowercased() == "tessera" else {
             throw invalid("unsupported URL scheme '\(c.scheme ?? "")', expected tessera")
         }
-        var segments = (c.host.flatMap { $0.isEmpty ? nil : [$0] } ?? []) + c.path.split(separator: "/").map(String.init)
+        // Split first, so an encoded "/" stays part of a name.
+        var segments = (c.host.flatMap { $0.isEmpty ? nil : [$0] } ?? [])
+            + c.percentEncodedPath.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
         guard !segments.isEmpty else { throw invalid("missing command in URL (expected one of: \(verbs))") }
         let verb = segments.removeFirst().lowercased()
 
@@ -146,6 +149,11 @@ public enum CommandParser {
             guard let name = firstPositional() else { throw invalid("cycle needs a cycle name, for example left") }
             try finish()
             return .cycle(name: name)
+
+        case "layout":
+            guard let name = firstPositional() else { throw invalid("layout needs a layout name, for example Coding") }
+            try finish()
+            return .applyLayout(name: name)
 
         case "columns":
             let set = try value("set"), delta = try value("delta")

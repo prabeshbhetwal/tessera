@@ -5,6 +5,7 @@ import Foundation
 extension SPI {
     private typealias Connection = @convention(c) () -> Int32
     private typealias CopySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private typealias CopyWindowSpaces = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 
     /// Read-only optional Space identity. Tiling remains available when the OS does not expose this information.
     static func activeWorkspaceIDs(in topology: WindowTopology) -> [String: UInt64]? {
@@ -34,6 +35,14 @@ extension SPI {
         return result
     }
 
+    /// Whether `window` is on any desktop, shown or not. Read-only; `nil` when the OS does not expose this information.
+    static func isOnADesktop(_ window: CGWindowID) -> Bool? {
+        let allSpaces: Int32 = 7
+        guard let mainConnection = cgsMainConnectionID, let copySpaces = cgsCopySpacesForWindows,
+              let spaces = copySpaces(mainConnection(), allSpaces, [window] as CFArray)?.takeRetainedValue() else { return nil }
+        return CFArrayGetCount(spaces) > 0
+    }
+
     nonisolated(unsafe) private static let workspaceSymbols = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
     private static let cgsMainConnectionID: Connection? = workspaceSymbols
         .flatMap { dlsym($0, "CGSMainConnectionID") }
@@ -41,4 +50,7 @@ extension SPI {
     private static let cgsCopyManagedDisplaySpaces: CopySpaces? = workspaceSymbols
         .flatMap { dlsym($0, "CGSCopyManagedDisplaySpaces") }
         .map { unsafeBitCast($0, to: CopySpaces.self) }
+    private static let cgsCopySpacesForWindows: CopyWindowSpaces? = workspaceSymbols
+        .flatMap { dlsym($0, "CGSCopySpacesForWindows") }
+        .map { unsafeBitCast($0, to: CopyWindowSpaces.self) }
 }

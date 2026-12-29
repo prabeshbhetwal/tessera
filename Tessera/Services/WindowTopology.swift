@@ -104,7 +104,13 @@ struct WindowTopology: Equatable, Sendable {
         }
         let namedKeys = settings.cycles.compactMap { key($0.display) } + hotkeyKeys
         let storedKeys = Array(settings.displayOverrides.keys) + settings.learnedSplits.map(\.key.display) + namedKeys
-        let families = knownFamilies(from: storedKeys + (settings.soloLayouts?.keys.map { $0 } ?? []))
+            + settings.namedLayouts.flatMap { $0.places.map(\.display) }
+        return registerQualifiedFamilies(from: storedKeys + (settings.soloLayouts?.keys.map { $0 } ?? []))
+    }
+
+    /// Returns whether `storageKeys` name a family of identical displays not known before.
+    static func registerQualifiedFamilies(from storageKeys: [String]) -> Bool {
+        let families = knownFamilies(from: storageKeys)
         return identityHistory.withLock { history in
             let before = history.families.count
             history.families.formUnion(families)
@@ -133,17 +139,22 @@ struct WindowTopology: Equatable, Sendable {
                                       serial: CGDisplaySerialNumber(number),
                                       uuid: uuid.map { CFUUIDCreateString(nil, $0) as String }))
         })
-        let history = identityHistory.withLock { history in
-            history.observe(raw)
-            return history
-        }
-        let identities = history.identify(raw)
+        let (identities, history) = identified(raw)
         let displays = active.compactMap { number -> Display? in
             guard let identity = identities[number] else { return nil }
             return Display(number: number, key: identity.storageKey, bounds: CGDisplayBounds(number),
                            identity: identity, uuid: history.trustworthyUUID(for: identity))
         }
         return WindowTopology(primary: primary, displays: displays)
+    }
+
+    /// The displays as this process knows them, twins it has seen or been told of included.
+    static func identified(_ raw: [CGDirectDisplayID: DisplayID]) -> (identities: [CGDirectDisplayID: DisplayID], history: IdentityHistory) {
+        let history = identityHistory.withLock { history in
+            history.observe(raw)
+            return history
+        }
+        return (history.identify(raw), history)
     }
 
     /// A singleton keeps its legacy key until its hardware family is known to collide.

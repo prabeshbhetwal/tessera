@@ -47,6 +47,17 @@ extension MenuBarMenu {
         return menu
     }
 
+    /// Built before the menu opens, like everything whose items come and go.
+    func fillLayouts() {
+        let manage = NSMenuItem(title: "Manage Layouts…", action: #selector(openLayouts), keyEquivalent: "")
+        let entries = model.settings.namedLayouts.map { Self.command($0.name, .applyLayout(name: $0.name)) }
+        layouts.submenu?.removeAllItems()
+        for item in entries + [.separator(), manage] {
+            if !item.isSeparatorItem { item.target = self }
+            layouts.submenu?.addItem(item)
+        }
+    }
+
     func cancelLookups() {
         for task in lookups { task.cancel() }
         lookups = []

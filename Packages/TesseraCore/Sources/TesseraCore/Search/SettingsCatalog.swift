@@ -18,6 +18,8 @@ public enum SettingsCatalog {
         E("general", "Menu bar", "Status line", ["menu hint display windows tiled"]),
         E("general", "Menu bar", "What Just Happened?", ["menu explain last action"]),
         E("general", "Menu bar", "Tile All Windows", ["menu item arrange everything"]),
+        E("general", "Menu bar", "Layouts submenu", ["menu item named layout workspace apply"]),
+        E("general", "Menu bar", "Restore My Desk", ["menu item put windows back"]),
         E("general", "Menu bar", "Snap Front Window submenu", ["menu focus focused active frontmost"]),
         E("general", "Menu bar", "Columns submenu", ["menu"]),
         E("general", "Menu bar", "Don’t Tile the front app", ["menu item never auto tile exclude"]),
@@ -79,6 +81,14 @@ public enum SettingsCatalog {
         E("splits", "Restoring a split", "Empty space when order changes", ["gap placement follows neighbour"]),
         E("splits", "Learned splits", "Manage learned splits", anchor: "Learned splits", ["view saved window layouts display"]),
         E("splits", "Learned splits", "Forget All…", ["clear delete learned splits manage display monitor remembered layouts"]),
+        E("splits", "Named layouts", "Named layouts",
+          ["workspace arrangement snapshot writing coding meeting apply rename delete update layout"]),
+        E("splits", "Named layouts", "Save Current Arrangement…", ["new named layout snapshot save windows positions"]),
+        E("splits", "Restore My Desk", "Restore My Desk", anchor: "Restore desk",
+          ["put windows back unplugged monitor dock undock restart external display messy"]),
+        E("splits", "Restore My Desk", "Remember where windows settle",
+          ["stop remembering desk arrangement record positions privacy"]),
+        E("splits", "Restore My Desk", "Forget Remembered Desks…", ["clear delete remembered desk positions privacy"]),
         E("splits", "", "Restore Defaults", ["reset splits"]),
     ]
 
