@@ -12,8 +12,12 @@ private final class ContextFixture: Sendable {
         var writes: [CGWindowID] = []
         var changeBOnWrite = false
         var topologyReads = 0
+        /// Stops the next write that has really moved the window (over the 2 pt Undo ignores) until `resume`.
+        var holdsMovedWrite = false
+        var isHolding = false
     }
     let state = OSAllocatedUnfairLock(initialState: State())
+    let resume = DispatchSemaphore(value: 0)
     func topology() -> WindowTopology {
         state.withLock { state in
             state.topologyReads += 1
@@ -23,12 +27,16 @@ private final class ContextFixture: Sendable {
     func spaces() -> [String: UInt64]? { state.withLock { $0.spaces } }
     func read(_ window: WindowRef) -> CGRect? { state.withLock { $0.frame } }
     func write(_ frame: CGRect, _ window: WindowRef, _ crossing: Bool) -> Bool {
-        state.withLock { state in
+        let holds = state.withLock { state in
+            let holds = state.holdsMovedWrite && !WindowService.matches(frame, state.frame)
             state.frame = frame
             state.writes.append(window.windowID!)
             if state.changeBOnWrite { state.spaces?["b"] = 22; state.changeBOnWrite = false }
-            return true
+            if holds { (state.holdsMovedWrite, state.isHolding) = (false, true) }
+            return holds
         }
+        if holds { resume.wait() }
+        return true
     }
 }
 
@@ -40,14 +48,14 @@ enum VerifyWindowContext {
         let pid = ProcessInfo.processInfo.processIdentifier
         let window = WindowRef(element: AXUIElementCreateApplication(pid), pid: pid, windowID: 123580, bundleID: "test.context")
         let service = WindowService(readFrame: fixture.read, writeFrame: fixture.write, mutationContext: context)
+        fixture.state.withLock { $0.holdsMovedWrite = true }
         let moving = Task { await service.apply(CGRect(x: 500, y: 0, width: 500, height: 800), to: window,
                                                  primaryHeight: 800, crossingDisplays: false, duration: 0.4) }
         for _ in 0..<400 {
-            if fixture.state.withLock({ !$0.writes.isEmpty }) { break }
+            if fixture.state.withLock({ $0.isHolding }) { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        precondition(fixture.state.withLock { !$0.writes.isEmpty }, "The controlled glide never began")
-        try await Task.sleep(for: .milliseconds(40))
+        precondition(fixture.state.withLock { $0.isHolding }, "The controlled glide never moved the window")
         fixture.state.withLock { state in
             state.topology = WindowTopology(primary: 2, displays: [
                 .init(number: 1, key: "a", bounds: CGRect(x: -1000, y: 0, width: 1000, height: 800)),
@@ -55,6 +63,7 @@ enum VerifyWindowContext {
         }
         context.invalidateTopology()
         let writesAtChange = fixture.state.withLock { $0.writes.count }
+        fixture.resume.signal()
         let result = await moving.value
         // A synchronous AX request already in flight cannot be recalled; subsequent requests must stop.
         guard case .failed = result, fixture.state.withLock({ $0.writes.count }) <= writesAtChange + 1 else {
