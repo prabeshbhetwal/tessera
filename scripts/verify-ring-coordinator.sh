@@ -23,6 +23,7 @@ for old, new in [
     ("let shortcutReceipt = ShortcutReceipt()", "let shortcutReceipt = RingCoordinatorReceipt()"),
     ("let topology = WindowTopology.system()", "let topology = RingCoordinatorFixture.topology"),
     ("initialTopology: topology)\n        self.displays", "displays: [RingCoordinatorFixture.display], initialTopology: topology)\n        self.displays"),
+    ("WindowService(mutationContext:", "WindowService(windowRows: { RingCoordinatorFixture.rows.withLockUnchecked { $0 } }, mutationContext:"),
     ("WindowMutationContext(initialTopology: topology)", "WindowMutationContext(topology: { topology }, workspaces: { [topology.displays[0].key: 1] }, initialTopology: topology)"),
     ("inputGeneration == generation, Permissions.isAccessibilityTrusted", "inputGeneration == generation"),
     ("let frontPID = front?.processIdentifier", "let frontPID: pid_t? = nil"),

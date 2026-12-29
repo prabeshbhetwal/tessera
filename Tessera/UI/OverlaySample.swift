@@ -22,6 +22,8 @@ struct OverlaySample: View {
             let style = theme.preview
             let example = PreviewModel.layers(
                 PreviewInput(target: goal, current: current, neighbours: [nearby],
+                             neighbourGoals: SnapSurroundings(current: current, nearby: [nearby], on: display)
+                                .neighbourGoals(for: goal, displays: [display]),
                              selection: .wedge(index: 2, action: action), reduceMotion: true),
                 settings: style)
             let sx = proxy.size.width / display.frame.width
@@ -42,6 +44,17 @@ struct OverlaySample: View {
                     }
                     .frame(width: neighbour.width, height: neighbour.height)
                     .position(x: neighbour.midX, y: neighbour.midY)
+                let shape = RoundedRectangle(cornerRadius: (style.useWindowCornerRadius ? 10 : style.cornerRadius) * scale)
+                ForEach(Array(example.neighbourGoals.enumerated()), id: \.offset) { _, goal in
+                    let frame = scaled(goal, sx: sx, sy: sy)
+                    shape.fill(colour.opacity(0.12))
+                        .overlay {
+                            shape.strokeBorder((HexColor.isLight(theme.previewHex) ? Color.black : .white).opacity(0.45), lineWidth: 2)
+                        }
+                        .overlay { shape.strokeBorder(colour, lineWidth: 1) }
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                }
                 let source = scaled(current, sx: sx, sy: sy)
                 MockWindow()
                     .opacity(0.65)
@@ -52,14 +65,13 @@ struct OverlaySample: View {
                     let shape = RoundedRectangle(cornerRadius: 10 * scale)
                     let halo = HexColor.isLight(theme.outlineHex) ? Color.black : Color.white
                     shape
-                        .strokeBorder(halo.opacity(0.35), style: StrokeStyle(lineWidth: 3, dash: [4, 3]))
+                        .strokeBorder(halo.opacity(0.6), lineWidth: 3)
                         .overlay {
                             shape.strokeBorder(Color(hex: theme.outlineHex), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                 }
-                let shape = RoundedRectangle(cornerRadius: (style.useWindowCornerRadius ? 10 : style.cornerRadius) * scale)
                 shape.fill(colour.opacity(style.opacity))
                     .overlay {
                         switch style.style {

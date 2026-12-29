@@ -59,6 +59,28 @@ func verifyVisualExamples(in output: URL) throws {
     try changedArtwork(fixed, follows, topic: "Split gap policy when the current order is kept")
     try verifyCycleTeaching(in: output)
     try verifyConditionalArtwork(in: output)
+    try verifySnapOutlines(in: output)
+}
+
+/// Each outline switch starts on, brings up its own Live Preview when changed, and leaves the other alone.
+@MainActor
+private func verifySnapOutlines(in output: URL) throws {
+    for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        let fixture = SettingsFixture(.preview, appearance: appearance)
+        defer { fixture.window.close() }
+        let start = fixture.model.settings.preview
+        try require(start.showCurrentOutline && start.showNeighbourGoals, "The snap outlines don't start on")
+        fixture.navigation.inspect("Outline where neighbours will move", in: "preview")
+        let both = try fixture.capture("preview-outlines-both-\(name)", in: output)
+        fixture.model.settings.preview.showNeighbourGoals = false
+        let window = try fixture.capture("preview-outlines-window-only-\(name)", in: output)
+        try require(fixture.navigation.inspectedEntry?.id == "preview/Outline where neighbours will move",
+                    "Changing the neighbour outline didn't bring up its preview")
+        try changedArtwork(both, window, topic: "Neighbour outline, \(name)")
+        fixture.model.settings.preview.showCurrentOutline = false
+        let neither = try fixture.capture("preview-outlines-none-\(name)", in: output)
+        try changedArtwork(window, neither, topic: "Window outline, \(name)", countingGreys: true)
+    }
 }
 
 @MainActor
@@ -252,14 +274,15 @@ private func verifyCycleRecorder() throws {
 }
 
 @MainActor
-private func changedArtwork(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, topic: String) throws {
+private func changedArtwork(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, topic: String,
+                            countingGreys: Bool = false) throws {
     try require(before.pixelsWide == after.pixelsWide && before.pixelsHigh == after.pixelsHigh,
                 "\(topic) changed the window size")
-    let width = Double(before.pixelsWide)
-    let height = Double(before.pixelsHigh)
+    let (width, height) = (Double(before.pixelsWide), Double(before.pixelsHigh))
     var changed = 0
-    // Restrict to the inspector. Ignore neutral text and count altered diagram colours.
-    for y in stride(from: Int(height * 0.13), to: Int(height * 0.53), by: 3) {
+    // Restrict to the inspector and ignore neutral text. Greys count only in the illustration, whose text is fixed.
+    let rows = countingGreys ? (0.22, 0.40) : (0.13, 0.53)
+    for y in stride(from: Int(height * rows.0), to: Int(height * rows.1), by: 3) {
         for x in stride(from: Int(width * 0.755), to: Int(width * 0.97), by: 3) {
             guard let a = before.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                   let b = after.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
@@ -267,7 +290,7 @@ private func changedArtwork(_ before: NSBitmapImageRep, _ after: NSBitmapImageRe
                 let (r, g, b) = (colour.redComponent, colour.greenComponent, colour.blueComponent)
                 return max(r, g, b) - min(r, g, b)
             }
-            guard max(saturation(a), saturation(b)) >= 0.13 else { continue }
+            guard countingGreys || max(saturation(a), saturation(b)) >= 0.13 else { continue }
             if abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)
                 + abs(a.blueComponent - b.blueComponent) > 0.16 { changed += 1 }
         }

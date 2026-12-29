@@ -131,6 +131,7 @@ struct VerifyRingRendering {
         checked += verifySelectionMotion(bounds: bounds)
         checked += verifySettingsDialHitRegions()
         checked += verifyCrossDisplayPreview()
+        checked += try VerifyPreviewRendering.run(pictures: CommandLine.arguments.dropFirst(2).first.map { URL(filePath: $0) })
         let output = CommandLine.arguments.dropFirst().first ?? "/tmp/tessera-ring-redesign-preview.png"
         let context = CGContext(data: nil, width: 1920, height: 1120, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -257,7 +258,9 @@ struct VerifyRingRendering {
         let outline = named("current-window-outline", in: preview.root)!
         let dim = named("neighbour-dimming", in: preview.root)!
         precondition(!preview.root.isHidden && fill.isHidden, "Source display lost its preview-only overlay")
-        precondition(outline.path?.boundingBox == original, "Current window outline was lost")
+        // Drawn just inside the window's edges, its halo reaching them.
+        let halo = (outline.lineWidth + 3) / 2
+        precondition(outline.path?.boundingBox.insetBy(dx: -halo, dy: -halo) == original, "Current window outline was lost")
         precondition(dim.path?.boundingBox == neighbour, "Covered neighbour was not dimmed on the source display")
 
         preview.layout(bounds: CGRect(origin: .zero, size: destination.size), scale: 2)

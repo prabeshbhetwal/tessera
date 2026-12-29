@@ -94,7 +94,14 @@ While you hold the trigger, Tessera shows where the window will land:
 - a box in the target position (a tinted box, a snapshot of the window, or the app's icon; see [Appearance](#appearance))
 - a label with the exact size and slot, for example "1280 × 1047 · cols 2–3 · top"
 - dimming over the windows it will cover
-- an optional dashed outline of where the window is now
+- a dashed outline of where the window is now
+- a thin outline of where each neighbour that makes room will go
+
+Tessera shows a neighbour's new place only when it has good reason to. You won't see one when a window doesn't answer, is still moving or has refused that size before, or when you have just changed the columns with the Ring. If a window opens, closes or moves while the Ring is open, the outlines clear and come back once things are still. If it's the window you're about to move, they stay away until it's back where it was.
+
+macOS doesn't say how small an app can go. A window that would shrink below 640 points wide or 400 points high isn't outlined until it has been that small once. If an app won't go as small as an outline shows, that outline can be wrong the first time. Tessera then remembers the size until the app quits. Neighbours make room when **Splits › Rebalance neighbours after snapping** is on.
+
+Both outlines are on unless you have switched them off. Find them in **Window Preview › Around the preview**. They also belong to your theme, so choosing another theme uses that theme's choice.
 
 ### Tap to tile (off by default)
 

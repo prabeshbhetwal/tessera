@@ -5,15 +5,18 @@ public struct PreviewInput: Sendable {
     public let target: CGRect
     public let current: CGRect?
     public let neighbours: [CGRect]
+    /// Where neighbours that make room end up (`SnapSurroundings.neighbourGoals`).
+    public let neighbourGoals: [CGRect]
     public let selection: Selection
     public let reduceMotion: Bool
     public let portrait: Bool
 
-    public init(target: CGRect, current: CGRect?, neighbours: [CGRect], selection: Selection, reduceMotion: Bool,
-                portrait: Bool = false) {
+    public init(target: CGRect, current: CGRect?, neighbours: [CGRect], neighbourGoals: [CGRect] = [], selection: Selection,
+                reduceMotion: Bool, portrait: Bool = false) {
         self.target = target
         self.current = current
         self.neighbours = neighbours
+        self.neighbourGoals = neighbourGoals
         self.selection = selection
         self.reduceMotion = reduceMotion
         self.portrait = portrait
@@ -26,19 +29,21 @@ public struct PreviewLayers: Equatable, Sendable {
     public let label: String?
     public let dimRects: [CGRect]
     public let fromOutline: CGRect?
+    public let neighbourGoals: [CGRect]
     public let style: PreviewStyle
     public let animate: Bool
     /// Seconds, already clamped to 0...0.4.
     public let springResponse: Double
 
     public init(
-        frame: CGRect, label: String?, dimRects: [CGRect], fromOutline: CGRect?,
+        frame: CGRect, label: String?, dimRects: [CGRect], fromOutline: CGRect?, neighbourGoals: [CGRect] = [],
         style: PreviewStyle, animate: Bool, springResponse: Double
     ) {
         self.frame = frame
         self.label = label
         self.dimRects = dimRects
         self.fromOutline = fromOutline
+        self.neighbourGoals = neighbourGoals
         self.style = style
         self.animate = animate
         self.springResponse = springResponse
@@ -66,6 +71,7 @@ public enum PreviewModel {
                 : nil,
             dimRects: settings.showNeighbours ? dimmed(input.neighbours, by: input.target) : [],
             fromOutline: settings.showCurrentOutline ? input.current : nil,
+            neighbourGoals: settings.showNeighbourGoals ? input.neighbourGoals : [],
             style: settings.style,
             animate: settings.morph && !input.reduceMotion && response > 0,
             springResponse: response

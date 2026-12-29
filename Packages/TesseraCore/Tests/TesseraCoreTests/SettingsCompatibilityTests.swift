@@ -78,12 +78,14 @@ import Testing
         var preview = try #require(object["preview"] as? [String: Any])
         preview["previewStyle"] = "future-liquid"
         preview["outlineCurrent"] = "thick"
+        preview["outlineNeighbourGoals"] = "thin"
         object["preview"] = preview
 
         var themes = try #require(object["customThemes"] as? [[String: Any]])
         var themePreview = try #require(themes[0]["preview"] as? [String: Any])
         themePreview["previewStyle"] = "future-hologram"
         themePreview["outlineCurrent"] = 123
+        themePreview["outlineNeighbourGoals"] = 456
         themes[0]["preview"] = themePreview
         object["customThemes"] = themes
         object["launchAtLogin"] = 0
@@ -104,14 +106,15 @@ import Testing
         #expect(loaded.settings.ring.showPointingHint && loaded.settings.ring.pointingHint == nil)
         #expect(loaded.settings.ring.pointingHintsSeen == nil && loaded.settings.ring.pointingHintDue)
         #expect(loaded.settings.preview.style == .tint && loaded.settings.preview.previewStyle == nil)
-        #expect(!loaded.settings.preview.showCurrentOutline && loaded.settings.preview.outlineCurrent == nil)
+        #expect(loaded.settings.preview.showCurrentOutline && loaded.settings.preview.outlineCurrent == nil)
+        #expect(loaded.settings.preview.showNeighbourGoals && loaded.settings.preview.outlineNeighbourGoals == nil)
         #expect(loaded.settings.customThemes.count == 1)
         #expect(loaded.settings.customThemes[0].name == "Mine")
         #expect(loaded.settings.customThemes[0].ring.fillHex == "#123456")
         #expect(loaded.settings.customThemes[0].preview.style == .tint)
-        #expect(!loaded.settings.customThemes[0].preview.showCurrentOutline)
+        #expect(loaded.settings.customThemes[0].preview.showCurrentOutline && loaded.settings.customThemes[0].preview.showNeighbourGoals)
         #expect(!loaded.settings.launchAtLogin)
-        #expect(loaded.repairs.count == 9)
+        #expect(loaded.repairs.count == 11)
 
         let secondLoad = await SettingsStore(fileURL: file).load()
         #expect(secondLoad.settings == base)

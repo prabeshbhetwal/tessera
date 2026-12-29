@@ -41,6 +41,8 @@ actor WindowService {
     nonisolated var hasVisibleOverride: Bool { visibleOverride != nil }
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
     private let fullscreen: @Sendable (WindowRef) -> Bool?
+    /// The window server's list of what is on screen, for `windowsInSight`.
+    let windowRows: @Sendable () -> [[String: Any]]
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -49,6 +51,9 @@ actor WindowService {
          coveredWindows: (@Sendable (CGRect, CGFloat, Set<String>, [WindowRef]) -> [(window: WindowRef, frame: CGRect)])? = nil,
          removalKind: (@Sendable (WindowRef) -> Bool?)? = nil,
          unreadWindows: (@Sendable () -> [CGRect])? = nil,
+         windowRows: @escaping @Sendable () -> [[String: Any]] = {
+             CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+         },
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
@@ -58,6 +63,7 @@ actor WindowService {
         coveredWindowsOverride = coveredWindows
         removalOverride = removalKind
         unreadOverride = unreadWindows
+        self.windowRows = windowRows
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)
@@ -71,6 +77,8 @@ actor WindowService {
     var orderedOut: [CGWindowID: UInt64] = [:]
     var orderedOutGeneration: UInt64 = 0
     var placements: [UndoKey: (placement: WindowPlacementSnapshot, at: ContinuousClock.Instant)] = [:]
+    /// The sizes windows have refused and taken, for the snap preview (`WindowService+SizeLimits.swift`).
+    var sizes = WindowSizeHistory()
     /// The generation of each window's latest move or Undo while it runs, so a glide still running gives way to the newer
     /// move. Generations come from one monotonic counter, so a value never repeats after a reset.
     var generations: [UndoKey: Int] = [:]
@@ -134,7 +142,7 @@ actor WindowService {
         let element = window.element
         AXUIElementSetMessagingTimeout(element, Self.timeout)
         let key = Self.key(for: window)
-        let topology = ticket.topology
+        let topology = ticket.topology, quits = sizes.quits
         let goal = CoordinateSpace.toAX(target, primaryHeight: primaryHeight)
         let reachable = (AX.isUsableFrame(goal) ? topology.key(containing: goal) : nil)
             .flatMap { destinationKey == nil || destinationKey == $0 ? $0 : nil }
@@ -284,6 +292,7 @@ actor WindowService {
         guard !mustReach || topology.key(containing: actual) == destination else {
             return failed("The app didn’t move the window to the requested display")
         }
+        if sizes.quits == quits { sizes.learn(window, asked: goal.size, landed: actual.size) }
         // Acknowledged but never moved, or resized and left somewhere else: not placed.
         let unmoved = Self.matches(actual, now) && !Self.matches(now, goal)
             && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2

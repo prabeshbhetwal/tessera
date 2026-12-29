@@ -162,16 +162,23 @@ public struct PreviewSettings: Codable, Equatable, Sendable {
     // ignored, so everyone starts on the tinted box); read and write the computed twins.
     public var previewStyle: PreviewStyle?
     public var outlineCurrent: Bool?
+    public var outlineNeighbourGoals: Bool?
 
     public var style: PreviewStyle {
         get { previewStyle ?? .tint }
         set { previewStyle = newValue }
     }
 
-    /// Dashed outline of the window's current frame. Off by default.
+    /// Dashed outline of the window's current frame. On until switched off.
     public var showCurrentOutline: Bool {
-        get { outlineCurrent ?? false }
+        get { outlineCurrent ?? true }
         set { outlineCurrent = newValue }
+    }
+
+    /// Outline of where each neighbour that makes room ends up. On until switched off.
+    public var showNeighbourGoals: Bool {
+        get { outlineNeighbourGoals ?? true }
+        set { outlineNeighbourGoals = newValue }
     }
 
     public var showLabel = true

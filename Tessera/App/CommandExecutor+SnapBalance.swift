@@ -6,18 +6,13 @@ extension CommandExecutor {
     /// Attempts a balanced Ring/shortcut snap. Returns `nil` when standard single-window placement should run instead.
     func placeWithRebalance(_ window: WindowRef, current: CGRect?, goal: CGRect,
                             destinationKey: String?, ticket original: WindowMutationContext.Ticket) async -> ApplyResult? {
-        let settings = model.settings
-        guard settings.learnSplits, settings.splitRebalancesOnSnap else { return nil }
-        // Apps in "Never auto-tile" can still be manually placed without touching neighbours or splits.
-        if let bundleID = window.bundleID, settings.autoTileExcludedBundleIDs.contains(bundleID) { return nil }
-
+        guard snapMovesNeighbours(of: window) else { return nil }
         guard let destDisplay = destinationDisplay(destinationKey: destinationKey, goal: goal),
               original.topology.contains(destDisplay) else { return nil }
         let destKey = destDisplay.id.storageKey
-        let usable = GridGeometry.usableFrame(destDisplay.visibleFrame, profile: destDisplay.profile)
 
         // Focus moves (`Maximize`, `Center`) pause the background group rather than relinquishing or crushing it.
-        if SplitBalancer.isFocusMove(goal, usable: usable, gap: destDisplay.profile.gap) {
+        if SnapBalance.isFocusMove(goal, on: destDisplay) {
             guard splitWatcher.activeManagedCohort(on: destKey, ticket: original) != nil else { return nil }
             var relevant: Set<String> = [destKey]
             if let current, let src = original.topology.key(containing: CoordinateSpace.toAX(current, primaryHeight: original.topology.primaryHeight)) {
@@ -33,38 +28,12 @@ extension CommandExecutor {
         }
 
         // Gather the destination candidate cohort and remember which apps were already watched before this snap.
-        let existingCohort = splitWatcher.activeManagedCohort(on: destKey, ticket: original)
-        let preSnapWatchedBundles = Set((existingCohort ?? []).compactMap(\.window.bundleID))
-        var candidates: ManagedWindowGroup = []
-        let assumeLoose: Bool
-        if let existingCohort {
-            assumeLoose = false
-            for entry in existingCohort where entry.window != window {
-                guard let frame = await windows.frame(of: entry.window),
-                      destDisplay.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
-                candidates.append((entry.window, frame))
-            }
-        } else {
-            guard settings.splitSnapRebalanceScope == .everyDisplay else { return nil }
-            assumeLoose = true
-            let read = await windows.visibleWindowsCounted(
-                on: destDisplay.frame, primaryHeight: original.topology.primaryHeight,
-                excluding: settings.tilingExcludedBundleIDs, ignoringOcclusionOf: window)
-            candidates = read.found.filter { $0.window != window }
-        }
+        guard let near = await snapNeighbours(of: window, on: destDisplay, ticket: original) else { return nil }
+        let preSnapWatchedBundles = Set((near.cohort ?? []).compactMap(\.window.bundleID))
         let targetFrame = if let current { current } else { await windows.frame(of: window) ?? goal }
-        candidates.insert((window, targetFrame), at: 0)
-        guard candidates.count >= 2 else { return nil }
-
-        let limits = GroupTiling.limits(on: destDisplay)
-        let minTile = GroupTiling.minimumTileSize(on: destDisplay)
-        let allowsOverflow = (destDisplay.profile.groupLayout?.preference ?? .automatic) != .sideBySide
-        guard let destGoals = SplitBalancer.rebalanceAfterSnap(
-            targetIndex: 0, goal: goal, currentFrames: candidates.map(\.frame), usable: usable,
-            gap: destDisplay.profile.gap, portrait: destDisplay.range.isPortrait,
-            minimumTileSize: minTile, maxColumns: limits.effectiveColumns, maxRows: limits.effectiveRows,
-            allowsOverflowStacking: allowsOverflow, mruOrder: Array(candidates.indices),
-            assumeLoose: assumeLoose) else { return nil }
+        guard let destGoals = SnapBalance.makingRoom(for: goal, from: targetFrame, others: near.windows.map(\.frame),
+                                                     on: destDisplay, assumeLoose: near.cohort == nil) else { return nil }
+        let candidates = [(window: window, frame: targetFrame)] + near.windows
 
         // Check whether the snapped window left a different tiled display that should also rebalance in the same undo step.
         var sourceInfo: SnapSource?
@@ -72,30 +41,17 @@ extension CommandExecutor {
            let sourceDisplay = displays.displays.display(at: CGPoint(x: current.midX, y: current.midY)),
            sourceDisplay.id.storageKey != destKey, original.topology.contains(sourceDisplay),
            let sourceCohort = splitWatcher.activeManagedCohort(on: sourceDisplay.id.storageKey, ticket: original),
-           sourceCohort.contains(where: { $0.window == window }) {
-            var survivors: ManagedWindowGroup = []
-            for entry in sourceCohort where entry.window != window {
-                if let frame = await windows.frame(of: entry.window),
-                   sourceDisplay.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-                    survivors.append((entry.window, frame))
-                }
-            }
-            if !survivors.isEmpty {
-                let srcUsable = GridGeometry.usableFrame(sourceDisplay.visibleFrame, profile: sourceDisplay.profile)
-                let floor = GroupTiling.minimumTileSize(on: sourceDisplay)
-                if let srcPlan = SplitBalancer.rebalanceAfterClose(
-                    survivors: survivors.map(\.frame), closed: [current], usable: srcUsable,
-                    gap: sourceDisplay.profile.gap, portrait: sourceDisplay.range.isPortrait),
-                   srcPlan.frames.allSatisfy({ $0.width + 2 >= floor.width && $0.height + 2 >= floor.height }) {
-                    sourceInfo = (sourceDisplay, survivors, srcPlan.frames)
-                }
-            }
+           sourceCohort.contains(where: { $0.window == window }),
+           let survivors = await snapNeighbours(of: window, on: sourceDisplay, ticket: original)?.windows,
+           let filled = SnapBalance.fillingSpace(leftBy: current, survivors: survivors.map(\.frame), on: sourceDisplay) {
+            sourceInfo = (sourceDisplay, survivors, filled)
         }
 
         let destMoves = zip(candidates, destGoals).map { (window: $0.window, goal: $1) }
         let srcMoves = sourceInfo.map { zip($0.survivors, $0.goals).map { (window: $0.window, goal: $1) } } ?? []
         let allMoves = destMoves + srcMoves
         // The explicit target can be a small manual snap. Only peers moved by rebalancing must meet the floor.
+        let minTile = GroupTiling.minimumTileSize(on: destDisplay)
         var peerMinimums = Dictionary(uniqueKeysWithValues: destMoves.indices.dropFirst().map { ($0, minTile) })
         if let sourceInfo {
             let floor = GroupTiling.minimumTileSize(on: sourceInfo.display)

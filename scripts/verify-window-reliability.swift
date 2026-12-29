@@ -466,6 +466,7 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         try await VerifySplitLifecycle.run()
         try await VerifyClosePriority.run()
         try await VerifySnapBalancing.run()
+        try await VerifySnapPreview.run()
         try await VerifySplitReopen.run()
         try await VerifySavedSplits.run()
         try await VerifyPausedTiling.run()

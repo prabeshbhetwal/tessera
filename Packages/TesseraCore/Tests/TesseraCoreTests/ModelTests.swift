@@ -24,7 +24,7 @@ import Testing
         #expect(s.ring.bottomBand == 0.30)
         #expect(s.preview.springResponse == 0.1)
         #expect(s.preview.style == .tint && s.preview.showLabel && s.preview.showNeighbours && !s.preview.morph)
-        #expect(!s.preview.showCurrentOutline && !s.ring.showBoundary)
+        #expect(s.preview.showCurrentOutline && s.preview.showNeighbourGoals && !s.ring.showBoundary)
         #expect(s.ring.showColumnNumbers && s.ring.showPointingHint)
     }
 

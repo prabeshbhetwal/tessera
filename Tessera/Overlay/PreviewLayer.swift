@@ -2,12 +2,14 @@ import AppKit
 import QuartzCore
 import TesseraCore
 
-/// Renders one `PreviewLayers` value: dimmed neighbours, dashed "from" outline, tinted frame with
-/// border, an optional image (window snapshot or app icon), and a label pill. Pure Core Animation.
+/// Renders one `PreviewLayers` value: dimmed neighbours, outlines of where they will move, dashed "from" outline,
+/// tinted frame with border, an optional image (window snapshot or app icon), and a label pill. Pure Core Animation.
 @MainActor
 final class PreviewLayer {
     let root = CALayer()
     private let dim = CAShapeLayer()
+    private let goalsHalo = CAShapeLayer()
+    private let goals = CAShapeLayer()
     private let fromOutlineHalo = CAShapeLayer()
     private let fromOutline = CAShapeLayer()
     private let fill = CALayer()
@@ -40,22 +42,16 @@ final class PreviewLayer {
 
     init() {
         dim.name = "neighbour-dimming"
+        goals.name = "neighbour-goals"
         fromOutline.name = "current-window-outline"
         fill.name = "destination-fill"
-        for layer in [dim, fromOutlineHalo, fromOutline, fill, image, border, pill] as [CALayer] {
+        for layer in [dim, goalsHalo, goals, fill, image, fromOutlineHalo, fromOutline, border, pill] as [CALayer] {
             root.addSublayer(layer)
         }
         pill.addSublayer(text)
         dim.fillColor = CGColor(gray: 0, alpha: 1)
-        for outline in [fromOutlineHalo, fromOutline] {
-            outline.fillColor = nil
-            outline.lineDashPattern = [6, 4]
-            outline.lineCap = .round
-        }
-        fromOutlineHalo.strokeColor = CGColor(gray: 0, alpha: 0.35)
-        fromOutlineHalo.lineWidth = 3.5
-        fromOutline.strokeColor = CGColor(gray: 1, alpha: 0.9)
-        fromOutline.lineWidth = 1.5
+        for outline in [goalsHalo, goals, fromOutlineHalo, fromOutline] { outline.fillColor = nil }
+        fromOutline.lineDashPattern = [8, 5]
         image.masksToBounds = true
         image.contentsGravity = .resizeAspect
         // The border carries a soft shadow so the preview lifts off the windows beneath it.
@@ -79,9 +75,8 @@ final class PreviewLayer {
         lastPicture = nil
         root.frame = bounds
         dim.frame = bounds
-        fromOutline.frame = bounds
-        fromOutlineHalo.frame = bounds
-        for layer in [root, dim, fromOutlineHalo, fromOutline, fill, image, border, pill, text] as [CALayer] {
+        for layer in [goalsHalo, goals, fromOutlineHalo, fromOutline] { layer.frame = bounds }
+        for layer in [root, dim, goalsHalo, goals, fromOutlineHalo, fromOutline, fill, image, border, pill, text] as [CALayer] {
             layer.contentsScale = scale
         }
     }
@@ -111,7 +106,8 @@ final class PreviewLayer {
         let showsTarget = panelFrame.intersects(layers.frame)
         let neighbours = layers.dimRects.filter { panelFrame.intersects($0) }
         let current = layers.fromOutline.flatMap { panelFrame.intersects($0) ? $0 : nil }
-        guard showsTarget || current != nil || !neighbours.isEmpty else { return clear() }
+        let moving = layers.neighbourGoals.filter { panelFrame.intersects($0) }
+        guard showsTarget || current != nil || !neighbours.isEmpty || !moving.isEmpty else { return clear() }
         root.isHidden = false
         func local(_ r: CGRect) -> CGRect { r.offsetBy(dx: -panelFrame.minX, dy: -panelFrame.minY) }
 
@@ -120,14 +116,21 @@ final class PreviewLayer {
         dim.path = dimPath
         dim.fillColor = HexColor.cgColor(theme.dimHex)
         dim.opacity = Float(style.dimStrength)
-        let outline = current.map {
-            CGPath(roundedRect: local($0), cornerWidth: Self.windowCornerRadius, cornerHeight: Self.windowCornerRadius, transform: nil)
+        let radius = style.useWindowCornerRadius ? Self.windowCornerRadius : CGFloat(style.cornerRadius)
+        let extra: CGFloat = increaseContrast ? 1 : 0
+        // Dashes on a solid band of the opposite shade, so the window about to move stands out on any wallpaper.
+        draw(current.map { [local($0)] } ?? [], radius: Self.windowCornerRadius, line: fromOutline, halo: fromOutlineHalo,
+             width: 2.5 + extra, hex: theme.outlineHex, haloAlpha: increaseContrast ? 1 : 0.6)
+        // Thinner than the destination's border, with only a hint of its tint and no label: secondary to it.
+        // One that takes the moving window's place steps inside its outline, or the two would be drawn as one.
+        let step: CGFloat = 7 + extra
+        let inside = moving.map { goal in
+            let hidden = current.map { $0.insetBy(dx: -step, dy: -step).contains(goal) && goal.insetBy(dx: -step, dy: -step).contains($0) }
+            return local(hidden == true ? goal.insetBy(dx: step, dy: step) : goal)
         }
-        fromOutline.path = outline
-        fromOutlineHalo.path = outline
-        fromOutline.strokeColor = HexColor.cgColor(theme.outlineHex, alpha: 0.9)
-        // A light outline gets a dark halo and a dark one a light halo, so it reads on any wallpaper.
-        fromOutlineHalo.strokeColor = CGColor(gray: HexColor.isLight(theme.outlineHex) ? 0 : 1, alpha: 0.35)
+        draw(inside, radius: radius, line: goals, halo: goalsHalo,
+             width: 1.5 + extra, hex: theme.previewHex, haloAlpha: increaseContrast ? 1 : 0.45)
+        goals.fillColor = reduceTransparency ? nil : HexColor.cgColor(theme.previewHex, alpha: 0.12)
 
         for layer in [fill, image, border] { layer.isHidden = !showsTarget }
         guard showsTarget else {
@@ -143,7 +146,6 @@ final class PreviewLayer {
         pill.borderWidth = increaseContrast ? 1 : 0.5
         text.foregroundColor = HexColor.cgColor(theme.labelTextHex)
 
-        let radius = style.useWindowCornerRadius ? Self.windowCornerRadius : CGFloat(style.cornerRadius)
         fill.cornerRadius = radius
         fill.backgroundColor = accent
         fill.opacity = Float(reduceTransparency ? max(style.opacity, 0.35) : style.opacity)
@@ -168,6 +170,24 @@ final class PreviewLayer {
         place(border, target, response, shadowCornerRadius: radius)
         placeLabel(layers.label, in: target, position: style.labelPosition, response: response)
         hasFrame = true
+    }
+
+    /// Strokes `rects` just inside their edges, so none of the line is lost where a window meets the screen's edge.
+    private func draw(_ rects: [CGRect], radius: CGFloat, line: CAShapeLayer, halo: CAShapeLayer, width: CGFloat,
+                      hex: String, haloAlpha: CGFloat) {
+        let haloWidth = width + 3
+        let path = CGMutablePath()
+        for rect in rects where rect.width > haloWidth && rect.height > haloWidth {
+            let inner = rect.insetBy(dx: haloWidth / 2, dy: haloWidth / 2)
+            let corner = min(max(0, radius - haloWidth / 2), inner.width / 2, inner.height / 2)
+            path.addRoundedRect(in: inner, cornerWidth: corner, cornerHeight: corner)
+        }
+        line.path = path.isEmpty ? nil : path
+        halo.path = line.path
+        line.lineWidth = width
+        halo.lineWidth = haloWidth
+        line.strokeColor = HexColor.cgColor(hex)
+        halo.strokeColor = CGColor(gray: HexColor.isLight(hex) ? 0 : 1, alpha: haloAlpha)
     }
 
     /// Square centred in `frame`, a third of its short side, capped at `maxIconSide`.

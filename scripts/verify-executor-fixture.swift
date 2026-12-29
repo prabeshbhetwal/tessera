@@ -23,16 +23,19 @@ final class ExecutorFixture {
     var key: String { display.id.storageKey }
     var origin: SplitWorkspaceStore.Key { watchers.workspaceKey(key) }
 
-    init(_ windows: ClosePriorityFixture, secondDisplay: Bool = false, write: Write? = nil, visible: Visible? = nil,
-         onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
+    init(_ windows: ClosePriorityFixture, secondDisplay: Bool = false, gap: Double = 0, layout: GroupLayoutSettings? = nil,
+         read: (@Sendable (WindowRef) -> CGRect?)? = nil,
+         write: Write? = nil, visible: Visible? = nil, unread: (@Sendable () -> [CGRect])? = nil,
+         rows: (@Sendable () -> [[String: Any]])? = nil, onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
         self.windows = windows
         let model = model
         model.settings.snapSeconds = 0
         model.settings.splitSnapRebalanceScope = .everyDisplay
         let display = DisplayContext(
             id: DisplayID(vendor: 81, model: 82, serial: 83, uuid: nil), visibleFrame: windows.usable,
-            range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 6, maxRows: 2, isPortrait: false),
-            profile: DisplayProfile(columns: 6, gap: 0, padding: 0))
+            range: ColumnRange(minCols: 2, maxCols: 6, defaultCols: 6, maxRows: 2,
+                               isPortrait: windows.usable.height > windows.usable.width),
+            profile: DisplayProfile(columns: 6, gap: gap, padding: 0, groupLayout: layout))
         let second = secondDisplay ? DisplayContext(
             id: DisplayID(vendor: 81, model: 84, serial: 85, uuid: nil),
             visibleFrame: windows.usable.offsetBy(dx: windows.usable.width, dy: 0), range: display.range, profile: display.profile) : nil
@@ -49,9 +52,10 @@ final class ExecutorFixture {
                 .init(number: CGDirectDisplayID(index + 1), key: display.id.storageKey, bounds: display.frame)
             })
         }, workspaces: { [space] in spaces.merging([key: space.withLock { $0 }]) { $1 } }, fallbackInterval: .zero)
-        service = WindowService(readFrame: windows.read, writeFrame: write ?? windows.write,
+        service = WindowService(readFrame: read ?? windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
-                                removalKind: windows.removal, mutationContext: context, enhancedUI: enhancedUI)
+                                removalKind: windows.removal, unreadWindows: unread, windowRows: rows ?? windows.windowServerRows,
+                                mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays
         let settingsFile = FileManager.default.temporaryDirectory.appending(path: "tessera-verify-executor.json")
