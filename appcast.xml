@@ -4,6 +4,47 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.48</title>
+            <pubDate>Mon, 28 Dec 2026 23:58:51 +0000</pubDate>
+            <sparkle:version>20261228.233854</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.48</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- **What Just Happened?** now covers Ring and shortcut snaps, cycles, rebalancing and Undo, and shows how long ago each happened. It also says why a command stopped, and offers Undo only when it will work.
+- Tessera asks what to do if your settings can’t be saved when you quit. You can keep Tessera open or quit without saving.
+- If Tessera’s keyboard and mouse access stops working, **Fix Permission** appears in the alert and in **General**.
+
+### Changed
+- A fast flick on the Ring now always follows its direction, however far you move. Slow down or pause to pick a column.
+- Tessera waits until you let go of the mouse before it moves windows on its own.
+- Splits you keep with **Remember Split** are never dropped to make room for others. If all 50 places are taken, Tessera asks you to forget one.
+- Remembered splits follow changes to your gap. Splits saved before this version do so once you save or adjust them again.
+- If a space can’t be filled after a few tries, it stays open instead of filling much later.
+- Column changes made while the Ring is open are saved only when you apply them.
+- Tessera does less in the background when your Mac is idle or locked.
+
+### Fixed
+- Remembered splits with narrow windows come back when you open apps or start Tessera.
+- Dragging a divider too far no longer makes windows overlap.
+- Closing a window no longer leaves the remaining windows unwatched, or undoes a change you made by hand while the space was waiting to be filled.
+- Tessera avoids covering windows it can’t read, such as those of an app that has stopped responding.
+- **Undo** no longer skips a position when you snap a window while an earlier Undo is waiting for a slow app. Undoing several Tiles in a row also puts remembered splits back correctly.
+- **Undo** says when a newer command or a display change stopped it, instead of blaming the app.
+- **Remember Split** works again after you even out the same windows, and undoing an interrupted Tile no longer turns off a split you chose to remember.
+- The Ring opens only for the exact keys you chose, and closes if you lock your Mac, switch users or change displays.
+- Column shortcuts follow your keyboard layout, and accept plus, equals and minus on the keypad.
+- Settings search finds everyday words such as “halves”, “quarters”, “mouse”, “sound” and “don’t tile this app”.
+- **Choose App…** adds the app you pick.
+- Settings no longer covers System Settings or permission requests, and the Dock icon brings unfinished setup back.
+- Clicking elsewhere stops a shortcut recorder, and tips close when you switch Spaces, disconnect a display or put your Mac to sleep.
+- Ring previews in Settings are easier to see in light mode.
+- **Restore Defaults** says what will be lost in every section, and turning Pointing back on keeps your Ring size.
+- Settings changed outside Tessera are no longer overwritten, and settings from newer versions survive editing, exporting and importing. Importing keeps an exact backup of what you had.
+- Tessera repairs unusable Ring triggers, duplicate cycle names and damaged app exclusions in a settings file.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.48/Tessera-0.2.0-beta.48.zip" length="7686670" type="application/octet-stream" sparkle:edSignature="AeaXA8u36nkrh1iL0xeOtZGD1WrjOON+9qc/TZwJwlNvcJDNNY362Cx6PmnS7QDFq9g8n/fvSCtaa/ksChc5DQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.47</title>
             <pubDate>Sun, 27 Dec 2026 04:19:04 +0000</pubDate>
             <sparkle:version>20261227.041708</sparkle:version>
@@ -441,24 +482,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Search results wrap onto more lines instead of being cut off.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.19/Tessera-0.2.0-beta.19.zip" length="5045709" type="application/octet-stream" sparkle:edSignature="rBTgSf26zPS3lj/iKQzszZu+NqSZOkLF1Vxoe2yIUEjpPeOdA14x9i4Tzu+q5dKA1QyzevAgz1BjLG4DKHWXBw=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.18</title>
-            <pubDate>Tue, 10 Nov 2026 00:47:52 +0000</pubDate>
-            <sparkle:version>20261110.004742</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.18</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings sidebar: docked icons, a smooth switch, search in the title bar
-
-- **Icons only** is now a slim column docked to the window's edge, with the groups close together.
-- Switching between names and icons (**⌃⌘S**) now glides instead of snapping.
-- **Search** sits at the right end of the title bar, one click away in either mode (**⌘F** still works). Typing while only icons show opens the matching settings; clearing the search returns to icons.
-- The title bar is slimmer, and pane icons no longer have a white outline.
-- The sidebar's edge can no longer be dragged; use the sidebar button to switch.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.18/Tessera-0.2.0-beta.18.zip" length="5021319" type="application/octet-stream" sparkle:edSignature="DPSyY6R/EXJpt9VU7Bez6zy4LOz0OXmHrkSry2LBNw5jvMfs6FNgPV40+yvxTbSdxK0IM7MBBv/eTZBcHafOBg=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: sSvKB4kTNLK8ubIXVXUa3jrftqCkGDH/vHtZGDT2rnmT9EhR9VMBfa5zI6W3S+pLi/d3XhqLDBRCD72DYnsEDA==
-length: 48987
+edSignature: wBervCHvaehxBx5t/UT5WjXUQGlrzbVwKccsnJefv6r/Tg+kfdRT4AIFG6haqerLGQFFYZ1E6Rf5P4UE+mFCAA==
+length: 51521
 -->
