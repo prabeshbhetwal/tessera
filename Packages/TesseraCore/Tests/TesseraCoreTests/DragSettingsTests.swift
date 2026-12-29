@@ -4,7 +4,10 @@ import Testing
 
 @Suite struct DragSettingsTests {
     private func object(_ settings: TesseraSettings) throws -> [String: Any] {
-        try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        let data = try JSONEncoder().encode(settings)
+        let parsed: Any = try JSONSerialization.jsonObject(with: data)
+        let root = parsed as? [String: Any]
+        return try #require(root)
     }
 
     /// What loading and importing both run on a file.

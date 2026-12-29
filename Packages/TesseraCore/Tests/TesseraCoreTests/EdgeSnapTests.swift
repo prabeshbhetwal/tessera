@@ -94,40 +94,42 @@ enum DragFixture {
     private static let usable = CGRect(x: 0, y: 0, width: 1000, height: 600)
     private static let wide = CGRect(x: 0, y: 0, width: 600, height: 600), narrow = CGRect(x: 600, y: 0, width: 400, height: 600)
 
-    private func board(_ slots: [CGRect], _ sightings: [SwapBoard.Sighting] = [], reserved: [CGRect] = [], isSaved: Bool = false) -> SwapBoard? {
+    private func makeBoard(_ slots: [CGRect], _ sightings: [SwapBoard.Sighting] = [], reserved: [CGRect] = [], isSaved: Bool = false) -> SwapBoard? {
         SwapBoard(slots: slots, sightings: sightings, reserved: reserved, isSaved: isSaved, usable: Self.usable, gap: 0)
     }
 
     @Test func windowsTradeWholePlaces() throws {
-        let board = try #require(board([Self.wide, Self.narrow]))
-        #expect(board.trading(with: 1) == [Self.narrow, Self.wide])
-        #expect(board.trading(with: 5) == board.slots)
+        let found = try #require(makeBoard([Self.wide, Self.narrow]))
+        #expect(found.trading(with: 1) == [Self.narrow, Self.wide])
+        #expect(found.trading(with: 5) == found.slots)
     }
 
     @Test func theRestOfTheGroupStays() throws {
         let thirds = (0..<3).map { CGRect(x: CGFloat($0) * 1000 / 3, y: 0, width: 1000 / 3, height: 600) }
-        #expect(try #require(board(thirds)).trading(with: 2) == [thirds[2], thirds[1], thirds[0]])
+        let found = try #require(makeBoard(thirds))
+        #expect(found.trading(with: 2) == [thirds[2], thirds[1], thirds[0]])
     }
 
     @Test func looseWindowsAreNoGroup() {
         let small = [CGRect(x: 0, y: 0, width: 300, height: 300), CGRect(x: 500, y: 200, width: 300, height: 300)]
-        #expect(board(small) == nil)
-        #expect(board([Self.usable]) == nil, "One window has nothing to trade with")
-        #expect(board(small, isSaved: true) != nil, "A saved split may leave gaps")
-        #expect(board([Self.narrow, CGRect(x: 0, y: 0, width: 300, height: 600)], reserved: [CGRect(x: 300, y: 0, width: 300, height: 600)]) != nil,
+        #expect(makeBoard(small) == nil)
+        #expect(makeBoard([Self.usable]) == nil, "One window has nothing to trade with")
+        #expect(makeBoard(small, isSaved: true) != nil, "A saved split may leave gaps")
+        #expect(makeBoard([Self.narrow, CGRect(x: 0, y: 0, width: 300, height: 600)], reserved: [CGRect(x: 300, y: 0, width: 300, height: 600)]) != nil,
                 "Space kept for a minimised window counts")
     }
 
     @Test func onlyTheFrontWindowUnderThePointerCounts() throws {
         let floating = CGRect(x: 700, y: 100, width: 200, height: 200)
-        let board = try #require(board([Self.wide, Self.narrow], [.init(frame: floating, slot: nil), .init(frame: Self.narrow, slot: 1)]))
-        #expect(board.slot(at: CGPoint(x: 650, y: 300)) == 1)
-        #expect(board.slot(at: CGPoint(x: 750, y: 150)) == nil, "Another window covers the tile there")
-        #expect(board.slot(at: CGPoint(x: 100, y: 300)) == nil, "Its own place is no swap")
+        let found = try #require(makeBoard([Self.wide, Self.narrow], [.init(frame: floating, slot: nil), .init(frame: Self.narrow, slot: 1)]))
+        #expect(found.slot(at: CGPoint(x: 650, y: 300)) == 1)
+        #expect(found.slot(at: CGPoint(x: 750, y: 150)) == nil, "Another window covers the tile there")
+        #expect(found.slot(at: CGPoint(x: 100, y: 300)) == nil, "Its own place is no swap")
     }
 
     @Test func aSmallerTileLowersTheFloor() throws {
-        let floor = try #require(board([Self.wide, Self.narrow])).minimumTileSize(CGSize(width: 640, height: 400))
+        let found = try #require(makeBoard([Self.wide, Self.narrow]))
+        let floor = found.minimumTileSize(CGSize(width: 640, height: 400))
         #expect(floor == CGSize(width: 400, height: 400))
     }
 }
