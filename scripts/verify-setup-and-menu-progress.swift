@@ -30,6 +30,17 @@ extension VerifySetupAndMenu {
         checks.expect(fresh == .newInstall && fresh.tidyChoice == .onlyWhenAsked, "A new install rearranges nothing by itself")
         checks.expect(await SettingsStore(fileURL: new).load().settings == fresh, "That is saved at once, so closing setup early keeps it")
 
+        let reinstalled = MemoryDefaults(), progress = SetupProgress(defaults: reinstalled), kept = file()
+        _ = await launch(kept, reinstalled)
+        checks.expect(progress.launchStep(triggerWorks: true, accessibilityMissing: false) == 0,
+                      "A new install opens setup even when Accessibility already works")
+        checks.expect(progress.launchStep(triggerWorks: false, accessibilityMissing: false) == 0, "And when its trigger is broken")
+        progress.windowClosed()
+        _ = await launch(kept, reinstalled)
+        checks.expect(progress.launchStep(triggerWorks: true, accessibilityMissing: false) == nil && progress.unfinishedStep == 0,
+                      "Once closed, it waits in the menu instead of opening at the next launch")
+        checks.expect(progress.launchStep(triggerWorks: false, accessibilityMissing: true) == 0, "Without permission it always opens")
+
         // The first save fails, setup gets as far as the move page, and Tessera is launched again.
         let refused = file(), folder = refused.deletingLastPathComponent(), defaults = MemoryDefaults()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o555])
@@ -50,7 +61,8 @@ extension VerifySetupAndMenu {
             checks.expect(earlier == .defaults && earlier.menuBarItems.shortcuts && earlier.menuBarItems.checkForUpdates,
                           "Someone who never changed a setting keeps their behaviour and their menu")
         }
-        checks.expect(!FileManager.default.fileExists(atPath: untouched.path) && SetupProgress(defaults: before).unfinishedStep == nil,
+        checks.expect(!FileManager.default.fileExists(atPath: untouched.path) && SetupProgress(defaults: before).unfinishedStep == nil
+                          && SetupProgress(defaults: before).launchStep(triggerWorks: true, accessibilityMissing: false) == nil,
                       "Nothing is written for them, and setup they finished stays finished")
         let midway = MemoryDefaults()
         midway.values["onboardingStep"] = 1
@@ -92,7 +104,16 @@ extension VerifySetupAndMenu {
                               && SetupProgress(defaults: defaults).openStep == nil,
                           "Setup closed on page \(step + 1) can be finished from the menu, on that page")
         }
-        checks.expect(menu(granted: false).menu.setupStep == OnboardingView.accessibilityStep, "Without permission it opens where that is fixed")
+        checks.expect(menu(granted: false).menu.setupStep == OnboardingView.accessibilityStep, "Permission lost later opens where that is fixed")
+        for step in 0...OnboardingView.accessibilityStep {
+            let waiting = MenuFixture(.newInstall, granted: false, unfinished: step).menu!
+            checks.expect(waiting.setupStep == step, "Closed on page \(step + 1) before permission was given, it opens there again")
+            waiting.accessibilityGranted = true
+            waiting.accessibilityGranted = false
+            checks.expect(waiting.setupStep == OnboardingView.accessibilityStep, "Permission that worked and then stopped opens where that is fixed")
+            waiting.tapFailed = true
+            checks.expect(waiting.setupStep == OnboardingView.accessibilityStep, "A broken trigger opens where that is fixed")
+        }
         var closed = 0
         let last = setupWindow(at: OnboardingView.stepCount - 1, defaults) { closed += 1 }
         press("\r", 36, in: last)

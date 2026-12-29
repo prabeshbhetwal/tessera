@@ -5,7 +5,8 @@ import Foundation
 struct SetupProgress {
     var defaults = UserDefaults.standard
 
-    /// Page of a setup whose window is still open, so a relaunch midway carries on there. Cleared when the window closes.
+    /// Page of a setup whose window is still open, or that a new install is about to open, so a relaunch midway carries on
+    /// there. Cleared when the window closes.
     private(set) var openStep: Int? {
         get { defaults.object(forKey: "onboardingStep") as? Int }
         nonmutating set { write(newValue, "onboardingStep") }
@@ -28,10 +29,18 @@ struct SetupProgress {
         let new = foundNoFile && !ranBefore
         // Setup starts now, or an older version's was still open.
         unfinishedStep = new ? 0 : openStep
+        if new { openStep = 0 }
         defaults.set(new, forKey: "startedAsNewInstall")
         // A crash straight after must not lose it.
         defaults.synchronize()
         return new
+    }
+
+    /// Where setup opens by itself at launch, if it does: one still open (macOS relaunches Tessera to grant permission)
+    /// carries on, but not past Accessibility until the trigger works. Without permission it always opens.
+    @MainActor func launchStep(triggerWorks: Bool, accessibilityMissing: Bool) -> Int? {
+        guard let step = openStep ?? (accessibilityMissing ? 0 : nil) else { return nil }
+        return triggerWorks ? step : min(step, OnboardingView.accessibilityStep)
     }
 
     func moved(to step: Int) {

@@ -349,7 +349,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 
 | Item | What it does |
 |---|---|
-| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). Without either, **Finish Setup…** opens the Accessibility step; otherwise it shows only while setup is unfinished and opens the page you left. |
+| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |

@@ -23,10 +23,10 @@ extension VerifySetupAndMenu {
             try setup(2, "3-move-no-window", snap: snap)
             snap.listeningSince = Date()
             let right = event(CGRect(x: 500, y: 0, width: 500, height: 800))
-            snap.record(right, receipt: MoveReceipt(), began: Date())
+            snap.record(right, of: 1, receipt: MoveReceipt(), began: Date())
             try setup(2, "3-move-already-there", snap: snap)
             snap.listeningSince = Date()
-            snap.record(right, receipt: MoveReceipt(moved: true, undoMarker: 1), began: Date())
+            snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 1), began: Date())
             try setup(2, "3-move-after", snap: snap)
             snap.undo = { _ in nil }
             await snap.undoMove()

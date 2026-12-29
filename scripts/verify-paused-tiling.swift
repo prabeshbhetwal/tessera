@@ -179,7 +179,7 @@ enum VerifyPausedTiling {
         defer { fixture.watchers.stop() }
         fixture.model.settings.splitRebalancesOnSnap = false
         var seen: [(HelpEvent, MoveReceipt)] = []
-        fixture.executor.onSnap = { event, receipt, _ in seen.append((event, receipt)) }
+        fixture.executor.onSnap = { _, event, receipt, _ in seen.append((event, receipt)) }
         func move(_ index: Int, to goal: CGRect) async {
             _ = try? await fixture.executor.move(fixture.windows.windows[index], from: fixture.frame(index), to: goal,
                                                  destination: fixture.display, source: .menu)
@@ -220,7 +220,7 @@ enum VerifyPausedTiling {
             defer { fixture.watchers.stop() }
             fixture.model.settings.splitRebalancesOnSnap = balanced
             var receipt: MoveReceipt?
-            fixture.executor.onSnap = { receipt = $1; _ = ($0, $2) }
+            fixture.executor.onSnap = { _, _, made, _ in receipt = made }
             let window = fixture.windows.windows[0], goal = ExecutorFixture.rect(0, 1920), later = ExecutorFixture.rect(960, 1920)
             let landed = await fixture.snap(0, to: goal)
             let own = await fixture.service.latestUndoMarker

@@ -20,6 +20,8 @@ final class SetupSnap {
     private(set) var isUndoing = false
     /// The move to undo, with the marker that undoes exactly that one.
     private(set) var move: HelpEvent?
+    /// The window `move` moved.
+    @ObservationIgnored private var movedWindow: AnyHashable?
     /// Another app has a window on screen to try it on.
     var hasWindow = true
     /// When the move page came up; nil while another page shows. A snap that began before it doesn't count.
@@ -37,18 +39,21 @@ final class SetupSnap {
         move = nil
     }
 
-    func record(_ event: HelpEvent, receipt: MoveReceipt, began: Date) {
+    func record(_ event: HelpEvent, of window: AnyHashable, receipt: MoveReceipt, began: Date) {
         guard let listeningSince, began >= listeningSince, event.source != .automation, event.source != .coach,
               case let .snapped(_, frame, _, _, _) = event.kind else { return }
         let position = SnapPosition.phrase(for: frame, in: event.usable)
         if receipt.moved {
             move = event
+            movedWindow = window
             move?.undoMarker = receipt.undoMarker
             phase = .worked(position: position)
             VoiceOverAnnouncement.post(Self.success(position))
         } else {
-            // A repeat of the flick that worked: that success, and its Undo, still stand.
-            if case .worked = phase { return }
+            // A repeat of the flick that worked: that success, and its Undo, still stand. Undo beside news of another
+            // window would move the wrong one.
+            if case .worked = phase, movedWindow == window { return }
+            move = nil
             phase = .alreadyThere(position: position)
             VoiceOverAnnouncement.post(Self.alreadyThere(position))
         }

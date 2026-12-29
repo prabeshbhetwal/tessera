@@ -34,7 +34,9 @@ extension AppDelegate {
 
     func wireSetup(_ coordinator: Coordinator) {
         let snap = coordinator.presenter.setupSnap
-        coordinator.executor.onSnap = { [weak snap] in snap?.record($0, receipt: $1, began: $2) }
+        coordinator.executor.onSnap = { [weak snap] in
+            snap?.record($1, of: WindowService.key(for: $0), receipt: $2, began: $3)
+        }
         snap.undo = { event in
             let result = await CommandBridge.execute(.undo, source: .coach, coachRequest: .init(event: event, action: .undoMove))
             if result.ok, result.message == nil { return nil }

@@ -91,21 +91,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
             observePermission(trusted: trusted)
 
-            // Setup interrupted by a relaunch (System Settings' "Quit & Reopen" after a permission grant)
-            // picks up at the step it was on.
-            let resumeStep = SetupProgress().openStep
+            let setupStep = SetupProgress().launchStep(triggerWorks: tapStarted, accessibilityMissing: !trusted)
             if tapStarted {
                 lastAccessibilityGranted = true
                 tapWorks()
-                if let resumeStep { coordinator.presenter.showOnboarding(startStep: resumeStep) }
             } else if trusted {
                 lastAccessibilityGranted = true
                 tapFailed()
             } else {
                 lastAccessibilityGranted = false
                 setTriggerAccess(.missing)
-                coordinator.presenter.showOnboarding(startStep: min(resumeStep ?? 0, OnboardingView.accessibilityStep))
             }
+            if let setupStep { coordinator.presenter.showOnboarding(startStep: setupStep) }
             readyForURLs = true
             drainURLs()
             // Show any non-fatal settings-repair notice after startup completes so a modal never blocks

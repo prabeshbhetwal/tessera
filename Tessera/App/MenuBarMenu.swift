@@ -29,7 +29,10 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     }
 
     /// Mirrors what `StatusItemController` knows.
-    var accessibilityGranted = false
+    var accessibilityGranted = false {
+        didSet { if accessibilityGranted { accessibilityWorked = true } }
+    }
+    private var accessibilityWorked = false
     var tapFailed = false
     var updateWaiting = false
     var updates: UpdateService?
@@ -185,10 +188,13 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         return (bundleID, app.localizedName ?? bundleID)
     }
 
-    /// Where Finish Setup… opens: Accessibility while that is what's wrong, otherwise the page they left.
+    /// Where Finish Setup… opens: the page they left. Accessibility instead once permission that worked no longer does:
+    /// it did earlier in this run, or they had got past that page, which takes a working one.
     var setupStep: Int {
-        let granted = accessibilityGranted && !tapFailed
-        return (granted ? source.unfinishedSetup() : nil) ?? OnboardingView.accessibilityStep
+        let accessibility = OnboardingView.accessibilityStep
+        guard !tapFailed, let left = source.unfinishedSetup() else { return accessibility }
+        if accessibilityGranted { return left }
+        return accessibilityWorked ? accessibility : min(left, accessibility)
     }
 
     // MARK: - Actions

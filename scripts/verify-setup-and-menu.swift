@@ -228,8 +228,8 @@ enum VerifySetupAndMenu {
         snap.onResult = { raised += 1 }
         snap.undo = { undone.append($0); return failure }
         let left = event(CGRect(x: 0, y: 0, width: 500, height: 800))
-        func record(_ event: HelpEvent, marker: Int? = 3, moved: Bool = true, began: Date = Date()) {
-            snap.record(event, receipt: MoveReceipt(moved: moved, undoMarker: marker), began: began)
+        func record(_ event: HelpEvent, of window: Int = 1, marker: Int? = 3, moved: Bool = true, began: Date = Date()) {
+            snap.record(event, of: window, receipt: MoveReceipt(moved: moved, undoMarker: marker), began: began)
         }
         record(left)
         checks.expect(snap.phase == .waiting, "A snap made on another step isn’t counted")
@@ -258,6 +258,10 @@ enum VerifySetupAndMenu {
         record(left, marker: 4)
         await snap.undoMove()
         checks.expect(snap.phase == .undoFailed("Too late"), "An undo that failed says so")
+        record(left)
+        record(event(CGRect(x: 500, y: 0, width: 500, height: 800)), of: 2, marker: nil, moved: false)
+        checks.expect(snap.phase == .alreadyThere(position: "is on the right") && !snap.canUndo && snap.move == nil,
+                      "Another window that was already in place replaces the earlier success and its Undo")
     }
 }
 
