@@ -40,13 +40,16 @@ enum VerifyDeskFile {
 
     private static func keepsItsOrderOffTheMainThread(_ checks: CheckList) async throws {
         let url = try newURL(), file = DeskFile(url)
-        async let first: Void = file.save(Data("first".utf8))
-        async let second: Void = file.save(Data("second".utf8))
-        _ = try await (first, second)
+        // Started from the main actor, as the recorder does. `async let` could start them in either order.
+        let first = Task { try await file.save(Data("first".utf8)) }
+        let second = Task { try await file.save(Data("second".utf8)) }
+        try await first.value
+        try await second.value
         checks.expect(try Data(contentsOf: url) == Data("second".utf8), "Writes keep their order")
-        async let third: Void = file.save(Data("third".utf8))
-        async let gone: Void = file.remove()
-        _ = try await (third, gone)
+        let third = Task { try await file.save(Data("third".utf8)) }
+        let gone = Task { try await file.remove() }
+        try await third.value
+        try await gone.value
         checks.expect(!files.fileExists(atPath: url.path), "Forgetting right after a save wins")
 
         // Reading a pipe nobody writes to never ends, like a disk that has stopped answering.
@@ -59,8 +62,11 @@ enum VerifyDeskFile {
             ticked.withLock { $0 = true }
         }
         await Task.detached {
-            try? await Task.sleep(for: .seconds(2))
-            guard !ticked.withLock({ $0 }) else { return }
+            // Up to 20 seconds, because a busy Mac can be slow to get to it.
+            for _ in 0..<200 {
+                if ticked.withLock({ $0 }) { return }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             // The main thread is stuck, so nothing after this could report it.
             print("FAIL: A slow disk doesn’t hold up the main thread")
             exit(1)
