@@ -40,22 +40,29 @@ extension CommandExecutor {
         return false
     }
 
-    private static func landed(_ group: ManagedWindowGroup, at frames: ArraySlice<CGRect?>) -> ManagedWindowGroup {
+    static func landed(_ group: ManagedWindowGroup, at frames: ArraySlice<CGRect?>) -> ManagedWindowGroup {
         zip(group, frames).compactMap { entry, frame in frame.map { (entry.window, $0) } }
     }
 
     /// Saves the arrangement a snap made as its apps' learned split. Nil when it saved nothing: learning is off, Tile
     /// Evenly's group keeps the split it had, or the arrangement is no split or already the learned one.
     private func learnFromSnap(_ group: ManagedWindowGroup, on display: DisplayContext) -> SplitChange? {
+        guard model.settings.splitLearnsFromSnaps else { return nil }
+        return learnArrangement(group, on: display, coveringDisplay: true)
+    }
+
+    /// Saves how `group` now stands as its apps' split, unless it holds nothing new. `coveringDisplay` refuses one that
+    /// leaves space empty.
+    func learnArrangement(_ group: ManagedWindowGroup, on display: DisplayContext, coveringDisplay: Bool) -> SplitChange? {
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile), gap = display.profile.gap
         let key = SplitKey(group, on: display)
-        guard model.settings.splitLearnsFromSnaps, !model.isReplacingSettings, !splitWatcher.noLearn.contains(key),
+        guard model.settings.learnSplits, !display.id.hasTransientStorageKey, !model.isReplacingSettings, !splitWatcher.noLearn.contains(key),
               case .success(let slots) = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: gap)
         else { return nil }
         let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
         let split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: previous?.resizePreferences,
                                  gap: gap, usableSize: usable.size)
-        guard SplitBalancer.hasFullCoverage(split, usable: usable, gap: gap),
+        guard !coveringDisplay || SplitBalancer.hasFullCoverage(split, usable: usable, gap: gap),
               previous?.following(gap: gap, usable: usable).matches(slots, usable: usable) != true else { return nil }
         let (splits, change) = SplitChange.saving(split, into: model.settings.learnedSplits)
         model.learn(splits)

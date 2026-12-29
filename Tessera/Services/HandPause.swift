@@ -66,6 +66,13 @@ final class FirstWrite: Sendable {
     }
 }
 
+/// A window the person has just let go of: where it stood before they picked it up, and where they dropped it.
+struct HandDrag: Sendable {
+    let window: WindowRef
+    let before: CGRect
+    let now: CGRect
+}
+
 extension ApplyResult {
     /// Nothing was written: a mouse button was held when the window's first write came up. Never leaves a grouped move.
     static let heldByMouse = ApplyResult.failed("heldByMouse")

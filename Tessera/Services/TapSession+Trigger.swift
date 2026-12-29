@@ -143,6 +143,7 @@ extension TapSession {
             return false
         }
         advanceCandidate(at: time)
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == Int64(KeyCodes.escape) { service.onEscape?() }
         if type == .keyDown, candidate != nil {
             candidate = nil
             pointer = nil

@@ -180,7 +180,8 @@ public enum CoachScript {
             return [forgotten(event, tileShortcut: tileShortcut)]
         case .snapped(let app, let frame, let neighbours, let filled, let cycle):
             let step = cycle.map { "Step \($0.step) of \($0.count) in your “\($0.name)” cycle: " } ?? ""
-            var body = "\(step)\(app) now takes up \(CoachCopy.placement(frame, usable: event.usable, display: event.displayName))"
+            let dropped = event.source == .hand ? "You dropped \(app) at the edge of the screen. " : ""
+            var body = "\(dropped)\(step)\(app) now takes up \(CoachCopy.placement(frame, usable: event.usable, display: event.displayName))"
             if !neighbours.isEmpty { body += ", and Tessera fitted \(CoachCopy.list(neighbours)) around it" }
             body += "."
             if !filled.isEmpty { body += " \(CoachCopy.list(filled)) filled the space it left." }
@@ -189,6 +190,12 @@ public enum CoachScript {
             }
             return [CoachStep(title: "\(app) snapped", body: body + " You can turn this off in Settings › Splits.",
                               actions: [.done, .openSplitsSettings])]
+        case .swapped(let app, let other, let adjusted):
+            let sizes = adjusted ? " One of them wouldn’t take the other’s size, so Tessera fitted the tiles around them." : ""
+            return [CoachStep(
+                title: "\(app) and \(other) swapped",
+                body: "You dropped \(app) on \(other), so they traded places.\(sizes) You can turn this off in Settings › Splits.",
+                actions: [.done] + undo + [.openSplitsSettings])]
         case .undone(let windows, let stoppedTile, let left):
             let back = windows == 1 ? "put the window back where it was." : "put \(windows) windows back where they were."
             let done: String? = if windows > 0 {
@@ -207,6 +214,7 @@ public enum CoachScript {
             let title = switch command {
             case .tile: "Tiling didn’t finish"
             case .snap(let app): "\(app) didn’t finish moving"
+            case .swap(let app, let other): "\(app) and \(other) didn’t swap"
             case .undo: "Undo didn’t finish"
             }
             let body = switch reason {

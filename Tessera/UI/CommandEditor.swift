@@ -30,7 +30,7 @@ struct CommandEditor: View {
         case .forgetSplit: .forgetSplit
         case .explain: .explain
         case .undo, .undoAndSkipAutoTile: .undo
-        case .soloWindow: .apply
+        case .soloWindow, .finishDrag: .apply
         case .openSettings: .openSettings
         case .listDisplays: .listDisplays
         case .describeWindow: .describeWindow
@@ -91,7 +91,7 @@ struct CommandEditor: View {
             DisplaySelectorEditor(title: "Display", selector: Binding(get: { display }, set: { command = .forgetSplit(display: $0) }))
         case .exportSettings, .importSettings:
             Caption("Settings file shortcuts are no longer supported. Use Advanced › Settings files instead.")
-        case .soloWindow, .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
+        case .soloWindow, .finishDrag, .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
             EmptyView()
         }
     }
@@ -161,6 +161,7 @@ extension Command {
         case .forgetSplit(let display): return "Forget This Split" + on(display)
         case .explain: return "What Just Happened?"
         case .soloWindow: return "Last Window"
+        case .finishDrag: return "Finish Drag"
         case .undo: return "Undo Last Move"
         case let .undoAndSkipAutoTile(_, appName, _): return "Undo and Don’t Auto-Tile \(appName ?? "App")"
         case .openSettings: return "Open Settings"
@@ -180,7 +181,7 @@ enum HotkeyGroup: String, CaseIterable {
 extension Command {
     var hotkeyGroup: HotkeyGroup {
         switch self {
-        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .soloWindow: .windows
+        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .soloWindow, .finishDrag: .windows
         case .columns: .columns
         case .moveToDisplay, .listDisplays: .displays
         case .cycle: .cycles

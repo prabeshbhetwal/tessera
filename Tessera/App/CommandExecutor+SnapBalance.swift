@@ -58,10 +58,12 @@ extension CommandExecutor {
             for index in srcMoves.indices { peerMinimums[destMoves.count + index] = floor }
         }
         let beforeFrames = candidates.map(\.frame) + (sourceInfo?.survivors.map(\.frame) ?? [])
+        // A window dropped by hand stands where it was let go, and goes back to where it was picked up.
+        let standing = [WindowMutationScope.handDrag?.now ?? targetFrame] + beforeFrames.dropFirst()
 
         // Pre-verify every participant is idle and unshifted BEFORE bumping the layout epoch, so a busy/shifted
         // neighbour or rapid double-snap cleanly falls back to standard single-window placement in `CommandExecutor+Placing`.
-        guard await windows.canBeginGroupMove(Array(zip(allMoves.map(\.window), beforeFrames))) else {
+        guard await windows.canBeginGroupMove(Array(zip(allMoves.map(\.window), standing))) else {
             return nil
         }
 
@@ -81,7 +83,7 @@ extension CommandExecutor {
             return await windows.moveTogetherDetailed(
                 allMoves, primaryHeight: next.topology.primaryHeight, duration: model.glideSeconds,
                 rollbackDuration: model.rollbackSeconds, gap: sourceInfo == nil ? destDisplay.profile.gap : nil,
-                undoingIfRefused: beforeFrames, pinnedIndices: [0], rollbackNeighboursOnly: true,
+                undoingIfRefused: beforeFrames, expectedFrames: standing, pinnedIndices: [0], rollbackNeighboursOnly: true,
                 minimumTileSizes: peerMinimums)
         }
 

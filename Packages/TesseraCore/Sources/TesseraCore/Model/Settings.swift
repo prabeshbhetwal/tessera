@@ -306,6 +306,9 @@ public struct TesseraSettings: Codable, Equatable, Sendable {
     public var splitJoinOverflowAction: SplitJoinOverflowAction = .keepIntact
     /// When a group tile cannot fit and rolls back, snap windows back immediately instead of gliding at `snapDuration`.
     public var splitInstantRollback = false
+    /// Dropping a dragged tiled window on another in its group makes the two trade places.
+    public var dragSwapsWindows = true
+    public var dragSnap = DragSnapSettings()
     /// Oldest first, at most `SplitMemory.capacity`.
     public var learnedSplits: [LearnedSplit] = []
     /// Single-window preferences by stable `DisplayID.storageKey`, independent of profiles and learned splits.

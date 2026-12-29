@@ -131,7 +131,23 @@ private final class InputFixture {
         verifyScrollingAndPresentation(on: bounds)
         verifyAdjacentDisplays()
         verifyNativeDisplayCache(on: bounds)
+        verifyEscapeForDrags(on: bounds)
+    }
 
+    /// Esc during a window drag is heard, and still reaches the app.
+    private static func verifyEscapeForDrags(on bounds: CGRect) {
+        let presses = OSAllocatedUnfairLock(initialState: 0)
+        let service = InputService(chord: .default, onEscape: { presses.withLock { $0 += 1 } }) { _, _ in }
+        service.updatePrimaryHeight(bounds.height, bounds: [bounds])
+        let (config, generation) = service.currentConfig()
+        let tap = TapSession(service: service, config: config, generation: generation, liveModifiers: { [] })
+        for (code, expected) in [(CGKeyCode(0), 0), (KeyCodes.escape, 1), (36, 1)] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+            event.flags = []
+            precondition(!tap.handle(.keyDown, event, at: 1), "A key was swallowed with no Ring open")
+            precondition(presses.withLock { $0 } == expected, "Key \(code) was taken for Esc, or Esc was missed")
+        }
+        print("PASS Esc is passed on and heard")
     }
 
     private static func verifyRollingHyper(on bounds: CGRect) {

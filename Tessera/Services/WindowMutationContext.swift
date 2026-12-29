@@ -231,4 +231,6 @@ enum WindowMutationScope {
     @TaskLocal static var ticket: WindowMutationContext.Ticket?
     /// Set around a move nobody asked for; nil for the user's own commands.
     @TaskLocal static var handPause: HandPause?
+    /// Set around the move that finishes a drag, so Undo puts the window back where it was before the drag.
+    @TaskLocal static var handDrag: HandDrag?
 }

@@ -3,8 +3,8 @@
 public enum SettingsCatalog {
     public typealias E = SettingsEntry
 
-    public static let entries: [SettingsEntry] = general + ring + shortcuts + cycles + displays + splits + excludedApps
-        + overlay + preview + motion + updates + automation + about
+    public static let entries: [SettingsEntry] = general + ring + shortcuts + cycles + displays + dragToSnap + splits
+        + excludedApps + overlay + preview + motion + updates + automation + about
 
     static let general: [E] = [
         E("general", "Permissions", "Accessibility", ["grant accessibility permission move windows"]),
@@ -55,6 +55,8 @@ public enum SettingsCatalog {
           ["save remember split after snap ring hotkey shortcut undo rollback"]),
         E("splits", "Automatic tiling", "Include covered windows when tiling",
           ["tile all windows tile evenly behind other windows overlapping fully obscured visible exposed"]),
+        E("splits", "Swapping windows", "Drag a tiled window onto another to swap them",
+          ["swap trade exchange switch places two windows drag and drop reorder rearrange"]),
         E("splits", "Closing and opening windows", "Fill the space when a window closes", ["app closes quit empty gap fill"]),
         E("splits", "Closing and opening windows", "When a window is minimised", ["minimise minimize dock restore retile gap empty space"]),
         E("splits", "Closing and opening windows", "When a window closes but its app keeps running",
@@ -118,6 +120,17 @@ public enum SettingsCatalog {
         E("ring", "Size and gesture zones", "Bottom band", ["zone bottom"]),
         E("ring", "Ring keyboard", "Navigate the open Ring with the keyboard", anchor: "Navigate the open ring with the keyboard", ["arrow keys"]),
         E("ring", "", "Restore Defaults", ["reset ring trigger gestures"]),
+    ]
+
+    /// In the Ring pane. After Displays, because equal matches keep this order and "edge" also stands for padding there.
+    static let dragToSnap: [E] = [
+        E("ring", "Drag to snap", "Snap windows dragged to a screen edge",
+          ["drag to snap mouse edge corner macos tiling"]),
+        E("ring", "Drag to snap", "Left and right edges", ["drag to snap side edge mouse"]),
+        E("ring", "Drag to snap", "Corners", ["drag to snap corner mouse"]),
+        E("ring", "Drag to snap", "Top edge", ["drag to snap maximise maximize mouse"]),
+        E("ring", "Drag to snap", "Pause at shared edges",
+          ["drag to snap delay wait seconds between two displays monitors cross next screen dwell"]),
     ]
 
     static let overlay: [E] = [

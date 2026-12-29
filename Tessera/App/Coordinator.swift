@@ -11,13 +11,16 @@ final class Coordinator {
     let executor: CommandExecutor
     let store: SettingsStore
     private let windows: WindowService
-    private let thumbnails = ThumbnailService()
+    let thumbnails = ThumbnailService()
     private struct IconKey: Hashable {
         let pid: pid_t
         let launch: Date
     }
     private var appIcons: [IconKey: CGImage] = [:]
-    private let overlay = OverlayController()
+    let overlay = OverlayController()
+    /// Swap and Drag to snap (Coordinator+Dragging).
+    private lazy var drags = makeDragController()
+    var isShowingDrag = false
     private let shortcutReceipt = ShortcutReceipt()
     private var hotkeyFeedbackGeneration = 0
     private var input: InputService?
@@ -162,6 +165,12 @@ final class Coordinator {
     private var isRecording = false
     private var sampleTask: Task<Void, Never>?
 
+    var allowsWindowDrags: Bool {
+        session == nil && input?.userSessionActive == true && !isRecording && !model.isReplacingSettings
+    }
+
+    func stopSample() { sampleTask?.cancel() }
+
     /// Shows the real overlay under the mouse with the configured right direction selected.
     /// A real session takes precedence over the sample.
     private func showOverlaySample(shortcut: Bool = false) {
@@ -233,6 +242,7 @@ final class Coordinator {
     private func setRecording(_ active: Bool) {
         isRecording = active
         if active {
+            drags.cancel()
             input?.abortSession()
             cancelSession(markHint: false)
         }
@@ -264,9 +274,10 @@ final class Coordinator {
             }
         }, onSessionChange: { [weak self] in
             guard let self, inputGeneration == generation else { return }
+            drags.cancel()
             cancelSession(markHint: false)
             updateFrontmostExcluded()
-        }) { output, epoch in
+        }, onEscape: drags.escape) { output, epoch in
             let shouldWake = pendingOutputs.withLock { pending in
                 pending.append((output, epoch))
                 return pending.count == 1
@@ -285,6 +296,7 @@ final class Coordinator {
         }
         input = service
         inputContinuation = continuation
+        drags.update(isReady: true)
         updateFrontmostExcluded()
         // One consumer keeps outputs strictly ordered even across awaits.
         inputTask = Task { [weak self] in
@@ -326,6 +338,7 @@ final class Coordinator {
         inputTask = nil
         input?.stop()
         input = nil
+        drags.update(isReady: false)
         executor.splitWatcher.stop()  // its AX observers too; `start()` arms them again
         cancelSession(markHint: false)
     }
@@ -431,6 +444,7 @@ final class Coordinator {
         hotkeyFeedbackGeneration += 1
         shortcutReceipt.hide()
         overlay.hideHUD()
+        drags.cancel()
         // A running sample is left to its own timer: after a successful open it finds a session and does
         // nothing; after an aborted open it still hides the sample panels.
         cancelSession()
@@ -533,7 +547,7 @@ final class Coordinator {
         }
     }
 
-    private func appIcon(for pid: pid_t) -> CGImage? {
+    func appIcon(for pid: pid_t) -> CGImage? {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
         let key = app.launchDate.map { IconKey(pid: pid, launch: $0) }
         if let key, let image = appIcons[key] { return image }
@@ -803,6 +817,7 @@ final class Coordinator {
     }
 
     func cancelSessionBeforeImport() {
+        drags.cancel()
         input?.abortSession()
         cancelSession(markHint: false)
     }
@@ -831,11 +846,13 @@ final class Coordinator {
         input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
         ScreenNames.refresh()  // waking posts no screen notification for it to hear itself
         presenter.updateDisplays(displays.displays)
+        drags.cancel()
         cancelSession(markHint: false) // spec §7: display unplugged mid-session
     }
 
     /// A Space switch on a display the ring is working on drops the ring: its move belongs to the Space it opened on.
     private func workspaceChanged() {
+        drags.cancel()
         guard let s = session else { return }
         let points = [s.origin, s.cursor] + (s.current.map { [CGPoint(x: $0.midX, y: $0.midY)] } ?? [])
         let keys = Set(s.displays.filter { display in points.contains(where: { display.frame.contains($0) }) }
@@ -849,6 +866,7 @@ final class Coordinator {
         if engine.ring != settings.ring { engine = SelectionEngine(ring: settings.ring) }
         executor.splitWatcher.configurationChanged(settings)
         applyInputConfig()
+        drags.update(isReady: input != nil)
         displays.refreshForSettingsChange()
         presenter.updateDisplays(displays.displays)
         presenter.updateSettingsWindowLevel()

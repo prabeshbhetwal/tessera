@@ -96,7 +96,7 @@ tessera settings export ~/tessera.json
 |---|---|
 | Ring, display grids, preview, tiling and learned splits | In beta |
 | Keyboard control and automation | In beta |
-| Drag to snap | Planned |
+| Drag to snap, and swapping tiled windows by dragging | In beta |
 | Saved layouts that restore when you dock | Planned |
 | Moving windows across displays | In beta |
 | Moving windows between Spaces | Planned |

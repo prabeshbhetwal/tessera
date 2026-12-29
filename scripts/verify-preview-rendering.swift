@@ -12,7 +12,7 @@ enum VerifyPreviewRendering {
     private static let goal = CGRect(x: 960, y: 0, width: 480, height: 900)
 
     static func run(pictures: URL?) throws -> Int {
-        let checked = outlineReadsOnAnyWallpaper() + goalsAreSecondary() + layersAreReusedAndStill() + eachDisplayDrawsItsOwn()
+        let checked = outlineReadsOnAnyWallpaper() + goalsAreSecondary() + layersAreReusedAndStill() + eachDisplayDrawsItsOwn() + (try runDrags(pictures: pictures))
         measureCost()
         if let pictures { try save(pictures) }
         return checked
@@ -166,11 +166,7 @@ enum VerifyPreviewRendering {
 
         let desktop = CALayer()
         desktop.frame = screen
-        let wallpaper = CAGradientLayer()
-        wallpaper.frame = screen
-        wallpaper.colors = dark ? [CGColor(red: 0.07, green: 0.09, blue: 0.2, alpha: 1), CGColor(red: 0.25, green: 0.13, blue: 0.3, alpha: 1)]
-            : [CGColor(red: 0.72, green: 0.85, blue: 0.97, alpha: 1), CGColor(red: 0.98, green: 0.9, blue: 0.82, alpha: 1)]
-        desktop.addSublayer(wallpaper)
+        desktop.addSublayer(wallpaper(screen, dark: dark))
         for frame in [beside, start] { desktop.addSublayer(window(frame, dark: dark)) }
         let preview = PreviewLayer()
         preview.layout(bounds: screen, scale: 2)
@@ -187,7 +183,15 @@ enum VerifyPreviewRendering {
         return bitmap(screen.size, background: CGColor(gray: 0, alpha: 1)) { desktop.render(in: $0) }
     }
 
-    private static func window(_ frame: CGRect, dark: Bool) -> CALayer {
+    static func wallpaper(_ screen: CGRect, dark: Bool) -> CALayer {
+        let wallpaper = CAGradientLayer()
+        wallpaper.frame = screen
+        wallpaper.colors = dark ? [CGColor(red: 0.07, green: 0.09, blue: 0.2, alpha: 1), CGColor(red: 0.25, green: 0.13, blue: 0.3, alpha: 1)]
+            : [CGColor(red: 0.72, green: 0.85, blue: 0.97, alpha: 1), CGColor(red: 0.98, green: 0.9, blue: 0.82, alpha: 1)]
+        return wallpaper
+    }
+
+    static func window(_ frame: CGRect, dark: Bool) -> CALayer {
         let window = CALayer()
         window.frame = frame
         window.cornerRadius = 10
@@ -216,7 +220,7 @@ enum VerifyPreviewRendering {
 
     // MARK: - Pixels
 
-    private static func bitmap(_ size: CGSize, background: CGColor, draw: (CGContext) -> Void) -> NSBitmapImageRep {
+    static func bitmap(_ size: CGSize, background: CGColor, draw: (CGContext) -> Void) -> NSBitmapImageRep {
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
                                    samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let context = NSGraphicsContext(bitmapImageRep: rep)!.cgContext

@@ -142,6 +142,7 @@ actor WindowService {
         AXUIElementSetMessagingTimeout(element, Self.timeout)
         let key = Self.key(for: window)
         let topology = ticket.topology, quits = sizes.quits
+        let drag = WindowMutationScope.handDrag.flatMap { $0.window == window ? $0 : nil }
         let goal = CoordinateSpace.toAX(target, primaryHeight: primaryHeight)
         let reachable = (AX.isUsableFrame(goal) ? topology.key(containing: goal) : nil)
             .flatMap { destinationKey == nil || destinationKey == $0 ? $0 : nil }
@@ -161,7 +162,9 @@ actor WindowService {
         func failed(_ reason: String) -> ApplyResult {
             guard let claimed else { return .failed(reason) }
             let observed = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
-            if let before = claimed.resting.value, observed.map({ !Self.matches($0, before.frame) }) ?? attemptedWrite {
+            // The drag itself left the window where it is, so on its own it is nothing to undo.
+            let dropped = batch == nil ? drag.map { CoordinateSpace.toAX($0.now, primaryHeight: primaryHeight) } : nil
+            if let before = claimed.resting.value, observed.map({ !Self.matches($0, dropped ?? before.frame) }) ?? attemptedWrite {
                 undo.push(before.frame, for: window, key: key, batch: batch, order: claimed.order, placement: before.placement)
                 if let observed, isValid(on: involved, refresh: true) { rememberPlacement(observed, of: window) }
             }
@@ -189,6 +192,7 @@ actor WindowService {
         }
         guard let now = current, AX.isUsableFrame(now), let isFullScreen else { return failed(Self.unreadableMessage) }
         let resting = claimed?.resting ?? RestingFrame()
+        if let drag { resting.found(CoordinateSpace.toAX(drag.before, primaryHeight: primaryHeight), in: topology) }
         let before = resting.found(now, in: topology)
         // A full-screen window accepts a write and stays put: refuse before writing, with nothing to undo.
         guard !isFullScreen else { return failed(Self.fullScreenMessage) }

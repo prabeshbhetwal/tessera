@@ -35,6 +35,8 @@ final class CommandExecutor: CommandExecuting {
     var snapFollowers: SnapFollowers?
     var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
+    /// The drag that `Command.finishDrag` is about to carry out.
+    var windowDrop: WindowDrop?
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
     var tiling = false
@@ -133,6 +135,8 @@ final class CommandExecutor: CommandExecuting {
         case let .soloWindow(action, token):
             guard source == .menu else { throw Failure(message: "Choose this action from the menu bar.") }
             return try await runSolo(action, token: token)
+        case let .finishDrag(token):
+            return try await finishDrag(token, source: source)
         case .undo:
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")

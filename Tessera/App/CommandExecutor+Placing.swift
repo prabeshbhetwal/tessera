@@ -63,7 +63,8 @@ extension CommandExecutor {
             } else if result.failed {
                 splitWatcher.resumeInterrupted(interrupted, ticket: ticket)
             }
-            return result == .failed(WindowService.overtakenMessage) ? .superseded : result
+            // `heldByMouse`: the person has the window in hand again.
+            return [.failed(WindowService.overtakenMessage), .heldByMouse].contains(result) ? .superseded : result
         }
     }
 

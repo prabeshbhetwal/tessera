@@ -3,6 +3,14 @@ import TesseraCore
 
 /// Contextual Live Preview scenes for snap rebalancing, snap learning, and corner-close choices.
 extension SettingsSplitsEffect {
+    var swapComparison: some View {
+        let slots = [CGRect(x: 30, y: 30, width: 570, height: 510), CGRect(x: 620, y: 30, width: 350, height: 510)]
+        let dropped = CGRect(x: 390, y: 8, width: 570, height: 510)
+        let swaps = settings.dragSwapsWindows
+        return comparison("A dropped on B", [slots[1], dropped], ["B", "A"], swaps ? "Places traded" : "A stays over B",
+                          swaps ? slots : [slots[1], dropped], ["B", "A"])
+    }
+
     var snapRebalanceEffect: SettingsEffect {
         SettingsEffect(
             summary: rebalancesOnSnap

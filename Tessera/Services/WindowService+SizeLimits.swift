@@ -55,6 +55,22 @@ struct WindowInSight: Equatable, Sendable {
     let id: CGWindowID
     let pid: pid_t
     let frame: CGRect
+
+    /// Other apps' ordinary windows in the window server's `rows`, front to back, in AppKit coordinates. `included` counts
+    /// whatever its level; `skippingClear` leaves out windows nobody can see.
+    static func list(_ rows: [[String: Any]], including included: CGWindowID? = nil, primaryHeight: CGFloat,
+                     skippingClear: Bool = false) -> [WindowInSight] {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        return rows.compactMap { row in
+            guard let id = row[kCGWindowNumber as String] as? CGWindowID,
+                  (row[kCGWindowLayer as String] as? Int) == 0 || id == included,
+                  let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            if skippingClear, let alpha = row[kCGWindowAlpha as String] as? Double, alpha <= 0 { return nil }
+            return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
+        }
+    }
 }
 
 /// The lanes a preview reads apps on: never a move's, so no move queues behind one. Each app has at most one preview read
@@ -73,7 +89,7 @@ extension WindowService {
 
     /// Cancelling lets the caller go at once. A read that hasn't started is skipped; one already with an app ends within
     /// `timeout` (0.3 s), holding up only its own thread.
-    private static func previewRead<Value: Sendable>(
+    static func previewRead<Value: Sendable>(
         on queue: DispatchQueue, _ read: @escaping @Sendable () -> Value?) async -> Value? {
         let completion = ScanCompletion<Value?>(empty: nil)
         return await withTaskCancellationHandler {
@@ -99,15 +115,7 @@ extension WindowService {
     /// changes order makes it differ.
     nonisolated func windowsInSight(including window: WindowRef, primaryHeight: CGFloat) async -> [WindowInSight]? {
         await Self.previewRead(on: Self.windowListQueue) { [windowRows] in
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            return windowRows().compactMap { row in
-                guard let id = row[kCGWindowNumber as String] as? CGWindowID,
-                      (row[kCGWindowLayer as String] as? Int) == 0 || id == window.windowID,
-                      let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
-                      let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-                      let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-                return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
-            }
+            WindowInSight.list(windowRows(), including: window.windowID, primaryHeight: primaryHeight)
         }
     }
 

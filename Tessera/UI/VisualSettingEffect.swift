@@ -12,12 +12,13 @@ enum VisualSettingEffect {
         let name = r.wedges.indices.contains(direction) ? r.wedges[direction].displayName : "Right half"
         if anchor == "Restore Defaults" {
             switch pane {
-            case .ring: return "Restores the trigger chord, eight directions, gestures and keyboard navigation. Your Ring styling and motion preferences are kept."
+            case .ring: return "Restores the trigger chord, eight directions, gestures, drag to snap and keyboard navigation. Your Ring styling and motion preferences are kept."
             case .preview: return "Restores the window fill, border, labels and surrounding-window settings. Your theme colours and motion preferences are kept."
             case .overlay: return "Returns the window appearance, Ring styling and colour palette to their defaults. Your saved themes and Window Preview settings are kept."
             default: return "Restores Ring animation, snap speed, preview transitions, messages, tips and spoken feedback. Your tip history is kept."
             }
         }
+        if entry?.section == "Drag to snap" { return DragSnapSample.description(anchor, s.dragSnap) }
         switch pane {
         case .ring:
             switch anchor {

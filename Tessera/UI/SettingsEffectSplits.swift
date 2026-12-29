@@ -31,6 +31,7 @@ struct SettingsSplitsEffect: View {
             case "Include covered windows when tiling": coveredComparison
             case "Learn from my adjustments": learningComparison
             case "Resize neighbours to fill the display": reflowComparison
+            case "Drag a tiled window onto another to swap them": swapComparison
             case "Rebalance neighbours after snapping": snapRebalanceComparison
             case "Rebalance on": snapRebalanceScopeComparison
             case "Learn splits from Ring and shortcut snaps": snapLearnComparison
@@ -57,6 +58,9 @@ struct SettingsSplitsEffect: View {
         case "Resize neighbours to fill the display":
             SettingsEffect(summary: reflows ? "After you drag a tiled edge, the window beside it follows."
                 : learning ? "The window beside the dragged edge stays put." : "Turn on learning to let neighbours follow the dragged edge.")
+        case "Drag a tiled window onto another to swap them":
+            SettingsEffect(summary: settings.dragSwapsWindows ? "Drop A on B and each takes the other’s place. Undo puts both back."
+                : "A stays where you drop it, over B.")
         case "Rebalance neighbours after snapping":
             snapRebalanceEffect
         case "Rebalance on":
