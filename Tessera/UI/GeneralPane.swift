@@ -9,16 +9,18 @@ struct GeneralPane: View {
     private let access = TriggerAccess.shared
     /// `SystemLanguageModel.isAvailable` is IPC: read off main, never in `body`.
     private var assistantAvailable: Bool { AssistantAvailability.shared.isAvailable }
-    @State private var menuItemsExpanded = false
+    @State var menuItemsExpanded = false
 
     private static let menuItemAnchors: Set<String> = [
-        "Status line", "Undo Last Move", "What Just Happened?", "Tile All Windows", "Snap Front Window submenu",
+        "Status line", "Undo Last Move", "What Just Happened?", "Tile All Windows", "Restore My Desk", "Layouts submenu",
+        "Snap Front Window submenu",
         "Columns submenu", "Don’t Tile the front app", "Pause Automatic Tiling", "Shortcuts…", "Check for Updates…",
     ]
 
     private var shownMenuItemCount: Int {
         let items = model.settings.menuBarItems
-        return [items.statusLine, items.undo, items.explain, items.tileAll, items.snapSubmenu, items.columnsSubmenu,
+        return [items.statusLine, items.undo, items.explain, items.tileAll, items.restoreDesk, items.layoutsSubmenu,
+                items.snapSubmenu, items.columnsSubmenu,
                 items.dontTile, items.pauseTiling, items.shortcuts, items.checkForUpdates].count(where: \.self)
     }
 
@@ -100,6 +102,9 @@ struct GeneralPane: View {
                     Toggle("Undo Last Move", isOn: $model.settings.menuBarItems.undo).settingAnchor("Undo Last Move")
                     Toggle("What Just Happened?", isOn: $model.settings.menuBarItems.explain).settingAnchor("What Just Happened?")
                     Toggle("Tile All Windows", isOn: $model.settings.menuBarItems.tileAll).settingAnchor("Tile All Windows")
+                    Toggle("Restore My Desk", isOn: $model.settings.menuBarItems.restoreDesk).settingAnchor("Restore My Desk")
+                    Toggle("Layouts submenu", isOn: $model.settings.menuBarItems.layoutsSubmenu).settingAnchor("Layouts submenu")
+                        .help("Shows once you have saved a layout in Splits.")
                     Toggle("Snap Front Window submenu", isOn: $model.settings.menuBarItems.snapSubmenu).settingAnchor("Snap Front Window submenu")
                     Toggle("Columns submenu", isOn: $model.settings.menuBarItems.columnsSubmenu).settingAnchor("Columns submenu")
                     Toggle("Don’t Tile the front app", isOn: $model.settings.menuBarItems.dontTile).settingAnchor("Don’t Tile the front app")
@@ -110,7 +115,7 @@ struct GeneralPane: View {
                     HStack {
                         Text("Customise menu items")
                         Spacer()
-                        Text("\(shownMenuItemCount) of 10 shown")
+                        Text("\(shownMenuItemCount) of 12 shown")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()

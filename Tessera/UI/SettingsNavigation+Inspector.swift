@@ -79,6 +79,7 @@ extension SettingsNavigation {
         "splits/When a new window won’t fit in a row": changed(\.splitJoinOverflowAction),
         "splits/Restore last order": changed(\.splitRestoresOrder),
         "splits/Empty space when order changes": changed(\.splitGapPlacement), "splits/Learned splits": changed(\.learnedSplits),
+        "splits/Named layouts": changed(\.namedLayouts),
         "ring/Chord": changed(\.trigger), "ring/Directions": changed(\.ring.wedges),
         "ring/Radius": changed(\.ring.radius), "ring/Thickness": changed(\.ring.thickness),
         "ring/Point threshold": changed(\.ring.flickDistance),

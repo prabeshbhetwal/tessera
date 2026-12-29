@@ -60,6 +60,15 @@ final class ClosePriorityFixture: Sendable {
         }
     }
 
+    /// The same with minimised windows, which are there but not on screen.
+    func allWindowServerRows() -> [[String: Any]] {
+        let away = state.withLock { state in windows.filter { state.removed[$0.windowID!] == true } }
+        return windowServerRows().map { $0.merging([kCGWindowIsOnscreen as String: true]) { $1 } } + away.map {
+            [kCGWindowLayer as String: 0, kCGWindowNumber as String: $0.windowID!, kCGWindowOwnerPID as String: $0.pid,
+             kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation]
+        }
+    }
+
     func visible(retaining: [WindowRef] = []) -> ManagedWindowGroup {
         let ordered = state.withLock { state in state.frontToBack.compactMap { window in
             state.frames[window.windowID!].map { (window, CoordinateSpace.fromAX($0, primaryHeight: usable.height)) }

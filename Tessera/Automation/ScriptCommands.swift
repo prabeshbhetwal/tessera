@@ -100,6 +100,14 @@ final class RunCycleScriptCommand: TesseraScriptCommand {
     }
 }
 
+/// `apply layout "Writing"`
+@objc(TesseraApplyLayoutCommand)
+final class ApplyLayoutScriptCommand: TesseraScriptCommand {
+    override func makeCommand() throws(InvalidInput) -> Command {
+        .applyLayout(name: try requiredText(directParameter, "layout name"))
+    }
+}
+
 /// `set columns 6 display "2"`
 @objc(TesseraSetColumnsCommand)
 final class SetColumnsScriptCommand: TesseraScriptCommand {

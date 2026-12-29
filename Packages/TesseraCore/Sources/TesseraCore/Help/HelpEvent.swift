@@ -37,6 +37,10 @@ public enum HelpEventKind: Equatable, Sendable {
     /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
     /// windows did not go back.
     case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
+    /// A named layout was applied, or the desk was put back. `reasons` says why windows were skipped, one phrase each.
+    case arranged(ArrangeReport, reasons: [String])
+    /// The windows on screen were saved as a named layout, or `updated` one that was there.
+    case layoutSaved(name: String, windows: Int, updated: Bool)
     /// A command ended before it was done.
     case stopped(HelpEvent.StoppedCommand, HelpEvent.StopReason)
 }
@@ -57,7 +61,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
-    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo }
+    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo, arrange(ArrangeReport.Subject) }
 
     public enum StopReason: Equatable, Sendable {
         /// Undo called it off before any window moved.
@@ -120,6 +124,9 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
     public var groupGrid: GroupGrid?
     /// Session-only identity for actions that must still refer to these exact windows.
     public var windows: Set<WindowIdentity>?
+    /// For a move that can span displays: the Space each display it touched was showing, by storage key. Its card offers
+    /// Undo only while they are still showing.
+    public var spaces: [String: UInt64] = [:]
 
     public init(
         id: UUID = UUID(),
@@ -169,7 +176,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
-        case .snapped, .swapped, .undone, .stopped: nil
+        case .snapped, .swapped, .undone, .arranged, .layoutSaved, .stopped: nil
         }
     }
 

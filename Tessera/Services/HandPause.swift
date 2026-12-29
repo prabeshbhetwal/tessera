@@ -23,10 +23,13 @@ final class HandPause {
     /// The user has arranged the windows since the move began.
     private(set) var handMoved = false
     private(set) var gaveUp = false
+    /// False for windows that don't depend on each other: one moved by hand stays the user's and the others still go.
+    private let stopsAtHandMove: Bool
 
-    init(mouseDown: @escaping () -> Bool, gate: DropGate? = nil,
+    init(mouseDown: @escaping () -> Bool, gate: DropGate? = nil, stopsAtHandMove: Bool = true,
          released: @escaping () async -> Bool = { false }) {
         self.mouseDown = mouseDown
+        self.stopsAtHandMove = stopsAtHandMove
         self.released = released
         self.gate = gate
         heldInLane = Self.anyButtonDown
@@ -54,7 +57,7 @@ final class HandPause {
         return .released
     }
 
-    fileprivate func noteHandMove() { handMoved = true }
+    fileprivate func noteHandMove() { if stopsAtHandMove { handMoved = true } }
     fileprivate func waitToPutBack() async -> Bool { held ? await released() : true }
 
     private var held: Bool { mouseDown() || heldInLane() }

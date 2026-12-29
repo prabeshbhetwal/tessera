@@ -112,6 +112,8 @@ public enum SettingsValidation {
             }
         }
 
+        try validateLayouts(s.namedLayouts)
+
         for (key, layout) in s.soloLayouts ?? [:] {
             try require(SoloLayout.isValidKey(key), "A single-window layout needs a stable display identifier.")
             try require(layout.custom?.isValidSoloRect != false, "A custom single-window frame is invalid.")

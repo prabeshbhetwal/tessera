@@ -68,7 +68,7 @@ extension VerifySetupAndMenu {
         }
     }
 
-    private static func picture(_ content: some View, size: CGSize, _ scheme: NSAppearance.Name, _ name: String, _ output: URL) throws {
+    static func picture(_ content: some View, size: CGSize, _ scheme: NSAppearance.Name, _ name: String, _ output: URL) throws {
         let controller = NSHostingController(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
         controller.sizingOptions = []
         // Never ordered in, so nothing appears on this Mac.
@@ -88,7 +88,7 @@ extension VerifySetupAndMenu {
 }
 
 /// The items of an `NSMenu` as they stand: titles, ticks, greyed ones, shortcuts and separators.
-private struct MenuDrawing: View {
+struct MenuDrawing: View {
     let menu: NSMenu
 
     var body: some View {

@@ -48,6 +48,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     let undo = NSMenuItem(title: "Undo Last Move", action: #selector(undoLastMove), keyEquivalent: "")
     let explain = MenuBarMenu.command("What Just Happened?", .explain)
     let tileAll = MenuBarMenu.command("Tile All Windows", .tileWindows(display: .current))
+    let restoreDesk = MenuBarMenu.command("Restore My Desk", .restoreDesk)
+    let layouts = NSMenuItem(title: "Layouts", action: nil, keyEquivalent: "")
     let snap = NSMenuItem(title: "Snap Front Window", action: nil, keyEquivalent: "")
     let columns = NSMenuItem(title: "Columns", action: nil, keyEquivalent: "")
     let dontTile = NSMenuItem(title: "Don’t Tile This App", action: #selector(toggleTiling(_:)), keyEquivalent: "")
@@ -68,7 +70,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         self.source = source
         super.init()
         let quit = NSMenuItem(title: "Quit Tessera", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        groups = [(nil, [status, resume, setup]), (.separator(), [undo, explain]), (.separator(), [tileAll, snap, columns]),
+        groups = [(nil, [status, resume, setup]), (.separator(), [undo, explain]), (.separator(), [tileAll, restoreDesk, layouts, snap, columns]),
                   (.separator(), [dontTile, pause]), (.separator(), [settings, shortcuts, check, quit])]
         for group in groups {
             if let separator = group.separator { menu.addItem(separator) }
@@ -83,6 +85,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         status.isEnabled = false
         pause.toolTip = "Stops Tessera tiling by itself when windows open, close or are minimised. Your own snaps and tiles "
             + "still work. Lasts until you resume it or quit Tessera."
+        restoreDesk.toolTip = "Puts windows back where they last settled on the displays connected now."
+        layouts.submenu = Self.emptyMenu()
         snap.submenu = makeSnapMenu()
         columns.submenu = Self.emptyMenu()
     }
@@ -104,6 +108,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         undo.isHidden = !items.undo
         explain.isHidden = !items.explain
         tileAll.isHidden = !items.tileAll
+        restoreDesk.isHidden = !items.restoreDesk
+        layouts.isHidden = !items.layoutsSubmenu || s.namedLayouts.isEmpty
         snap.isHidden = !items.snapSubmenu
         columns.isHidden = !items.columnsSubmenu
         dontTile.isHidden = !items.dontTile
@@ -117,7 +123,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         check.isEnabled = updates?.canCheckForUpdates ?? false
         showSeparators()
 
-        for entry in [explain, tileAll, snap, columns] { entry.isEnabled = granted }
+        if !layouts.isHidden { fillLayouts() }
+        for entry in [explain, tileAll, restoreDesk, layouts, snap, columns] { entry.isEnabled = granted }
         showFrontApp()
         showPause()
         showShortcuts()
@@ -174,7 +181,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         let keys = s.showsMenuShortcuts
         undo.showShortcut(for: .undo, in: s.hotkeys, visible: keys)
         settings.showShortcut(for: .openSettings, in: s.hotkeys, visible: keys, fallback: (",", .command))
-        for entry in [explain, tileAll] + (snap.submenu?.items ?? []) { showShortcut(on: entry) }
+        for entry in [explain, tileAll, restoreDesk] + (layouts.submenu?.items ?? []) + (snap.submenu?.items ?? []) { showShortcut(on: entry) }
     }
 
     func showShortcut(on entry: NSMenuItem) {
@@ -208,6 +215,11 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     @objc private func openSetup() { source.presenter()?.showOnboarding(startStep: setupStep) }
     @objc private func openSettings() { source.presenter()?.showSettings() }
     @objc private func openShortcuts() { source.presenter()?.showSettings(pane: .shortcuts) }
+    @objc func openLayouts() {
+        source.presenter()?.showSettings(pane: .splits)
+        guard let entry = SettingsCatalog.entries.first(where: { $0.id == "splits/Named layouts" }) else { return }
+        source.presenter()?.navigation.reveal(entry)
+    }
     @objc private func resumeShortcuts() { model.settings.hotkeysEnabled = true }
     @objc private func checkForUpdates() { updates?.checkForUpdates() }
     @objc private func togglePause() { model.setTilingPaused?(!model.isTilingPaused) }

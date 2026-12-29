@@ -40,7 +40,9 @@ extension WindowService {
     }
 
     /// A close can arrive before a watch's delayed baseline refresh. Keep verified writes available for that gap.
-    func rememberPlacement(_ frame: CGRect, of window: WindowRef) {
+    /// Every move ends here, whoever asked for it, so this is also where `moves` counts them.
+    func rememberPlacement(_ frame: CGRect, of window: WindowRef, from old: CGRect?) {
+        if old.map({ !Self.near($0, frame) }) ?? true, WindowMutationScope.placed?.isRestoring != true { moves.add() }
         // The move's own ticket: a fresh capture is a WindowServer round trip per window, and maps onto a newer layout.
         let topology = (WindowMutationScope.ticket ?? mutationContext.capture()).topology
         placements[Self.key(for: window)] = (topology.placement(frame), .now)

@@ -4,6 +4,10 @@ public struct MenuBarItems: Codable, Equatable, Sendable {
     public var statusLine = true
     /// Tile every window on the display.
     public var tileAll = true
+    /// Apply a named layout.
+    public var layoutsSubmenu = true
+    /// Put windows back where they last settled.
+    public var restoreDesk = true
     /// Snap the front window to any layout.
     public var snapSubmenu = true
     /// Column count of the front window's display.

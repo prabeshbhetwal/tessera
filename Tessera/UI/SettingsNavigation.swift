@@ -46,8 +46,7 @@ final class SettingsNavigation {
     func saveCycleShortcut(_ hotkey: Hotkey, draftID: String, model: SettingsModel) {
         guard !hotkey.isNone, model.settings.hotkeysEnabled,
               var draft = shortcutDraft, draft.id == draftID,
-              case .cycle(let name) = draft.command,
-              model.settings.cycles.contains(where: { $0.name == name }) else { return }
+              model.settings.canRun(draft.command) else { return }
         draft.hotkey = hotkey
         draft.enabled = true
         model.settings.hotkeys.append(draft)
@@ -131,17 +130,22 @@ final class SettingsNavigation {
 
     /// Reveal a cycle's existing recorder or prepare a temporary draft after a deliberate Set Shortcut action.
     func revealCycleShortcut(_ name: String, model: SettingsModel) {
-        guard model.settings.cycles.contains(where: { $0.name == name }) else { return }
+        revealShortcut(for: .cycle(name: name), named: name, model: model)
+    }
+
+    /// The same for anything the person has named: a cycle or a layout.
+    func revealShortcut(for command: Command, named name: String, model: SettingsModel) {
+        guard model.settings.canRun(command) else { return }
         guard model.settings.hotkeysEnabled else {
             if let entry = Self.inspectorEntries["shortcuts/Enable global shortcuts"] { reveal(entry) }
             return
         }
         pane = .shortcuts
-        if let existing = CycleShortcutStatus.selection(for: name, in: model.settings).binding {
+        if let existing = CycleShortcutStatus.selection(for: command, in: model.settings).binding {
             revealShortcut(existing.id)
         } else {
-            if shortcutDraft?.command != .cycle(name: name) {
-                shortcutDraft = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: .cycle(name: name), enabled: false)
+            if shortcutDraft?.command != command {
+                shortcutDraft = HotkeyBinding(id: UUID().uuidString, hotkey: .none, command: command, enabled: false)
             }
             if let draft = shortcutDraft { revealShortcut(draft.id) }
         }
@@ -158,6 +162,17 @@ final class SettingsNavigation {
         focusRequest = reveals
         // The highlight is visual; VoiceOver hears where it went.
         AccessibilityNotification.Announcement("\(entry.title), \(pane.title)").post()
+    }
+}
+
+private extension TesseraSettings {
+    /// The cycle or layout a shortcut names is still there.
+    func canRun(_ command: Command) -> Bool {
+        switch command {
+        case .cycle(let name): cycles.contains { $0.name == name }
+        case .applyLayout(let name): namedLayout(name) != nil
+        default: false
+        }
     }
 }
 

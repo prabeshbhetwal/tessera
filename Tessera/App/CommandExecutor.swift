@@ -31,6 +31,8 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
+    /// Windows a command has put somewhere, for Restore My Desk to trust.
+    var onPlaced: (([OpenWindow.Identity: CGRect]) -> Void)?
     /// A window the person snapped has landed. The date is when they asked.
     var onSnap: ((WindowRef, HelpEvent, MoveReceipt, Date) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
@@ -71,7 +73,9 @@ final class CommandExecutor: CommandExecuting {
     /// Runs `command` under one mutation ticket, so a display or Space change stops every move it makes.
     func execute(_ command: Command, source: CommandSource) async -> CommandResult {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        return await WindowMutationScope.$ticket.withValue(ticket) { await executeScoped(command, source: source) }
+        return await WindowMutationScope.$ticket.withValue(ticket) {
+            await notingPlaced(by: command) { await executeScoped(command, source: source) }
+        }
     }
 
     private func executeScoped(_ command: Command, source: CommandSource) async -> CommandResult {
@@ -103,7 +107,7 @@ final class CommandExecutor: CommandExecuting {
     private func run(_ command: Command, source: CommandSource) async throws(Failure) -> CommandResult {
         switch command {
         // A drop still waiting for the hand is older than this command, which must not find its own ticket out of date.
-        case .apply, .cycle, .moveToDisplay, .tileWindows, .tileEvenly, .soloWindow: releaseDrop()
+        case .apply, .cycle, .moveToDisplay, .tileWindows, .tileEvenly, .soloWindow, .applyLayout, .restoreDesk: releaseDrop()
         default: break
         }
         switch command {
@@ -138,6 +142,14 @@ final class CommandExecutor: CommandExecuting {
             return try await rememberSplit(selector)
         case let .forgetSplit(selector):
             return try await forgetSplit(selector, source: source)
+        case let .applyLayout(name):
+            return try await applyLayout(name, source: source)
+        case let .saveLayout(name, replacing):
+            guard source == .menu else { throw Failure(message: "Save layouts in Settings › Splits.") }
+            return try await saveLayout(name, replacing: replacing)
+        case .restoreDesk:
+            guard source != .automation else { throw Failure(message: "Restore My Desk only runs when you choose it yourself.") }
+            return try await restoreDesk(source: source)
         case .explain:
             try beginChanges()
             onExplain?()
@@ -151,11 +163,16 @@ final class CommandExecutor: CommandExecuting {
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
             }
-            let expectedMarker = CommandBridge.coachRequest?.event.undoMarker
+            let event = CommandBridge.coachRequest?.event
+            let expectedMarker = event?.undoMarker
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            let note = try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
+            if let event, event.coversDisplays, !spacesStillShow(event) {
+                throw Failure(message: WindowService.changedMessage)
+            }
+            let note = try await undoLast(expectedMarker: expectedMarker,
+                                          expectedDisplay: event?.coversDisplays == true ? nil : event?.displayKey)
             return CommandResult(ok: true, message: note)
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
             guard Permissions.isAccessibilityTrusted else {

@@ -33,6 +33,8 @@ enum CommandBridge {
 
     /// Live cycle names for App Intents dynamic options; defaults to built-in cycles before startup finishes.
     static var cycleNames: () -> [String] = { Cycle.defaults.map(\.name) }
+    /// Live names of the saved layouts, for the same options.
+    static var layoutNames: () -> [String] = { [] }
     struct CoachRequest: Sendable {
         let event: HelpEvent
         let action: CoachAction

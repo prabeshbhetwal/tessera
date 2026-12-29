@@ -92,11 +92,13 @@ enum VerifySetupAndMenu {
         await verifyNothingMoves(checks)
         verifyDontTile(checks)
         verifyPause(checks)
+        verifyLayouts(checks)
         try await verifyStartingSettings(checks, in: work)
         await verifySetupSnap(checks)
         await verifyLogin(checks)
         try verifyFinishSetup(checks)
         try await renderEverything(checks, to: output)
+        try await renderLayouts(to: output)
         checks.finish()
     }
 
@@ -104,7 +106,7 @@ enum VerifySetupAndMenu {
         let fixture = MenuFixture(.newInstall)
         fixture.open()
         checks.expect(fixture.shown == ["Studio Display · 3 windows tiled", "-", "Undo Last Move", "What Just Happened?", "-",
-                                        "Tile All Windows", "Snap Front Window", "Columns", "-", "Don’t Tile Safari", "Pause Automatic Tiling",
+                                        "Tile All Windows", "Restore My Desk", "Snap Front Window", "Columns", "-", "Don’t Tile Safari", "Pause Automatic Tiling",
                                         "-", "Settings…", "Quit Tessera"], "A new install’s menu has the approved items in the approved order")
         checks.expect(Array(fixture.menu.snap.submenu!.items.prefix(2)).map(\.title) == ["Remember Split", "Tile Evenly"],
                       "Remember Split and Tile Evenly come first under Snap Front Window")
@@ -115,6 +117,7 @@ enum VerifySetupAndMenu {
         saved.menuBarItems.shortcuts = true
         saved.menuBarItems.checkForUpdates = true
         saved.menuBarItems.tileAll = false
+        saved.menuBarItems.restoreDesk = false
         saved.menuBarItems.undo = false
         saved.menuBarItems.explain = false
         saved.hotkeysEnabled = false

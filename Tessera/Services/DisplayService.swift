@@ -59,14 +59,23 @@ final class DisplayService {
     }
 
     /// Appearance edits reuse the current display snapshot and avoid WindowServer round trips.
-    /// The one place display families are registered after launch: only an edit or import can bring new ones, and they
-    /// change connected displays' storage keys.
+    /// Registers display families too: an edit or import can bring new ones, and they change connected displays' storage
+    /// keys.
     func refreshForSettingsChange() {
         let settings = settings()
         let newFamilies = WindowTopology.registerQualifiedFamilies(in: settings)
         let current = GridSettings(settings)
         guard newFamilies || current != lastGridSettings else { return }
         refresh(current)
+    }
+
+    /// Something stored outside the settings names these displays. When that tells twins apart that Tessera took for one
+    /// display, their storage keys change, so everyone hears about it as they would a display change.
+    func registerFamilies(from storageKeys: [String]) {
+        guard WindowTopology.registerQualifiedFamilies(from: storageKeys) else { return }
+        onWillChange?()
+        refresh()
+        onScreenParametersChange?()
     }
 
     private func refresh(_ current: GridSettings, topology: WindowTopology? = nil, forcePublication: Bool = false) {

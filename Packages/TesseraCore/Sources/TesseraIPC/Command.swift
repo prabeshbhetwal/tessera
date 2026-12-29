@@ -59,6 +59,12 @@ public enum Command: Codable, Equatable, Sendable {
     case rememberSplit(display: DisplaySelector)
     /// Forgets the learned split for the display's current apps, so Tile returns to equal shares.
     case forgetSplit(display: DisplaySelector)
+    /// Moves the open windows of a named layout to their saved places.
+    case applyLayout(name: String)
+    /// Saves the current arrangement as a new layout, or with `replacing` over the one with this name.
+    case saveLayout(name: String, replacing: Bool)
+    /// Puts windows back where they last settled on the connected displays. Only a person can ask for it.
+    case restoreDesk
     /// Opens the help coach on request.
     case explain
     case undo
@@ -72,6 +78,14 @@ public enum Command: Codable, Equatable, Sendable {
     case describeWindow
     case exportSettings(path: String)
     case importSettings(path: String)
+
+    /// Its failure can hold a layout's name, which is the person's own words, or say which apps were open on their desk.
+    public var hasPrivateFailure: Bool {
+        switch self {
+        case .applyLayout, .saveLayout, .restoreDesk: true
+        default: false
+        }
+    }
 }
 
 public struct DisplayInfo: Codable, Equatable, Sendable {
