@@ -81,6 +81,7 @@ struct PreviewPane: View {
                     .disabled(!s.showNeighbours && !model.settings.help.dimScreen)
                     .help("Shared by window previews and the background behind tips.")
                 Toggle("Outline where the window is now (dashed)", isOn: preview(\.showCurrentOutline)).settingAnchor("Outline where the window is now (dashed)")
+                Toggle("Outline where neighbours will move", isOn: preview(\.showNeighbourGoals)).settingAnchor("Outline where neighbours will move")
             }
 
             ResetSection(keeps: "Keeps your theme colours and motion preferences.",

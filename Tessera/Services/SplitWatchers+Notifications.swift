@@ -39,7 +39,9 @@ extension SplitWatchers {
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated {
-                guard let self, self.model.settings.learnSplits else { return }
+                guard let self else { return }
+                Task { [windows = self.windows] in await windows.forgetSizes(pid: pid) }
+                guard self.model.settings.learnSplits else { return }
                 self.applicationTerminated(pid)
             }
         })
