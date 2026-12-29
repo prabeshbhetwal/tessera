@@ -37,10 +37,12 @@ extension CommandExecutor {
         let began = Date()
         if expectedMarker == nil, callOffDrop() || callOffTileScan() { return nil }
         releaseDrop()
-        // A press that has to wait still means the moves made before it, not one made while it waited.
-        let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
+        // A press that has to wait still means the moves made before it, not one made while it waited. It joins the queue
+        // without stopping to ask which those are, so nothing pressed later gets ahead of it.
+        let latest: Task<Int, Never>? = undoing ? Task.detached { [windows] in await windows.nextGeneration } : nil
         await takeTurn()
         defer { endTurn() }
+        let ceiling = await latest?.value
         if expectedMarker == nil {
             splitWatcher.undoSupersedesRecovery()
             splitWatcher.cancelPendingWork(includingLooks: false)

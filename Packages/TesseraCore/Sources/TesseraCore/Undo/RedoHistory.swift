@@ -44,11 +44,4 @@ public struct RedoHistory<Window: Hashable, Move, Changes> {
         guard let index = steps.lastIndex(where: { $0.id == id }) else { return }
         steps[index].changes = changes
     }
-
-    /// Each window's move in the step that Redo reaches first. The Undo behind it was the last to place that window, so
-    /// one that no longer stands there has been moved by something else.
-    public var latestMoves: [(window: Window, move: Move)] {
-        var seen = Set<Window>()
-        return steps.reversed().flatMap(\.moves).filter { seen.insert($0.window).inserted }
-    }
 }

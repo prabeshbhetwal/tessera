@@ -167,7 +167,7 @@ actor WindowService {
             // The drag itself left the window where it is, so on its own it is nothing to undo.
             let dropped = batch == nil ? drag.map { CoordinateSpace.toAX($0.now, primaryHeight: primaryHeight) } : nil
             if let before = claimed.resting.value, observed.map({ !Self.matches($0, dropped ?? before.frame) }) ?? attemptedWrite {
-                undo.push(before.frame, for: window, key: key, batch: batch, order: claimed.order, placement: before.placement)
+                record(before, of: window, batch: batch, order: claimed.order)
                 if let observed, isValid(on: involved, refresh: true) { rememberPlacement(observed, of: window) }
             }
             return .failed(reason)
@@ -299,13 +299,10 @@ actor WindowService {
             return failed("The app didn’t move the window to the requested display")
         }
         if sizes.quits == quits { sizes.learn(window, asked: goal.size, landed: actual.size) }
-        // Acknowledged but never moved, or resized and left somewhere else: not placed.
-        let unmoved = Self.matches(actual, now) && !Self.matches(now, goal)
-            && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2
-        guard !unmoved, !Self.strayed(actual, from: goal, display: bounds) else { return failed(Self.refusedMessage) }
+        guard Self.isPlaced(actual, from: now, goal: goal, anchored: anchored, display: bounds) else { return failed(Self.refusedMessage) }
         rememberPlacement(actual, of: window)
         if !Self.matches(actual, before.frame) {
-            let marker = undo.push(before.frame, for: window, key: key, batch: batch, order: claim.order, placement: before.placement)
+            let marker = record(before, of: window, batch: batch, order: claim.order)
             receipt?.withLock { $0 = MoveReceipt(moved: true, undoMarker: marker) }
         }
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)

@@ -78,7 +78,7 @@ extension VerifyRedo {
         _ = await f.undo()
         refusing.withLock { $0 = true }
         let partly = await redo(f)
-        checks.expect(partly.ok && partly.message?.hasPrefix("Redone · ") == true && partly.message?.hasSuffix(" wasn’t moved") == true
+        checks.expect(partly.ok && partly.message?.hasPrefix("Redone · ") == true && partly.message?.hasSuffix(" isn’t back in place") == true
                           && f.frame(0) == snapped[0] && f.frame(1) == halves[1], "A partial Redo names the window that stayed")
         refusing.withLock { $0 = false }
         let rest = await redo(f)
@@ -172,7 +172,7 @@ extension VerifyRedo {
         await gate.waitUntilHolding()
         let rest = [Task { await redo(f) }, Task { await redo(f) }]
         await eventually { f.executor.undoWaiters.count == 2 }
-        let couldStill = await f.service.canRedo()
+        let couldStill = await f.executor.canRedo()
         gate.release()
         let ok = await first.value.ok
         var all = ok
@@ -275,7 +275,7 @@ extension VerifyRedo {
         f.executor.tileScan = .init(placements: 0)
         let busy = await redo(f)
         f.executor.tileScan = nil
-        checks.expect(busy.message == "Nothing to redo" && frames(f) == halves, "A Tile about to move its windows is newer than anything undone")
+        checks.expect(busy.message == "Wait for the current move to finish" && frames(f) == halves, "A Tile about to move its windows is newer than anything undone")
         let after = await redo(f)
         checks.expect(after.ok, "If that Tile moves nothing, the step is still there")
     }

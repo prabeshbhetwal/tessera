@@ -362,7 +362,7 @@ A window you dragged to an edge or onto another goes back to where it was before
 
 **⌃⌥⇧Z** (or **Redo Last Move**) puts back what the last Undo took away, along with any split that Undo removed. Undo three times and you can redo three times, in order. You can undo a redone move again.
 
-As in other Mac apps, anything new clears Redo: another Tessera command, automatic tiling, or moving one of those windows yourself. When there is nothing left to redo, Tessera says **Nothing to redo** and moves nothing. If an app won't take its window back, Tessera says which one, and you can try again.
+As in other Mac apps, any new move clears Redo: another Tessera command, automatic tiling, or moving one of those windows yourself. A command that moves nothing keeps it. When there is nothing left to redo, Tessera says **Nothing to redo** and moves nothing. If a newer move is still under way, it says **Wait for the current move to finish**. If a window doesn't end up back in place, Tessera says which app it belongs to. If the app wouldn't take it, you can try again.
 
 **Updating from an earlier version:** Redo gets ⌃⌥⇧Z only if you don't already use those keys in Tessera. If you do, your shortcut stays as it is, and you can give Redo other keys in **Settings › Shortcuts**. Once you delete the shortcut, it stays deleted unless you choose **Restore Defaults**.
 
@@ -401,7 +401,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
-| Redo Last Move | Same as ⌃⌥⇧Z. Greyed when there is nothing to redo. |
+| Redo Last Move | Same as ⌃⌥⇧Z. Greyed when there is nothing it can redo. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |

@@ -216,7 +216,7 @@ public enum CoachScript {
             case 1: "Tessera moved the window back to where it was before Undo."
             default: "Tessera moved \(windows) windows back to where they were before Undo."
             }
-            let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "wasn’t" : "weren’t") moved."
+            let missed = left.isEmpty ? nil : "\(CoachCopy.list(left)) \(left.count == 1 ? "isn’t" : "aren’t") back in place."
             return [CoachStep(title: "Last move redone", body: [done, missed].compactMap { $0 }.joined(separator: " "),
                               actions: [.done])]
         case .stopped(let command, let reason):

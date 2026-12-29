@@ -10,39 +10,57 @@ extension WindowService {
         let standing: RestingFrame.Value?
         /// Undo stopped the window on its way, so the app never said what size it takes there.
         let neverLanded: Bool
+
+        /// Someone has moved the window since Undo left it, and `now` is where. macOS moving it along when displays are
+        /// rearranged doesn't count.
+        func hasLeft(for now: CGRect, displays: [WindowPlacementSnapshot.Display]) -> Bool {
+            guard let standing else { return false }
+            return !WindowService.matches(now, standing.frame) && !WindowService.matches(now, standing.placement.resolved(in: displays))
+        }
     }
     typealias RedoSteps = RedoHistory<UndoKey, RedoMove, UndoStepChanges>
 
-    /// Whether the next Redo has something to put back. Finding a window moved by hand clears Redo, for its place is newer
-    /// than what was undone. Windows of apps in `excluding` don't count.
-    func canRedo(excluding: Set<String> = []) async -> Bool {
-        guard let next = redo.next else { return false }
-        // Undo or Redo is still moving windows, so where they stand says nothing yet. (Any other move has cleared Redo.)
-        guard generations.isEmpty else { return true }
-        guard !isMovingForANewCommand else { return false }
+    enum RedoState {
+        case ready
+        /// There is a step, but a command newer than it still has windows to move.
+        case busy
+        case nothing
+    }
+
+    /// What the next Redo would do. Finding a window of its step moved by hand clears Redo, for its place is newer than what
+    /// was undone. Windows of apps in `excluding` don't count. Only that step is read, off the lanes that windows are moved
+    /// on, so an app that hangs holds up nothing else. Cancelling skips the reads still waiting.
+    func redoState(excluding: Set<String> = []) async -> RedoState {
+        guard let next = redo.next else { return .nothing }
+        let moves = next.moves.map(\.move).filter { !($0.move.ref.bundleID.map(excluding.contains) ?? false) }
+        guard !moves.isEmpty else { return .nothing }
+        guard inFlight.isEmpty else { return .busy }
+        // Undo or Redo is still moving windows, so where they stand says nothing yet.
+        guard generations.isEmpty else { return .ready }
+        guard !isMovingForANewCommand else { return .busy }
         let era = redo.era, displays = (WindowMutationScope.ticket ?? mutationContext.capture()).topology.recoveryDisplays
-        let moves = redo.latestMoves.map(\.move).filter { !($0.move.ref.bundleID.map(excluding.contains) ?? false) }
         let moved = await withTaskGroup(of: Bool.self) { group in
             for move in moves {
                 group.addTask { [readFrame] in
                     let window = move.move.ref
-                    return await FrameWriteLane.run(for: window.pid) {
+                    // No answer: closed or stuck, which the Redo itself finds out.
+                    return await Self.previewRead(on: PreviewReadLane.queue(for: window.pid)) {
                         AXUIElementSetMessagingTimeout(window.element, Self.timeout)
-                        // No answer: closed or stuck, which the Redo itself finds out.
-                        guard let standing = move.standing, let now = readFrame(window) else { return false }
-                        // macOS moves windows along when displays are rearranged.
-                        return !Self.matches(now, standing.frame) && !Self.matches(now, standing.placement.resolved(in: displays))
-                    }
+                        return readFrame(window)
+                    }.map { move.hasLeft(for: $0, displays: displays) } ?? false
                 }
             }
-            for await hasMoved in group where hasMoved { return true }
+            for await hasMoved in group where hasMoved {
+                group.cancelAll()
+                return true
+            }
             return false
         }
-        guard redo.era == era else { return false }
+        guard redo.era == era else { return .nothing }
         // An Undo or Redo has run meanwhile, and left the windows where it says.
-        guard moved, generations.isEmpty, redo.next?.id == next.id else { return true }
+        guard moved, generations.isEmpty, redo.next?.id == next.id else { return .ready }
         redo.clear()
-        return false
+        return .nothing
     }
 
     /// A command newer than anything undone has windows still to move.
@@ -51,15 +69,18 @@ extension WindowService {
     }
 
     /// Puts back the step Undo took last, as a new step for Undo. Like Undo, it drops a step whose windows are all gone and
-    /// tries the one before, and keeps windows that did not go for another try. Call it once `canRedo` says so, one at a
-    /// time with Undo.
-    func redoLast(excluding: Set<String>) async -> UndoResult {
-        guard !redo.isEmpty, !isMovingForANewCommand else { return UndoResult(outcome: .nothing) }
+    /// tries the one before, and keeps windows that did not go for another try. Call it once `redoState` says so, one at a
+    /// time with Undo. Nil when a newer command has begun since, and still has windows to move.
+    func redoLast(excluding: Set<String>) async -> UndoResult? {
+        guard !redo.isEmpty else { return UndoResult(outcome: .nothing) }
+        guard !isMovingForANewCommand else { return nil }
         let era = redo.era, batch = newBatch(), order = nextGeneration
         defer { mergeMoves(batch) }
         while let step = redo.pop() {
             guard var result = await restore(step.moves.map(\.move.move), order: order, changes: step.changes, excluding: excluding,
                                              redoing: step) else { continue }
+            // Someone moved one of its windows while the others were going back: that is newer than all of this.
+            if result.movedByHand { redo.clear() }
             redo.push(result.kept.map { kept in
                 let old = step.moves.first { $0.window == kept.move.key }?.move
                 let standing = kept.standing.map { ($0, mutationContext.capture().topology.placement($0)) } ?? old?.standing
@@ -75,11 +96,16 @@ extension WindowService {
     /// Keeps what the Undo of the command at `order` took away, unless something newer has been done since. `heading` is
     /// where the moves it stopped were going.
     func keepForRedo(_ result: UndoResult, order: Int, since era: Int, heading: [UndoKey: CGRect] = [:]) -> UndoResult {
-        let isLatest = undo.lastOrder <= order && !isMovingForANewCommand
+        let isBack = result.reversed.contains { !Self.matches($0.move.frame, $0.standing.frame) }
+        let isAway = result.kept.contains { kept in kept.standing.map { !Self.matches($0, kept.move.frame) } ?? true }
+        var result = result, era = era
+        // The move it stopped had begun to move windows, which clears whatever was undone before it.
+        if !heading.isEmpty, isBack || isAway, era == redo.era {
+            redo.clear()
+            era = redo.era
+        }
         // Everything was in place already: there is nothing to put back.
-        guard isLatest, result.changes != nil || result.reversed.contains(where: { !Self.matches($0.move.frame, $0.standing.frame) })
-        else { return result }
-        var result = result
+        guard undo.lastOrder <= order, result.changes != nil || isBack else { return result }
         let topology = mutationContext.capture().topology
         result.reverseStep = redo.push(result.reversed.map { reversed in
             var move = reversed.move
@@ -92,10 +118,33 @@ extension WindowService {
 
     func attachToRedo(_ changes: UndoStepChanges, step: Int) { redo.attach(changes, to: step) }
 
-    /// Whether a window that didn't take its exact goal has still been redone: it had never landed there, so the size its
-    /// app gives it now is the one the command would have ended with.
-    static func settles(_ actual: CGRect, from leaving: CGRect?, for key: UndoKey, in step: RedoSteps.Step) -> Bool {
-        guard step.moves.first(where: { $0.window == key })?.move.neverLanded == true, let leaving else { return false }
-        return !matches(leaving, actual)
+    /// Leaves a move that has really moved its window as an undo step. Nothing undone before it can be redone.
+    @discardableResult
+    func record(_ before: RestingFrame.Value, of window: WindowRef, batch: Int?, order: Int) -> Int? {
+        redo.clear()
+        return undo.push(before.frame, for: window, key: Self.key(for: window), batch: batch, order: order, placement: before.placement)
+    }
+
+    /// Finishes a move that Undo had stopped on its way, so the app never said what size it takes there: ends it where
+    /// `apply` would have. Nil when the window can't be read, or didn't get there. Runs on the app's `FrameWriteLane`.
+    static func finish(_ goal: CGRect, from start: CGRect, in topology: WindowTopology,
+                       read: () -> CGRect?, move: (CGRect) -> Void) -> (actual: CGRect, isPlaced: Bool)? {
+        // Some apps apply a frame a beat late.
+        func settled() -> CGRect? {
+            Thread.sleep(forTimeInterval: 0.04)
+            return read().flatMap { AX.isUsableFrame($0) ? $0 : nil }
+        }
+        guard var actual = settled() else { return nil }
+        if matches(actual, goal) { return (actual, true) }
+        let destination = topology.key(containing: goal)
+        let display = topology.displays.first { $0.key == destination }?.bounds ?? displayBounds(for: goal)
+        let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
+        if anchored != actual.origin {
+            move(CGRect(origin: anchored, size: actual.size))
+            guard let moved = settled() else { return nil }
+            actual = moved
+        }
+        return (actual, topology.key(containing: actual) == destination
+            && isPlaced(actual, from: start, goal: goal, anchored: anchored, display: display))
     }
 }

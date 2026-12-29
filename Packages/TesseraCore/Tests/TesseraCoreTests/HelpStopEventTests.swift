@@ -46,8 +46,8 @@ import Testing
         #expect(step(.redone(windows: 1)) == CoachStep(
             title: "Last move redone", body: "Tessera moved the window back to where it was before Undo.", actions: [.done]))
         #expect(step(.redone(windows: 3, left: ["Notes"])).body
-            == "Tessera moved 3 windows back to where they were before Undo. Notes wasn’t moved.")
-        #expect(step(.redone(windows: 0, left: ["Notes", "Dia"])).body == "Notes and Dia weren’t moved.")
+            == "Tessera moved 3 windows back to where they were before Undo. Notes isn’t back in place.")
+        #expect(step(.redone(windows: 0, left: ["Notes", "Dia"])).body == "Notes and Dia aren’t back in place.")
         #expect(step(.stopped(.redo, .failed("Couldn’t redo the move for Notes")))
             == CoachStep(title: "Redo didn’t finish", body: "Couldn’t redo the move for Notes.", actions: [.done]))
         #expect(event(.redone(windows: 1)).moment == nil)

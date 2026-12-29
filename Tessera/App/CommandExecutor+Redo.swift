@@ -10,9 +10,10 @@ extension CommandExecutor {
         await takeTurn()
         defer { endTurn() }
         let excluded = Set(model.settings.excludedBundleIDs)
-        // A drop or a Tile still to move its windows is newer than anything undone.
-        guard windowDrop == nil, tileScan?.calledOff != false, await windows.canRedo(excluding: excluded) else {
-            throw Failure(message: "Nothing to redo")
+        switch await redoState() {
+        case .ready: break
+        case .busy: throw Self.redoMustWait
+        case .nothing: throw Failure(message: "Nothing to redo")
         }
         splitWatcher.undoSupersedesRecovery()
         splitWatcher.cancelPendingWork(includingLooks: false)
@@ -20,7 +21,8 @@ extension CommandExecutor {
         // Bracketed like Undo, so automatic tiling neither learns from this nor answers it.
         splitWatcher.beginOwnMove()
         defer { splitWatcher.endOwnMove() }
-        let result = await WindowMutationScope.$ticket.withValue(ticket) { await windows.redoLast(excluding: excluded) }
+        guard let result = await WindowMutationScope.$ticket.withValue(ticket, operation: { await windows.redoLast(excluding: excluded) })
+        else { throw Self.redoMustWait }
         if let order = result.redoOrder { lastRedoOrder = order }
         let again = settle(result, ticket: ticket)
         if let step = result.reverseStep, !again.isEmpty { _ = await windows.attach(again, toBatch: step) }
@@ -29,7 +31,7 @@ extension CommandExecutor {
             reportRedo(result)
             let left = result.refused + result.overtaken
             guard let first = left.first else { return nil }
-            return "Redone · \(left.count == 1 ? "\(HelpEvent.appName(first)) wasn’t" : "\(left.count) windows weren’t") moved"
+            return "Redone · \(left.count == 1 ? "\(HelpEvent.appName(first)) isn’t" : "\(left.count) windows aren’t") back in place"
         case .nothing: throw Failure(message: "Nothing to redo")
         case let .refused(window):
             throw stoppedUndo(Failure(message: "Couldn’t redo the move for \(HelpEvent.appName(window))"), result, began: began, command: .redo)
@@ -40,10 +42,15 @@ extension CommandExecutor {
     }
 
     /// Whether Redo has something to put back, for the menu.
-    func canRedo() async -> Bool {
-        guard windowDrop == nil, tileScan?.calledOff != false else { return false }
-        return await windows.canRedo(excluding: Set(model.settings.excludedBundleIDs))
+    func canRedo() async -> Bool { await redoState() == .ready }
+
+    /// A drop or a Tile still to move its windows comes first. If it moves none, the step is still there.
+    private func redoState() async -> WindowService.RedoState {
+        let state = await windows.redoState(excluding: Set(model.settings.excludedBundleIDs))
+        return state == .ready && (windowDrop != nil || tileScan?.calledOff == false) ? .busy : state
     }
+
+    private static let redoMustWait = Failure(message: "Wait for the current move to finish")
 
     // MARK: - Shared with Undo
 

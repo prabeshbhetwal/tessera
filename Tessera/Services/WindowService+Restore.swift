@@ -12,6 +12,10 @@ extension WindowService {
         let leaving: CGRect?
         /// Nil when the restore stopped before writing.
         var attempt: (error: AXError?, actual: CGRect?)?
+        /// It took the size its app gives it at the goal, which a Redo accepts for a move that had never landed.
+        var isPlaced = false
+        /// Someone moved the window after Undo left it, so a Redo wrote nothing.
+        var movedByHand = false
     }
 
     /// Puts each window of `moves` back. Nil when every window is gone, so the caller tries the step before. A move
@@ -44,9 +48,9 @@ extension WindowService {
             if redoing == nil { undoReports.taken[move.key] = (Date(), true) }
             claimed.append((move, goal, generation, permit, start))
         }
-        let written = await write(claimed, ticket: ticket)
+        let written = await write(claimed, ticket: ticket, redoing: redoing)
 
-        var restored: [CGRect] = [], alreadyInPlace = 0, handedOver = false
+        var restored: [CGRect] = [], alreadyInPlace = 0, handedOver = false, movedByHand = false
         // Why the windows in `retry` stayed: their app refused, or this Undo was no longer theirs to write.
         var refusal: WindowRef?, stopped: (window: WindowRef, displays: Set<String>)?
         var retry: [WindowUndoHistory.Move] = []
@@ -69,6 +73,12 @@ extension WindowService {
                 } else { newer.append(claim.move) }
                 continue
             }
+            if result.movedByHand {
+                movedByHand = true
+                overtaken.append(window)
+                newer.append(claim.move)
+                continue
+            }
             let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
             func keep() {
                 retry.append(claim.move)
@@ -77,11 +87,7 @@ extension WindowService {
                 else { stopped = (stopped?.window ?? window, result.touched.union(stopped?.displays ?? [])) }
             }
             guard let (error, actual) = result.attempt else { keep(); continue }
-            let landed = actual.map { frame in
-                Self.matches(frame, claim.goal)
-                    || redoing.map { Self.settles(frame, from: result.leaving, for: claim.move.key, in: $0) } == true
-            } ?? false
-            let verified = stillCurrent && landed
+            let verified = stillCurrent && (result.isPlaced || actual.map { Self.matches($0, claim.goal) } ?? false)
             if let actual {
                 let moved = result.leaving.map { !Self.matches($0, actual) } ?? true
                 if moved || verified { reverse(claim, from: result.leaving, to: actual) }
@@ -106,6 +112,7 @@ extension WindowService {
         let outcome: UndoOutcome
         if !restored.isEmpty { outcome = .restored }
         else if let refusal { outcome = .refused(refusal) }
+        else if movedByHand { outcome = .nothing }
         else if let window = overtaken.first { outcome = .overtaken(window) }
         else if let stopped {
             outcome = if mutationContext.isOvertaken(ticket, on: stopped.displays) { .overtaken(stopped.window) }
@@ -116,17 +123,19 @@ extension WindowService {
         else { return nil }
         return UndoResult(outcome: outcome, frames: frames, restored: restored, alreadyInPlace: alreadyInPlace,
                           leftOn: (retry + newer).first.flatMap { ticket.topology.key(containing: $0.frame) },
-                          changes: undone ? changes : nil, refused: refused, overtaken: overtaken, reversed: reversed, kept: kept)
+                          changes: undone ? changes : nil, refused: refused, overtaken: overtaken, reversed: reversed, kept: kept,
+                          movedByHand: movedByHand)
     }
 
-    private func write(_ claimed: [Claimed], ticket: WindowMutationContext.Ticket) async -> [RestoredFrame] {
+    private func write(_ claimed: [Claimed], ticket: WindowMutationContext.Ticket, redoing: RedoSteps.Step?) async -> [RestoredFrame] {
         await withTaskCancellationHandler {
             await withTaskGroup(of: (Int, RestoredFrame).self) { group in
                 for (index, claim) in claimed.enumerated() {
                     let (window, goal, permit, resting) = (claim.move.ref, claim.goal, claim.permit, claim.resting)
+                    let redo = redoing?.moves.first { $0.window == claim.move.key }?.move
                     group.addTask { [readFrame, writeOverride, enhancedUI, mutationContext] in
                         (index, await FrameWriteLane.run(for: window.pid) {
-                            Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit, resting: resting,
+                            Self.putBack(window, to: goal, ticket: ticket, context: mutationContext, permit: permit, resting: resting, redo: redo,
                                          readFrame: readFrame, writeOverride: writeOverride, enhancedUI: enhancedUI)
                         })
                     }
@@ -142,7 +151,7 @@ extension WindowService {
 
     /// Runs on the window's `FrameWriteLane`, after any revoked request already in Mach IPC has left it.
     private static func putBack(_ window: WindowRef, to goal: CGRect, ticket: WindowMutationContext.Ticket,
-                                context: WindowMutationContext, permit: FrameWritePermit, resting: RestingFrame,
+                                context: WindowMutationContext, permit: FrameWritePermit, resting: RestingFrame, redo: RedoMove?,
                                 readFrame: @Sendable (WindowRef) -> CGRect?,
                                 writeOverride: (@Sendable (CGRect, WindowRef, Bool) -> Bool)?,
                                 enhancedUI: EnhancedUI) -> RestoredFrame {
@@ -158,12 +167,23 @@ extension WindowService {
         let enhanced = enhancedUI.isOn(window.pid)
         if enhanced { enhancedUI.set(window.pid, false) }
         defer { if enhanced { enhancedUI.set(window.pid, true) } }
-        let error: AXError? = if let writeOverride {
-            writeOverride(goal, window, true) ? nil : .cannotComplete
-        } else {
-            writeFrame(goal, on: window, crossingDisplays: true) { permit.isCurrent && context.isCurrent(ticket, on: touched) }
+        func write(_ frame: CGRect, positionOnly: Bool = false) -> AXError? {
+            if let writeOverride { return writeOverride(frame, window, !positionOnly) ? nil : .cannotComplete }
+            return writeFrame(frame, on: window, crossingDisplays: true, positionOnly: positionOnly) {
+                permit.isCurrent && context.isCurrent(ticket, on: touched)
+            }
         }
-        let actual = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
+        // Read again: other windows of the step, or this app, may have kept the Redo waiting since it last looked.
+        if let redo, let now = readFrame(window), redo.hasLeft(for: now, displays: ticket.topology.recoveryDisplays) {
+            result.movedByHand = true
+            return result
+        }
+        let error = write(goal)
+        var actual = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
+        if redo?.neverLanded == true, let leaving, let now = actual, !matches(now, goal) {
+            let end = finish(goal, from: leaving, in: ticket.topology, read: { readFrame(window) }, move: { _ = write($0, positionOnly: true) })
+            (actual, result.isPlaced) = (end?.actual, end?.isPlaced ?? false)
+        }
         if let actual, matches(actual, goal) { resting.landed(actual, in: ticket.topology) }
         result.attempt = (error, actual)
         return result

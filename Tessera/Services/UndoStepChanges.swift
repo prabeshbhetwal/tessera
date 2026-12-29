@@ -79,6 +79,8 @@ struct UndoResult: Sendable {
     /// The step that reverses this one, to attach its other changes to: a redo step's ID after an Undo, an undo batch after
     /// a Redo.
     var reverseStep: Int?
+    /// A Redo left a window alone because someone had just moved it.
+    var movedByHand = false
     /// When the Redo ran, in the order of commands (`WindowUndoHistory`).
     var redoOrder: Int?
 }

@@ -21,7 +21,7 @@ import Testing
     @Test func aNewMoveClearsEveryStep() {
         var history = history([[("a", 1)], [("b", 2)]])
         history.clear()
-        #expect(history.isEmpty && history.next == nil && history.latestMoves.isEmpty)
+        #expect(history.isEmpty && history.next == nil)
     }
 
     /// An Undo still moving windows when a new move starts must not leave a step on top of it.
@@ -35,7 +35,7 @@ import Testing
 
     @Test func keepsTheLatestStepsUpToTheLimit() {
         var history = history((1...5).map { [("a", $0)] }, limit: 3)
-        #expect(history.latestMoves.map(\.move) == [5])
+        #expect(history.next?.moves.map(\.move) == [5])
         var redone: [Int] = []
         while let step = history.pop() { redone += step.moves.map(\.move) }
         #expect(redone == [5, 4, 3])
@@ -55,13 +55,5 @@ import Testing
         history.attach("split", to: kept)
         #expect(history.pop()?.changes == "split")
         #expect(history.next?.changes == nil)
-    }
-
-    /// The Undo made last placed each window where it stands.
-    @Test func eachWindowIsJudgedByItsLatestUndo() {
-        let latest = history([[("a", 1), ("b", 1)], [("a", 2)]]).latestMoves
-        #expect(latest.count == 2)
-        #expect(latest.first { $0.window == "a" }?.move == 2)
-        #expect(latest.first { $0.window == "b" }?.move == 1)
     }
 }
