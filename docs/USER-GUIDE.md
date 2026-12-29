@@ -127,7 +127,7 @@ You can also place a window by dragging it. In **Settings › Ring › Drag to s
 | A corner | That quarter |
 | Top edge | The whole display |
 
-The preview shows the destination before you let go. It has no dashed outline, because the window is under the pointer. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch: **Left and right edges**, **Corners** and **Top edge**.
+The preview shows the destination before you let go. The example below has a dashed outline, but the real preview doesn’t, because the window is under the pointer. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch: **Left and right edges**, **Corners** and **Top edge**.
 
 ![The Settings example for Snap windows dragged to a screen edge: the pointer at the left edge and the left half filled and labelled 744 × 933, Left half](images/drag-to-snap.png)
 
@@ -285,9 +285,11 @@ Tessera learns how you like windows arranged, separately for each set of apps on
 
 ![Settings › Splits: the Automatic tiling, Swapping windows, and Closing and opening windows switches, with an example of one window filling the gap another left](images/settings-splits.png)
 
+This example has both automatic switches on. On a new install they are off unless you chose **Automatically** in setup.
+
 ### Neighbours follow your edits
 
-When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
+When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on. The second is off on a new install unless you chose **Automatically** in setup.
 
 ### Swapping two windows
 
@@ -315,7 +317,7 @@ When you close or quit a tiled window and **Fill the space when a window closes*
 
 Tessera leaves the space empty if you've already moved one of the remaining windows, or if it still can't fill the space after a few tries. The remaining windows go on following your edits.
 
-Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on (both are on by default).
+Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on. The second is off on a new install unless you chose **Automatically** in setup.
 
 Minimising a window uses the same sizing rules. When you restore it, it fits back in the way a newly opened window does. To keep its space empty instead, choose **Leave the space empty** under **When a window is minimised**: nothing moves, and the window comes back to where it was. Hiding an app (⌘H) doesn't count as closing.
 
@@ -471,7 +473,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 
 | Item | What it does |
 |---|---|
-| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). "Paused while entering a password" means a password field has the keyboard. **Finish Setup…** shows then, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. |
+| Studio Display · 3 windows tiled | The display you’re using and how many of its windows are tiled. Reads "Accessibility not granted" until you allow it, and "Tessera can't read the trigger" when Accessibility is allowed but macOS still won't let Tessera read it (usually a stale entry from an older build). **Finish Setup…** shows in both cases, and while setup is unfinished. It opens the page you left, or the Accessibility step if permission stopped working. "Paused while entering a password" means a password field has the keyboard. |
 | Resume Shortcuts | Shown only while shortcuts are off. Turns them back on. |
 | Undo Last Move | Same as ⌃⌥Z. |
 | Redo Last Move | Same as ⌃⌥⇧Z. Greyed when there is nothing it can redo. |
@@ -482,7 +484,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
 | Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. Your choice changes that display, even if another window comes to the front first. |
 | Don’t Tile Safari | Names the app in front. Ticked when Tessera leaves that app out of automatic tiling; choose it again to undo that. The same list is in **Settings › Excluded Apps**. |
-| Pause Automatic Tiling | Stops Tessera tiling by itself when windows open, close or are minimised, or after sleep. Your own snaps and tiles still work. Ticked while on. Greyed when there is nothing to pause, because both **Fill the space when a window closes** and **Make room when a window opens** are off. It lasts until you choose it again or quit Tessera. Resuming leaves your windows where they are, and waits a moment if you’ve just resized one so that isn’t lost. |
+| Pause Automatic Tiling | Stops Tessera tiling by itself when windows open, close or are minimised, or after sleep. Your own snaps and tiles still work. Ticked while on. Greyed when there is nothing to pause: **Learn from my adjustments** is off, or both **Fill the space when a window closes** and **Make room when a window opens** are off. It lasts until you choose it again or quit Tessera. Resuming leaves your windows where they are, and waits a moment if you’ve just resized one so that isn’t lost. |
 | Settings… | Opens Settings (⌃⌥⌘, by default; ⌘, while the menu is open if you clear that hotkey). Settings is always available. |
 | Shortcuts… | Opens Settings › Shortcuts. Off on a new install. |
 | Update Available… | Shown when a new version is waiting. **Check for Updates…** can stay in the menu all the time, but is off on a new install. |
@@ -687,7 +689,7 @@ Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Actio
 |---|---|
 | Holding the trigger does nothing | Allow Accessibility (the menu bar icon shows a warning triangle until you do). Also check that the front app isn't in Excluded Apps, and that Ring › Gestures or the Ring keyboard is on. |
 | "This app is excluded in Tessera settings" | Remove the app in Settings › Excluded Apps. |
-| Windows don't make room or fill gaps by themselves | Turn on **Make room when a window opens** and **Fill the space when a window closes** in Settings › Splits. Check that **Pause Automatic Tiling** isn't ticked in the menu, and that **Don't Tile** isn't ticked for that app. |
+| Windows don't make room or fill gaps by themselves | In Settings › Splits, turn on **Learn from my adjustments**, then **Make room when a window opens** or **Fill the space when a window closes**. Check that **Pause Automatic Tiling** isn't ticked in the menu, and that **Don't Tile** isn't ticked for that app. |
 | The menu says "Paused while entering a password" | Finish with the password field, or click elsewhere. |
 | Dragging to an edge does nothing | Turn on **Snap windows dragged to a screen edge** in Settings › Ring › Drag to snap. Where macOS tiles that edge itself, see [Drag to snap](#drag-to-snap-off-by-default). |
 | Accessibility is on but still not granted | Choose **Fix Permission** in setup, in **Settings › General** or in the alert, then grant again. |
