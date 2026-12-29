@@ -69,6 +69,8 @@ public enum Command: Codable, Equatable, Sendable {
     case explain
     case undo
     case soloWindow(SoloAction, token: String)
+    /// Carries out what a window dragged by hand was let go on. The token is good once, for the drag Tessera made it for.
+    case finishDrag(token: String)
     /// Undoes the last automatic tile, rolls back any learned split from it, and excludes `bundleID` from auto-tiling.
     case undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?)
     case openSettings

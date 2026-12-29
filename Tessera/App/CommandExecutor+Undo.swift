@@ -46,7 +46,8 @@ extension CommandExecutor {
     func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) -> String? {
         try beginChanges()
         let began = Date()
-        if expectedMarker == nil, callOffTileScan() { return nil }
+        if expectedMarker == nil, callOffDrop() || callOffTileScan() { return nil }
+        releaseDrop()
         // A press that has to wait still means the moves made before it, not one made while it waited.
         let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
         if undoing { await withCheckedContinuation { undoWaiters.append($0) } } else { undoing = true }

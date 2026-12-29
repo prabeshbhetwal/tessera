@@ -295,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
              .explain, .undo, .openSettings, .applyLayout:
             await coordinator.run(command, source: .automation)
         case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile, .soloWindow,
-             .saveLayout, .restoreDesk:
+             .saveLayout, .restoreDesk, .finishDrag:
             log.notice("Refused restricted automation URL command")
         }
     }

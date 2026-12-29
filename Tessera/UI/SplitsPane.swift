@@ -53,6 +53,13 @@ struct SplitsPane: View {
             }
 
             Section {
+                Toggle("Drag a tiled window onto another to swap them", isOn: $model.settings.dragSwapsWindows)
+                    .settingAnchor("Drag a tiled window onto another to swap them")
+            } header: {
+                InfoHeader("Swapping windows", info: "Drag a tiled window by its title bar and drop it on another in its group. They trade places. Drop it anywhere else, or press Esc first, and nothing else moves.")
+            }
+
+            Section {
                 Toggle("Fill the space when a window closes", isOn: $model.settings.splitFillsClosedGap).settingAnchor("Fill the space when a window closes")
                     .disabled(!model.settings.learnSplits)
                 DisclosureGroup("Closing and minimise rules", isExpanded: $closeOptionsExpanded) {
@@ -180,11 +187,12 @@ struct SplitsPane: View {
             NamedLayoutsSection(model: model, displays: displays)
             RestoreDeskSection(model: model, displays: displays)
 
-            ResetSection(keeps: "Keeps your learned splits, named layouts and remembered desks.", changes: "You’ll lose every choice on this pane about learning, rebalancing, closed or minimised windows, new windows and restoring a split. Tessera remembers where windows settle again.") {
+            ResetSection(keeps: "Keeps your learned splits, named layouts and remembered desks.", changes: "You’ll lose every choice on this pane about learning, rebalancing, swapping, closed or minimised windows, new windows and restoring a split. Tessera remembers where windows settle again.") {
                 let defaults = TesseraSettings.defaults
                 var settings = model.settings
                 settings.tileIncludesCoveredWindows = defaults.tileIncludesCoveredWindows
                 settings.learnSplits = defaults.learnSplits
+                settings.dragSwapsWindows = defaults.dragSwapsWindows
                 settings.splitReflowsNeighbours = defaults.splitReflowsNeighbours
                 settings.splitRebalancesOnSnap = defaults.splitRebalancesOnSnap
                 settings.splitSnapRebalanceScope = defaults.splitSnapRebalanceScope

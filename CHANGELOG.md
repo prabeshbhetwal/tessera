@@ -4,6 +4,12 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.50] — 2026-12-29
+
+### Added
+- Drag a tiled window onto another to swap them. **Undo** puts both back. Turn it off in **Splits › Swapping windows**.
+- **Drag to snap:** drop a window at a screen edge or corner to place it there. It’s off until you turn it on in **Ring › Drag to snap**. Where macOS already tiles windows at an edge, macOS goes first.
+
 ## [0.2.0-beta.49] — 2026-12-29
 
 ### Added

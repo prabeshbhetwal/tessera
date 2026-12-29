@@ -92,6 +92,7 @@ extension SettingsValidation {
         preview(&s.preview)
         clamp(&s.hudSeconds, 0.3...10, d.hudSeconds, "The message duration")
         clamp(&s.snapDuration, 0...SnapSpeed.maxSeconds, d.snapDuration, "The snap duration")
+        clamp(&s.dragSnap.sharedEdgePause, DragSnapSettings.pauseRange, d.dragSnap.sharedEdgePause, "The pause at shared edges")
 
         let usable = s.learnedSplits.indices.filter { i in s.learnedSplits[i].slots.allSatisfy { isUsable($0.rect) } }
         if usable.count < s.learnedSplits.count {

@@ -109,6 +109,24 @@ Both outlines are on unless you have switched them off. Find them in **Window Pr
 
 In **Settings › Ring › Gestures**, turn on **Press and release without moving to tile all windows**. Pressing and releasing the trigger without moving the mouse then runs [Tile All Windows](#6-tiling-every-window) on that display. Pointing still selects a slot for the front window.
 
+### Drag to snap (off by default)
+
+You can also place a window by dragging it. In **Settings › Ring › Drag to snap**, turn on **Snap windows dragged to a screen edge**. Then drag any window by its title bar until the pointer reaches an edge:
+
+| Where | The window gets |
+|---|---|
+| Left or right edge | That half of the display |
+| A corner | That quarter |
+| Top edge | The whole display |
+
+The preview shows the destination before you let go. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch.
+
+Where two displays meet, the pointer can pass straight through, so it has to rest at the edge first. **Pause at shared edges** sets for how long (0.5 seconds unless you change it).
+
+A dragged window follows the same rules as one you place with the Ring: gaps, padding, excluded apps, minimum sizes and making room for neighbours. **⌃⌥Z** puts it back where it was before you picked it up.
+
+**If macOS already does this.** macOS 15 and later can tile a window you drag to an edge. Tessera never changes that setting, and stays out of the way at the edges macOS uses. macOS may tile a window there whatever Tessera is set to, and **Esc** cancels only Tessera's part. To use Tessera at those edges, open **System Settings › Desktop & Dock › Windows** and turn off **Drag windows to left or right edge of screen to tile** (it covers the corners too) and **Drag windows to menu bar to fill screen**. If **Hold ⌥ key while dragging windows to tile** is on, Tessera also does nothing while you hold ⌥.
+
 ### Driving the ring with the keyboard
 
 While the trigger is held, these keys control the ring:
@@ -252,6 +270,19 @@ Tessera learns how you like windows arranged, separately for each set of apps on
 
 When two or more windows sit side by side on a display, Tessera watches them. Drag one window's edge and its neighbours move to fill the space, keeping the configured gap. Nothing is left uncovered and nothing overlaps. This works from launch; you don't need to tile first. If a neighbour is already as small as its app allows, the divider comes back to where they both fit. It needs both **Learn from my adjustments** and **Resize neighbours to fill the display** on (both are on by default).
 
+### Swapping two windows
+
+Drag a tiled window by its title bar, drop it on another window in the same tiled group, and the two trade places. While the pointer is over the other window, Tessera shows where each one will go. Drop it anywhere else, or press **Esc** first, and nothing else moves.
+
+- Each window takes the other's place and size. If an app won't take the size, the tiles close up around it. If that can't work, Tessera puts the windows back where it can. A message says why, and names any window that isn't back or that it couldn't check. If you change Space or a display changes partway, it moves nothing further.
+- The new order becomes the group's saved split, as when you adjust it by hand. It isn't saved after Tile Evenly, or with **Learn from my adjustments** off.
+- One **⌃⌥Z** puts both back where they were before the drag, and gives the saved split back.
+- A window that sits over the other one (a picture in picture, say) stops it being lit, and if one comes over it before you let go, nothing swaps.
+- **Esc**, the Ring opening, a locked screen or sleep each cancel the drag, even a moment before you let go.
+- Swapping also works on windows you lined up yourself, as long as they fill the display. Windows that only sit apart from each other don't swap.
+
+Turn it off in **Settings › Splits › Swapping windows**.
+
 ### Closing a tiled window
 
 When you close or quit a tiled window, Tessera checks the saved sizes for the windows that remain.
@@ -298,9 +329,10 @@ A split can be narrower than the display’s **Minimum tile width**: you chose i
 | Include covered windows when tiling | On | Tile All Windows and Tile Evenly include windows fully covered by other windows on the same display and Space. With this off, they use windows with an exposed area. |
 | Learn from my adjustments | On | Off: Tessera stops watching windows, so it learns nothing new and neighbours no longer follow your edits. Splits you already saved (or save with Remember Split) are still used by Tile. Use Tile Evenly for equal-sized tiles while keeping your saved splits. |
 | Resize neighbours to fill the display | On | Neighbours follow a resized window's edges. Needs **Learn from my adjustments** on. |
-| Rebalance neighbours after snapping | On | When you snap a tiled window with the ring or a shortcut, its neighbours resize to fit beside it. Needs **Learn from my adjustments** on. |
+| Rebalance neighbours after snapping | On | When you snap a tiled window with the ring, a shortcut or by dragging it to an edge, its neighbours resize to fit beside it. Needs **Learn from my adjustments** on. |
 | Rebalance on | Tiled displays only | Where snapping rebalances neighbours. **Every display** includes displays that aren’t tiled yet. Needs **Rebalance neighbours after snapping** on. |
 | Learn splits from Ring and shortcut snaps | On | Remembers the arrangement after a snap has rebalanced its neighbours. Needs **Rebalance neighbours after snapping** on. |
+| Drag a tiled window onto another to swap them | On | See [Swapping two windows](#swapping-two-windows). Works whatever the other switches are set to. |
 | Fill the space when a window closes | Your choice in setup | The remaining apps use their saved split or remembered sizes. A nearby recently used window can fill the gap when there’s no useful size history. Needs **Learn from my adjustments** on. |
 | When a window is minimised | Re-tile remaining windows | Re-tile: the rest cover its space as for a close, and the window fits back in when restored. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
 | When a window closes but its app keeps running | Re-tile remaining windows | The same two choices as the minimise row, for a window that closes while its app keeps running. Re-tile: the rest cover its space. **Leave the space empty**: nothing moves. Needs **Fill the space when a window closes** on. |
@@ -374,7 +406,10 @@ One step can cover several windows:
 - a whole tile
 - the neighbours that followed a resize
 - the windows that filled a closed window's space
+- two windows that swapped
 - everything a named layout or Restore My Desk moved
+
+A window you dragged to an edge or onto another goes back to where it was before the drag.
 
 ---
 
@@ -471,7 +506,7 @@ General, Shortcuts, Excluded Apps, Updates, Advanced and About give the full wid
 
 ### Ring
 
-**Trigger** records the modifier chord. Select the recorder and press Delete for the default. Use **Directions** to select a layout for any of the eight directions. **Gestures** contains flick, point, click to span, scroll to change columns and tap to tile. **Ring keyboard** controls keyboard selection and lists the keys. **Size and gesture zones** (collapsed by default) sets radius, thickness, point threshold and the landscape bands. Use [Appearance](#appearance) for the Ring’s look and [Motion & Feedback](#motion--feedback) for selection animation.
+**Trigger** records the modifier chord. Select the recorder and press Delete for the default. Use **Directions** to select a layout for any of the eight directions. **Gestures** contains flick, point, click to span, scroll to change columns and tap to tile. **Drag to snap** places windows you drag to an edge (see [Drag to snap](#drag-to-snap-off-by-default)). **Ring keyboard** controls keyboard selection and lists the keys. **Size and gesture zones** (collapsed by default) sets radius, thickness, point threshold and the landscape bands. Use [Appearance](#appearance) for the Ring’s look and [Motion & Feedback](#motion--feedback) for selection animation.
 
 ### Shortcuts
 
@@ -493,7 +528,7 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 ### Splits
 
-Control when Tessera learns layouts, follows manual resizes, rebalances neighbours after snapping, handles closed or minimised windows and makes room for new ones. Edge-case behaviours sit inside collapsible **Snap rebalancing options**, **Closing and minimise rules** and **New window and overflow rules** sections, and search (**⌘F**) expands them automatically. Manage learned layouts by display. **Named layouts** and **Restore My Desk** are at the end of the pane. See [Named layouts](#7a-named-layouts) and [Restore My Desk](#7b-restore-my-desk). **Restore Defaults** keeps your learned splits, named layouts and remembered desks.
+Control when Tessera learns layouts, follows manual resizes, rebalances neighbours after snapping, swaps windows dropped on each other, handles closed or minimised windows and makes room for new ones. Edge-case behaviours sit inside collapsible **Snap rebalancing options**, **Closing and minimise rules** and **New window and overflow rules** sections, and search (**⌘F**) expands them automatically. Manage learned layouts by display. **Named layouts** and **Restore My Desk** are at the end of the pane. See [Named layouts](#7a-named-layouts) and [Restore My Desk](#7b-restore-my-desk). **Restore Defaults** keeps your learned splits, named layouts and remembered desks.
 
 **Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved grid still returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 

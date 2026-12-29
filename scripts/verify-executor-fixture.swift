@@ -138,6 +138,7 @@ final class Gate: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: State.open)
     private let semaphore = DispatchSemaphore(value: 0)
     var holding: Bool { state.withLock { $0 == .holding } }
+    var isArmed: Bool { state.withLock { $0 != .open } }
     func arm() { state.withLock { $0 = .armed } }
     func pass() {
         guard state.withLock({ if $0 == .armed { $0 = .holding; return true } else { return false } }) else { return }

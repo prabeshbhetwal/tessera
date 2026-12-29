@@ -179,7 +179,7 @@ import Testing
         let files = ["SplitsPane.swift", "NamedLayoutsSection.swift", "RestoreDeskSection.swift"]
         let source = try files.map { try #require(Self.uiSources[$0]) }.joined(separator: "\n")
         let headings = Self.captures(#"\}\s*header:\s*\{\s*(?:Text|InfoHeader)\("([^"]+)""#, in: source).map { $0[0] }
-        #expect(headings == ["Automatic tiling", "Closing and opening windows", "Layout recovery", "Restoring a split", "Learned splits",
+        #expect(headings == ["Automatic tiling", "Swapping windows", "Closing and opening windows", "Layout recovery", "Restoring a split", "Learned splits",
                              "Named layouts", "Restore My Desk"])
         let searchSections = SettingsCatalog.entries.filter { $0.pane == "splits" && !$0.section.isEmpty }.map(\.section)
         #expect(Set(searchSections) == Set(headings))

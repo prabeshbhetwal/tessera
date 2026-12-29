@@ -10,9 +10,11 @@ public struct PreviewInput: Sendable {
     public let selection: Selection
     public let reduceMotion: Bool
     public let portrait: Bool
+    /// What the label calls the destination, when the selection's own name doesn't say it.
+    public let name: String?
 
     public init(target: CGRect, current: CGRect?, neighbours: [CGRect], neighbourGoals: [CGRect] = [], selection: Selection,
-                reduceMotion: Bool, portrait: Bool = false) {
+                reduceMotion: Bool, portrait: Bool = false, name: String? = nil) {
         self.target = target
         self.current = current
         self.neighbours = neighbours
@@ -20,6 +22,7 @@ public struct PreviewInput: Sendable {
         self.selection = selection
         self.reduceMotion = reduceMotion
         self.portrait = portrait
+        self.name = name
     }
 }
 
@@ -67,7 +70,7 @@ public enum PreviewModel {
             frame: input.target,
             label: settings.showLabel
                 ? label(for: input.selection, frame: input.target, hint: hint,
-                        size: settings.labelShowsSize, slot: settings.labelShowsSlot, portrait: input.portrait)
+                        size: settings.labelShowsSize, slot: settings.labelShowsSlot, portrait: input.portrait, name: input.name)
                 : nil,
             dimRects: settings.showNeighbours ? dimmed(input.neighbours, by: input.target) : [],
             fromOutline: settings.showCurrentOutline ? input.current : nil,
@@ -82,7 +85,7 @@ public enum PreviewModel {
     /// `.none`, a non-finite frame, or both parts off. With `hint`, a span reads `"Col 2 · click to add columns"`.
     public static func label(
         for selection: Selection, frame: CGRect, hint: Bool = false, size: Bool = true, slot showSlot: Bool = true,
-        portrait: Bool = false
+        portrait: Bool = false, name: String? = nil
     ) -> String? {
         guard frame.width.isFinite, frame.height.isFinite, size || showSlot else { return nil }
 
@@ -110,7 +113,7 @@ public enum PreviewModel {
             slot = text
         }
         let dimensions = "\(points(frame.width)) × \(points(frame.height))"
-        return [size ? dimensions : nil, showSlot ? slot : nil].compactMap { $0 }.joined(separator: " · ")
+        return [size ? dimensions : nil, showSlot ? name ?? slot : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     private static func dimmed(_ neighbours: [CGRect], by target: CGRect) -> [CGRect] {

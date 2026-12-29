@@ -28,6 +28,8 @@ extension CommandExecutor {
         guard manual else {
             return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: original)
         }
+        // A drop still waiting for the hand is older than this command.
+        if WindowMutationScope.handDrag == nil { releaseDrop() }
         manualPlacements += 1
         if batch == nil,
            let balanced = await placeWithRebalance(window, current: current, goal: goal,
@@ -44,12 +46,24 @@ extension CommandExecutor {
             }
         }
         let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
+        guard mayClaimLayout else { return .superseded }
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
             return stopped(original, on: relevant)
         }
         splitWatcher.explicitLayout(on: relevant, ticket: next)
         return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: next,
                                 leaving: overrides, interrupted: interrupted)
+    }
+
+    /// False for a drop that something newer called off. Claiming the display then would leave the newer command with a
+    /// ticket that no longer holds, so this is asked right before each claim, with nothing awaited in between.
+    var mayClaimLayout: Bool { WindowMutationScope.handPause?.isCalledOff != true }
+
+    /// For a move that stopped after claiming its displays. A drop that was called off has moved nothing, so what its
+    /// claim `interrupted` carries on, except where a newer command has the display.
+    func superseded(_ interrupted: [WorkspaceSnapshot], ticket: WindowMutationContext.Ticket) -> ApplyResult {
+        if !mayClaimLayout { splitWatcher.resumeInterrupted(interrupted, ticket: ticket) }
+        return .superseded
     }
 
     /// Moves one window under `ticket`, neighbours untouched. The splits it leaves (`leaving`) are given up once it has
@@ -75,7 +89,8 @@ extension CommandExecutor {
             } else if result.failed {
                 splitWatcher.resumeInterrupted(interrupted, ticket: ticket)
             }
-            return result == .failed(WindowService.overtakenMessage) ? .superseded : result
+            // `heldByMouse`: the person has the window in hand again.
+            return [.failed(WindowService.overtakenMessage), .heldByMouse].contains(result) ? .superseded : result
         }
     }
 

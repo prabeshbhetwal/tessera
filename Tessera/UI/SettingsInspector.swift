@@ -115,6 +115,9 @@ struct VisualSettingsPreview: View {
                 .frame(height: expanded ? 122 : nil)
         } else if pane == .ring && anchor == "Press and release without moving to tile all windows" {
             RingTapSample(tilesOnRelease: ring.tapTilesWindows, artworkHeight: expanded ? 120 : 61)
+        } else if entry?.section == "Drag to snap" {
+            DragSnapSample(settings: settings, anchor: anchor)
+                .frame(maxHeight: compact ? 96 : expanded ? 248 : nil)
         } else if pane == .preview || ["Snap preview", "Label", "Label text", "Outline of the current frame", "Dimming"].contains(anchor) {
             let sample = VisualSettingExamples.window(for: entry, pane: pane, settings: settings)
             if compact, let note = sample.note { sampleNote(note) }

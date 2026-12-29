@@ -41,6 +41,9 @@ final class CommandExecutor: CommandExecuting {
     var snapReceipt: MoveReceipt?
     var soloMenuSnapshot: SoloMenuSnapshot?
     var lastAutoTileAction: LastAutoTileAction?
+    /// The drag that `Command.finishDrag` is about to carry out.
+    var windowDrop: WindowDrop?
+    var dropHold: Task<Void, Never>?
     private var cycles = CycleTracker()
     /// A Tile is in flight. Two at once would fold unrelated moves into one undo step.
     var tiling = false
@@ -103,6 +106,11 @@ final class CommandExecutor: CommandExecuting {
 
     private func run(_ command: Command, source: CommandSource) async throws(Failure) -> CommandResult {
         switch command {
+        // A drop still waiting for the hand is older than this command, which must not find its own ticket out of date.
+        case .apply, .cycle, .moveToDisplay, .tileWindows, .tileEvenly, .soloWindow, .applyLayout, .restoreDesk: releaseDrop()
+        default: break
+        }
+        switch command {
         case let .apply(target, selector):
             let (window, frame) = try await frontmost()
             let display = try resolve(selector, windowFrame: frame)
@@ -149,6 +157,8 @@ final class CommandExecutor: CommandExecuting {
         case let .soloWindow(action, token):
             guard source == .menu else { throw Failure(message: "Choose this action from the menu bar.") }
             return try await runSolo(action, token: token)
+        case let .finishDrag(token):
+            return try await finishDrag(token, source: source)
         case .undo:
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")

@@ -1,7 +1,8 @@
 import SwiftUI
 import TesseraCore
 
-/// How the ring behaves: the trigger that opens it, gestures, what each direction does, and its size and zones.
+/// How the ring behaves: the trigger that opens it, gestures, what each direction does, and its size and zones. Drag to
+/// snap, the other way to place a window by pointing, sits beside the gestures.
 /// How it looks (whether it shows, icons, grid, colours) is in Appearance (`RingLookSections`).
 struct RingPane: View {
     @Bindable var model: SettingsModel
@@ -92,6 +93,8 @@ struct RingPane: View {
                 }
             }
 
+            DragSnapSection(model: model)
+
             Section("Ring keyboard") {
                 Toggle("Navigate the open Ring with the keyboard", isOn: $model.settings.ringKeyNavigation).settingAnchor("Navigate the open ring with the keyboard")
                 DisclosureGroup("Keys while the Ring is open") {
@@ -131,13 +134,14 @@ struct RingPane: View {
 
             // The ring's look switches belong to Appearance, which resets them.
             ResetSection(keeps: "Keeps Ring appearance and selection animation.",
-                         changes: "You’ll lose your trigger, the layouts you chose for the eight directions, and your gesture, keyboard and size choices.") {
+                         changes: "You’ll lose your trigger, the layouts you chose for the eight directions, and your gesture, drag to snap, keyboard and size choices.") {
                 var next = model.settings
                 next.ring = .default
                 next.ring.takeLook(from: model.settings.ring)
                 next.ring.selectionMotion = model.settings.ring.selectionMotion
                 next.ringKeyNavigation = true
                 next.trigger = .default
+                next.dragSnap = DragSnapSettings()
                 model.settings = next
             }
         }

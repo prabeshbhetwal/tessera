@@ -9,7 +9,7 @@ extension Coordinator {
             model: model, displays: displays, windows: windows, file: file,
             surroundings: .init(isBusy: { [weak watcher] in
                 guard let watcher else { return true }
-                return watcher.ownMoves > 0 || NSEvent.pressedMouseButtons != 0
+                return watcher.ownMoves > 0 || watcher.mouseDown()
             }))
         deskRecorder = recorder
         executor.onPlaced = { [weak recorder] in recorder?.placed($0) }

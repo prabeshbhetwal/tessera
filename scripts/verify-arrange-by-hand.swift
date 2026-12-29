@@ -17,6 +17,7 @@ enum VerifyArrangeByHand {
         await countsOnlyWhatMoved(checks)
         await cardAfterSwitchingSpaces(checks)
         await excludedAppsStillCount(checks)
+        await dropsAndDesks(checks)
         try checks.finish()
     }
 
@@ -143,5 +144,31 @@ enum VerifyArrangeByHand {
         let before = VerifyLayouts.frames(fixture), result = await apply("Wide", fixture)
         let onMain = [fixture.frame(0), fixture.frame(2)].filter { $0 == rect(0, 1920) }.count
         checks.expect(onMain == 1 && fixture.frame(1) == before[1], "Leaving out an excluded app keeps the layout’s other places on their own display: \(result.message ?? "nothing")")
+    }
+
+    /// Drag to snap and Swap finish through a command of their own.
+    private static func dropsAndDesks(_ checks: CheckList) async {
+        let fixture = Fixture(VerifyLayouts.scrambled()), executor = fixture.executor, window = fixture.windows.windows[1]
+        defer { fixture.watchers.stop() }
+        var placed = Set<CGWindowID>()
+        executor.onPlaced = { placed.formUnion($0.map(\.windowID)) }
+        func drop() -> WindowDrop {
+            let before = fixture.frame(1)
+            let plan = DragPlan(window: window, before: before, ticket: fixture.service.mutationContext.capture(), surroundings: SnapSurroundings(current: before))
+            return WindowDrop(plan: plan, goal: .snap(.init(action: .leftHalf, display: fixture.key, isShared: false)), point: .zero, gate: DropGate())
+        }
+        VerifyLayouts.add("Coding", coding, to: fixture)
+        executor.holdForDrop(drop())
+        let result = await apply("Coding", fixture)
+        checks.expect(result.message == "Coding: 3 windows in place" && executor.windowDrop == nil && fixture.watchers.ownMoves == 0,
+                      "A layout asked for just after a drop takes its place: \(result.message ?? "nothing")")
+        put(rect(900, 1500), 1, in: fixture.windows)
+        placed = []
+        fixture.model.restoredDesk = "one"
+        let snap = drop()
+        executor.holdForDrop(snap)
+        let finished = await executor.execute(.finishDrag(token: snap.token), source: .hand)
+        checks.expect(finished.ok && placed.contains(window.windowID!) && fixture.model.restoredDesk == nil,
+                      "A window snapped by dragging counts as the person’s own move: \(finished.message ?? "ok")")
     }
 }

@@ -98,6 +98,7 @@ public enum SettingsValidation {
             s.snapDuration >= 0 && s.snapDuration <= SnapSpeed.maxSeconds,
             "Snap duration must be between 0 and \(SnapSpeed.maxSeconds) seconds."
         )
+        try bounded(s.dragSnap.sharedEdgePause, DragSnapSettings.pauseRange, "The pause at shared edges")
 
         // Only corrupt numbers and the cap are rejected. A split whose slots don't match its key, or whose
         // slots overlap, is harmless: at Tile time the applier returns nil when the apps don't match (Tile

@@ -1,8 +1,9 @@
 
 @MainActor
-private final class RingCoordinatorOverlay {
+final class RingCoordinatorOverlay {
     func prewarm(displays: [DisplayContext]) {}
-    func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme, reduceMotion: Bool) {}
+    func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme, reduceMotion: Bool,
+              showsRing: Bool = true) {}
     func update(selection: Selection, layers: PreviewLayers?, image: CGImage?, displays: [DisplayContext], pointMode: Bool,
                 cancelling: Bool, keyboard: Bool = false, keyboardEnabled: Bool = true, tapToTile: Bool = false,
                 hasMoved: Bool = false, reduceMotion: Bool = false) { outline = layers?.fromOutline }

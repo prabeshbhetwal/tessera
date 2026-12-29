@@ -121,7 +121,7 @@ extension VerifySetupAndMenu {
                                           .layoutSaved(name: "Writing", windows: 2, updated: false)]
             let steps: [CoachStep] = kinds.flatMap { kind in
                 var event = HelpEvent.windowless(kind, source: .menu, display: MenuFixture.display)
-                if case .arranged = kind { event.undoMarker = 1 }
+                if case .arranged(let report, _) = kind, report.moved > 0 { event.undoMarker = 1 }
                 return CoachScript.steps(for: event)
             }
             let lines: [String] = [desk, oldest, layout].map { report in report.message { $0 } } + ["Nothing to restore yet for these displays", "Saved Writing · 2 windows"]

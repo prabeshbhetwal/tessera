@@ -35,6 +35,8 @@ final class InputService: @unchecked Sendable {
 
     let onOutput: @Sendable (TriggerOutput, Int) -> Void
     fileprivate let onPermissionLost: (@Sendable () -> Void)?
+    /// Esc was pressed. Called on the tap's thread; the key goes on to its app as usual.
+    let onEscape: (@Sendable () -> Void)?
     private let shared: OSAllocatedUnfairLock<Shared>
 
     private let workspaceNotifications: NotificationCenter
@@ -42,9 +44,11 @@ final class InputService: @unchecked Sendable {
 
     init(chord: TriggerChord, workspaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
          onPermissionLost: (@Sendable () -> Void)? = nil, onSessionChange: (@MainActor () -> Void)? = nil,
+         onEscape: (@Sendable () -> Void)? = nil,
          onOutput: @escaping @Sendable (TriggerOutput, Int) -> Void) {
         self.onOutput = onOutput
         self.onPermissionLost = onPermissionLost
+        self.onEscape = onEscape
         self.workspaceNotifications = workspaceNotifications
         self.shared = OSAllocatedUnfairLock(initialState: Shared(config: MachineConfig(chord: chord)))
         for (name, active) in [(NSWorkspace.sessionDidResignActiveNotification, false),

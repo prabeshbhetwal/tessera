@@ -10,8 +10,8 @@ extension CoachScript {
         case .layout(let name): "“\(name)” applied"
         }
         if report.isOldest {
-            return CoachStep(title: title, body: "Tessera remembers nothing different from before this desk"
-                + (report.from.map { ", from \($0)" } ?? "") + ". Move a window and Restore My Desk starts again from the newest.",
+            return CoachStep(title: title, body: (report.from.map { "This desk is from \($0). " } ?? "")
+                + "Tessera remembers no older one that’s different. Move a window and Restore My Desk starts again from the newest.",
                 actions: [.done] + undo)
         }
         var body = [placed(report)]
