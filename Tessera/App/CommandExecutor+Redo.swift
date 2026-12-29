@@ -25,7 +25,7 @@ extension CommandExecutor {
         else { throw Self.redoMustWait }
         if let order = result.redoOrder { lastRedoOrder = order }
         let again = settle(result, ticket: ticket)
-        if let step = result.reverseStep, !again.isEmpty { _ = await windows.attach(again, toBatch: step) }
+        if let step = result.reverseStep, !again.isEmpty { await windows.attachToRedone(again, batch: step) }
         switch result.outcome {
         case .restored:
             reportRedo(result)

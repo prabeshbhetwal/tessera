@@ -8,7 +8,7 @@ extension CommandExecutor {
         /// When a remembered desk is from, and its `SavedDesk.id`.
         var from: String?
         var restored: String?
-        var isOldest = false
+        var oldest: ArrangeReport.Oldest?
     }
 
     /// What moving the windows came to. Every window is counted once.
@@ -18,6 +18,8 @@ extension CommandExecutor {
         /// Refused by their app, or moved by hand first.
         var skips: [PlaceSkip] = []
         var marker: Int?
+        /// Where every window that was read stands now.
+        var frames: [CGRect] = []
     }
 
     func arrange(_ subject: ArrangeReport.Subject, source: CommandSource,
@@ -35,8 +37,8 @@ extension CommandExecutor {
             tileScan = nil
             let plan = arrangement.plan
             var report = ArrangeReport(subject: subject, moved: 0, settled: plan.settled.count, skips: plan.skips, away: plan.away,
-                                       from: arrangement.from, isOldest: arrangement.isOldest)
-            let last = model.restoredDesk(windows.moves)
+                                       from: arrangement.from, oldest: arrangement.oldest)
+            let last = model.restoredDesk(windows.moves, seeing: desk.open)
             guard !plan.moves.isEmpty else {
                 try beginChanges()
                 return finish(report, marker: nil, note: "", source: source)
@@ -64,8 +66,11 @@ extension CommandExecutor {
             if let restored = arrangement.restored {
                 let refused = result.skips.contains { if case .refused = $0 { true } else { false } }
                 report.triesAgain = refused && !(last?.id == restored && last?.triesAgain == true)
+                var left: [OpenWindow.Identity: [CGRect]] = [:]
+                for index in plan.settled { desk.open[index].identity.map { left[$0] = [result.frames[index]] } }
+                for move in plan.moves { desk.open[move.window].identity.map { left[$0] = [result.frames[move.window], move.goal] } }
                 model.restoredDesk = result.skips.contains { if case .held = $0 { true } else { false } } ? nil
-                    : RestoredDesk(id: restored, triesAgain: report.triesAgain, moves: moves)
+                    : RestoredDesk(id: restored, triesAgain: report.triesAgain, moves: moves, left: left)
             }
             report.moved = result.count
             report.skips += result.skips
@@ -108,6 +113,7 @@ extension CommandExecutor {
             moved.count += 1
             if !WindowPlace.matches(landed, entry.goal) { moved.constrained += 1 }
         }
+        moved.frames = frames
         // Only a display that has a window somewhere else now lets its group go.
         let left = before.filter { changed.contains($0.key.display) }
         let learning = left.map { _ in LearningEdits() }
@@ -187,7 +193,7 @@ extension CommandExecutor {
             event.spaces = spaces
             onEvent?(event)
         }
-        let done = report.placed > 0 || report.isOldest || report.skips.isEmpty
+        let done = report.placed > 0 || report.oldest != nil || report.skips.isEmpty
         return CommandResult(ok: done, message: report.message(appName: name) + note)
     }
 

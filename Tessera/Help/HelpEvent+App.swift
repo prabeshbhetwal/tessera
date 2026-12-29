@@ -108,9 +108,14 @@ extension HelpEvent {
     }
 }
 
+/// Where the pointer is, for commands and what they report. Replaced by the native checks, whose displays aren't this Mac's.
+enum PointerLocation {
+    @MainActor static var current: () -> CGPoint = { NSEvent.mouseLocation }
+}
+
 extension [DisplayContext] {
     /// The display under the pointer.
-    @MainActor var inUse: DisplayContext? { display(at: NSEvent.mouseLocation) ?? first }
+    @MainActor var inUse: DisplayContext? { display(at: PointerLocation.current()) ?? first }
 }
 
 /// The windows a balanced snap moved along with the one the person placed, on either display.

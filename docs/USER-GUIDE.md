@@ -127,7 +127,7 @@ You can also place a window by dragging it. In **Settings › Ring › Drag to s
 | A corner | That quarter |
 | Top edge | The whole display |
 
-The preview shows the destination before you let go. The example below has a dashed outline, but the real preview doesn’t, because the window is under the pointer. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch: **Left and right edges**, **Corners** and **Top edge**.
+The preview shows the destination before you let go. It has no dashed outline, because the window is under the pointer. Move away from the edge and the window stays wherever you drop it. **Esc** cancels Tessera’s part, but macOS can still tile the window at an edge it handles (see below). Each place has its own switch: **Left and right edges**, **Corners** and **Top edge**.
 
 ![The Settings example for Snap windows dragged to a screen edge: the pointer at the left edge and the left half filled and labelled 744 × 933, Left half](images/drag-to-snap.png)
 

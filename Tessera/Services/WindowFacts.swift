@@ -12,10 +12,20 @@ struct WindowFacts: Sendable {
     /// When the process started, in seconds since 1970; `nil` when there is no such process.
     var started: @Sendable (pid_t) -> Double? = WindowFacts.startTime
 
+    /// The window numbers an app lists: minimised ones too, but not those on other desktops. `nil` when it doesn't answer.
+    var listedWindows: @Sendable (pid_t) -> [CGWindowID?]? = WindowFacts.askForWindows
+    var isHidden: @Sendable (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.isHidden == true }
+
     func starts(_ pids: some Sequence<pid_t>) -> [pid_t: Double] {
         var starts: [pid_t: Double] = [:]
         for pid in Set(pids) { starts[pid] = started(pid) }
         return starts
+    }
+
+    static func askForWindows(_ pid: pid_t) -> [CGWindowID?]? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, WindowService.timeout)
+        return (AX.value(app, kAXWindowsAttribute) as? [AXUIElement])?.map { SPI.windowID(of: $0) }
     }
 
     static func startTime(_ pid: pid_t) -> Double? {

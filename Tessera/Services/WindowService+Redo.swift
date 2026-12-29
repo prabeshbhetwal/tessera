@@ -63,10 +63,11 @@ extension WindowService {
         let displays = (WindowMutationScope.ticket ?? mutationContext.capture()).topology.recoveryDisplays
         return await withTaskGroup(of: Look.self) { group in
             for move in moves {
-                group.addTask { [readFrame] in
+                group.addTask { [readFrame, windowRows, facts] in
                     let window = move.move.ref
                     return await Self.previewRead(on: PreviewReadLane.queue(for: window.pid)) {
                         AXUIElementSetMessagingTimeout(window.element, Self.timeout)
+                        if Self.isPutAway(window, rows: windowRows, facts: facts) { return .closed }
                         if let now = readFrame(window) { return move.hasLeft(for: now, displays: displays) ? .moved : .unmoved }
                         // A stuck app doesn't answer either. The Redo itself finds that out.
                         let error: AXError = AX.isValid(window.element) ? .cannotComplete : .invalidUIElement
@@ -111,19 +112,23 @@ extension WindowService {
     /// Nil when every window of the step is gone.
     private func redoNext(excluding: Set<String>) async -> UndoResult? {
         guard let step = redo.pop() else { return nil }
+        // The other windows of this step went on an earlier press, and nothing has moved since: one Undo takes back both.
+        let begun = unfinishedRedo.flatMap { $0.step == step.id && $0.moves == moves.value && undo.isLatest(batch: $0.batch) ? $0.batch : nil }
         let era = redo.era, batch = newBatch(), order = nextGeneration
         defer { mergeMoves(batch) }
         guard var result = await restore(step.moves.map(\.move.move), order: order, changes: step.changes, excluding: excluding,
                                          redoing: step) else { return nil }
         // Someone moved one of its windows while the others were going back: that is newer than all of this.
         if result.movedByHand { redo.clear() }
-        redo.push(result.kept.map { kept in
+        let rest = redo.push(result.kept.map { kept in
             let old = step.moves.first { $0.window == kept.move.key }?.move
             let standing = kept.standing.map { ($0, mutationContext.capture().topology.placement($0)) } ?? old?.standing
             return (kept.move.key, RedoMove(move: kept.move, standing: standing, neverLanded: old?.neverLanded ?? false))
         }, changes: result.changes == nil ? step.changes : nil, since: era)
         undo.reinstate(result.reversed.map(\.move), order: order, changes: nil, batch: batch)
-        (result.reverseStep, result.redoOrder) = (batch, order)
+        if let begun { _ = joinBatch(batch, to: begun) }
+        unfinishedRedo = rest.map { ($0, begun ?? batch, moves.value) }
+        (result.reverseStep, result.redoOrder) = (begun ?? batch, order)
         return result
     }
 
@@ -150,6 +155,7 @@ extension WindowService {
         return result
     }
 
+    func attachToRedone(_ changes: UndoStepChanges, batch: Int) { undo.add(changes, toBatch: batch) }
     func attachToRedo(_ changes: UndoStepChanges, step: Int) { redo.attach(changes, to: step) }
 
     /// Leaves a move that has really moved its window as an undo step. Nothing undone before it can be redone.

@@ -74,7 +74,8 @@ extension VerifyRedo {
         } })
         defer { f.watchers.stop() }
         _ = await f.snap(0, to: Fixture.rect(0, 1280))
-        let snapped = frames(f)
+        let snapped = frames(f), learned = f.saved([0, 1])
+        let widths = { f.watchers.workspaceStore[f.origin]?.group.map { Int($0.frame.width) } }
         _ = await f.undo()
         refusing.withLock { $0 = true }
         let partly = await redo(f)
@@ -83,9 +84,11 @@ extension VerifyRedo {
         refusing.withLock { $0 = false }
         let rest = await redo(f)
         checks.expect(rest.ok && frames(f) == snapped, "Another Redo moves the one that stayed")
+        checks.expect(widths() == [1280, 2560] && learned != nil && f.saved([0, 1]) == learned, "With the group and split of the whole step")
         _ = await f.undo()
-        _ = await f.undo()
-        checks.expect(frames(f) == halves, "Undo takes both parts back")
+        checks.expect(frames(f) == halves && widths() == [1920, 1920] && f.saved([0, 1]) == nil, "One Undo takes both parts back, with the group and split")
+        _ = await redo(f)
+        checks.expect(frames(f) == snapped && f.saved([0, 1]) == learned, "And one Redo brings back all of it")
     }
 
     private static func excludedApps(_ checks: CheckList) async {

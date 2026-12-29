@@ -307,7 +307,7 @@ final class CommandExecutor: CommandExecuting {
 
     func resolve(_ selector: DisplaySelector, windowFrame: CGRect?) throws(Failure) -> DisplayContext {
         guard let display = DisplayResolver.resolve(selector, displays: displays.displays,
-                                                    windowFrame: windowFrame, cursor: NSEvent.mouseLocation) else {
+                                                    windowFrame: windowFrame, cursor: PointerLocation.current()) else {
             throw Failure(message: "No such display")
         }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()

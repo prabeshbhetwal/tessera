@@ -83,7 +83,7 @@ import TesseraCore
         switch choice {
         case .restore(let desk, _): "restore \(desk.id)"
         case .inPlace(let desk, _): "in place \(desk.id)"
-        case .oldest(let desk): "oldest \(desk.id)"
+        case .oldest(let desk, let isInPlace): "oldest \(desk.id)\(isInPlace ? "" : ", not reached")"
         case nil: nil
         }
     }
@@ -111,6 +111,8 @@ import TesseraCore
         // The window has got there since, so there is nothing to try again.
         #expect(id(choose(history, after: "3", again: true, now: 700)) == "restore 2")
         #expect(id(choose(history, after: "1", again: true, now: 100)) == "oldest 1")
+        // Tried twice, and it never got there.
+        #expect(id(choose(history, after: "1", now: 550)) == "oldest 1, not reached")
     }
 
     // MARK: When it is from

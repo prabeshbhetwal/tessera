@@ -20,7 +20,7 @@ extension CommandExecutor {
 
     /// Runs a Tile, and journals why when it stops early. When Undo stopped it, that entry is Undo's.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
-        let display = DisplayResolver.resolve(selector, displays: displays.displays, windowFrame: nil, cursor: NSEvent.mouseLocation)
+        let display = DisplayResolver.resolve(selector, displays: displays.displays, windowFrame: nil, cursor: PointerLocation.current())
         return try await arranging(.tile, on: display, source: source) { () async throws(Failure) in
             try await runTile(selector, evenly: evenly, source: source)
         }
@@ -96,7 +96,7 @@ extension CommandExecutor {
         guard let scan = tileScan, !scan.calledOff, scan.placements == manualPlacements else { return false }
         tileScan?.calledOff = true
         // Now, not when the scan ends: whatever happens until then is newer.
-        reportStop(scan.command, .undone, on: tileDisplay ?? displays.displays.display(at: NSEvent.mouseLocation), source: .coach)
+        reportStop(scan.command, .undone, on: tileDisplay ?? displays.displays.display(at: PointerLocation.current()), source: .coach)
         return true
     }
 

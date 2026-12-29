@@ -20,6 +20,9 @@ final class ExecutorFixture {
     let minimisedApps = OSAllocatedUnfairLock(initialState: Set<pid_t>())
     /// Windows that aren't on any desktop, such as a background tab.
     let tabs = OSAllocatedUnfairLock(initialState: Set<CGWindowID>())
+    /// The windows an app says it has, for one that answers.
+    let listed = OSAllocatedUnfairLock(initialState: [pid_t: [CGWindowID?]]())
+    let hiddenApps = OSAllocatedUnfairLock(initialState: Set<pid_t>())
     let displays: DisplayService
     let service: WindowService
     let executor: CommandExecutor
@@ -32,6 +35,8 @@ final class ExecutorFixture {
          write: Write? = nil, visible: Visible? = nil, unread: (@Sendable () -> [CGRect])? = nil,
          rows: (@Sendable () -> [[String: Any]])? = nil, onTopologyRead: @escaping @Sendable () -> Void = {}, enhancedUI: EnhancedUI? = nil) {
         self.windows = windows
+        // On the first display, wherever the pointer really is.
+        PointerLocation.current = { CGPoint(x: 100, y: 100) }
         let model = model
         model.settings.snapSeconds = 0
         model.reducesMotion = { false }
@@ -63,7 +68,9 @@ final class ExecutorFixture {
                                 allWindowRows: windows.allWindowServerRows,
                                 facts: WindowFacts(hasMinimised: { [minimisedApps] pid in minimisedApps.withLock { $0.contains(pid) } },
                                                    isOnADesktop: { [tabs] id in tabs.withLock { !$0.contains(id) } },
-                                                   started: { _ in 1000 }),
+                                                   started: { _ in 1000 },
+                                                   listedWindows: { [listed] pid in listed.withLock { $0[pid] } },
+                                                   isHidden: { [hiddenApps] pid in hiddenApps.withLock { $0.contains(pid) } }),
                                 mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays

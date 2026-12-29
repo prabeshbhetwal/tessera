@@ -2,15 +2,19 @@ extension CoachScript {
     /// After a named layout or Restore My Desk.
     static func arranged(_ report: ArrangeReport, reasons: [String], undo: [CoachAction]) -> CoachStep {
         let title = switch report.subject {
-        case .desk where report.isOldest: "That’s the oldest desk"
+        case .desk where report.oldest == .notReached: "There’s no older desk"
+        case .desk where report.oldest != nil: "That’s the oldest desk"
         case .desk where report.moved == 0 && report.skips.isEmpty && report.settled > 0: "Your desk is already in place"
         case .desk where report.placed == 0: "Your desk wasn’t restored"
         case .desk: "Desk restored"
         case .layout(let name) where report.placed == 0: "“\(name)” had nothing to move"
         case .layout(let name): "“\(name)” applied"
         }
-        if report.isOldest {
-            return CoachStep(title: title, body: (report.from.map { "This desk is from \($0). " } ?? "")
+        if let oldest = report.oldest {
+            let from = report.from.map { from in
+                oldest == .inPlace ? "This desk is from \(from). " : "The oldest is from \(from), and not every window would go back to it. "
+            }
+            return CoachStep(title: title, body: (from ?? "")
                 + "Tessera remembers no older one that’s different. Move a window and Restore My Desk starts again from the newest.",
                 actions: [.done] + undo)
         }
