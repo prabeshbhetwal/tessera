@@ -52,7 +52,7 @@ final class SetupSnap {
         } else {
             // A repeat of the flick that worked: that success, and its Undo, still stand. Undo beside news of another
             // window would move the wrong one.
-            if case .worked = phase, movedWindow == window { return }
+            if phase == .worked(position: position), movedWindow == window { return }
             move = nil
             phase = .alreadyThere(position: position)
             VoiceOverAnnouncement.post(Self.alreadyThere(position))

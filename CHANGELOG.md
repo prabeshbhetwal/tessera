@@ -4,6 +4,19 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.49] — 2026-12-29
+
+### Added
+- The Ring now outlines the window that is about to move, so you can see it before you let go. When its neighbours will make room, a fainter outline shows where they will go. Switch either outline off in **Window Preview › Around the preview**.
+- **Pause Automatic Tiling** in the menu bar menu stops Tessera tiling by itself until you turn it back on or quit. Your own snaps and tiles still work.
+- **Don’t Tile**, in the same menu, leaves the app in front out of automatic tiling.
+
+### Changed
+- First-time setup now teaches you with a real window: flick it, see where it went, and undo it. You can close setup at any point and pick it up again from **Finish Setup…** in the menu.
+- New installs leave your windows where they are when apps open and close, until you choose otherwise in setup. If you already use Tessera, your settings stay as they are.
+- The menu bar menu is grouped and easier to scan, and nothing in it moves while it’s open. **Last Window** and **Undo and Don’t Auto-Tile** are now at the end of **Snap Front Window**.
+- **Columns** in the menu changes the display it showed, even if another window comes to the front first.
+
 ## [0.2.0-beta.48] — 2026-12-29
 
 ### Added

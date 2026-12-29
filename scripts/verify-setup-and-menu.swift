@@ -249,6 +249,10 @@ enum VerifySetupAndMenu {
         checks.expect(snap.phase == .worked(position: "is on the left") && raised == 1, "Any direction counts, and the text says where it really went")
         record(left, marker: nil, moved: false)
         checks.expect(snap.phase == .worked(position: "is on the left") && snap.canUndo, "Repeating the flick that worked keeps its Undo")
+        record(event(CGRect(x: 500, y: 0, width: 500, height: 800)), marker: nil, moved: false)
+        checks.expect(snap.phase == .alreadyThere(position: "is on the right") && !snap.canUndo,
+                      "A window moved by hand since is described where it is now")
+        record(left)
         await snap.undoMove()
         checks.expect(undone.map(\.undoMarker) == [3] && undone.first?.id == left.id && snap.phase == .undone, "Undo it asks for exactly that move")
         record(left, marker: nil)
