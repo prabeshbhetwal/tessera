@@ -19,6 +19,7 @@ extension CommandExecutor {
     /// Runs a Tile, and journals why when it stops early. When Undo stopped it, that entry is Undo's.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
+        releaseDrop()
         let began = Date()
         tiling = true
         tileScan = TileScan(placements: manualPlacements)
@@ -35,7 +36,8 @@ extension CommandExecutor {
     func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) -> String? {
         try beginChanges()
         let began = Date()
-        if expectedMarker == nil, callOffTileScan() { return nil }
+        if expectedMarker == nil, callOffDrop() || callOffTileScan() { return nil }
+        releaseDrop()
         // A press that has to wait still means the moves made before it, not one made while it waited.
         let ceiling: Int? = if undoing { await windows.nextGeneration } else { nil }
         if undoing { await withCheckedContinuation { undoWaiters.append($0) } } else { undoing = true }

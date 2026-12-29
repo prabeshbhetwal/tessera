@@ -109,13 +109,19 @@ struct DragSnapSample: View {
     }
 
     static func description(_ anchor: String, _ snap: DragSnapSettings, _ system: SystemTiling = .off) -> String {
-        // macOS tiles by itself, with Tessera's switch on or off, and Esc cancels only Tessera's part.
-        let keeps = system.sides || system.top
-        let macOS = " macOS tiling is on, so it may still tile a window let go there. Turn it off in System Settings › Desktop & Dock."
-        guard snap.enabled else {
-            return "Off. Tessera leaves windows dragged to an edge where you let go." + (keeps ? macOS : "")
+        // macOS tiles by itself whatever is chosen here, so nothing may promise that a window stays put.
+        let kept: String? = switch anchor {
+        case "Left and right edges": system.sides ? "the left and right edges" : nil
+        case "Corners": system.sides ? "the corners" : system.top ? "the top edge, corners included" : nil
+        case "Top edge": system.top ? "the top edge" : nil
+        case "Pause at shared edges": nil
+        default: system.sides && system.top ? "the edges and corners" : system.sides ? "the side edges and corners" : system.top ? "the top edge" : nil
         }
-        if let held = DragSnapSection.conflict(snap, system) { return held }
+        if let kept {
+            return "macOS already tiles windows dragged to \(kept), whatever you choose here, and Esc cancels only Tessera’s part. "
+                + "To use Tessera there, turn that off in System Settings › Desktop & Dock."
+        }
+        guard snap.enabled else { return "Off. Tessera leaves windows dragged to an edge where you let go." }
         let on = isOn(anchor, snap)
         switch anchor {
         case "Left and right edges":

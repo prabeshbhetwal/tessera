@@ -19,8 +19,8 @@ final class DragHand {
     let looks = OSAllocatedUnfairLock(initialState: (all: 0, onMain: 0))
     /// Where the button went down.
     private var original = CGPoint.zero
-    /// Where the pointer is, in Core Graphics coordinates, as the monitor reads it.
-    private let pointer = OSAllocatedUnfairLock(initialState: CGPoint.zero)
+    /// Holds the window server's answers back, as a busy Mac does.
+    let slowList = Gate()
     var isAllowed = true
     /// False for a window whose app doesn't answer, or that is no standard window.
     var answers = true
@@ -30,11 +30,11 @@ final class DragHand {
         self.index = index
         before = f.frame(index)
         var source = WindowDragMonitor.Source()
-        let windows = f.windows, looks = looks, height = f.windows.usable.height, rows = f.service.windowRows, pointer = pointer
+        let windows = f.windows, looks = looks, slowList = slowList, height = f.windows.usable.height, rows = f.service.windowRows
         source.taps = false
-        source.pointer = { pointer.withLock { $0 } }
         source.rows = {
             looks.withLock { $0.all += 1; if Thread.isMainThread { $0.onMain += 1 } }
+            slowList.pass()
             return rows()
         }
         source.row = { id in
@@ -66,37 +66,55 @@ final class DragHand {
         }
     }
 
-    func send(_ type: CGEventType, _ point: CGPoint) async {
+    /// `happened` is when the event was made, in seconds of uptime, if its delivery was held up.
+    func send(_ type: CGEventType, _ point: CGPoint, happened: Double? = nil) async {
         let at = CGPoint(x: point.x, y: f.windows.usable.height - point.y)
-        pointer.withLock { $0 = at }
-        controller.deliver(type, CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!)
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)!
+        event.timestamp = CGEventTimestamp((happened ?? ProcessInfo.processInfo.systemUptime) * 1e9)
+        controller.deliver(type, event)
         try? await Task.sleep(for: .milliseconds(12))
     }
 
     func place(_ frame: CGRect, of index: Int) { VerifySnapFollowing.set(f, index, to: frame) }
 
-    /// Presses the title bar and moves until the monitor has seen the window follow, or has had long enough to.
-    func pickUp(briskly: Bool = false) async {
-        original = CGPoint(x: before.midX, y: before.maxY - 10)
+    /// Presses `point`, or the title bar, as the person does before moving.
+    func press(at point: CGPoint? = nil) async {
+        original = point ?? CGPoint(x: before.midX, y: before.maxY - 10)
+        button.withLock { $0 = true }
+        try? await Task.sleep(for: .milliseconds(150))  // the monitor's thread may only just be starting
+        let looked = looks.withLock { $0.all }
+        await send(.leftMouseDown, original)
+        if controller.isListening, !slowList.isArmed { await eventually { self.looks.withLock { $0.all } > looked } }
+    }
+
+    /// Presses the title bar and drags. `briskly` takes the window a long way with the very first movement, and `lag` is
+    /// the share of the pointer's way that a slow app's window has covered.
+    func pickUp(briskly: Bool = false, lag: CGFloat = 1) async {
         if let watcher = f.watchers.watchers[f.key], !watcher.watched.isEmpty {
             await eventually { watcher.baselineTask == nil }
             // What the app's first moved notification does: the layout is the hand's now.
             watcher.adjusting = true
             f.watchers.handAdjusted(f.key)
         }
-        button.withLock { $0 = true }
-        try? await Task.sleep(for: .milliseconds(150))  // the monitor's thread may only just be starting
-        await send(.leftMouseDown, original)
-        // The window goes with the pointer: the first look at it may come when it has already gone a long way.
+        await press()
         let jump: CGFloat = briskly ? 300 : 1
-        await carry(to: CGPoint(x: original.x + jump, y: original.y))
-        try? await Task.sleep(for: .milliseconds(60))
-        for step in 1...8 {
-            await carry(to: CGPoint(x: original.x + jump + CGFloat(step) * 5, y: original.y - CGFloat(step) * 5))
-            try? await Task.sleep(for: .milliseconds(20))
+        for step in 0...8 {
+            let point = CGPoint(x: original.x + jump + CGFloat(step) * 5, y: original.y - CGFloat(step) * 5)
+            place(before.offsetBy(dx: (point.x - original.x) * lag, dy: (point.y - original.y) * lag), of: index)
+            await send(.leftMouseDragged, point)
+            try? await Task.sleep(for: .milliseconds(50))
         }
         // A busy Mac takes longer. A window that is to be left alone never gets a plan.
         for _ in 0..<100 where !controller.hasPlan { try? await Task.sleep(for: .milliseconds(15)) }
+    }
+
+    /// Moves the pointer with the button down and every window where it is: a file, or text being selected.
+    func dragPointer(to point: CGPoint) async {
+        for step in 1...12 {
+            await send(.leftMouseDragged, CGPoint(x: original.x + (point.x - original.x) * CGFloat(step) / 12,
+                                                  y: original.y + (point.y - original.y) * CGFloat(step) / 12))
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func carry(to point: CGPoint) async {

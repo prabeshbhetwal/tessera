@@ -40,6 +40,9 @@ final class WindowDragController {
     init(executor: CommandExecutor, hooks: Hooks) {
         self.executor = executor
         self.hooks = hooks
+        // Automatic moves wait for the hand until its drop has been claimed, not only until the button is up.
+        let watchers = executor.splitWatcher, isButtonDown = watchers.mouseDown
+        watchers.mouseDown = { [weak self] in isButtonDown() || self?.drag != nil }
         // A sleeping or locked Mac holds no drag.
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
@@ -107,12 +110,12 @@ final class WindowDragController {
             guard drag?.press == press else { return }
             drag?.goal = goal
             draw()
-        case let .drop(goal):
+        case let .drop(goal, point, cancellations):
             let plan = drag?.press == press ? drag?.plan : nil
             finish()
             guard let plan, hooks.isAllowed() else { return }
-            let point = CoordinateSpace.pointFromCG(hooks.source.pointer(), primaryHeight: hooks.source.primaryHeight())
-            let drop = WindowDrop(plan: plan, goal: goal, point: point)
+            let gate = DropGate { [cancellation] in cancellation.value != cancellations }
+            let drop = WindowDrop(plan: plan, goal: goal, point: point, gate: gate)
             // From this moment the display is the drop's: the watcher must not act on the hand's move first.
             executor.holdForDrop(drop)
             hooks.run(.finishDrag(token: drop.token))

@@ -51,8 +51,8 @@ extension CommandExecutor {
 
     /// Both windows land in each other's places, with the group refitted around one that won't take the other's size, or
     /// both go back to where they were before the drag. Run by `finish(_:)`.
-    func swap(_ plan: DragPlan, with slot: Int, on display: DisplayContext, now: CGRect, pointer: CGPoint, pause: HandPause) async -> CommandResult {
-        let began = Date(), key = display.id.storageKey, members = plan.members
+    func swap(_ drop: WindowDrop, with slot: Int, on display: DisplayContext, now: CGRect, pause: HandPause) async -> CommandResult {
+        let plan = drop.plan, began = Date(), key = display.id.storageKey, members = plan.members
         guard let board = plan.board, members.indices.contains(slot), slot > 0 else { return Failure.overtaken.result }
         let names = (app: HelpEvent.appName(plan.window), other: HelpEvent.appName(members[slot].window))
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
@@ -72,6 +72,7 @@ extension CommandExecutor {
         }
         /// Something stood in the way before anything moved: only the dragged window is out of place.
         func refuse(_ reason: String) async -> CommandResult {
+            guard isOn(drop) else { return Failure.overtaken.result }
             guard !pause.handMoved, !pause.gaveUp else { return failed(.overtaken) }
             _ = await windows.apply(board.slots[0], to: plan.window, primaryHeight: ticket.topology.primaryHeight,
                                     crossingDisplays: false, duration: model.rollbackSeconds, expectedFrame: now)
@@ -85,8 +86,10 @@ extension CommandExecutor {
         }
         guard await windows.canBeginGroupMove(Array(zip(members.map(\.window), standing))) else { return await refuse("a window beside them moved") }
         // Something may have come over the other tile, or opened there, since it was lit.
-        let top = await windows.topWindowID(at: pointer, ignoring: plan.window.windowID, primaryHeight: ticket.topology.primaryHeight)
+        let top = await windows.topWindowID(at: drop.point, ignoring: plan.window.windowID, primaryHeight: ticket.topology.primaryHeight)
         guard top == members[slot].window.windowID else { return await refuse("another window is over \(names.other)") }
+        // Nothing is awaited between here and the claim.
+        guard isOn(drop) else { return Failure.overtaken.result }
         let before = splitWatcher.snapshotWorkspace(key, ticket: ticket)
         guard let next = windows.mutationContext.overridingLayouts(ticket, on: [key]) else {
             return failed(failure(ticket, on: display, reason: WindowService.changedMessage))
@@ -100,7 +103,7 @@ extension CommandExecutor {
                 undoingIfRefused: board.slots, expectedFrames: Array(standing))
             switch result.outcome {
             case .landed: break
-            case .cancelled: return result.undone ? Failure.overtaken.result : failed(.overtaken)
+            case .cancelled: return result.undone || !isOn(drop) ? Failure.overtaken.result : failed(.overtaken)
             case .preflightRefused:
                 splitWatcher.resumeInterrupted([before], ticket: next)
                 return await refuse("a window beside them moved")

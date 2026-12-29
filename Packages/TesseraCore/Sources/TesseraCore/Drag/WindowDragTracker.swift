@@ -27,8 +27,8 @@ public struct WindowDragTracker {
     }
 
     public enum Action: Equatable, Sendable {
-        /// Find the window under this point (`found`).
-        case find(CGPoint)
+        /// The button went down: list the windows now, and find the front one at this point (`found`).
+        case look(CGPoint)
         /// Read the window's frame again (`measured`).
         case measure
         /// The window moves with the pointer: work out the `Plan` (`prepared`).
@@ -42,26 +42,27 @@ public struct WindowDragTracker {
         case ended
     }
 
-    /// `frame` and `pointer` were read together, once the window had already begun to move.
-    private struct Sighting { let frame: CGRect, pointer: CGPoint }
-    private enum Phase { case idle, pressed, finding, following(Sighting), dragging, spent }
+    /// `following` holds where the window stood as the button went down.
+    private enum Phase { case idle, pressed, following(CGRect), dragging, spent }
 
-    /// The pointer moves this far before the window's frame is read again.
-    static let slack: CGFloat = 4
+    /// The window must really have moved this far to count as dragged, however far the pointer has gone.
+    static let minimumMove: CGFloat = 4
     static let measureInterval = 0.05
     /// A window that hasn't moved after this many looks isn't being dragged: text is being selected, or a file moved.
     static let maxMeasures = 20
 
     /// Counts presses of the button.
     public private(set) var press = 0
-    /// Where the window stood before it was picked up, once it is known to be dragged.
-    public private(set) var before: CGRect?
     public var isDragging: Bool { if case .dragging = phase { true } else { false } }
 
     private var phase = Phase.idle
     private var origin = CGPoint.zero
     private var pointer = CGPoint.zero
     private var hasOption = false
+    /// When the pointer first moved with the button down: a window seen after that may have moved already.
+    private var firstMove: Double?
+    /// When the windows were listed for this press.
+    private var seenAt = 0.0
     private var isMeasuring = false
     private var measures = 0
     private var nextMeasure = 0.0
@@ -79,7 +80,7 @@ public struct WindowDragTracker {
         phase = .pressed
         origin = point
         pointer = point
-        return actions
+        return actions + [.look(point)]
     }
 
     private init(after press: Int) { self.press = press + 1 }
@@ -87,44 +88,43 @@ public struct WindowDragTracker {
     public mutating func dragged(to point: CGPoint, time: Double, option: Bool = false) -> [Action] {
         pointer = point
         hasOption = option
+        if firstMove == nil {
+            firstMove = time
+            // This event was held up: it happened before the windows were listed.
+            if case .following = phase, time < seenAt { phase = .spent }
+        }
         switch phase {
-        case .pressed:
-            phase = .finding
-            return [.find(origin)]
         case .following:
-            guard !isMeasuring, time >= nextMeasure else { return [] }
+            guard !isMeasuring, time >= nextMeasure, hypot(point.x - origin.x, point.y - origin.y) >= Self.minimumMove else { return [] }
             guard measures < Self.maxMeasures else { phase = .spent; return [] }
             isMeasuring = true
             measures += 1
             nextMeasure = time + Self.measureInterval
             return [.measure]
         case .dragging: return refresh(time)
-        case .idle, .finding, .spent: return []
+        case .idle, .pressed, .spent: return []
         }
     }
 
-    /// The front window under the pointer now, and the pointer as it was read with it, or nil with no window there. A
-    /// brisk drag has moved the window by the time this is asked, so where it was picked up is worked out from the grip.
-    public mutating func found(_ frame: CGRect?, pointer: CGPoint, press: Int) -> [Action] {
-        guard press == self.press, case .finding = phase else { return [] }
-        phase = frame.map { .following(Sighting(frame: $0, pointer: pointer)) } ?? .spent
+    /// `frame` is the front window at the press, as it stood at `time`; nil with none there. One seen only after the drag
+    /// began may have moved already, so this press is left alone rather than guessed about.
+    public mutating func found(_ frame: CGRect?, at time: Double, press: Int) -> [Action] {
+        guard press == self.press, case .pressed = phase else { return [] }
+        seenAt = time
+        phase = if let frame, firstMove.map({ time <= $0 }) ?? true { .following(frame) } else { .spent }
         return []
     }
 
-    /// A window that follows the pointer is being dragged. One that stays still under a moving pointer (text being
-    /// selected, a file being moved) is not.
+    /// Only a window that has moved, the way the pointer went and no further, is being dragged. It may lag well behind.
+    /// One that stays put (text being selected, a file being moved) never is.
     public mutating func measured(_ frame: CGRect?, press: Int) -> [Action] {
-        guard press == self.press, case let .following(first) = phase else { return [] }
+        guard press == self.press, case let .following(before) = phase else { return [] }
         isMeasuring = false
-        guard let frame, !Self.isResized(first.frame, frame) else { phase = .spent; return [] }
-        let moved = CGVector(dx: frame.minX - first.frame.minX, dy: frame.minY - first.frame.minY)
-        let travelled = CGVector(dx: pointer.x - first.pointer.x, dy: pointer.y - first.pointer.y)
-        let distance = hypot(travelled.dx, travelled.dy)
-        guard distance >= Self.slack else { return [] }
-        // It goes with the pointer, to within what an app lags by.
-        guard hypot(moved.dx - travelled.dx, moved.dy - travelled.dy) <= max(8, distance / 2) else { return [] }
-        before = CGRect(x: first.frame.minX - (first.pointer.x - origin.x), y: first.frame.minY - (first.pointer.y - origin.y),
-                        width: first.frame.width, height: first.frame.height)
+        guard let frame, !Self.isResized(before, frame) else { phase = .spent; return [] }
+        let moved = CGVector(dx: frame.minX - before.minX, dy: frame.minY - before.minY)
+        let travelled = CGVector(dx: pointer.x - origin.x, dy: pointer.y - origin.y)
+        guard hypot(moved.dx, moved.dy) >= Self.minimumMove, moved.dx * travelled.dx + moved.dy * travelled.dy > 0,
+              hypot(moved.dx, moved.dy) <= hypot(travelled.dx, travelled.dy) + 24 else { return [] }
         phase = .dragging
         return [.began]
     }

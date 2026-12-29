@@ -51,12 +51,20 @@ func verifyDragSettings(in output: URL) throws {
     (snap.sides, snap.corners) = (false, false)
     try require(DragSnapSection.conflict(snap, SystemTiling(sides: true)) == nil, "Edges that are off were reported as a conflict")
     try require(DragSnapSection.conflict(snap, both)?.contains("the top edge") == true, "The top edge isn't named")
-    let off = DragSnapSample.description("Corners", DragSnapSettings(), SystemTiling(sides: true))
-    try require(off.contains("macOS tiling is on") && !DragSnapSample.description("Corners", DragSnapSettings(), .off).contains("macOS"),
-                "With Drag to snap off, the preview doesn't say macOS may still tile the window")
-    var on = DragSnapSettings()
-    on.enabled = true
-    try require(DragSnapSample.description("Top edge", on, SystemTiling(top: true)).contains("macOS already tiles"),
-                "The preview promises a snap at an edge macOS keeps")
+    // Whatever is chosen in Tessera, an edge that macOS tiles is never said to leave the window alone.
+    let anchors = ["Snap windows dragged to a screen edge", "Left and right edges", "Corners", "Top edge"]
+    for choice in 0..<16 {
+        var snap = DragSnapSettings()
+        (snap.enabled, snap.sides, snap.corners, snap.top) = (choice & 1 != 0, choice & 2 != 0, choice & 4 != 0, choice & 8 != 0)
+        for anchor in anchors {
+            try require(DragSnapSample.description(anchor, snap, both).contains("macOS already tiles"), "\(anchor) hides that macOS tiles there")
+            try require(!DragSnapSample.description(anchor, snap, .off).contains("macOS"), "\(anchor) mentions macOS with its tiling off")
+        }
+    }
+    var top = DragSnapSettings()
+    (top.enabled, top.sides, top.corners) = (true, false, false)
+    let sides = DragSnapSample.description("Left and right edges", top, SystemTiling(sides: true))
+    try require(sides.contains("macOS already tiles") && !sides.contains("leaves the window"), "macOS side tiling with only Top edge chosen: \(sides)")
+    try require(DragSnapSample.description("Top edge", top, SystemTiling(sides: true)).contains("fills the display"), "Tessera's own top edge isn't explained")
     print("PASS Drag to snap says which edges macOS keeps")
 }

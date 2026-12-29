@@ -21,6 +21,7 @@ struct WindowDrop {
     let goal: WindowDragTracker.Goal
     /// Where the pointer was as the button came up, in AppKit coordinates.
     let point: CGPoint
+    let gate: DropGate
 }
 
 /// Finishing a drag: Swap (`CommandExecutor+Swap.swift`) and Drag to snap, which takes the Ring's own path.
@@ -66,9 +67,25 @@ extension CommandExecutor {
         }
     }
 
-    /// Gives the display back. Safe to call again.
+    /// Whether nothing has called the drop off. It is as old as its release, so any command made since is newer.
+    func isOn(_ drop: WindowDrop) -> Bool { windowDrop?.token == drop.token && !drop.gate.isOff }
+
+    /// ⌃⌥Z before the drop has moved anything takes back the drop, not the step before it. False once it has begun.
+    func callOffDrop() -> Bool {
+        guard let drop = windowDrop, drop.gate.callOff() else { return false }
+        releaseDrop()
+        let app = HelpEvent.appName(drop.plan.window)
+        let command: HelpEvent.StoppedCommand = if case let .swap(slot) = drop.goal, drop.plan.members.indices.contains(slot) {
+            .swap(app: app, other: HelpEvent.appName(drop.plan.members[slot].window))
+        } else { .snap(app: app) }
+        reportStop(command, .undone, on: display(of: drop), source: .coach)
+        return true
+    }
+
+    /// Gives the display back, and calls the drop off if it hasn't begun. Safe to call again.
     func releaseDrop() {
-        guard windowDrop != nil else { return }
+        guard let drop = windowDrop else { return }
+        drop.gate.callOff()
         windowDrop = nil
         dropHold?.cancel()
         dropHold = nil
@@ -91,8 +108,7 @@ extension CommandExecutor {
         guard allowsDrag(of: window.bundleID), !splitWatcher.attendance.isAway(),
               await splitWatcher.mouseReleased(by: .now + .seconds(3)),
               let now = await windows.settledFrame(of: window),
-              // Esc, a lock or the Ring came while it waited: the drag is over, and nothing moves.
-              windowDrop?.token == drop.token,
+              isOn(drop),
               !WindowDragTracker.isResized(plan.before, now) else { return Failure.overtaken.result }
         let ticket = windows.mutationContext.capture()
         guard let display = display(of: drop) else { return Failure(message: WindowService.changedMessage).result }
@@ -101,13 +117,13 @@ extension CommandExecutor {
               ticket.workspaces[key] == plan.ticket.workspaces[key], !Task.isCancelled else {
             return Failure(message: WindowService.changedMessage).result
         }
-        let pause = splitWatcher.handPause(on: key, ticket: ticket)
+        let pause = splitWatcher.handPause(on: key, ticket: ticket, gate: drop.gate)
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await WindowMutationScope.$handDrag.withValue(HandDrag(window: window, before: plan.before, now: now)) {
                 await WindowMutationScope.$handPause.withValue(pause) {
                     switch drop.goal {
-                    case let .snap(target): await finishSnap(target, plan: plan)
-                    case let .swap(slot): await swap(plan, with: slot, on: display, now: now, pointer: drop.point, pause: pause)
+                    case let .snap(target): await finishSnap(target, drop: drop)
+                    case let .swap(slot): await swap(drop, with: slot, on: display, now: now, pause: pause)
                     }
                 }
             }
@@ -121,11 +137,18 @@ extension CommandExecutor {
         }
     }
 
-    private func finishSnap(_ target: EdgeSnapTarget, plan: DragPlan) async -> CommandResult {
-        guard let goal = edgeSnapGoal(target, for: plan) else { return Failure(message: WindowService.changedMessage).result }
-        do {
-            let note = try await move(plan.window, from: plan.before, to: goal.frame, destination: goal.display, source: .hand)
-            return CommandResult(ok: true, message: note)
-        } catch { return error.result }
+    private func finishSnap(_ target: EdgeSnapTarget, drop: WindowDrop) async -> CommandResult {
+        let window = drop.plan.window, began = Date()
+        guard let goal = edgeSnapGoal(target, for: drop.plan) else { return Failure(message: WindowService.changedMessage).result }
+        let result = await place(window, current: drop.plan.before, goal: goal.frame, destinationKey: goal.display.id.storageKey, source: .hand)
+        // Whatever called it off speaks for itself.
+        if result == .superseded, !isOn(drop) { return Failure.overtaken.result }
+        await reportSnap(window, result, goal: goal.frame, began: began, source: .hand)
+        switch result {
+        case .applied: return .success
+        case let .constrained(landed): return CommandResult(ok: true, message: Self.constrainedNote(window, goal: goal.frame, landed: landed))
+        case .superseded: return Failure.overtaken.result
+        case let .failed(reason): return Failure(message: reason).result
+        }
     }
 }

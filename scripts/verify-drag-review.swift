@@ -7,10 +7,10 @@ final class OverlayRows: @unchecked Sendable {
     private let state = OSAllocatedUnfairLock<[[String: Any]]>(uncheckedState: [])
     var rows: [[String: Any]] { state.withLockUnchecked { $0 } }
 
-    func add(_ frame: CGRect, layer: Int, id: CGWindowID, height: CGFloat) {
+    func add(_ frame: CGRect, layer: Int, id: CGWindowID, height: CGFloat, pid: pid_t = 4242) {
         let bounds = CoordinateSpace.toAX(frame, primaryHeight: height)
         state.withLockUnchecked {
-            $0.insert([kCGWindowLayer as String: layer, kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid_t(4242),
+            $0.insert([kCGWindowLayer as String: layer, kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
                        kCGWindowBounds as String: bounds.dictionaryRepresentation], at: 0)
         }
     }

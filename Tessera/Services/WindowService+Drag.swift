@@ -22,7 +22,7 @@ extension WindowService {
     /// The window on top at `point`, ignoring `dragged` and the system's own overlays. Asks the window server only.
     nonisolated func topWindowID(at point: CGPoint, ignoring dragged: CGWindowID?, primaryHeight: CGFloat) async -> CGWindowID? {
         let top: CGWindowID?? = await Self.previewRead(on: PreviewReadLane.queue(for: 0)) { [windowRows] in
-            WindowInSight.list(windowRows(), primaryHeight: primaryHeight, upToLayer: WindowDragMonitor.coverLayers, skippingClear: true)
+            WindowInSight.list(windowRows(), primaryHeight: primaryHeight, withCovers: true)
                 .first { $0.id != dragged && $0.frame.contains(point) }?.id
         }
         return top ?? nil

@@ -14,12 +14,17 @@ import Testing
         return .init(displays: displays, snap: snap, system: system, board: swaps ? board : nil)
     }
 
+    /// Pressed on the title bar, with the window seen before the pointer moved.
+    private func pressed(at point: CGPoint = grip) -> WindowDragTracker {
+        var tracker = WindowDragTracker()
+        #expect(tracker.down(at: point) == [.look(point)])
+        #expect(tracker.found(Self.own, at: 0.01, press: tracker.press) == [])
+        return tracker
+    }
+
     /// A window that has started to move with the pointer, with nothing planned yet.
     private func moving() -> WindowDragTracker {
-        var tracker = WindowDragTracker()
-        #expect(tracker.down(at: Self.grip) == [])
-        #expect(tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0) == [.find(Self.grip)])
-        #expect(tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press) == [])
+        var tracker = pressed()
         #expect(tracker.dragged(to: CGPoint(x: 420, y: 1160), time: 0.1) == [.measure])
         #expect(tracker.measured(Self.own.offsetBy(dx: 18, dy: 0), press: tracker.press) == [.began])
         return tracker
@@ -59,10 +64,7 @@ import Testing
 
     @Test func draggingAnEdgeIsNoWindowDrag() {
         for resized in [CGRect(x: 0, y: 0, width: 980, height: 1170), CGRect(x: 20, y: 0, width: 940, height: 1170)] {
-            var tracker = WindowDragTracker()
-            _ = tracker.down(at: Self.grip)
-            _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-            _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
+            var tracker = pressed()
             _ = tracker.dragged(to: CGPoint(x: 420, y: 1160), time: 0.1)
             #expect(tracker.measured(resized, press: tracker.press) == [])
             #expect(!tracker.isDragging && tracker.dragged(to: overOther, time: 1) == [])
@@ -70,28 +72,59 @@ import Testing
         }
     }
 
-    /// Selecting text or moving a file: the window under the pointer stays, and Tessera soon stops looking.
-    @Test func aStillWindowIsSoonLeftAlone() {
-        var tracker = WindowDragTracker(), looks = 0
-        _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
-        for step in 1...500 {
-            let actions = tracker.dragged(to: CGPoint(x: 410 + CGFloat(step), y: 600), time: Double(step) * 0.06)
+    /// Moving a file or selecting text: the window stays, so nothing can come of it, however far the pointer goes.
+    @Test(arguments: [5.0, 8, 30, 500]) func aStillWindowIsNeverDragged(distance: Double) {
+        var tracker = pressed(at: CGPoint(x: 400, y: 600)), looks = 0
+        for step in 1...400 {
+            let point = CGPoint(x: 400 + distance * min(1, Double(step) / 10), y: 600)
+            let actions = tracker.dragged(to: point, time: 0.02 + Double(step) * 0.06)
             #expect(actions.isEmpty || actions == [.measure])
             looks += actions.count
             if !actions.isEmpty { #expect(tracker.measured(Self.own, press: tracker.press) == []) }
         }
-        #expect(looks == WindowDragTracker.maxMeasures)
+        #expect(!tracker.isDragging && looks == WindowDragTracker.maxMeasures, "And Tessera soon stops looking")
         #expect(tracker.up(at: overOther, time: 40) == [])
     }
 
-    @Test func looksAreSpacedOut() {
+    @Test func aWindowThatOnlyTwitchesIsNotDragged() {
+        var tracker = pressed()
+        _ = tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0.1)
+        #expect(tracker.measured(Self.own.offsetBy(dx: 3, dy: 0), press: tracker.press) == [])
+        #expect(!tracker.isDragging)
+    }
+
+    @Test func aSlowAppsWindowMayLagFarBehind() {
+        var tracker = pressed()
+        _ = tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0.1)
+        #expect(tracker.measured(Self.own, press: tracker.press) == [], "It hasn't moved yet")
+        _ = tracker.dragged(to: CGPoint(x: 900, y: 1160), time: 0.2)
+        #expect(tracker.measured(Self.own.offsetBy(dx: 20, dy: 0), press: tracker.press) == [.began])
+    }
+
+    /// Seen once the drag had begun, the window may already have moved, and which one it was is a guess.
+    @Test func aLookThatComesTooLateIsNotTrusted() {
         var tracker = WindowDragTracker()
         _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-        #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.01) == [], "The window hasn't been found yet")
-        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
+        #expect(tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0.1) == [])
+        _ = tracker.found(Self.own, at: 0.11, press: tracker.press)
+        #expect(tracker.dragged(to: CGPoint(x: 800, y: 1160), time: 0.3) == [] && tracker.up(at: overOther, time: 1) == [])
+        // The same when the event is the one held up, and the look's answer gets here first.
+        tracker = WindowDragTracker()
+        _ = tracker.down(at: Self.grip)
+        _ = tracker.found(Self.own, at: 0.11, press: tracker.press)
+        #expect(tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0.1) == [])
+        #expect(tracker.dragged(to: CGPoint(x: 800, y: 1160), time: 0.3) == [])
+        // The answer may arrive later, as long as the look itself came first.
+        tracker = WindowDragTracker()
+        _ = tracker.down(at: Self.grip)
+        _ = tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0.1)
+        _ = tracker.found(Self.own, at: 0.09, press: tracker.press)
+        #expect(tracker.dragged(to: CGPoint(x: 800, y: 1160), time: 0.3) == [.measure])
+    }
+
+    @Test func looksAreSpacedOut() {
+        var tracker = pressed()
+        #expect(tracker.dragged(to: CGPoint(x: 402, y: 1160), time: 0.02) == [], "Hardly moved")
         #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.02) == [.measure])
         #expect(tracker.dragged(to: CGPoint(x: 460, y: 1160), time: 0.5) == [], "One look at a time")
         _ = tracker.measured(Self.own, press: tracker.press)
@@ -100,12 +133,11 @@ import Testing
     }
 
     @Test func aWindowMovingByItselfIsNotDragged() {
-        var tracker = WindowDragTracker()
-        _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
-        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: tracker.press)
+        var tracker = pressed()
         _ = tracker.dragged(to: CGPoint(x: 500, y: 1160), time: 0.1)
-        #expect(tracker.measured(Self.own.offsetBy(dx: -80, dy: 0), press: tracker.press) == [])
+        #expect(tracker.measured(Self.own.offsetBy(dx: -80, dy: 0), press: tracker.press) == [], "The other way")
+        _ = tracker.dragged(to: CGPoint(x: 500, y: 1160), time: 0.2)
+        #expect(tracker.measured(Self.own.offsetBy(dx: 400, dy: 0), press: tracker.press) == [], "Further than the pointer")
         #expect(!tracker.isDragging)
     }
 
@@ -167,19 +199,17 @@ import Testing
         // Or the next press arrives first.
         tracker = dragging(plan())
         _ = tracker.dragged(to: overOther, time: 1)
-        #expect(tracker.down(at: Self.grip) == [.ended])
+        #expect(tracker.down(at: Self.grip) == [.ended, .look(Self.grip)])
         #expect(tracker.up(at: overOther, time: 2) == [])
     }
 
     @Test func answersForAnEarlierPressAreIgnored() {
         var tracker = WindowDragTracker()
         _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0)
         let first = tracker.press
         _ = tracker.up(at: Self.grip, time: 0.1)
         _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 401, y: 1160), time: 0.2)
-        _ = tracker.found(Self.own, pointer: CGPoint(x: 401, y: 1160), press: first)
+        _ = tracker.found(Self.own, at: 0.05, press: first)
         #expect(tracker.dragged(to: CGPoint(x: 450, y: 1160), time: 0.3) == [], "The new press has found no window yet")
         #expect(tracker.prepared(plan(), press: first, time: 0.3) == [] && tracker.rested(press: first, time: 1) == [])
     }
@@ -199,27 +229,6 @@ import Testing
         #expect(tracker.dragged(to: overOther, time: 1, option: true) == [])
         #expect(tracker.dragged(to: overOther, time: 1.1) == [.show(.swap(slot: 1))])
         #expect(tracker.up(at: overOther, time: 1.2, option: true) == [.ended])
-    }
-
-    /// A quick flick: the window has moved a long way by the time Tessera looks for it.
-    @Test func aBriskDragStillFindsItsWindow() {
-        var tracker = WindowDragTracker()
-        _ = tracker.down(at: Self.grip)
-        #expect(tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0) == [.find(Self.grip)])
-        _ = tracker.found(Self.own.offsetBy(dx: 300, dy: 0), pointer: CGPoint(x: 700, y: 1160), press: tracker.press)
-        #expect(tracker.dragged(to: CGPoint(x: 730, y: 1160), time: 0.1) == [.measure])
-        #expect(tracker.measured(Self.own.offsetBy(dx: 330, dy: 0), press: tracker.press) == [.began])
-        #expect(tracker.before == Self.own, "Where it was picked up, not where it had got to")
-    }
-
-    @Test func aStillWindowUnderAMovingPointerIsNotDragged() {
-        var tracker = WindowDragTracker()
-        _ = tracker.down(at: Self.grip)
-        _ = tracker.dragged(to: CGPoint(x: 700, y: 1160), time: 0)
-        _ = tracker.found(Self.own, pointer: CGPoint(x: 700, y: 1160), press: tracker.press)
-        _ = tracker.dragged(to: CGPoint(x: 760, y: 1160), time: 0.1)
-        #expect(tracker.measured(Self.own, press: tracker.press) == [])
-        #expect(!tracker.isDragging && tracker.before == nil)
     }
 
     @Test func optionChangesWhatLettingGoWouldDoWithoutMovingTheMouse() {

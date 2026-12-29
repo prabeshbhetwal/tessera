@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import TesseraCore
 
@@ -57,21 +58,30 @@ struct WindowInSight: Equatable, Sendable {
     let frame: CGRect
 
     /// Other apps' ordinary windows in the window server's `rows`, front to back, in AppKit coordinates. `included` counts
-    /// whatever its level; `skippingClear` leaves out windows nobody can see.
+    /// whatever its level. `withCovers` adds the windows that float above them (a palette, picture in picture), whatever
+    /// their size, and leaves out ones nobody can see.
     static func list(_ rows: [[String: Any]], including included: CGWindowID? = nil, primaryHeight: CGFloat,
-                     upToLayer: Int = 0, skippingClear: Bool = false) -> [WindowInSight] {
+                     withCovers: Bool = false) -> [WindowInSight] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         return rows.compactMap { row in
-            guard let id = row[kCGWindowNumber as String] as? CGWindowID,
-                  (row[kCGWindowLayer as String] as? Int).map({ (0...upToLayer).contains($0) }) == true || id == included,
+            guard let id = row[kCGWindowNumber as String] as? CGWindowID, let layer = row[kCGWindowLayer as String] as? Int,
+                  layer == 0 || id == included || (withCovers && coverLayers.contains(layer)),
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            if skippingClear, let alpha = row[kCGWindowAlpha as String] as? Double, alpha <= 0 { return nil }
-            // A sliver above the windows (a tooltip, a badge) hides nothing worth swapping.
-            if skippingClear, (row[kCGWindowLayer as String] as? Int) != 0, frame.width < 120 || frame.height < 80 { return nil }
+            if withCovers, (row[kCGWindowAlpha as String] as? Double).map({ $0 <= 0 }) == true || (layer != 0 && isSystemOverlay(pid)) { return nil }
             return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
         }
+    }
+
+    /// Floating, utility and modal windows. The Dock, the menu bar, status items and overlays are all higher.
+    private static let coverLayers = 1..<Int(CGWindowLevelForKey(.dockWindow))
+
+    /// Drawn by macOS itself rather than a window someone opened.
+    private static func isSystemOverlay(_ pid: pid_t) -> Bool {
+        guard let owner = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return false }
+        return ["com.apple.dock", "com.apple.WindowManager", "com.apple.controlcenter", "com.apple.notificationcenterui",
+                "com.apple.systemuiserver", "com.apple.loginwindow", "com.apple.screencaptureui"].contains(owner)
     }
 }
 

@@ -18,24 +18,34 @@ final class HandPause {
     nonisolated let heldInLane: @Sendable () -> Bool
     /// Waits past `limit`, for windows to go back once the button is up; false when they no longer should.
     private let released: () async -> Bool
+    /// Set for a drop, which anything newer may call off until its first write.
+    private let gate: DropGate?
     /// The user has arranged the windows since the move began.
     private(set) var handMoved = false
     private(set) var gaveUp = false
 
-    init(mouseDown: @escaping () -> Bool, released: @escaping () async -> Bool = { false }) {
+    init(mouseDown: @escaping () -> Bool, gate: DropGate? = nil,
+         released: @escaping () async -> Bool = { false }) {
         self.mouseDown = mouseDown
         self.released = released
+        self.gate = gate
         heldInLane = Self.anyButtonDown
+    }
+
+    /// Whether a window's first write must stay back. Asked on its write lane.
+    nonisolated var holdsFirstWrite: @Sendable () -> Bool {
+        { [heldInLane, gate] in heldInLane() || gate?.begin() == false }
     }
 
     fileprivate enum Wait { case none, released, over }
 
     fileprivate func wait() async -> Wait {
-        if handMoved || gaveUp { return .over }
+        if handMoved || gaveUp || gate?.isOff == true { return .over }
         guard held else { return .none }
         let deadline = ContinuousClock.now + Self.limit
         while held {
             guard .now < deadline else { gaveUp = true; break }
+            if gate?.isOff == true { return .over }
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return .over }
         }
         return .released

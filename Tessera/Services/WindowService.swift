@@ -222,7 +222,7 @@ actor WindowService {
         let claim = claimed ?? beginMove(of: window, from: resting, batch: batch)
         claimed = claim
         let (generation, permit) = (claim.generation, claim.permit)
-        let first = WindowMutationScope.handPause.map { FirstWrite(mouseHeld: $0.heldInLane) }
+        let first = WindowMutationScope.handPause.map { FirstWrite(mouseHeld: $0.holdsFirstWrite) }
         beginSuppressingEnhancedUI(pid: window.pid)
         defer { endSuppressingEnhancedUI(pid: window.pid) }
         if duration > 0, now != goal {

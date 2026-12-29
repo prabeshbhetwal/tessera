@@ -272,7 +272,7 @@ When two or more windows sit side by side on a display, Tessera watches them. Dr
 
 Drag a tiled window by its title bar, drop it on another window in the same tiled group, and the two trade places. While the pointer is over the other window, Tessera shows where each one will go. Drop it anywhere else, or press **Esc** first, and nothing else moves.
 
-- Each window takes the other's place and size. If an app won't take the size, the tiles close up around it. If that can't work, both windows go back and a message says why.
+- Each window takes the other's place and size. If an app won't take the size, the tiles close up around it. If that can't work, Tessera puts the windows back where it can. A message says why, and names any window that isn't back or that it couldn't check. If you change Space or a display changes partway, it moves nothing further.
 - The new order becomes the group's saved split, as when you adjust it by hand. It isn't saved after Tile Evenly, or with **Learn from my adjustments** off.
 - One **⌃⌥Z** puts both back where they were before the drag, and gives the saved split back.
 - A window that sits over the other one (a picture in picture, say) stops it being lit, and if one comes over it before you let go, nothing swaps.

@@ -20,6 +20,8 @@ extension CommandExecutor {
         guard manual else {
             return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: original)
         }
+        // A drop still waiting for the hand is older than this command.
+        if WindowMutationScope.handDrag == nil { releaseDrop() }
         manualPlacements += 1
         if batch == nil,
            let balanced = await placeWithRebalance(window, current: current, goal: goal,

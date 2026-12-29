@@ -22,7 +22,8 @@ final class WindowDragMonitor: @unchecked Sendable {
     enum Output: Equatable, Sendable {
         case began(DraggedWindow)
         case show(WindowDragTracker.Goal?)
-        case drop(WindowDragTracker.Goal)
+        /// Let go at this point (AppKit coordinates). `cancellations` is the count as the button went down.
+        case drop(WindowDragTracker.Goal, at: CGPoint, cancellations: Int)
         case ended
     }
 
@@ -35,8 +36,6 @@ final class WindowDragMonitor: @unchecked Sendable {
             (CGWindowListCopyWindowInfo([.optionIncludingWindow], $0) as? [[String: Any]])?.first
         }
         var isButtonDown: @Sendable () -> Bool = { CGEventSource.buttonState(.combinedSessionState, button: .left) }
-        /// Where the pointer is right now, in Core Graphics coordinates.
-        var pointer: @Sendable () -> CGPoint = { CGEvent(source: nil)?.location ?? .zero }
         var primaryHeight: @Sendable () -> CGFloat = { CGDisplayBounds(CGMainDisplayID()).height }
         /// False feeds the monitor through `deliver` instead of from the mouse.
         var taps = true
@@ -44,9 +43,6 @@ final class WindowDragMonitor: @unchecked Sendable {
 
     /// How often the button is asked about while a window is dragged, in case its release never arrives.
     static let checkInterval = 0.5
-    /// Windows above ordinary ones (floating, modal) count as covering what is under them. Menu bar, Dock and the
-    /// system's own overlays sit higher and don't.
-    static let coverLayers = 19
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "window-drag")
 
     private struct Control {
@@ -65,6 +61,7 @@ final class WindowDragMonitor: @unchecked Sendable {
     private var tracker = WindowDragTracker()
     private var window: DraggedWindow?
     private var cancelledAt = 0
+    private var released = CGPoint.zero
     private var primaryHeight: CGFloat = 0
 
     /// `onOutput` gets the press each output belongs to.
@@ -153,6 +150,11 @@ final class WindowDragMonitor: @unchecked Sendable {
     }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    /// When the event happened, which can be a while before this thread gets to it.
+    private static func time(of event: CGEvent) -> Double {
+        let now = now, happened = Double(event.timestamp) / 1e9
+        return (0...1).contains(now - happened) ? happened : now
+    }
 
     private func perform(_ block: @escaping @Sendable (WindowDragMonitor) -> Void) {
         guard let runLoop = control.withLockUnchecked({ $0.stopped ? nil : $0.runLoop }) else { return }
@@ -168,17 +170,20 @@ final class WindowDragMonitor: @unchecked Sendable {
         switch type {
         case .leftMouseDown:
             primaryHeight = source.primaryHeight()
+            // A drag whose release was lost ends under its own press number.
+            handle(tracker.cancel())
             window = nil
             cancelledAt = cancellation.value
             handle(tracker.down(at: point(event)))
         case .leftMouseDragged:
-            handle(tracker.dragged(to: point(event), time: Self.now, option: event.flags.contains(.maskAlternate)))
+            handle(tracker.dragged(to: point(event), time: Self.time(of: event), option: event.flags.contains(.maskAlternate)))
         case .flagsChanged:
             handle(tracker.optionChanged(event.flags.contains(.maskAlternate), time: Self.now))
         case .leftMouseUp:
             // Esc or the Ring came first: the drag is over, whatever the order the events reached us in.
             if cancellation.value != cancelledAt { handle(tracker.cancel()) }
-            handle(tracker.up(at: point(event), time: Self.now, option: event.flags.contains(.maskAlternate)))
+            released = point(event)
+            handle(tracker.up(at: released, time: Self.now, option: event.flags.contains(.maskAlternate)))
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // Events were missed, the release perhaps among them.
             handle(tracker.cancel())
@@ -193,15 +198,15 @@ final class WindowDragMonitor: @unchecked Sendable {
         let press = tracker.press
         for action in actions {
             switch action {
-            case let .find(point): find(at: point, press: press)
+            case let .look(point): look(at: point, press: press)
             case .measure: measure(press: press)
             case .began:
-                guard let window, let before = tracker.before else { handle(tracker.cancel()); return }
-                send(.began(DraggedWindow(id: window.id, pid: window.pid, frame: before, others: window.others)), press)
+                guard let window else { handle(tracker.cancel()); return }
+                send(.began(window), press)
                 check(press: press)
             case let .wait(until): after(until - Self.now) { $0.handle($0.tracker.rested(press: press, time: Self.now)) }
             case let .show(goal): send(.show(goal), press)
-            case let .drop(goal): send(.drop(goal), press)
+            case let .drop(goal): send(.drop(goal, at: released, cancellations: cancelledAt), press)
             case .ended: send(.ended, press)
             }
         }
@@ -211,17 +216,18 @@ final class WindowDragMonitor: @unchecked Sendable {
         DispatchQueue.main.async { [onOutput] in MainActor.assumeIsolated { onOutput(output, press) } }
     }
 
-    private func find(at point: CGPoint, press: Int) {
+    /// One look at the window server's list for each press while the monitor is on, never on the tap's thread. It is the
+    /// only way to know which window was pressed and where it stood: once a drag has begun, both are guesses.
+    private func look(at point: CGPoint, press: Int) {
         lookups.async { [weak self, source, primaryHeight] in
-            // Read together, so a window that has already moved can be told from one that hasn't.
-            let pointer = CoordinateSpace.pointFromCG(source.pointer(), primaryHeight: primaryHeight)
-            let windows = WindowInSight.list(source.rows(), primaryHeight: primaryHeight, upToLayer: Self.coverLayers, skippingClear: true)
-            let hit = windows.first { $0.frame.contains(pointer) }
-            let found = hit.map { hit in DraggedWindow(id: hit.id, pid: hit.pid, frame: hit.frame, others: windows.filter { $0.id != hit.id }) }
+            let windows = WindowInSight.list(source.rows(), primaryHeight: primaryHeight, withCovers: true), time = Self.now
+            let found = windows.first { $0.frame.contains(point) }.map { hit in
+                DraggedWindow(id: hit.id, pid: hit.pid, frame: hit.frame, others: windows.filter { $0.id != hit.id })
+            }
             self?.perform { monitor in
                 guard monitor.tracker.press == press else { return }
                 monitor.window = found
-                monitor.handle(monitor.tracker.found(found?.frame, pointer: pointer, press: press))
+                monitor.handle(monitor.tracker.found(found?.frame, at: time, press: press))
             }
         }
     }

@@ -26,6 +26,7 @@ enum VerifyWindowDrags {
         await waitsForTheHand(checks)
         await costsNothing(checks)
         await reviewed(checks)
+        await pickedUpAndNewer(checks)
         try checks.finish()
     }
 
@@ -132,8 +133,7 @@ enum VerifyWindowDrags {
         (_, f) = fixture(split)
         hand = DragHand(f)
         // The right edge, dragged over the other window.
-        await hand.send(.leftMouseDown, CGPoint(x: 2298, y: 500))
-        await hand.send(.leftMouseDragged, CGPoint(x: 2299, y: 500))
+        await hand.press(at: CGPoint(x: 2298, y: 500))
         for step in 1...12 {
             hand.place(Fixture.rect(0, 2300 + CGFloat(step) * 40), of: 0)
             await hand.send(.leftMouseDragged, CGPoint(x: 2298 + step * 40, y: 500))
