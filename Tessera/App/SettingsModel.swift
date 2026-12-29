@@ -26,8 +26,8 @@ final class SettingsModel {
 
     /// What Restore My Desk remembers. `DeskRecorder` owns it and its file; it is never part of the settings.
     var deskMemory = DeskMemory(session: "")
-    /// The `SavedDesk.id` Restore My Desk went to last, while nobody has moved a window since. Never stored.
-    @ObservationIgnored var restoredDesk: String?
+    /// The desk Restore My Desk went to last. Read it with `restoredDesk(_:)`, which knows when it no longer counts.
+    @ObservationIgnored var restoredDesk: RestoredDesk?
     /// The file is there, whether or not Tessera could read it.
     var hasDeskFile = false
     /// Deletes the file and what it held. Returns why it couldn't, or nil once the file is gone.

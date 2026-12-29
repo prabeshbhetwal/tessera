@@ -15,7 +15,10 @@ extension CoachScript {
                 actions: [.done] + undo)
         }
         var body = [placed(report)]
-        if let from = report.from { body.append("This desk is from \(from). Restore My Desk again goes back one further.") }
+        if let from = report.from {
+            body.append("This desk is from \(from). Restore My Desk again "
+                + (report.triesAgain ? "gives the windows that wouldn’t move one more try." : "goes back one further."))
+        }
         if !reasons.isEmpty {
             let shown = reasons.prefix(6)
             let more = reasons.count > shown.count ? ", and \(reasons.count - shown.count) more" : ""

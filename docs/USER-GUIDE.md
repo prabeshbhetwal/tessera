@@ -375,12 +375,13 @@ A named layout remembers where your windows are under a name you choose, such as
 Tessera keeps the last **5** arrangements for each set of connected displays, so your desk and your laptop on its own are kept apart. An arrangement counts once no window has moved for **10 minutes**, and is added only when it really differs from the one before.
 
 - **The first time**, it goes to the newest arrangement that differs from what’s on screen.
-- **Again**, without moving a window yourself in between, it goes back one further. At the oldest, it says so.
-- **Once you move a window**, by hand or with Tessera, it starts from the newest again.
+- **Again**, with nothing else moved in between, it goes back one further. At the oldest, it says so.
+- **If an app wouldn’t move its window**, the next press tries that arrangement once more, then goes further back.
+- **Once anything else moves a window**, it starts from the newest again. That includes you, a Tessera command, Undo and automatic tiling.
 
 The message says when the arrangement is from: "Desk from 9:40 am: 7 of 8 windows back in place". Going back never changes what is remembered. **⌃⌥Z** returns to where things were before that press.
 
-When displays connect or disconnect, or your Mac wakes, macOS and apps move windows around. Tessera doesn’t remember those positions until you move the windows yourself, by dragging or with a Tessera command. It doesn’t notice moves made with macOS’s own window menu, its tiling shortcuts or a double-click on a title bar.
+When displays connect or disconnect, or your Mac wakes, macOS and apps move windows around. Tessera doesn’t remember those positions until you move the windows yourself, by dragging or with a Tessera command, and then only where that move left them. It doesn’t notice moves made with macOS’s own window menu, its tiling shortcuts or a double-click on a title bar.
 
 It skips a window it isn’t sure of and says so, for example "1 skipped: Preview isn’t open". While an app stays open, Tessera recognises each of its windows. Once the app or your Mac has restarted, it can only be sure when the app had one window and has one now, on any Space, so an app with several windows is skipped. For that case, use a [named layout](#7a-named-layouts). Windows that are minimised, hidden, full screen or on another Space are left there. When there’s nothing to put back, it says so.
 

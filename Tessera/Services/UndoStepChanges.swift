@@ -7,11 +7,7 @@ import TesseraCore
 struct UndoStepChanges: Sendable {
     var split: SplitChange?
     var workspaces: [WorkspaceChange] = []
-    var desk: DeskStep?
 }
-
-/// How far back Restore My Desk had gone before the press this step belongs to (see `SettingsModel.restoredDesk`).
-struct DeskStep: Sendable { let before: String? }
 
 /// A display's tiled group as it was before a command, and the members the command left watched there.
 struct WorkspaceChange: Sendable {

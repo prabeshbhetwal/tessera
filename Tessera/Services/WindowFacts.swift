@@ -31,14 +31,22 @@ struct WindowFacts: Sendable {
 /// The windows a command has put somewhere else. A window its command put back again isn't one of them.
 final class PlacedWindows: Sendable {
     private struct Move { let from: CGRect; var to: CGRect }
+    /// Restore My Desk is moving them. Work it starts that outlives it, such as automatic tiling, isn't its own move.
+    private let restoring: OSAllocatedUnfairLock<Bool>
     private let moves = OSAllocatedUnfairLock(initialState: [OpenWindow.Identity: Move]())
+
+    init(isRestoring: Bool = false) { restoring = OSAllocatedUnfairLock(initialState: isRestoring) }
+
+    var isRestoring: Bool { restoring.withLock { $0 } }
+    func finish() { restoring.withLock { $0 = false } }
 
     func note(_ window: WindowRef, from: CGRect, to: CGRect) {
         guard let id = window.windowID else { return }
         moves.withLock { $0[.init(pid: window.pid, windowID: id), default: Move(from: from, to: to)].to = to }
     }
 
-    var windows: Set<OpenWindow.Identity> {
-        moves.withLock { Set($0.filter { !WindowService.near($0.value.from, $0.value.to) }.keys) }
+    /// Where each of them is now.
+    var windows: [OpenWindow.Identity: CGRect] {
+        moves.withLock { $0.filter { !WindowService.near($0.value.from, $0.value.to) }.mapValues(\.to) }
     }
 }

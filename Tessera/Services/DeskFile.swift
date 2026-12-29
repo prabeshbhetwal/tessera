@@ -24,25 +24,35 @@ final class DeskFile {
     }
 
     func save(_ data: Data) async throws {
-        try await run { url in
-            Result {
-                let folder = url.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                // Created for this account alone, then moved into place, so nobody can read it at any moment.
-                let draft = folder.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString)")
-                let file = open(draft.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-                guard file >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-                do {
-                    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
-                    try handle.write(contentsOf: data)
-                    try handle.close()
-                    guard rename(draft.path, url.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-                } catch {
-                    unlink(draft.path)
-                    throw error
-                }
-            }
-        }.get()
+        try await run { url in Result { try Self.write(data, to: url) } }.get()
+    }
+
+    /// For quitting, when nothing can be waited for later. A disk that doesn't answer holds it up for a second at most.
+    func saveNow(_ data: Data) {
+        let done = DispatchSemaphore(value: 0)
+        queue.async { [url] in
+            try? Self.write(data, to: url)
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1)
+    }
+
+    nonisolated private static func write(_ data: Data, to url: URL) throws {
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Created for this account alone, then moved into place, so nobody can read it at any moment.
+        let draft = folder.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString)")
+        let file = open(draft.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard file >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        do {
+            let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(draft.path, url.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        } catch {
+            unlink(draft.path)
+            throw error
+        }
     }
 
     /// Returns only once the disk says the file is gone.

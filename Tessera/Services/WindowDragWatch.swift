@@ -8,7 +8,7 @@ final class WindowDragWatch {
     typealias Windows = [(window: OpenWindow.Identity, frame: CGRect)]
 
     private let read: @Sendable () async -> Windows
-    private let onMoved: (OpenWindow.Identity) -> Void
+    private let onMoved: (OpenWindow.Identity, CGRect) -> Void
     private var monitors: [Any] = []
     /// Where the button went down, in the window server's coordinates, and the windows as the drag began.
     private var press: CGPoint?
@@ -16,7 +16,7 @@ final class WindowDragWatch {
     /// A resize begins a little outside the window, and the first read comes a little into the drag.
     private static let reach: CGFloat = 12
 
-    init(read: @escaping @Sendable () async -> Windows, onMoved: @escaping (OpenWindow.Identity) -> Void) {
+    init(read: @escaping @Sendable () async -> Windows, onMoved: @escaping (OpenWindow.Identity, CGRect) -> Void) {
         self.read = read
         self.onMoved = onMoved
     }
@@ -62,7 +62,7 @@ final class WindowDragWatch {
                       let now = after[entry.window] else { return false }
                 return !WindowPlace.matches(entry.frame, now)
             }
-            if let moved { onMoved(moved.window) }
+            if let moved, let now = after[moved.window] { onMoved(moved.window, now) }
         }
     }
 

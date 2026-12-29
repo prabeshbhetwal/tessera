@@ -359,8 +359,7 @@ final class Coordinator {
         let feedbackGeneration = hotkeyFeedbackGeneration
         let result = await CommandBridge.execute(command, source: source)
         if hotkey, feedbackGeneration != hotkeyFeedbackGeneration { return }
-        // A layout's name is the person's own words, and a link can carry anything.
-        if !result.ok, case .applyLayout = command {
+        if !result.ok, command.hasPrivateFailure {
             log.notice("command failed: \(result.message ?? "?", privacy: .private)")
         } else if !result.ok { log.notice("command failed: \(result.message ?? "?", privacy: .public)") }
         // The newer command reports for itself.

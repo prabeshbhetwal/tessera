@@ -1,4 +1,5 @@
 import AppKit
+import os
 import TesseraCore
 
 /// Restore My Desk's short history, and which moves count as the person's own (PRO-203).
@@ -13,6 +14,8 @@ enum VerifyDeskHistory {
         let checks = CheckList()
         await goesBackOneFurther(checks)
         await startsAgain(checks)
+        await anyOtherMoveStartsAgain(checks)
+        await aRefusalGetsOneMoreTry(checks)
         await wakingIsNotTheirMove(checks)
         await aTwinElsewhere(checks)
         await waitsForUnlock(checks)
@@ -21,8 +24,14 @@ enum VerifyDeskHistory {
     }
 
     /// Three settled arrangements, and a mess on screen that hasn't settled. Newest first.
-    private static func messyAfternoon() async -> (desk: Desk, settled: [[CGRect]]) {
-        let desk = Desk(ExecutorFixture(VerifyLayouts.scrambled()))
+    private static func messyAfternoon(refusing: OSAllocatedUnfairLock<Bool>? = nil) async -> (desk: Desk, settled: [[CGRect]]) {
+        let windows = VerifyLayouts.scrambled(), editor = windows.windows[1]
+        // The editor's app says yes and leaves its window alone.
+        let write: ExecutorFixture.Write = { frame, window, crossing in
+            if window == editor, refusing?.withLock({ $0 }) == true { return true }
+            return windows.write(frame, window, crossing)
+        }
+        let desk = Desk(ExecutorFixture(windows, write: write))
         await desk.settle()
         var settled = [frames(desk)]
         for (index, goal) in [(1, rect(0, 1000)), (0, rect(2000, 1800))] {
@@ -69,18 +78,72 @@ enum VerifyDeskHistory {
         desk.away.on = true
         _ = await desk.restore()
         _ = await desk.restore()
-        desk.recorder.movedByHand([.init(pid: fixture.windows.windows[0].pid, windowID: fixture.windows.windows[0].windowID!)])
+        desk.drag(0)
         _ = await desk.restore()
         checks.expect(frames(desk) == settled[0], "Once the person has moved a window, it starts from the newest again")
         _ = await desk.restore()
         _ = await fixture.executor.execute(.applyLayout(name: "None"), source: .menu)
-        checks.expect(fixture.model.restoredDesk != nil, "A command that moves nothing doesn’t start it again")
+        checks.expect(desk.position != nil, "A command that moves nothing doesn’t start it again")
         _ = await fixture.snap(1, to: rect(700, 900))
         _ = await desk.restore()
         checks.expect(frames(desk) == settled[0], "So does a window moved with a Tessera command")
         _ = await desk.restore()
         desk.recorder.displaysChanged()
-        checks.expect(fixture.model.restoredDesk == nil, "So does a display change or a wake")
+        checks.expect(desk.position == nil, "So does a display change or a wake")
+    }
+
+    /// Automatic tiling and Undo move windows without a command that says so.
+    private static func anyOtherMoveStartsAgain(_ checks: CheckList) async {
+        let (desk, settled) = await messyAfternoon(), fixture = desk.fixture, before = desk.history
+        defer { desk.stop() }
+        _ = await desk.restore()
+        _ = await desk.restore()
+        // As a join or a fill does: straight to the window service, here in work a restore started that outlives it.
+        let window = fixture.windows.windows[1], service = fixture.service, goal = rect(700, 900)
+        let tiling = await fixture.executor.notingPlaced(by: .restoreDesk) {
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                _ = await service.moveTogether([(window, goal)], primaryHeight: 1000, duration: 0)
+            }
+        }
+        await tiling.value
+        checks.expect(desk.position == nil, "A window moved by automatic tiling starts it again")
+        desk.recorder.activity()
+        await desk.settle()
+        checks.expect(desk.history.count == before.count + 1, "And the arrangement it leaves is remembered once it settles")
+        mess(fixture)
+        let newest = desk.history[0]
+        _ = await desk.restore()
+        checks.expect(desk.position?.id == newest.id && frames(desk)[1] == rect(700, 900), "The next press goes to the newest")
+        _ = await desk.restore()
+        checks.expect(frames(desk) == settled[0] && desk.position != nil, "Restore’s own moves don’t start it again")
+        checks.expect(await fixture.undo() && desk.position == nil, "Undo does")
+    }
+
+    private static func aRefusalGetsOneMoreTry(_ checks: CheckList) async {
+        let refusing = OSAllocatedUnfairLock(initialState: false), (desk, settled) = await messyAfternoon(refusing: refusing), fixture = desk.fixture
+        defer { desk.stop() }
+        desk.away.on = true
+        let messy = frames(desk)[1]
+        refusing.withLock { $0 = true }
+        let first = await desk.restore()
+        checks.expect(frames(desk)[0] == settled[0][0] && frames(desk)[1] == messy, "The other windows go back without the one that refuses: \(first.message ?? "nothing")")
+        refusing.withLock { $0 = false }
+        _ = await desk.restore()
+        checks.expect(frames(desk) == settled[0], "The next press tries the same desk again for a window that refused")
+        _ = await desk.restore()
+        checks.expect(frames(desk) == settled[1], "Once it has gone, the next press goes further back")
+        mess(fixture)
+        desk.recorder.displaysChanged()
+        refusing.withLock { $0 = true }
+        var went: [String?] = []
+        for _ in 0..<7 {
+            _ = await desk.restore()
+            went.append(desk.position?.id)
+        }
+        let ids = desk.history.map(\.id)
+        checks.expect(went == [ids[0], ids[0], ids[1], ids[1], ids[2], ids[2], ids[2]], "A window that always refuses gets one more try at each desk and never stops it going back")
+        checks.expect(await desk.restore().message?.hasPrefix("Already at the oldest desk") == true, "Then it says it is at the oldest")
     }
 
     private static func wakingIsNotTheirMove(_ checks: CheckList) async {
@@ -96,8 +159,11 @@ enum VerifyDeskHistory {
         desk.recorder.activity()
         await desk.settle()
         checks.expect(desk.history == before && !before.isEmpty, "Where windows end up after a wake isn’t taken for the person’s desk")
-        let moved = Set(fixture.windows.windows.map { OpenWindow.Identity(pid: $0.pid, windowID: $0.windowID!) })
-        desk.recorder.movedByHand(moved)
+        desk.drag(0, 1, 2)
+        mess(fixture)
+        await desk.settle()
+        checks.expect(desk.history == before, "Nor is where an app moves a window after the person has")
+        desk.drag(0, 1, 2)
         await desk.settle()
         checks.expect(desk.history.count == 2, "Once the person has moved them, it is")
     }
@@ -140,11 +206,14 @@ enum VerifyDeskHistory {
     private static func dragsAreNoticed(_ checks: CheckList) async {
         let fixture = ExecutorFixture(VerifyLayouts.scrambled()), windows = fixture.windows, target = windows.windows[1]
         defer { fixture.watchers.stop() }
-        var moved: [CGWindowID] = [], reads = 0
+        var moved: [CGWindowID] = [], ended = CGRect.null, reads = 0
         let watch = WindowDragWatch(read: {
             await MainActor.run { reads += 1 }
             return await fixture.service.windowsInFront()
-        }, onMoved: { moved.append($0.windowID) })
+        }, onMoved: {
+            moved.append($0.windowID)
+            ended = $1
+        })
         let start = windows.read(target)!, title = CGPoint(x: start.minX + 40, y: start.minY + 10)
         // The first read has to finish before the window is somewhere else, as it does in a real drag.
         func drag(by offset: CGFloat) async {
@@ -165,7 +234,7 @@ enum VerifyDeskHistory {
         await drag(by: 0)
         checks.expect(moved.isEmpty && reads == 2, "Dragging inside a window, such as selecting text, isn’t a move, and costs two questions")
         await drag(by: 300)
-        checks.expect(moved == [target.windowID!], "A window dragged within the same app is noticed")
+        checks.expect(moved == [target.windowID!] && ended == start.offsetBy(dx: 300, dy: 0), "A window dragged within the same app is noticed")
         // A window that moves by itself while the person drags elsewhere.
         watch.pressed(at: CGPoint(x: 3800, y: 20))
         watch.dragged()

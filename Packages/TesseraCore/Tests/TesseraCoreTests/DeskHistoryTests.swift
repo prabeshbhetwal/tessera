@@ -58,11 +58,22 @@ import TesseraCore
         #expect(read.desks.map(\.updated) == memory.desks.map(\.updated))
     }
 
+    @Test func readsNoMoreThanItWouldHaveKept() throws {
+        var memory = DeskMemory(session: "a")
+        for index in 0..<7 { memory.desks.append(desk(Double(index), [editor(at: CGFloat(100 + index * 60))])) }
+        for index in 0..<9 {
+            memory.desks.append(SavedDesk(id: "other \(index)", displays: ["display \(index)"], windows: [editor(at: 100)], updated: Date()))
+        }
+        let read = try #require(DeskMemory.decode(JSONEncoder().encode(memory), session: "a"))
+        #expect(read.history(for: DeskMemory.key(for: [main])).map(\.id) == ["0", "1", "2", "3", "4"])
+        #expect(Set(read.desks.map(\.displays)).count == DeskMemory.capacity)
+    }
+
     // MARK: Which one
 
-    private func choose(_ history: [SavedDesk], after last: String? = nil, now x: CGFloat) -> DeskChoice? {
+    private func choose(_ history: [SavedDesk], after last: String? = nil, again: Bool = false, now x: CGFloat) -> DeskChoice? {
         let open = [LayoutFixtures.window("editor", 1, CGRect(x: x, y: 100, width: 600, height: 500))]
-        return DeskChoice(history, after: last) { desk in
+        return DeskChoice(history, after: last, again: again) { desk in
             ArrangePlan.desk(desk.windows, windows: open, displays: [main], running: LayoutFixtures.running,
                              starts: LayoutFixtures.starts)
         }
@@ -91,6 +102,15 @@ import TesseraCore
         #expect(id(choose(history, after: "gone", now: 100)) == "restore 3")
         #expect(id(choose([history[0]], now: 700)) == "in place 3")
         #expect(id(choose([], now: 700)) == nil)
+    }
+
+    @Test func triesTheSameOneAgainAfterARefusal() {
+        let history = [desk(3, [editor(at: 700)]), desk(2, [editor(at: 400)]), desk(1, [editor(at: 100)])]
+        #expect(id(choose(history, after: "3", again: true, now: 550)) == "restore 3")
+        #expect(id(choose(history, after: "1", again: true, now: 550)) == "restore 1")
+        // The window has got there since, so there is nothing to try again.
+        #expect(id(choose(history, after: "3", again: true, now: 700)) == "restore 2")
+        #expect(id(choose(history, after: "1", again: true, now: 100)) == "oldest 1")
     }
 
     // MARK: When it is from

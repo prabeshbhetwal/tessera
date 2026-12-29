@@ -18,7 +18,7 @@ enum CycleShortcutStatus: Equatable {
         let bindings = settings.hotkeys.filter { $0.command == command }
         let recorded = bindings.filter { !$0.hotkey.isNone }
         guard let first = recorded.first else { return (bindings.first, .unassigned) }
-        let table = HotkeyTable(settings.hotkeys)
+        let table = HotkeyTable(settings.usableHotkeys)
         if let binding = recorded.first(where: { binding in
             binding.enabled && table.match(keyCode: binding.hotkey.keyCode, modifiers: binding.hotkey.modifiers) == command
         }) {

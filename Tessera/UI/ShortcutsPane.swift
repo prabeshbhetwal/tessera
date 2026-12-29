@@ -10,16 +10,16 @@ struct ShortcutsPane: View {
 
     private static let placeholder = HotkeyBinding(id: "", hotkey: .none, command: .undo, enabled: false)
 
-    private var conflicts: [String: String] {
-        let recorded = model.settings.hotkeys.filter { !$0.hotkey.isNone }
-        let cycleNames = Set(model.settings.cycles.map(\.name))
-        var conflicts = HotkeyTable.conflicts(recorded, chord: model.settings.trigger, systemHotkeys: systemHotkeys,
-                                              ringKeyNavigation: model.settings.ringKeyNavigation, columnKeys: KeyNames.columnKeys)
-        for binding in model.settings.hotkeys {
+    static func conflicts(in settings: TesseraSettings, systemHotkeys: Set<Hotkey>) -> [String: String] {
+        let recorded = settings.usableHotkeys.filter { !$0.hotkey.isNone }
+        let cycleNames = Set(settings.cycles.map(\.name))
+        var conflicts = HotkeyTable.conflicts(recorded, chord: settings.trigger, systemHotkeys: systemHotkeys,
+                                              ringKeyNavigation: settings.ringKeyNavigation, columnKeys: KeyNames.columnKeys)
+        for binding in settings.hotkeys {
             if case let .cycle(name) = binding.command, !cycleNames.contains(name) {
                 conflicts[binding.id] = "Cycle \(name) is missing. Choose another cycle or remove this shortcut."
             }
-            if case let .applyLayout(name) = binding.command, model.settings.namedLayout(name) == nil {
+            if case let .applyLayout(name) = binding.command, settings.namedLayout(name) == nil {
                 conflicts[binding.id] = "Layout \(name) is missing. Choose another layout or remove this shortcut."
             }
         }
@@ -28,7 +28,7 @@ struct ShortcutsPane: View {
 
     var body: some View {
         let cycleNames = model.settings.cycles.map(\.name)
-        let conflicts = self.conflicts
+        let conflicts = Self.conflicts(in: model.settings, systemHotkeys: systemHotkeys)
         Form {
             Section {
                 Toggle("Enable global shortcuts", isOn: $model.settings.hotkeysEnabled).settingAnchor("Enable global shortcuts")

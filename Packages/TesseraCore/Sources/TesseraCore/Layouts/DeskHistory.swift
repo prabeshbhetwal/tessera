@@ -54,12 +54,12 @@ public enum DeskChoice: Equatable, Sendable {
     /// There is nothing different further back than this one, which was restored last.
     case oldest(SavedDesk)
 
-    /// `history` is newest first; `last` is the `SavedDesk.id` restored last, with nothing moved by hand since. `nil`
-    /// when nothing is remembered.
-    public init?(_ history: [SavedDesk], after last: String?, plan: (SavedDesk) -> ArrangePlan) {
+    /// `history` is newest first; `last` is the `SavedDesk.id` restored last, with nothing moved since. `again` tries that
+    /// one once more before going further back. `nil` when nothing is remembered.
+    public init?(_ history: [SavedDesk], after last: String?, again: Bool = false, plan: (SavedDesk) -> ArrangePlan) {
         guard let newest = history.first else { return nil }
         let current = last.flatMap { id in history.firstIndex { $0.id == id } }
-        for desk in history.dropFirst(current.map { $0 + 1 } ?? 0) {
+        for desk in history.dropFirst(current.map { again ? $0 : $0 + 1 } ?? 0) {
             let plan = plan(desk)
             if !plan.moves.isEmpty {
                 self = .restore(desk, plan)

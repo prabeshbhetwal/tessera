@@ -16,6 +16,7 @@ enum VerifyDeskFile {
         try await damagedFileCanBeForgotten(checks)
         await forgettingDuringALook(checks)
         await forgettingStartsAgain(checks)
+        try await aFailedSaveIsTriedLater(checks)
         try await findsATwinDisplayAlone(checks)
         try checks.finish()
     }
@@ -74,8 +75,10 @@ enum VerifyDeskFile {
         await desk.settle()
         let folder = desk.file.deletingLastPathComponent().path, before = desk.history
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
-        let problem = await model.forgetDesks?()
+        let again = Task { @MainActor in await model.forgetDesks?() }
+        let problem = await model.forgetDesks?(), second = await again.value
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        checks.expect(problem != nil && second == problem, "Asking again while it is being deleted waits for the same answer")
         checks.expect(problem?.hasPrefix("Tessera couldn’t delete") == true && desk.history == before && model.hasDeskFile,
                       "When the file can’t be deleted, it says so and Forget stays available: \(problem ?? "nothing")")
         await desk.settle()
@@ -91,6 +94,30 @@ enum VerifyDeskFile {
         checks.expect(desk.history.isEmpty && model.hasDeskFile, "A file that can’t be read can still be forgotten")
         _ = await model.forgetDesks?()
         checks.expect(!files.fileExists(atPath: url.path) && !model.hasDeskFile, "And then it is gone")
+    }
+
+    /// The next look or quitting writes it, whichever comes first. Nothing else tries in between.
+    private static func aFailedSaveIsTriedLater(_ checks: CheckList) async throws {
+        for quits in [false, true] {
+            let url = try newURL(), folder = url.deletingLastPathComponent().path
+            try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+            let desk = Desk(ExecutorFixture(VerifyLayouts.scrambled()), file: url)
+            await desk.settle()
+            let waits = desk.waits
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+            for _ in 0..<20 { await Task.yield() }
+            checks.expect(desk.history.count == 1 && !files.fileExists(atPath: url.path) && desk.waits == waits && desk.recorder.isIdle,
+                          "A save that fails isn’t tried over and over")
+            if !quits {
+                desk.recorder.activity()
+                await desk.settle()
+            }
+            // Read before stopping, which writes too.
+            let looked = try? Data(contentsOf: url)
+            desk.stop()
+            let saved = (quits ? try? Data(contentsOf: url) : looked).flatMap { DeskMemory.decode($0, session: "this start") }
+            checks.expect(saved?.desks == desk.history, quits ? "Quitting writes what a failed save left behind" : "So does the next look")
+        }
     }
 
     /// What it knew about the windows goes too, so they have to settle all over again.

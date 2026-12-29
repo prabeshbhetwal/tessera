@@ -44,8 +44,9 @@ public struct DeskTracker: Equatable, Sendable {
     private var lastMove = Date.distantPast
     /// The windows were put where they are by the person, before Tessera had anything to remember.
     private var trustsMoves = false
-    /// Windows the person or a command has moved since the last look, with the count of display changes at the time.
-    private var vouched: [OpenWindow.Identity: Int] = [:]
+    private struct Vouch: Equatable, Sendable { var frame: CGRect; var changes: Int }
+    /// Where the person or a command has put windows since the last look, with the count of display changes at the time.
+    private var vouched: [OpenWindow.Identity: Vouch] = [:]
 
     public init() {}
 
@@ -56,9 +57,10 @@ public struct DeskTracker: Equatable, Sendable {
         public var next: TimeInterval?
     }
 
-    /// The person or a Tessera command has just put these windows where they are.
-    public mutating func vouch(for windows: Set<OpenWindow.Identity>, changes: Int) {
-        for window in windows { vouched[window] = changes }
+    /// The person or a Tessera command has just put these windows there. A window found somewhere else has moved again
+    /// since, and nobody vouches for that.
+    public mutating func vouch(for windows: [OpenWindow.Identity: CGRect], changes: Int) {
+        for (window, frame) in windows { vouched[window] = Vouch(frame: frame, changes: changes) }
     }
 
     /// `open` are the windows on screen; `existing` also holds those minimised, hidden or on another desktop. `starts`
@@ -82,7 +84,7 @@ public struct DeskTracker: Equatable, Sendable {
         }
         // A minimised window, or one whose app didn't answer this time, is still the window it was.
         windows = windows.filter { existing.contains($0.key) }
-        vouched = vouched.filter { $0.value == changes }
+        vouched = vouched.filter { $0.value.changes == changes }
         observe(open, displays: displays, saved: saved, arriving: arriving, trustsArrival: trustsArrival, now: now)
         // One that isn't here yet, such as a window on another desktop, is still vouched for when it appears.
         for window in open { window.identity.map { vouched[$0] = nil } }
@@ -112,7 +114,7 @@ public struct DeskTracker: Equatable, Sendable {
                     $0.id.storageKey == entry.place.display && WindowPlace.matches(entry.place.frame(on: $0), window.frame)
                 }
             }
-            let placed = atHome || vouched[identity] != nil
+            let placed = atHome || vouched[identity].map { WindowPlace.matches($0.frame, window.frame) } == true
             if let before = windows[identity] {
                 let moved = !WindowPlace.matches(before.frame, window.frame)
                 if moved { lastMove = now }

@@ -20,7 +20,7 @@ extension SettingsSplitsEffect {
                 VStack(alignment: .leading, spacing: 4) {
                     SplitPreviewDiagram(screen: display.visibleFrame, windows: places.map { $0.frame(on: display) }, labels: [])
                         .frame(height: expanded ? 180 : 95)
-                    Text("Your newest layout · \(layout.name)").font(.caption).foregroundStyle(.secondary)
+                    Text("Your newest layout · \(layout.sampleCaption)").font(.caption).foregroundStyle(.secondary)
                 }
             }
         } else {
@@ -36,6 +36,11 @@ extension SettingsSplitsEffect {
 
     var deskComparison: some View {
         comparison("Moved around", Self.messy, ["A", "B", "C"], "Back in place", Self.desk, ["A", "B", "C"])
+    }
+
+    static func defaultsSummary(remembering: Bool) -> String {
+        "Restores Tessera’s split behaviour. Your learned splits, named layouts and remembered desks are kept"
+            + (remembering ? "." : ", and Tessera remembers where windows settle again.")
     }
 
     /// What Restore Defaults leaves alone; nothing to list when there is none.

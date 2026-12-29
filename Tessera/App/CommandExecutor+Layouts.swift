@@ -44,7 +44,7 @@ extension CommandExecutor {
         } else if let problem = model.settings.layoutNameProblem(name) { throw Failure(message: problem) }
     }
 
-    /// The newest remembered desk that would move something. Pressed again with nothing moved by hand since, the one before.
+    /// The newest remembered desk that would move something. Pressed again with nothing else moved since, the one before.
     func restoreDesk(source: CommandSource) async throws(Failure) -> CommandResult {
         try await arrange(.desk, source: source) { [model] desk async throws(Failure) in
             let excluded = Set(model.settings.excludedBundleIDs), connected = displays.displays
@@ -57,7 +57,8 @@ extension CommandExecutor {
             let starts = windows.facts.starts(saved.compactMap(\.pid) + desk.open.compactMap { $0.identity?.pid })
             let away = server.existing.subtracting(desk.open.compactMap(\.identity)), running = Self.runningApps()
             let several = await appsWithMoreWindows(Set(saved.map(\.place.bundleID)), desk: desk, server: server)
-            let choice = DeskChoice(history, after: model.restoredDesk) { remembered in
+            let last = model.restoredDesk(windows.moves)
+            let choice = DeskChoice(history, after: last?.id, again: last?.triesAgain == true) { remembered in
                 ArrangePlan.desk(remembered.windows, windows: desk.open, displays: connected, running: running,
                                  starts: starts, away: away, several: several)
             }

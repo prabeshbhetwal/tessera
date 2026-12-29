@@ -76,7 +76,7 @@ extension WindowService {
                         .map { CoordinateSpace.fromAX($0, primaryHeight: ticket.topology.primaryHeight) }
                 }
                 // Even a cancelled glide that never left its starting frame confirms the newest placement.
-                if stillCurrent && (moved || verified) { rememberPlacement(actual, of: window) }
+                if stillCurrent && (moved || verified) { rememberPlacement(actual, of: window, from: result.leaving) }
             }
             if verified, let actual {
                 restored.append(CoordinateSpace.fromAX(actual, primaryHeight: ticket.topology.primaryHeight))

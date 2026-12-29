@@ -115,7 +115,7 @@ struct SettingsSplitsEffect: View {
                 facts: [.init("Saved layouts", savedCount)])
         case "Named layouts", "Restore desk", "Remember where windows settle": layoutEffect
         case "Restore Defaults":
-            SettingsEffect(summary: "Restores Tessera’s split behaviour and keeps your learned splits and named layouts.",
+            SettingsEffect(summary: Self.defaultsSummary(remembering: settings.remembersDesk),
                 facts: kept)
         default:
             SettingsEffect(summary: "Tessera can remember a tiled layout and make room when its group changes.",

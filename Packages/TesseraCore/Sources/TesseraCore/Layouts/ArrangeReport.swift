@@ -16,6 +16,8 @@ public struct ArrangeReport: Equatable, Sendable {
     public var from: String?
     /// There was no older desk to go back to, so nothing was tried.
     public var isOldest: Bool
+    /// A window refused its place, and the next Restore My Desk tries the same desk again.
+    public var triesAgain = false
 
     public init(subject: Subject, moved: Int, settled: Int, skips: [PlaceSkip], away: Int = 0, from: String? = nil,
                 isOldest: Bool = false) {

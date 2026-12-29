@@ -154,7 +154,7 @@ enum VerifyArrangeByHand {
         let fixture = Fixture(VerifyLayouts.scrambled()), executor = fixture.executor, window = fixture.windows.windows[1]
         defer { fixture.watchers.stop() }
         var placed = Set<CGWindowID>()
-        executor.onPlaced = { placed.formUnion($0.map(\.windowID)) }
+        executor.onPlaced = { placed.formUnion($0.keys.map(\.windowID)) }
         func drop() -> WindowDrop {
             let before = fixture.frame(1)
             let plan = DragPlan(window: window, before: before, ticket: fixture.service.mutationContext.capture(), surroundings: SnapSurroundings(current: before))
@@ -167,11 +167,11 @@ enum VerifyArrangeByHand {
                       "A layout asked for just after a drop takes its place: \(result.message ?? "nothing")")
         put(rect(900, 1500), 1, in: fixture.windows)
         placed = []
-        fixture.model.restoredDesk = "one"
+        fixture.model.restoredDesk = RestoredDesk(id: "one", triesAgain: false, moves: fixture.service.moves.value)
         let snap = drop()
         executor.holdForDrop(snap)
         let finished = await executor.execute(.finishDrag(token: snap.token), source: .hand)
-        checks.expect(finished.ok && placed.contains(window.windowID!) && fixture.model.restoredDesk == nil,
+        checks.expect(finished.ok && placed.contains(window.windowID!) && fixture.model.restoredDesk(fixture.service.moves) == nil,
                       "A window snapped by dragging counts as the person’s own move: \(finished.message ?? "ok")")
     }
 }

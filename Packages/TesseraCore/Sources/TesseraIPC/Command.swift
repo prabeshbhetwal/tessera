@@ -78,6 +78,14 @@ public enum Command: Codable, Equatable, Sendable {
     case describeWindow
     case exportSettings(path: String)
     case importSettings(path: String)
+
+    /// Its failure can hold a layout's name, which is the person's own words, or say which apps were open on their desk.
+    public var hasPrivateFailure: Bool {
+        switch self {
+        case .applyLayout, .saveLayout, .restoreDesk: true
+        default: false
+        }
+    }
 }
 
 public struct DisplayInfo: Codable, Equatable, Sendable {

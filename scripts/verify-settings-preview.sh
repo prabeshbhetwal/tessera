@@ -53,7 +53,7 @@ build_core "${TESSERA_SETTINGS_SCRATCH:-$CORE_SCRATCH}" --jobs 2
 cd "$WORK/source"
 xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$MODULES" \
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \
-  Tessera/UI/*.swift Tessera/Overlay/*.swift Tessera/App/SettingsModel{,+Cycles}.swift \
+  Tessera/UI/*.swift Tessera/Overlay/*.swift Tessera/App/{SettingsModel,SettingsModel+Cycles,RestoredDesk}.swift \
   Tessera/App/{CommandBridge,CommandCommit,MenuBarGlyph,MenuShortcuts,Coordinator+Saving,SettingsQuitSave}.swift \
   Tessera/Services/{DisplayService,KeyboardLayout,WindowTopology,Permissions,UpdateService,SystemTiling}.swift \
   Tessera/Automation/CLIInstaller.swift Tessera/Help/HelpInterruptions.swift verify-settings-{consistency,seams,late-answers,behaviour,persistence}.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift verify-settings-drags.swift \

@@ -84,6 +84,11 @@ public struct DeskMemory: Codable, Equatable, Sendable {
             desks.removeAll { $0.id == newest.id }
         }
         desks.insert(desk, at: 0)
+        trim()
+    }
+
+    /// The most it keeps, however the desks got here.
+    private mutating func trim() {
         var counts: [[String]: Int] = [:]
         desks = desks.filter { desk in
             guard counts[desk.displays] != nil || counts.count < Self.capacity else { return false }
@@ -97,7 +102,7 @@ public struct DeskMemory: Codable, Equatable, Sendable {
     public static func decode(_ data: Data, session: String) -> DeskMemory? {
         guard var memory = try? JSONDecoder().decode(DeskMemory.self, from: data), memory.version == 1 else { return nil }
         var ids = Set<String>()
-        memory.desks = memory.desks.prefix(capacity * historyCapacity).compactMap { desk in
+        memory.desks = memory.desks.compactMap { desk in
             var desk = desk
             desk.windows = desk.windows.filter(\.place.isUsable).prefix(windowCapacity).map {
                 memory.session == session ? $0 : SavedDesk.Window(place: $0.place, identity: nil)
@@ -105,6 +110,7 @@ public struct DeskMemory: Codable, Equatable, Sendable {
             return desk.windows.isEmpty || desk.displays.isEmpty || !ids.insert(desk.id).inserted ? nil : desk
         }
         memory.session = session
+        memory.trim()
         return memory
     }
 }

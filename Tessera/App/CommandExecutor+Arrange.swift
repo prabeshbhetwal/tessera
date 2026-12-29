@@ -23,7 +23,7 @@ extension CommandExecutor {
     func arrange(_ subject: ArrangeReport.Subject, source: CommandSource,
                  plan makePlan: (DeskRead) async throws(Failure) -> Arrangement) async throws(Failure) -> CommandResult {
         try await arranging(.arrange(subject), on: displays.displays.inUse, source: source) { () async throws(Failure) in
-            let desk: DeskRead, arrangement: Arrangement
+            let desk: DeskRead, arrangement: Arrangement, moves = windows.moves.value
             do throws(Failure) {
                 desk = try await readDesk()
                 arrangement = try await makePlan(desk)
@@ -36,6 +36,7 @@ extension CommandExecutor {
             let plan = arrangement.plan
             var report = ArrangeReport(subject: subject, moved: 0, settled: plan.settled.count, skips: plan.skips, away: plan.away,
                                        from: arrangement.from, isOldest: arrangement.isOldest)
+            let last = model.restoredDesk(windows.moves)
             guard !plan.moves.isEmpty else {
                 try beginChanges()
                 return finish(report, marker: nil, note: "", source: source)
@@ -55,13 +56,16 @@ extension CommandExecutor {
             let result: Moved
             do {
                 result = try await WindowMutationScope.$ticket.withValue(ticket) {
-                    try await move(plan.moves, of: desk, before: before, display: display, ticket: ticket,
-                                   isDesk: arrangement.restored != nil)
+                    try await move(plan.moves, of: desk, before: before, display: display, ticket: ticket)
                 }
             } catch let error as Failure { throw error } catch { throw Failure(message: "Interrupted; try again") }
-            // Even when no window would move, the next press goes further back. A window moved by hand starts it again.
+            // The next press goes further back, unless a window refused: then this desk gets one more try. A window moved by
+            // hand starts it again.
             if let restored = arrangement.restored {
-                model.restoredDesk = result.skips.contains { if case .held = $0 { true } else { false } } ? nil : restored
+                let refused = result.skips.contains { if case .refused = $0 { true } else { false } }
+                report.triesAgain = refused && !(last?.id == restored && last?.triesAgain == true)
+                model.restoredDesk = result.skips.contains { if case .held = $0 { true } else { false } } ? nil
+                    : RestoredDesk(id: restored, triesAgain: report.triesAgain, moves: moves)
             }
             report.moved = result.count
             report.skips += result.skips
@@ -75,7 +79,7 @@ extension CommandExecutor {
     /// Moves the windows as one group. A window that refuses its place, or that the person has moved since it was read,
     /// stays where it is and the others still go: unlike a Tile, no window here depends on its neighbours.
     private func move(_ moves: [ArrangePlan.Move], of desk: DeskRead, before: [WorkspaceSnapshot], display: DisplayContext,
-                      ticket: WindowMutationContext.Ticket, isDesk: Bool) async throws(Failure) -> Moved {
+                      ticket: WindowMutationContext.Ticket) async throws(Failure) -> Moved {
         let touched = Set(before.map(\.key.display))
         splitWatcher.beginOwnMove()
         defer { splitWatcher.endOwnMove() }
@@ -114,11 +118,10 @@ extension CommandExecutor {
             }
         }
         splitWatcher.resumeInterrupted(before.filter { !changed.contains($0.key.display) }, ticket: ticket)
-        let step = isDesk ? DeskStep(before: model.restoredDesk) : nil
         guard windows.mutationContext.isCurrent(ticket, on: touched, refreshSpaces: true) else {
             // The Space these groups were on may no longer be the one showing, so they are named exactly.
             for snapshot in left { splitWatcher.workspaceStore.remove(snapshot.key) }
-            if let batch = result.batch, await !keep(changes(watching: false), desk: step, with: batch) { throw Self.tileUndone }
+            if let batch = result.batch, await !keep(changes(watching: false), with: batch) { throw Self.tileUndone }
             throw failure(ticket, on: display, reason: "Display or Space changed before every window was moved")
         }
         for (snapshot, learning) in zip(left, learning) {
@@ -129,7 +132,7 @@ extension CommandExecutor {
                 watchArrangement(desk, frames: frames, on: snapshot.key.display)
             }
         }
-        if let batch = result.batch, await !keep(changes(watching: true), desk: step, with: batch) { throw Self.tileUndone }
+        if let batch = result.batch, await !keep(changes(watching: true), with: batch) { throw Self.tileUndone }
         return moved
     }
 
@@ -190,21 +193,19 @@ extension CommandExecutor {
 
     // MARK: - What a command placed
 
-    /// Tells Restore My Desk which windows `body` has put somewhere: that is where the person wants them, and any but a
-    /// restore starts it again from the newest desk. Undo is neither.
+    /// Tells Restore My Desk which windows `body` has put somewhere, and where: that is where the person wants them. Undo
+    /// doesn't count.
     func notingPlaced<Result: Sendable>(by command: Command? = nil, _ body: () async -> Result) async -> Result {
         if WindowMutationScope.placed != nil { return await body() }
         switch command {
         case .undo, .undoAndSkipAutoTile: return await body()
         default: break
         }
-        let placed = PlacedWindows()
+        let placed = PlacedWindows(isRestoring: command == .restoreDesk)
         let result = await WindowMutationScope.$placed.withValue(placed) { await body() }
+        placed.finish()
         let windows = placed.windows
-        if !windows.isEmpty {
-            if command != .restoreDesk { model.restoredDesk = nil }
-            onPlaced?(windows)
-        }
+        if !windows.isEmpty { onPlaced?(windows) }
         return result
     }
 

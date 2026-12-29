@@ -65,6 +65,14 @@ enum VerifyDeskRecorder {
         /// Newest first.
         var history: [SavedDesk] { fixture.model.deskMemory.history(for: DeskMemory.key(for: fixture.displays.displays)) }
         var remembered: SavedDesk? { history.first }
+        /// How far back Restore My Desk is, while that still counts.
+        var position: RestoredDesk? { fixture.model.restoredDesk(fixture.service.moves) }
+        /// The person drags these windows to where they are now, in the window server's coordinates.
+        func drag(_ indices: Int...) {
+            for window in indices.map({ fixture.windows.windows[$0] }) {
+                recorder.movedByHand([.init(pid: window.pid, windowID: window.windowID!): fixture.windows.read(window)!])
+            }
+        }
         func restore(_ source: CommandSource = .menu) async -> CommandResult { await fixture.executor.execute(.restoreDesk, source: source) }
         /// Until no look is waiting or under way.
         func settle() async { await eventually { recorder.isIdle } }

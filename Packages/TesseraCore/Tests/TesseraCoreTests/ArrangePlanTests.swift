@@ -194,7 +194,7 @@ import TesseraCore
     }
 
     @Test func theCardListsEveryReasonAndOffersUndoOnlyForAMove() {
-        let report = ArrangeReport(subject: .desk, moved: 2, settled: 1, skips: [.notOpen("a"), .noWindow("b"), .unsure("c")])
+        var report = ArrangeReport(subject: .desk, moved: 2, settled: 1, skips: [.notOpen("a"), .noWindow("b"), .unsure("c")])
         func card(marker: Int?) -> CoachStep {
             let event = HelpEvent(kind: .arranged(report, reasons: report.reasons { $0.uppercased() }), source: .menu,
                                   displayKey: "", displayName: "", apps: [], frames: [], usable: .zero, portrait: false,
@@ -205,5 +205,9 @@ import TesseraCore
             + "Skipped 3: A isn’t open, B has no window here, can’t tell C’s windows apart.")
         #expect(card(marker: 4).actions == [.done, .undoMove])
         #expect(card(marker: nil).actions == [.done])
+        report.from = "9:40 am"
+        #expect(card(marker: 4).body.contains("Restore My Desk again goes back one further."))
+        report.triesAgain = true
+        #expect(card(marker: 4).body.contains("Restore My Desk again gives the windows that wouldn’t move one more try."))
     }
 }

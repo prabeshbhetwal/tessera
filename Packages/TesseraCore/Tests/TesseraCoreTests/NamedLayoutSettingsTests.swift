@@ -166,4 +166,16 @@ import TesseraCore
             #expect(throws: CommandParseError.self) { try CommandParser.parse(arguments: words) }
         }
     }
+
+    @Test func aPictureOfOneDisplaySaysHowManyTheLayoutCovers() {
+        let places = ["a", "a", "b"].map { WindowPlace(bundleID: "editor", display: $0, rect: UnitRect(x: 0, y: 0, width: 1, height: 1)) }
+        #expect(NamedLayout(name: "Coding", places: places).sampleCaption == "Coding, 1 of its 2 displays")
+        #expect(NamedLayout(name: "Coding", places: Array(places.prefix(2))).sampleCaption == "Coding")
+    }
+
+    @Test func failuresThatNameLayoutsOrAppsStayOutOfThePublicLog() {
+        let hidden: [Command] = [.restoreDesk, .applyLayout(name: "Coding"), .saveLayout(name: "Coding", replacing: true)]
+        for command in hidden { #expect(command.hasPrivateFailure) }
+        #expect(!Command.undo.hasPrivateFailure)
+    }
 }

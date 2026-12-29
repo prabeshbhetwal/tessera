@@ -26,6 +26,12 @@ public struct NamedLayout: Codable, Equatable, Identifiable, Sendable {
     /// What makes two names the same: "coding" and "Coding" can't both be layouts.
     static func key(_ name: String) -> String { name.folding(options: .caseInsensitive, locale: nil) }
 
+    /// "Writing", or "Writing, 1 of its 2 displays" for a picture that shows only its first display.
+    public var sampleCaption: String {
+        let count = Set(places.map(\.display)).count
+        return count > 1 ? "\(name), 1 of its \(count) displays" : name
+    }
+
     /// "4 windows"
     public var windowCount: String { places.count == 1 ? "1 window" : "\(places.count) windows" }
 }

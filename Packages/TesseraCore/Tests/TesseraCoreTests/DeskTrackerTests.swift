@@ -21,7 +21,7 @@ import TesseraCore
 
         /// The person drags these windows, or a command places them.
         mutating func vouch(_ windows: OpenWindow...) {
-            tracker.vouch(for: Set(windows.compactMap(\.identity)), changes: changes)
+            for window in windows { window.identity.map { tracker.vouch(for: [$0: window.frame], changes: changes) } }
         }
 
         @discardableResult
@@ -138,6 +138,20 @@ import TesseraCore
         #expect(desk.look(20, [editor, again], [main]).desk == nil)
         desk.vouch(again)
         #expect(desk.look(1, [editor, again], [main]).desk != nil)
+    }
+
+    @Test func aMoveIsTrustedOnlyWhereItPutTheWindow() {
+        var desk = Desk()
+        let editor = LayoutFixtures.window("editor", 1, left), browser = LayoutFixtures.window("browser", 2, right)
+        desk.look(0, [editor, browser], [main])
+        desk.look(10, [editor, browser], [main])
+        desk.changes += 1
+        desk.look(1, [editor, LayoutFixtures.window("browser", 2, loose)], [main])
+        // The person drags it to the left, and its app then moves it before Tessera looks again.
+        desk.vouch(LayoutFixtures.window("browser", 2, left))
+        let strayed = LayoutFixtures.window("browser", 2, loose.offsetBy(dx: 60, dy: 40))
+        desk.look(2, [editor, strayed], [main])
+        #expect(desk.look(20, [editor, strayed], [main]).desk == nil)
     }
 
     @Test func anAppThatQuitKeepsItsPlaceUntilThereIsANewArrangement() {

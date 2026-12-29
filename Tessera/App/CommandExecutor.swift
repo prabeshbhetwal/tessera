@@ -32,7 +32,7 @@ final class CommandExecutor: CommandExecuting {
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
     /// Windows a command has put somewhere, for Restore My Desk to trust.
-    var onPlaced: ((Set<OpenWindow.Identity>) -> Void)?
+    var onPlaced: (([OpenWindow.Identity: CGRect]) -> Void)?
     /// A window the person snapped has landed. The date is when they asked.
     var onSnap: ((WindowRef, HelpEvent, MoveReceipt, Date) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.

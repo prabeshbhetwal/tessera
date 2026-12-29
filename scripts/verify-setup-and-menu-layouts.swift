@@ -51,6 +51,24 @@ extension VerifySetupAndMenu {
         }
         checks.expect(kept(settings()) == ["Layouts kept 3"] && kept(.newInstall).isEmpty,
                       "Restore Defaults’ preview counts the named layouts it keeps, and never says 0")
+        let turnedOff = SettingsSplitsEffect.defaultsSummary(remembering: false)
+        checks.expect(turnedOff.contains("remembered desks are kept") && turnedOff.contains("remembers where windows settle again")
+                      && !SettingsSplitsEffect.defaultsSummary(remembering: true).contains("again"),
+                      "It says remembered desks stay, and that remembering turns back on when it was off")
+        let drawn = { (remembers: Bool) -> Data? in
+            var current = settings()
+            current.remembersDesk = remembers
+            let effect = SettingsSplitsEffect(settings: current, anchor: "Restore Defaults", displays: [])
+            return ImageRenderer(content: effect.frame(width: 300)).nsImage?.tiffRepresentation
+        }
+        checks.expect(drawn(true) != nil && drawn(true) == drawn(true) && drawn(true) != drawn(false), "And the preview shows it")
+        // The missing layout's shortcut comes first and has the same keys.
+        var clash = settings()
+        clash.hotkeys.insert(HotkeyBinding(id: "gone", hotkey: clash.hotkeys.last!.hotkey, command: .applyLayout(name: "Gone"), enabled: true), at: 0)
+        let warnings = ShortcutsPane.conflicts(in: clash, systemHotkeys: [])
+        checks.expect(warnings["w"] == nil && warnings["gone"]?.contains("missing") == true, "A missing layout’s shortcut clashes with nothing in Shortcuts")
+        checks.expect(CycleShortcutStatus.selection(for: .applyLayout(name: "Writing"), in: clash).status == .assigned(clash.hotkeys.last!.hotkey),
+                      "Nor beside a named layout")
         let off = RestoreDeskSection.forgetMessage(remembering: false)
         checks.expect(!off.contains("settle again") && off != RestoreDeskSection.forgetMessage(remembering: true),
                       "With remembering off, Forget doesn’t promise that Tessera will remember again")
@@ -96,6 +114,10 @@ extension VerifySetupAndMenu {
                 try picture(SettingsSplitsEffect(settings: model.settings, anchor: anchor, displays: displays).padding(16),
                             size: CGSize(width: 300, height: 260), scheme, "layouts-preview-\(anchor.suffix(8).lowercased())-\(name)", output)
             }
+            var twoDisplays = settings()
+            twoDisplays.namedLayouts.swapAt(1, 2)
+            try picture(SettingsSplitsEffect(settings: twoDisplays, anchor: "Named layouts", displays: displays).padding(16),
+                        size: CGSize(width: 300, height: 260), scheme, "layouts-preview-two-displays-\(name)", output)
             try picture(SettingsSplitsEffect(settings: .newInstall, anchor: "Named layouts", displays: displays).padding(16),
                         size: CGSize(width: 300, height: 260), scheme, "layouts-preview-none-saved-\(name)", output)
 
@@ -115,9 +137,11 @@ extension VerifySetupAndMenu {
                         size: CGSize(width: 690, height: 430), scheme, "layouts-menu-\(name)", output)
 
             let desk = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("Preview")], away: 1, from: "9:40 am")
+            var refused = ArrangeReport(subject: .desk, moved: 2, settled: 0, skips: [.refused("Terminal")], from: "9:40 am")
+            refused.triesAgain = true
             let oldest = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "Mon 9:40 am", isOldest: true)
             let layout = ArrangeReport(subject: .layout("Coding"), moved: 3, settled: 0, skips: [.displayMissing("Notes"), .notOpen("Terminal")])
-            let kinds: [HelpEventKind] = [.arranged(desk, reasons: desk.reasons { $0 }), .arranged(oldest, reasons: []), .arranged(layout, reasons: layout.reasons { $0 }),
+            let kinds: [HelpEventKind] = [.arranged(desk, reasons: desk.reasons { $0 }), .arranged(refused, reasons: refused.reasons { $0 }), .arranged(oldest, reasons: []), .arranged(layout, reasons: layout.reasons { $0 }),
                                           .layoutSaved(name: "Writing", windows: 2, updated: false)]
             let steps: [CoachStep] = kinds.flatMap { kind in
                 var event = HelpEvent.windowless(kind, source: .menu, display: MenuFixture.display)

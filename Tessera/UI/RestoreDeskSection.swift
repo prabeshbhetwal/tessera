@@ -10,7 +10,7 @@ struct RestoreDeskSection: View {
 
     static let info = "For each set of displays you connect, Tessera remembers the last \(DeskMemory.historyCapacity) different "
         + "arrangements your windows settled in. Restore My Desk goes to the newest one that differs from what’s on screen. "
-        + "Choose it again, without moving a window yourself, to go back one further. Nothing moves until you choose it. "
+        + "Choose it again before anything else moves a window to go back one further. Nothing moves until you choose it. "
         + "What it remembers is each window’s app, display and position, never its title. It stays on this Mac and is never part of exported settings."
 
     var body: some View {
