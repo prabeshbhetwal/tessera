@@ -49,7 +49,9 @@ public enum CommandParser {
         guard c.scheme?.lowercased() == "tessera" else {
             throw invalid("unsupported URL scheme '\(c.scheme ?? "")', expected tessera")
         }
-        var segments = (c.host.flatMap { $0.isEmpty ? nil : [$0] } ?? []) + c.path.split(separator: "/").map(String.init)
+        // Split first, so an encoded "/" stays part of a name.
+        var segments = (c.host.flatMap { $0.isEmpty ? nil : [$0] } ?? [])
+            + c.percentEncodedPath.split(separator: "/").map { $0.removingPercentEncoding ?? String($0) }
         guard !segments.isEmpty else { throw invalid("missing command in URL (expected one of: \(verbs))") }
         let verb = segments.removeFirst().lowercased()
 

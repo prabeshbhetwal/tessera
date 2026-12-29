@@ -64,7 +64,7 @@ struct NamedLayoutsSection: View {
         HStack(spacing: 10) {
             AppIconStack(bundleIDs: layout.places.map(\.bundleID))
             VStack(alignment: .leading, spacing: 2) {
-                Text(layout.name).lineLimit(1).truncationMode(.tail)
+                Text(layout.name).lineLimit(1).truncationMode(.tail).help(layout.name)
                 Caption(detail(layout))
             }
             Spacer(minLength: 8)

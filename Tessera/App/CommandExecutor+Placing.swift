@@ -10,6 +10,14 @@ extension CommandExecutor {
     /// touches, and takes the window out of any split it leaves.
     func place(_ window: WindowRef, current: CGRect?, goal: CGRect, batch: Int? = nil, manual: Bool = true,
                destinationKey: String? = nil, source: CommandSource? = nil) async -> ApplyResult {
+        await notingPlaced {
+            await placeNoted(window, current: current, goal: goal, batch: batch, manual: manual,
+                             destinationKey: destinationKey, source: source)
+        }
+    }
+
+    private func placeNoted(_ window: WindowRef, current: CGRect?, goal: CGRect, batch: Int?, manual: Bool,
+                            destinationKey: String?, source: CommandSource?) async -> ApplyResult {
         guard interactivePlacementAllowed(source: source, window: window) else {
             return .failed("This app is excluded in Tessera settings")
         }

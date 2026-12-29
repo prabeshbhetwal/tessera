@@ -17,20 +17,26 @@ import TesseraCore
         var memory = DeskMemory(session: "boot")
         var minute = 0.0
         var changes = 0
+        var starts = LayoutFixtures.starts
+
+        /// The person drags these windows, or a command places them.
+        mutating func vouch(_ windows: OpenWindow...) {
+            tracker.vouch(for: Set(windows.compactMap(\.identity)), changes: changes)
+        }
 
         @discardableResult
         mutating func look(_ minutes: Double, _ windows: [OpenWindow], _ displays: [DisplayContext],
                            hidden: [OpenWindow] = []) -> DeskTracker.Outcome {
             minute += minutes
             let outcome = tracker.look(at: windows, existing: Set((windows + hidden).compactMap(\.identity)),
-                                       displays: displays, changes: changes, memory: memory,
+                                       displays: displays, changes: changes, starts: starts, memory: memory,
                                        now: Date(timeIntervalSinceReferenceDate: minute * 60))
             if let desk = outcome.desk { memory.record(desk) }
             return outcome
         }
 
         func frame(_ app: String, on displays: [DisplayContext]) -> CGRect? {
-            guard let place = memory.desk(for: DeskMemory.key(for: displays))?.windows
+            guard let place = memory.history(for: DeskMemory.key(for: displays)).first?.windows
                 .first(where: { $0.place.bundleID == app })?.place else { return nil }
             return displays.first { $0.id.storageKey == place.display }.map(place.frame(on:))
         }
@@ -87,6 +93,7 @@ import TesseraCore
         desk.changes += 1
         let heap = LayoutFixtures.window("browser", 2, loose)
         desk.look(1, [LayoutFixtures.window("editor", 1, loose), heap], [main, side])
+        desk.vouch(LayoutFixtures.window("editor", 1, far))
         desk.look(5, [LayoutFixtures.window("editor", 1, far), heap], [main, side])
         desk.look(10, [LayoutFixtures.window("editor", 1, far), heap], [main, side])
         #expect(desk.frame("editor", on: [main, side]).map { WindowPlace.matches($0, far) } == true)
@@ -107,6 +114,49 @@ import TesseraCore
         desk.look(5, [editor, thrown], [main, side])
         desk.look(20, [editor, thrown], [main, side])
         #expect(desk.frame("browser", on: [main, side]).map { WindowPlace.matches($0, far) } == true)
+    }
+
+    @Test func afterAWakeAnAppMovingItsOwnWindowAgainIsNotTrusted() {
+        var desk = Desk()
+        let editor = LayoutFixtures.window("editor", 1, left), browser = LayoutFixtures.window("browser", 2, right)
+        desk.look(0, [editor, browser], [main])
+        desk.look(10, [editor, browser], [main])
+        // Asleep and awake again: the browser is somewhere else, and then moves itself once more.
+        desk.changes += 1
+        desk.look(1, [editor, LayoutFixtures.window("browser", 2, loose)], [main])
+        let again = LayoutFixtures.window("browser", 2, left)
+        desk.look(5, [editor, again], [main])
+        #expect(desk.look(20, [editor, again], [main]).desk == nil)
+        // One that came back to its place and then moved by itself isn't trusted either.
+        let drifted = LayoutFixtures.window("editor", 1, loose)
+        desk.look(5, [drifted, again], [main])
+        #expect(desk.look(20, [drifted, again], [main]).desk == nil)
+        // A move before the wake says nothing about where a window is after it.
+        desk.vouch(again)
+        desk.changes += 1
+        desk.look(1, [editor, again], [main])
+        #expect(desk.look(20, [editor, again], [main]).desk == nil)
+        desk.vouch(again)
+        #expect(desk.look(1, [editor, again], [main]).desk != nil)
+    }
+
+    @Test func anAppThatQuitKeepsItsPlaceUntilThereIsANewArrangement() {
+        var desk = Desk()
+        let editor = LayoutFixtures.window("editor", 1, left), mail = LayoutFixtures.window("mail", 2, right, pid: 50)
+        desk.look(0, [editor, mail], [main])
+        desk.look(10, [editor, mail], [main])
+        desk.starts[50] = nil
+        desk.look(20, [editor], [main])
+        #expect(desk.frame("mail", on: [main]) != nil)
+        // Opened again somewhere else: a new arrangement, with the old one still behind it.
+        desk.starts[51] = 900
+        let reopened = LayoutFixtures.window("mail", 7, loose, pid: 51)
+        desk.look(1, [editor, reopened], [main])
+        desk.look(20, [editor, reopened], [main])
+        let history = desk.memory.history(for: DeskMemory.key(for: [main]))
+        #expect(history.map(\.windows.count) == [2, 2])
+        #expect(desk.frame("mail", on: [main]).map { WindowPlace.matches($0, loose) } == true)
+        #expect(history[1].windows.contains { $0.place.bundleID == "mail" && $0.pid == 50 })
     }
 
     @Test func aWindowMinimisedOrElsewhereKeepsItsPlaceAndAClosedOneIsForgotten() {
@@ -139,9 +189,26 @@ import TesseraCore
         #expect(desk.frame("mail", on: [main]).map { WindowPlace.matches($0, right) } == true)
         // Once the person moves one, it counts.
         let moved = LayoutFixtures.window("mail", 2, left, pid: 51)
+        desk.vouch(moved)
         desk.look(1, [editor, moved], [main])
         desk.look(10, [editor, moved], [main])
         #expect(desk.frame("mail", on: [main]).map { WindowPlace.matches($0, left) } == true)
+    }
+
+    @Test func afterARestartOneLateWindowDoesNotReplaceTheOthersOfItsApp() throws {
+        var desk = Desk()
+        let windows = [LayoutFixtures.window("editor", 1, left), LayoutFixtures.window("editor", 2, right)]
+        desk.look(0, windows, [main])
+        desk.look(10, windows, [main])
+        desk.memory = try #require(DeskMemory.decode(JSONEncoder().encode(desk.memory), session: "next boot"))
+        desk.tracker = DeskTracker()
+        // Only the one on the left has opened again, in its place. The other's place waits for it.
+        let first = LayoutFixtures.window("editor", 5, left, pid: 50)
+        desk.look(1, [first], [main])
+        desk.look(20, [first], [main])
+        let saved = desk.memory.history(for: DeskMemory.key(for: [main]))[0].windows
+        #expect(saved.map(\.windowID) == [5, nil])
+        #expect(WindowPlace.matches(saved[1].place.frame(on: main), right))
     }
 
     @Test func aDamagedOrNewerFileIsNotReadAndBadPlacesAreDropped() throws {
@@ -165,7 +232,7 @@ import TesseraCore
             memory.record(SavedDesk(displays: ["\(index)"], windows: [], updated: Date()))
         }
         #expect(memory.desks.count == DeskMemory.capacity)
-        #expect(memory.desk(for: ["0"]) == nil)
-        #expect(memory.desk(for: ["10"]) != nil)
+        #expect(memory.history(for: ["0"]).isEmpty)
+        #expect(memory.history(for: ["10"]).count == 1)
     }
 }

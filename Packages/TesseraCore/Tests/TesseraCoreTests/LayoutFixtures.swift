@@ -8,6 +8,9 @@ enum LayoutFixtures {
     static let side = display(2, CGRect(x: 1600, y: 0, width: 1200, height: 900))
     static let running: Set<String> = ["editor", "browser", "mail", "notes"]
 
+    /// Every test process started at 100 unless a test says otherwise.
+    static let starts: [Int32: Double] = [10: 100, 50: 100, 51: 100]
+
     static func display(_ serial: UInt32, _ frame: CGRect, gap: Double = 8, padding: Double = 8,
                         dock: CGFloat = 0) -> DisplayContext {
         let visible = CGRect(x: frame.minX, y: frame.minY + dock, width: frame.width, height: frame.height - dock)
@@ -30,7 +33,8 @@ enum LayoutFixtures {
     }
 
     static func saved(_ app: String, _ id: UInt32?, _ frame: CGRect, _ display: DisplayContext,
-                      pid: Int32 = 10) -> SavedDesk.Window {
-        SavedDesk.Window(place: place(app, frame, display), identity: id.map { OpenWindow.Identity(pid: pid, windowID: $0) })
+                      pid: Int32 = 10, started: Double = 100) -> SavedDesk.Window {
+        SavedDesk.Window(place: place(app, frame, display), identity: id.map { OpenWindow.Identity(pid: pid, windowID: $0) },
+                         started: started)
     }
 }

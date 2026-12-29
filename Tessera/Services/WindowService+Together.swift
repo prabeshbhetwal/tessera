@@ -32,6 +32,8 @@ struct GroupMoveResult: Sendable {
     var batch: Int?
     /// Undo took the move back before it finished: the caller takes back what it published or changed for it too.
     var undone = false
+    /// Indices of the windows someone else moved first: the user's hand, or a newer command.
+    var overtaken: Set<Int> = []
 }
 
 extension WindowService {
@@ -193,7 +195,8 @@ extension WindowService {
             let undone = cancelledBatches.contains(batch), marker = mergeMoves(batch)
             return GroupMoveResult(landed: undone ? none : landed, undoMarker: undone ? nil : marker,
                                    outcome: undone ? .cancelled : outcome, usedFallback: usedFallback,
-                                   batch: undo.holds(batch: batch) ? batch : nil, undone: undone)
+                                   batch: undo.holds(batch: batch) ? batch : nil, undone: undone,
+                                   overtaken: Set(results.indices.filter { results[$0].outcome == .superseded }))
         }
         if !accepted, !cancelledBatches.contains(batch), let before = undoingIfRefused, before.count == moves.count {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings

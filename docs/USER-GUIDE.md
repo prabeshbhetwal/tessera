@@ -331,26 +331,36 @@ A named layout remembers where your windows are under a name you choose, such as
 - **What is left out.** Excluded apps, sheets, dialogs, and windows that are minimised, hidden, full screen or on another Space. Tessera doesn’t save them in a layout or move them.
 - **Several windows of one app.** A layout treats them alike. A window already in one of the places stays there, and the others each go to the nearest place. If there are more windows than places, the front-most ones are used.
 - **When a display changes.** Positions are shares of the display’s usable area, so a layout still fits after you change the resolution, the Dock, or the gap and padding.
-- **When a display isn’t connected.** Windows saved on it stay where they are, and the message says so. There is one exception: if the whole layout was on one display and only one display is connected now, Tessera uses that one.
+- **When a display isn’t connected.** Windows saved on it stay where they are, and the message says so. If the same app also has a place on a connected display, Tessera can’t tell which of its windows belongs where, so it leaves them alone unless one is already in place. There is one exception: if the whole layout was on one display and only one display is connected now, Tessera uses that one.
 - **When an app won’t take the size.** It goes to its place and keeps the size it allows, and the message says so.
 
 ---
 
 ## 7b. Restore My Desk
 
-**Restore My Desk** puts your windows back where they were: after you unplug a display, restart your Mac or have a messy afternoon. Choose it from the menu bar or **Settings › Splits**, or give it a shortcut in **Settings › Shortcuts**. It never runs by itself.
+**Restore My Desk** puts your windows back where they last settled: after you unplug a display, restart your Mac or have a messy afternoon. Choose it from the menu bar or **Settings › Splits**, or give it a shortcut in **Settings › Shortcuts**. It never runs by itself.
 
-Tessera remembers one arrangement for each set of connected displays, so your desk and your laptop on its own are kept apart. An arrangement counts once no window has moved for **10 minutes**. When displays connect or disconnect, macOS moves windows around; Tessera doesn’t remember those positions unless you then move the windows yourself.
+Tessera keeps the last **5** arrangements for each set of connected displays, so your desk and your laptop on its own are kept apart. An arrangement counts once no window has moved for **10 minutes**, and is added only when it really differs from the one before.
 
-It skips a window it isn’t sure of and tells you why, for example "7 of 8 windows back in place · 1 skipped: Preview isn’t open". Until you restart your Mac, it recognises each window. After a restart it can only be sure when an app had one window and has one now, so an app with several windows is skipped. For that case, use a [named layout](#7a-named-layouts). Windows that are minimised, hidden, full screen or on another Space are left there. When there’s nothing to put back, it says so.
+- **The first time**, it goes to the newest arrangement that differs from what’s on screen.
+- **Again**, without moving a window yourself in between, it goes back one further. At the oldest, it says so.
+- **Once you move a window**, by hand or with Tessera, it starts from the newest again.
+
+The message says when the arrangement is from: "Desk from 9:40 am: 7 of 8 windows back in place". Going back never changes what is remembered. **⌃⌥Z** returns to where things were before that press.
+
+When displays connect or disconnect, or your Mac wakes, macOS and apps move windows around. Tessera doesn’t remember those positions until you move the windows yourself, by dragging or with a Tessera command. It doesn’t notice moves made with macOS’s own window menu, its tiling shortcuts or a double-click on a title bar.
+
+It skips a window it isn’t sure of and says so, for example "1 skipped: Preview isn’t open". While an app stays open, Tessera recognises each of its windows. Once the app or your Mac has restarted, it can only be sure when the app had one window and has one now, on any Space, so an app with several windows is skipped. For that case, use a [named layout](#7a-named-layouts). Windows that are minimised, hidden, full screen or on another Space are left there. When there’s nothing to put back, it says so.
 
 What it remembers is each window’s app, display and position, and never a title. It is kept in `~/Library/Application Support/Tessera/desks.json`, stays on this Mac and is never part of exported settings.
 
 - **Remember where windows settle** (on by default) stops or starts remembering. Turning it off keeps what is already stored.
-- **Forget Remembered Desks…** erases it, after asking. Your named layouts stay.
+- **Forget Remembered Desks…** deletes the file, after asking, and tells you if it couldn’t. Your windows stay where they are. Your named layouts stay.
 
 For both features:
 - One **⌃⌥Z** puts every window back.
+- A window you are dragging, or move while Tessera is getting ready, stays where you put it.
+- Only windows that really moved are counted. If none did, the message says so.
 - Automatic tiling takes the result as it stands and doesn’t rearrange it.
 - Both still work while **Pause Automatic Tiling** is on.
 
@@ -403,7 +413,7 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Undo Last Move | Same as ⌃⌥Z. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
-| Restore My Desk | Puts windows back where they last settled on the displays you have connected. See [Restore My Desk](#7b-restore-my-desk). |
+| Restore My Desk | Goes to the newest remembered arrangement for the connected displays that differs from what’s on screen. Choose it again to go back one further. See [Restore My Desk](#7b-restore-my-desk). |
 | Layouts › | Your [named layouts](#7a-named-layouts), then **Manage Layouts…**. Shown once you’ve saved one. |
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
 | Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. Your choice changes that display, even if another window comes to the front first. |

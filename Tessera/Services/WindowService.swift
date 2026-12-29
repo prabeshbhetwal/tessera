@@ -42,10 +42,10 @@ actor WindowService {
     let removalOverride: (@Sendable (WindowRef) -> Bool?)?
     private let fullscreen: @Sendable (WindowRef) -> Bool?
     /// The window server's list of what is on screen, for `windowsInSight`.
-    let windowRows: @Sendable () -> [[String: Any]]
+    nonisolated let windowRows: @Sendable () -> [[String: Any]]
     /// The same with windows that aren't on screen, for `readWindowServer`.
     let allWindowRows: @Sendable () -> [[String: Any]]
-    private let minimisedOverride: (@Sendable (pid_t) -> Bool)?
+    nonisolated let facts: WindowFacts
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -60,7 +60,7 @@ actor WindowService {
          allWindowRows: @escaping @Sendable () -> [[String: Any]] = {
              CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
          },
-         hasMinimised: (@Sendable (pid_t) -> Bool)? = nil,
+         facts: WindowFacts = WindowFacts(),
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
@@ -72,7 +72,7 @@ actor WindowService {
         unreadOverride = unreadWindows
         self.windowRows = windowRows
         self.allWindowRows = allWindowRows
-        minimisedOverride = hasMinimised
+        self.facts = facts
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)
@@ -311,6 +311,7 @@ actor WindowService {
             let marker = undo.push(before.frame, for: window, key: key, batch: batch, order: claim.order, placement: before.placement)
             receipt?.withLock { $0 = MoveReceipt(moved: true, undoMarker: marker) }
         }
+        WindowMutationScope.placed?.note(window, from: before.frame, to: actual)
         let landed = CoordinateSpace.fromAX(actual, primaryHeight: primaryHeight)
         return Self.isConstrained(landed: actual.size, goal: goal.size) ? .constrained(landed) : .applied(landed)
     }
@@ -391,7 +392,7 @@ actor WindowService {
 
     /// Checks off the main actor whether `pid` has a minimised window (bounded by the usual AX timeout).
     func hasMinimisedWindow(pid: pid_t) -> Bool {
-        if let minimisedOverride { return minimisedOverride(pid) }
+        if let known = facts.hasMinimised { return known(pid) }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Self.timeout)
         let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []

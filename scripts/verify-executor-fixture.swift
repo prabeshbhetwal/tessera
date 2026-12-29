@@ -18,6 +18,8 @@ final class ExecutorFixture {
     private let connected: OSAllocatedUnfairLock<[DisplayContext]>
     /// Apps that also have a minimised window.
     let minimisedApps = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+    /// Windows that aren't on any desktop, such as a background tab.
+    let tabs = OSAllocatedUnfairLock(initialState: Set<CGWindowID>())
     let displays: DisplayService
     let service: WindowService
     let executor: CommandExecutor
@@ -58,7 +60,9 @@ final class ExecutorFixture {
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
                                 removalKind: windows.removal, unreadWindows: unread, windowRows: rows ?? windows.windowServerRows,
                                 allWindowRows: windows.allWindowServerRows,
-                                hasMinimised: { [minimisedApps] pid in minimisedApps.withLock { $0.contains(pid) } },
+                                facts: WindowFacts(hasMinimised: { [minimisedApps] pid in minimisedApps.withLock { $0.contains(pid) } },
+                                                   isOnADesktop: { [tabs] id in tabs.withLock { !$0.contains(id) } },
+                                                   started: { _ in 1000 }),
                                 mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays

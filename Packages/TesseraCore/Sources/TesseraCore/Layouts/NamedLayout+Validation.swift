@@ -7,7 +7,8 @@ extension SettingsValidation {
         }
         try require(layouts.count <= NamedLayout.capacity, "Too many named layouts (at most \(NamedLayout.capacity)).")
         try require(Set(layouts.map(\.id)).count == layouts.count, "Two named layouts share the same identifier.")
-        try require(Set(layouts.map(\.name)).count == layouts.count, "Each named layout needs a unique name.")
+        try require(Set(layouts.map { NamedLayout.key($0.name) }).count == layouts.count,
+                    "Each named layout needs a unique name. Capital letters don’t make a name different.")
         for layout in layouts {
             try require(!layout.name.isEmpty && layout.name == NamedLayout.cleaned(layout.name),
                         "Every named layout needs a name of up to \(NamedLayout.nameLimit) characters.")
@@ -25,8 +26,13 @@ extension SettingsValidation {
             retainedArrayIndices["namedLayouts"] = Array(0..<NamedLayout.capacity)
             s.namedLayouts = Array(s.namedLayouts.prefix(NamedLayout.capacity))
         }
+        // Which layout each shortcut means now, so it still means that one under a new name.
+        let shortcuts = s.hotkeys.indices.compactMap { binding -> (binding: Int, layout: Int)? in
+            guard case .applyLayout(let name) = s.hotkeys[binding].command else { return nil }
+            return s.layoutIndex(name).map { (binding, $0) }
+        }
         var ids = Set<String>()
-        var names = Set(s.namedLayouts.map(\.name))
+        var names = Set(s.namedLayouts.map { NamedLayout.key($0.name) })
         var seen = Set<String>()
         for index in s.namedLayouts.indices {
             var layout = s.namedLayouts[index]
@@ -39,17 +45,20 @@ extension SettingsValidation {
             let cleaned = NamedLayout.cleaned(old)
             let base = cleaned.isEmpty ? "Untitled" : cleaned
             layout.name = base
-            if (base != old && names.contains(base)) || seen.contains(base) {
+            if (base != old && names.contains(NamedLayout.key(base))) || seen.contains(NamedLayout.key(base)) {
                 var suffix = 2
                 repeat {
                     layout.name = String(base.prefix(NamedLayout.nameLimit - 4)) + " \(suffix)"
                     suffix += 1
-                } while names.contains(layout.name)
+                } while names.contains(NamedLayout.key(layout.name))
             }
-            names.insert(layout.name)
-            seen.insert(layout.name)
+            names.insert(NamedLayout.key(layout.name))
+            seen.insert(NamedLayout.key(layout.name))
             if layout.name != old {
                 repairs.append("A layout called “\(old)” is now called “\(layout.name)”.")
+                for shortcut in shortcuts where shortcut.layout == index {
+                    s.hotkeys[shortcut.binding].command = .applyLayout(name: layout.name)
+                }
             }
             let places = Array(layout.places.filter(\.isUsable).prefix(NamedLayout.placeCapacity))
             if places.count < layout.places.count {

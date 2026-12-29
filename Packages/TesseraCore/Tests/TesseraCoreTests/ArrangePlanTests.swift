@@ -70,11 +70,36 @@ import TesseraCore
         #expect(two.skips == [.displayMissing("editor")])
     }
 
+    @Test func aWindowThatMayBelongOnAMissingDisplayStaysWhereItIs() {
+        let places = [LayoutFixtures.place("editor", left, main),
+                      LayoutFixtures.place("editor", LayoutFixtures.half(.maximize, side), side)]
+        let one = ArrangePlan.layout(places, windows: [LayoutFixtures.window("editor", 1, loose)],
+                                     displays: [main], running: LayoutFixtures.running)
+        #expect(one.moves.isEmpty)
+        #expect(one.skips == [.displayMissing("editor"), .unsure("editor")])
+        // One is in its place, so the other can only be the missing display's.
+        let home = ArrangePlan.layout(places, windows: [LayoutFixtures.window("editor", 1, loose), LayoutFixtures.window("editor", 2, left)],
+                                      displays: [main], running: LayoutFixtures.running)
+        #expect(home.settled == [1])
+        #expect(home.skips == [.displayMissing("editor")])
+    }
+
+    @Test func leavingAnAppOutDoesNotMakeATwoDisplayLayoutFitOne() {
+        let places = [LayoutFixtures.place("editor", LayoutFixtures.half(.leftHalf, side), side),
+                      LayoutFixtures.place("mail", left, main)]
+        let third = LayoutFixtures.display(3, CGRect(x: 0, y: 0, width: 900, height: 900))
+        let plan = ArrangePlan.layout(places, windows: [LayoutFixtures.window("editor", 1, loose)], displays: [third],
+                                      running: LayoutFixtures.running, excluding: ["mail"])
+        #expect(plan.moves.isEmpty)
+        #expect(plan.skips == [.displayMissing("editor")])
+    }
+
     // MARK: Restore My Desk
 
     private func desk(_ saved: [SavedDesk.Window], _ windows: [OpenWindow], away: Set<OpenWindow.Identity> = [],
-                      several: Set<String> = []) -> ArrangePlan {
-        ArrangePlan.desk(saved, windows: windows, displays: [main, side], running: LayoutFixtures.running, away: away,
+                      several: Set<String> = [], starts: [Int32: Double] = LayoutFixtures.starts) -> ArrangePlan {
+        ArrangePlan.desk(saved, windows: windows, displays: [main, side], running: LayoutFixtures.running,
+                         starts: starts, away: away,
                          several: several)
     }
 
@@ -107,8 +132,30 @@ import TesseraCore
         #expect(elsewhere.moves.isEmpty)
         #expect(elsewhere.away == 1)
         #expect(elsewhere.skips.isEmpty)
-        // Closed, and the app has one new window: that is its window now.
-        #expect(desk(saved, [other]).moves.count == 1)
+    }
+
+    @Test func whileAnAppIsStillRunningOnlyTheSameWindowNumberMatches() {
+        let saved = [LayoutFixtures.saved("editor", 1, left, main)], other = LayoutFixtures.window("editor", 9, loose)
+        let another = desk(saved, [other])
+        #expect(another.moves.isEmpty)
+        #expect(another.skips == [.unsure("editor")])
+        // The app has started again, so its only window now is its only window then.
+        #expect(desk(saved, [other], starts: [10: 200]).moves.count == 1)
+        #expect(desk(saved, [other], several: ["editor"], starts: [10: 200]).skips == [.unsure("editor")])
+        // Nobody can say when the process started, so it may be the same one.
+        #expect(desk(saved, [other], starts: [:]).skips == [.unsure("editor")])
+        // One of two windows closed, and the other is still known.
+        let pair = saved + [LayoutFixtures.saved("editor", 2, right, main)]
+        let one = desk(pair, [LayoutFixtures.window("editor", 1, loose)])
+        #expect(one.moves.count == 1)
+        #expect(one.skips == [.fewerWindows("editor")])
+    }
+
+    @Test func aNumberUsedAgainByALaterProcessIsNotAMatch() {
+        let pair = [LayoutFixtures.saved("editor", 1, left, main), LayoutFixtures.saved("editor", 2, right, main)]
+        let open = [LayoutFixtures.window("editor", 1, loose), LayoutFixtures.window("editor", 2, loose)]
+        #expect(desk(pair, open).moves.count == 2)
+        #expect(desk(pair, open, starts: [10: 200]).moves.isEmpty)
     }
 
     @Test func aReusedNumberOfAnotherAppIsNotAMatch() {
@@ -131,9 +178,16 @@ import TesseraCore
             == "2 of 4 windows back in place · 2 skipped")
         #expect(ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], away: 2).headline
             == "Nothing to restore on this desktop")
+        // Only windows that moved count, and a press that moved none says so.
+        #expect(say(.desk, 0, 3, [.refused("mail")]) == "Nothing moved, 3 of 4 windows already in place · 1 skipped: Mail wouldn’t move")
+        #expect(say(.layout("Coding"), 0, 0, [.held("mail")]) == "Coding: nothing moved · 1 skipped: Mail was being moved")
+        var old = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("preview")], from: "Mon 9:40 am")
+        #expect(old.message(appName: name) == "Desk from Mon 9:40 am: 7 of 8 windows back in place · 1 skipped: Preview isn’t open")
+        old = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "9:40 am", isOldest: true)
+        #expect(old.message(appName: name) == "Already at the oldest desk Tessera remembers, from 9:40 am")
         #expect(say(.desk, 0, 8) == "Everything is already in place")
         #expect(say(.desk, 0, 0, [.unsure("safari"), .unsure("safari")])
-            == "No windows to put back · 2 skipped: can’t tell Safari’s windows apart")
+            == "Nothing moved · 2 skipped: can’t tell Safari’s windows apart")
         #expect(say(.layout("Coding"), 1, 0) == "Coding: 1 window in place")
         #expect(say(.layout("Coding"), 3, 0, [.notOpen("a"), .noWindow("b"), .displayMissing("c")])
             == "Coding: 3 of 6 windows in place · 3 skipped")

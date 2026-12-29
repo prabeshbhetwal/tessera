@@ -2,12 +2,20 @@ extension CoachScript {
     /// After a named layout or Restore My Desk.
     static func arranged(_ report: ArrangeReport, reasons: [String], undo: [CoachAction]) -> CoachStep {
         let title = switch report.subject {
+        case .desk where report.isOldest: "That’s the oldest desk"
+        case .desk where report.moved == 0 && report.skips.isEmpty && report.settled > 0: "Your desk is already in place"
         case .desk where report.placed == 0: "Your desk wasn’t restored"
         case .desk: "Desk restored"
         case .layout(let name) where report.placed == 0: "“\(name)” had nothing to move"
         case .layout(let name): "“\(name)” applied"
         }
+        if report.isOldest {
+            return CoachStep(title: title, body: "Tessera remembers nothing different from before this desk"
+                + (report.from.map { ", from \($0)" } ?? "") + ". Move a window and Restore My Desk starts again from the newest.",
+                actions: [.done] + undo)
+        }
         var body = [placed(report)]
+        if let from = report.from { body.append("This desk is from \(from). Restore My Desk again goes back one further.") }
         if !reasons.isEmpty {
             let shown = reasons.prefix(6)
             let more = reasons.count > shown.count ? ", and \(reasons.count - shown.count) more" : ""

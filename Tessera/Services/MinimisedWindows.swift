@@ -44,6 +44,8 @@ final class MinimisedWindows {
         observations.withLock { $0[generation] = observation }
     }
 
+    func isWatching(_ window: WindowRef) -> Bool { entries.contains { $0.window == window } }
+
     func forget(pid: pid_t) { forget { $0.pid == pid } }
     func forget(window: WindowRef) { forget { $0 == window } }
     func forgetAll() { forget { _ in true } }

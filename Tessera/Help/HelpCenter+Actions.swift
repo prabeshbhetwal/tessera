@@ -59,7 +59,7 @@ extension HelpCenter {
     /// no longer do what it says.
     private func windows(for action: CoachAction, event: HelpEvent, ticket: WindowMutationContext.Ticket) async -> DisplayWindows? {
         if event.coversDisplays {
-            guard action == .undoMove, let display = event.cardDisplay(in: executor.displays.displays),
+            guard action == .undoMove, executor.spacesStillShow(event), let display = event.cardDisplay(in: executor.displays.displays),
                   await executor.windows.canUndo(event.undoMarker) else { return nil }
             return (display, [])
         }

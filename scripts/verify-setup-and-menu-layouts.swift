@@ -46,6 +46,15 @@ extension VerifySetupAndMenu {
         blocked.open()
         checks.expect(!blocked.menu.layouts.isEnabled && !blocked.menu.restoreDesk.isEnabled, "Without permission both are greyed")
 
+        let kept = { (settings: TesseraSettings) in
+            SettingsSplitsEffect(settings: settings, anchor: "Restore Defaults", displays: []).kept.map { "\($0.title) \($0.value)" }
+        }
+        checks.expect(kept(settings()) == ["Layouts kept 3"] && kept(.newInstall).isEmpty,
+                      "Restore Defaults’ preview counts the named layouts it keeps, and never says 0")
+        let off = RestoreDeskSection.forgetMessage(remembering: false)
+        checks.expect(!off.contains("settle again") && off != RestoreDeskSection.forgetMessage(remembering: true),
+                      "With remembering off, Forget doesn’t promise that Tessera will remember again")
+
         var edited = settings()
         edited.renameLayout("writing", to: "Drafting")
         checks.expect(edited.hotkeys.last?.command == .applyLayout(name: "Drafting"), "A renamed layout keeps its shortcut")
@@ -71,18 +80,24 @@ extension VerifySetupAndMenu {
             }
             try form("empty", SettingsModel(settings: .newInstall), height: 420)
             let model = SettingsModel(settings: settings())
-            model.deskMemory.record(SavedDesk(displays: DeskMemory.key(for: displays)!,
-                                              windows: layouts[1].places.map { .init(place: $0, identity: nil) }, updated: Date().addingTimeInterval(-7200)))
+            for (layout, hours) in [(layouts[0], 5.0), (layouts[2], 3), (layouts[1], 2)] {
+                model.deskMemory.desks.insert(SavedDesk(displays: DeskMemory.key(for: displays)!,
+                                                        windows: layout.places.map { .init(place: $0, identity: nil) },
+                                                        updated: Date().addingTimeInterval(-3600 * hours)), at: 0)
+            }
+            model.settings.namedLayouts[1].name = "Coding with the reference manual open on the tall display beside it"
             try form("saved", model)
             model.settings.remembersDesk = false
             try form("not-remembering", model)
             try picture(GeneralPane(model: model, menuItemsExpanded: true), size: CGSize(width: 560, height: 1000), scheme, "layouts-general-\(name)", output)
             try picture(ShortcutsPane(model: model, navigation: SettingsNavigation()), size: CGSize(width: 560, height: 1100), scheme,
                         "layouts-shortcuts-\(name)", output)
-            for anchor in ["Named layouts", "Restore desk"] {
+            for anchor in ["Named layouts", "Restore desk", "Remember where windows settle", "Restore Defaults"] {
                 try picture(SettingsSplitsEffect(settings: model.settings, anchor: anchor, displays: displays).padding(16),
-                            size: CGSize(width: 300, height: 260), scheme, "layouts-preview-\(anchor.prefix(5).lowercased())-\(name)", output)
+                            size: CGSize(width: 300, height: 260), scheme, "layouts-preview-\(anchor.suffix(8).lowercased())-\(name)", output)
             }
+            try picture(SettingsSplitsEffect(settings: .newInstall, anchor: "Named layouts", displays: displays).padding(16),
+                        size: CGSize(width: 300, height: 260), scheme, "layouts-preview-none-saved-\(name)", output)
 
             try picture(VStack(spacing: 20) {
                 LayoutNameSheet(naming: .init(layout: nil), problem: { _ in nil }) { _ in }

@@ -12,31 +12,45 @@ public struct ArrangeReport: Equatable, Sendable {
     public var skips: [PlaceSkip]
     /// Windows left alone because they are minimised, hidden, full screen or on another desktop. Not part of `total`.
     public var away: Int
+    /// When the desk that was restored is from (see `DeskTime`).
+    public var from: String?
+    /// There was no older desk to go back to, so nothing was tried.
+    public var isOldest: Bool
 
-    public init(subject: Subject, moved: Int, settled: Int, skips: [PlaceSkip], away: Int = 0) {
+    public init(subject: Subject, moved: Int, settled: Int, skips: [PlaceSkip], away: Int = 0, from: String? = nil,
+                isOldest: Bool = false) {
         self.subject = subject
         self.moved = moved
         self.settled = settled
         self.skips = skips
         self.away = away
+        self.from = from
+        self.isOldest = isOldest
     }
 
     public var placed: Int { moved + settled }
     public var total: Int { placed + skips.count }
 
-    /// "7 of 8 windows back in place", without the reasons.
+    /// "Desk from 9:40 am: 7 of 8 windows back in place", without the reasons.
     public var headline: String {
-        let place = subject == .desk ? "back in place" : "in place"
-        let prefix: String
-        if case .layout(let name) = subject { prefix = name + ": " } else { prefix = "" }
-        if total == 0, away > 0 { return "Nothing to restore on this desktop" }
-        if total == 0 { return prefix + (subject == .desk ? "Nothing to restore" : "no windows to move") }
-        if moved == 0, skips.isEmpty {
-            return subject == .desk ? "Everything is already in place" : prefix + "everything is already in place"
+        let text = result
+        if isOldest { return text }
+        switch subject {
+        case .layout(let name): return "\(name): \(text)"
+        case .desk: return from.map { "Desk from \($0): \(text)" } ?? text.prefix(1).uppercased() + text.dropFirst()
         }
-        if placed == 0 { return prefix + (subject == .desk ? "No windows to put back" : "no windows to move") }
-        let count = skips.isEmpty ? "\(total)" : "\(placed) of \(total)"
-        return prefix + "\(count) \(total == 1 ? "window" : "windows") \(place)"
+    }
+
+    private var result: String {
+        let isDesk = subject == .desk
+        func windows(_ count: Int) -> String {
+            skips.isEmpty ? (total == 1 ? "1 window" : "\(total) windows") : "\(count) of \(total) \(total == 1 ? "window" : "windows")"
+        }
+        if isOldest { return "Already at the oldest desk Tessera remembers\(from.map { ", from \($0)" } ?? "")" }
+        if total == 0 { return away > 0 ? "nothing to restore on this desktop" : isDesk ? "nothing to restore" : "no windows to move" }
+        if moved > 0 { return "\(windows(placed)) \(isDesk ? "back in place" : "in place")" }
+        if skips.isEmpty { return "everything is already in place" }
+        return settled > 0 ? "nothing moved, \(windows(settled)) already in place" : "nothing moved"
     }
 
     /// What fits on the message's one line.
@@ -63,6 +77,7 @@ public struct ArrangeReport: Equatable, Sendable {
             case .displayMissing: "\(app)’s display isn’t connected"
             case .unsure: "can’t tell \(app)’s windows apart"
             case .refused: "\(app) wouldn’t move"
+            case .held: "\(app) was being moved"
             }
         }
     }

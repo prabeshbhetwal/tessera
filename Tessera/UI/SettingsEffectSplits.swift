@@ -112,7 +112,7 @@ struct SettingsSplitsEffect: View {
         case "Named layouts", "Restore desk", "Remember where windows settle": layoutEffect
         case "Restore Defaults":
             SettingsEffect(summary: "Restores Tessera’s split behaviour and keeps your learned splits and named layouts.",
-                facts: [.init("Layouts kept", savedCount)])
+                facts: kept)
         default:
             SettingsEffect(summary: "Tessera can remember a tiled layout and make room when its group changes.",
                 facts: [.init("Learning", SettingsEffect.onOff(learning)), .init("Saved layouts", savedCount)])
@@ -125,6 +125,11 @@ struct SettingsSplitsEffect: View {
             : "When you \(action) B, A keeps its size and B’s space remains available."
     }
 
+    /// What Restore Defaults leaves alone; nothing to list when there is none.
+    var kept: [SettingsEffect.Fact] {
+        [("Splits kept", settings.learnedSplits.count), ("Layouts kept", settings.namedLayouts.count)]
+            .filter { $0.1 > 0 }.map { .init($0.0, $0.1.formatted()) }
+    }
     private var savedCount: String { settings.learnedSplits.count.formatted() }
 
     private var openingPrerequisite: String {

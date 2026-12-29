@@ -231,4 +231,6 @@ enum WindowMutationScope {
     @TaskLocal static var ticket: WindowMutationContext.Ticket?
     /// Set around a move nobody asked for; nil for the user's own commands.
     @TaskLocal static var handPause: HandPause?
+    /// Set around the user's own commands; nil for a move nobody asked for.
+    @TaskLocal static var placed: PlacedWindows?
 }

@@ -8,6 +8,9 @@ extension SettingsSplitsEffect {
     private static let desk = [CGRect(x: 30, y: 30, width: 560, height: 510), CGRect(x: 610, y: 295, width: 360, height: 245),
                                CGRect(x: 610, y: 30, width: 360, height: 245)]
 
+    /// Named layouts with none saved yet.
+    private static let example = [CGRect(x: 30, y: 30, width: 620, height: 510), CGRect(x: 670, y: 30, width: 300, height: 510)]
+
     @ViewBuilder var layoutSample: some View {
         if let layout = settings.namedLayouts.last, let key = layout.places.first?.display {
             let display = displays.first { $0.id.storageKey == key } ?? Self.display
@@ -20,7 +23,15 @@ extension SettingsSplitsEffect {
                     Text("Your newest layout · \(layout.name)").font(.caption).foregroundStyle(.secondary)
                 }
             }
-        } else { deskComparison }
+        } else {
+            SettingsEffectCard {
+                VStack(alignment: .leading, spacing: 4) {
+                    SplitPreviewDiagram(screen: Self.display.visibleFrame, windows: Self.example, labels: ["A", "B"])
+                        .frame(height: expanded ? 180 : 95)
+                    Text("An example · Writing").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     var deskComparison: some View {
@@ -34,11 +45,11 @@ extension SettingsSplitsEffect {
                 facts: [.init("Layouts", settings.namedLayouts.count.formatted())])
         case "Remember where windows settle":
             SettingsEffect(summary: settings.remembersDesk
-                ? "Windows count as settled once they have stayed put for about ten minutes. Nothing moves until you choose Restore My Desk."
+                ? "Windows count as settled once they have stayed put for about ten minutes. Tessera keeps the last \(DeskMemory.historyCapacity) different arrangements for these displays."
                 : "Tessera has stopped remembering. Restore My Desk can still use what it remembered earlier.",
                 facts: [.init("Remembering", SettingsEffect.onOff(settings.remembersDesk))])
         default:
-            SettingsEffect(summary: "Puts windows back where they last settled on these displays. A window Tessera isn’t sure of stays where it is.")
+            SettingsEffect(summary: "Goes to the newest remembered arrangement that differs from what’s on screen. Choose it again to go back one further. A window Tessera isn’t sure of stays where it is.")
         }
     }
 }

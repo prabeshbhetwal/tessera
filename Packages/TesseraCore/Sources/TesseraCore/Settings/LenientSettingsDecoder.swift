@@ -130,9 +130,10 @@ enum LenientSettingsDecoder {
             if field == "custom" { return "Removed an unreadable custom single-window frame." }
             return "Removed an unreadable single-window setting."
         }
-        if first == "namedLayouts", path.count > 3, path[2].stringValue == "places" {
-            root = set(root, at: path.prefix(4), to: nil, mutated: &mutated) as? [String: Any] ?? root
-            return "Removed an unreadable window place from \(describe("named layout", value(at: path.prefix(2), in: root)))."
+        if first == "namedLayouts", let layouts = root[first] as? [Any], let readable = readableLayouts(layouts) {
+            root[first] = readable.layouts
+            mutated = true
+            return readable.repair
         }
         if let item = items[first], path.count >= 2 {
             let element = path.prefix(2)
@@ -172,7 +173,7 @@ enum LenientSettingsDecoder {
         return path.map(\.stringValue).joined(separator: ".")
     }
 
-    private static func describe(_ item: String, _ element: Any?) -> String {
+    static func describe(_ item: String, _ element: Any?) -> String {
         let object = element as? [String: Any]
         let label = item == "named layout" ? object?["name"] : object?["id"] ?? object?["name"]
         if let name = (label ?? element) as? String, !name.isEmpty {

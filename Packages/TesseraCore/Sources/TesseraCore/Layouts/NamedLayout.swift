@@ -23,15 +23,28 @@ public struct NamedLayout: Codable, Equatable, Identifiable, Sendable {
         return String(line.trimmingCharacters(in: .whitespaces).prefix(nameLimit)).trimmingCharacters(in: .whitespaces)
     }
 
+    /// What makes two names the same: "coding" and "Coding" can't both be layouts.
+    static func key(_ name: String) -> String { name.folding(options: .caseInsensitive, locale: nil) }
+
     /// "4 windows"
     public var windowCount: String { places.count == 1 ? "1 window" : "\(places.count) windows" }
 }
 
 public extension TesseraSettings {
     /// Exact name first, then ignoring case, as cycles are found.
-    func namedLayout(_ name: String) -> NamedLayout? {
-        namedLayouts.first { $0.name == name }
-            ?? namedLayouts.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    func namedLayout(_ name: String) -> NamedLayout? { layoutIndex(name).map { namedLayouts[$0] } }
+
+    internal func layoutIndex(_ name: String) -> Int? {
+        let key = NamedLayout.key(name)
+        return namedLayouts.firstIndex { $0.name == name } ?? namedLayouts.firstIndex { NamedLayout.key($0.name) == key }
+    }
+
+    /// The shortcuts that can do something. One for a layout that isn't there would only take its keys from other apps.
+    var usableHotkeys: [HotkeyBinding] {
+        hotkeys.filter {
+            guard case .applyLayout(let name) = $0.command else { return true }
+            return layoutIndex(name) != nil
+        }
     }
 
     /// Why `name` can't be used for a layout, or nil when it can. `id` is the layout being renamed.

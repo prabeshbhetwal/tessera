@@ -31,6 +31,8 @@ final class CommandExecutor: CommandExecuting {
     let splitWatcher: SplitWatchers
     var onExplain: (() -> Void)?
     var onEvent: ((HelpEvent) -> Void)?
+    /// Windows a command has put somewhere, for Restore My Desk to trust.
+    var onPlaced: ((Set<OpenWindow.Identity>) -> Void)?
     /// A window the person snapped has landed. The date is when they asked.
     var onSnap: ((WindowRef, HelpEvent, MoveReceipt, Date) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
@@ -68,7 +70,9 @@ final class CommandExecutor: CommandExecuting {
     /// Runs `command` under one mutation ticket, so a display or Space change stops every move it makes.
     func execute(_ command: Command, source: CommandSource) async -> CommandResult {
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
-        return await WindowMutationScope.$ticket.withValue(ticket) { await executeScoped(command, source: source) }
+        return await WindowMutationScope.$ticket.withValue(ticket) {
+            await notingPlaced(by: command) { await executeScoped(command, source: source) }
+        }
     }
 
     private func executeScoped(_ command: Command, source: CommandSource) async -> CommandResult {
@@ -153,6 +157,9 @@ final class CommandExecutor: CommandExecuting {
             let expectedMarker = event?.undoMarker
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
+            }
+            if let event, event.coversDisplays, !spacesStillShow(event) {
+                throw Failure(message: WindowService.changedMessage)
             }
             let note = try await undoLast(expectedMarker: expectedMarker,
                                           expectedDisplay: event?.coversDisplays == true ? nil : event?.displayKey)

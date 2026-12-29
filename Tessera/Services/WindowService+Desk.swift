@@ -16,6 +16,8 @@ struct WindowServerRead: Equatable, Sendable {
     /// Every ordinary window of another app: on screen, minimised, hidden or on another desktop.
     var existing: Set<OpenWindow.Identity> = []
     var onScreen: [CGWindowID: CGRect] = [:]
+    /// The windows not on screen that are big enough and solid enough to be one the person uses.
+    var outOfSight: Set<OpenWindow.Identity> = []
 }
 
 extension WindowService {
@@ -32,6 +34,22 @@ extension WindowService {
         }, skipped: read.skipped)
     }
 
+    /// Other apps' windows on screen, front-most first, in the window server's coordinates.
+    nonisolated func windowsInFront() async -> [(window: OpenWindow.Identity, frame: CGRect)] {
+        let rows = windowRows
+        return await Task.detached(priority: .userInitiated) {
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            return rows().compactMap { row in
+                guard (row[kCGWindowLayer as String] as? Int) == 0,
+                      let id = row[kCGWindowNumber as String] as? CGWindowID,
+                      let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                      let bounds = (row[kCGWindowBounds as String] as? NSDictionary)
+                          .flatMap({ CGRect(dictionaryRepresentation: $0) }) else { return nil }
+                return (.init(pid: pid, windowID: id), bounds)
+            }
+        }.value
+    }
+
     /// One question to the window server, off the main thread and holding up no move.
     nonisolated func readWindowServer() async -> WindowServerRead {
         let rows = allWindowRows
@@ -43,9 +61,12 @@ extension WindowService {
                       let id = row[kCGWindowNumber as String] as? CGWindowID,
                       let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID else { continue }
                 read.existing.insert(.init(pid: pid, windowID: id))
-                if row[kCGWindowIsOnscreen as String] as? Bool == true,
-                   let bounds = row[kCGWindowBounds as String] as? NSDictionary {
-                    read.onScreen[id] = CGRect(dictionaryRepresentation: bounds)
+                guard let bounds = (row[kCGWindowBounds as String] as? NSDictionary)
+                    .flatMap({ CGRect(dictionaryRepresentation: $0) }) else { continue }
+                if row[kCGWindowIsOnscreen as String] as? Bool == true {
+                    read.onScreen[id] = bounds
+                } else if (row[kCGWindowAlpha as String] as? Double ?? 1) > 0, bounds.width >= 120, bounds.height >= 80 {
+                    read.outOfSight.insert(.init(pid: pid, windowID: id))
                 }
             }
             return read

@@ -108,6 +108,7 @@ extension CommandExecutor {
     /// Takes back what an undone command changed besides frames, leaving anything a newer edit has replaced.
     func takeBack(_ changes: UndoStepChanges) {
         for change in changes.workspaces { splitWatcher.putBack(change) }
+        if let desk = changes.desk { model.restoredDesk = desk.before }
         guard let split = changes.split, !model.isReplacingSettings,
               let splits = split.reverted(in: model.settings.learnedSplits) else { return }
         splitWatcher.cancelLearning(on: split.key.display)
@@ -131,8 +132,8 @@ extension CommandExecutor {
     /// back here and returns false.
     func keep(_ changes: WorkspaceChange..., with batch: Int) async -> Bool { await keep(changes, with: batch) }
 
-    func keep(_ changes: [WorkspaceChange], with batch: Int) async -> Bool {
-        if await windows.attach(UndoStepChanges(workspaces: changes), toBatch: batch) { return true }
+    func keep(_ changes: [WorkspaceChange], desk: DeskStep? = nil, with batch: Int) async -> Bool {
+        if await windows.attach(UndoStepChanges(workspaces: changes, desk: desk), toBatch: batch) { return true }
         for change in changes { splitWatcher.putBack(change) }
         return false
     }

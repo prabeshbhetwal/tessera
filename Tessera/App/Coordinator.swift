@@ -245,7 +245,7 @@ final class Coordinator {
     private func applyInputConfig() {
         let s = model.settings
         input?.updateChord(isRecording ? TriggerChord(keyCodes: []) : s.trigger)
-        input?.updateHotkeys(isRecording || !s.hotkeysEnabled ? [] : s.hotkeys, ringKeyNavigation: s.ringKeyNavigation)
+        input?.updateHotkeys(isRecording || !s.hotkeysEnabled ? [] : s.usableHotkeys, ringKeyNavigation: s.ringKeyNavigation)
         updateFrontmostExcluded()
     }
 
@@ -276,7 +276,7 @@ final class Coordinator {
             if shouldWake { continuation.yield(()) }
         }
         service.updatePrimaryHeight(DisplayService.primaryHeight)
-        service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.hotkeys : [],
+        service.updateHotkeys(!isRecording && settings.hotkeysEnabled ? settings.usableHotkeys : [],
                               ringKeyNavigation: settings.ringKeyNavigation)
         service.updateColumnKeys(KeyNames.columnKeys)
         service.setFrontmostExcluded(frontmostIsExcluded)
@@ -344,7 +344,10 @@ final class Coordinator {
         let feedbackGeneration = hotkeyFeedbackGeneration
         let result = await CommandBridge.execute(command, source: source)
         if hotkey, feedbackGeneration != hotkeyFeedbackGeneration { return }
-        if !result.ok { log.notice("command failed: \(result.message ?? "?", privacy: .public)") }
+        // A layout's name is the person's own words, and a link can carry anything.
+        if !result.ok, case .applyLayout = command {
+            log.notice("command failed: \(result.message ?? "?", privacy: .private)")
+        } else if !result.ok { log.notice("command failed: \(result.message ?? "?", privacy: .public)") }
         // The newer command reports for itself.
         if result.superseded == true { return }
         // The receipt is narrower than the message panel, which takes anything longer.

@@ -121,6 +121,9 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
     public var groupGrid: GroupGrid?
     /// Session-only identity for actions that must still refer to these exact windows.
     public var windows: Set<WindowIdentity>?
+    /// For a move that can span displays: the Space each display it touched was showing, by storage key. Its card offers
+    /// Undo only while they are still showing.
+    public var spaces: [String: UInt64] = [:]
 
     public init(
         id: UUID = UUID(),

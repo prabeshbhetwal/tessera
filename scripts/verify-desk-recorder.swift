@@ -21,43 +21,61 @@ enum VerifyDeskRecorder {
         try checks.finish()
     }
 
-    @MainActor private final class Flag { var on = false }
+    @MainActor final class Flag { var on = false }
 
     /// A recorder whose waits pass at once and move its clock on by as much.
-    @MainActor private final class Desk {
+    @MainActor final class Desk {
         let fixture: ExecutorFixture
         let recorder: DeskRecorder
         let file: URL
         private let clock: OSAllocatedUnfairLock<Date>
-        /// A mouse button is down, the Mac is locked or Tessera is moving windows.
+        /// A mouse button is down or Tessera is moving windows.
         let busy = Flag()
+        /// The Mac is locked.
+        let away = Flag()
+        /// Time stands still, so a wait to look doesn't end.
+        let frozen = OSAllocatedUnfairLock(initialState: false)
+        /// How many times it has waited to look.
+        var waits: Int { slept.withLock { $0 } }
+        private let slept: OSAllocatedUnfairLock<Int>
         var now: Date { clock.withLock { $0 } }
 
         init(_ fixture: ExecutorFixture, file: URL? = nil, session: String = "this start", busy: Bool = false) {
             self.busy.on = busy
-            let flag = self.busy
+            let flag = self.busy, away = self.away, frozen = self.frozen, slept = OSAllocatedUnfairLock(initialState: 0)
+            self.slept = slept
             self.fixture = fixture
             let file = file ?? FileManager.default.temporaryDirectory.appending(path: "tessera-verify-desk-\(UUID().uuidString)/desks.json")
             self.file = file
             let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSinceReferenceDate: 900_000))
             self.clock = clock
-            recorder = DeskRecorder(model: fixture.model, displays: fixture.displays, windows: fixture.service, file: file, session: session,
-                                    surroundings: .init(isBusy: { flag.on }, now: { clock.withLock { $0 } }, sleep: { seconds in
+            let recorder = DeskRecorder(model: fixture.model, displays: fixture.displays, windows: fixture.service, file: file, session: session,
+                                    surroundings: .init(isAway: { away.on }, isBusy: { flag.on }, listens: false,
+                                                        now: { clock.withLock { $0 } }, sleep: { seconds in
                                         try Task.checkCancellation()
+                                        slept.withLock { $0 += 1 }
+                                        while frozen.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
                                         clock.withLock { $0 += seconds }
                                     }))
+            self.recorder = recorder
+            // As `Coordinator.rememberDesks(in:)` does.
+            fixture.executor.onPlaced = { [weak recorder] in recorder?.placed($0) }
         }
 
-        var remembered: SavedDesk? { fixture.model.deskMemory.desk(for: DeskMemory.key(for: fixture.displays.displays)) }
+        /// Newest first.
+        var history: [SavedDesk] { fixture.model.deskMemory.history(for: DeskMemory.key(for: fixture.displays.displays)) }
+        var remembered: SavedDesk? { history.first }
         func restore(_ source: CommandSource = .menu) async -> CommandResult { await fixture.executor.execute(.restoreDesk, source: source) }
         /// Until no look is waiting or under way.
         func settle() async { await eventually { recorder.isIdle } }
+        /// Until its file has been read, and not one look later.
+        func load() async { await recorder.loading?.value }
         func stop() { recorder.stop(); fixture.watchers.stop() }
     }
 
-    private static func frames(_ desk: Desk) -> [CGRect] { VerifyLayouts.frames(desk.fixture) }
+    static func frames(_ desk: Desk) -> [CGRect] { VerifyLayouts.frames(desk.fixture) }
 
-    private static func mess(_ fixture: ExecutorFixture) {
+    static func mess(_ fixture: ExecutorFixture) {
         fixture.windows.state.withLock { state in
             for id in state.frames.keys { state.frames[id] = state.frames[id]!.insetBy(dx: 150, dy: 120).offsetBy(dx: 90, dy: 30) }
         }
@@ -87,7 +105,7 @@ enum VerifyDeskRecorder {
             let refused = await desk.restore(.automation)
             checks.expect(!refused.ok && frames(desk) == messy, "Automation can’t restore the desk, even with one remembered")
             let result = await desk.restore(.hotkey)
-            checks.expect(result.ok && result.message == "3 windows back in place" && frames(desk) == home,
+            checks.expect(result.ok && result.message?.hasPrefix("Desk from ") == true && result.message?.hasSuffix(": 3 windows back in place") == true && frames(desk) == home,
                           "\(paused ? "Paused: " : "")Restore My Desk puts every window back, two of one app included: \(result.message ?? "nothing")")
             checks.expect(await fixture.undo() && frames(desk) == messy, "One Undo takes it back")
             let mode = (try? FileManager.default.attributesOfItem(atPath: desk.file.path))?[.posixPermissions] as? Int
@@ -126,6 +144,7 @@ enum VerifyDeskRecorder {
         let windows = ClosePriorityFixture([(VerifyLayouts.browser, rect(500, 900)), (VerifyLayouts.editor, rect(1800, 1500))], frontToBack: [0, 1])
         let desk = Desk(Fixture(windows), file: first.file, session: "after a restart")
         defer { desk.stop() }
+        await desk.load()
         checks.expect(desk.fixture.model.deskMemory.desks.first?.windows.allSatisfy { $0.identity == nil } == true, "A restart drops the window numbers")
         let result = await desk.restore()
         checks.expect(result.ok && desk.fixture.frame(1) == home[1], "After a restart, an app’s only window goes back")
@@ -140,12 +159,13 @@ enum VerifyDeskRecorder {
         first.stop()
         let desk = Desk(Fixture(ClosePriorityFixture(apps, frontToBack: [0, 1])), file: first.file, session: "after a restart")
         defer { desk.stop() }
+        await desk.load()
         mess(desk.fixture)
         let messy = frames(desk)
         let twin = desk.fixture.windows.windows[0].pid
         desk.fixture.minimisedApps.withLock { $0 = [twin] }
         let result = await desk.restore()
-        checks.expect(desk.fixture.frame(0) == messy[0] && result.message?.contains("can’t tell fixture.browser’s windows apart") == true,
+        checks.expect(desk.fixture.frame(0) == messy[0] && result.message?.hasSuffix(": 1 of 2 windows back in place · 1 skipped") == true,
                       "An app’s only open window isn’t taken for the remembered one while another is minimised: \(result.message ?? "nothing")")
         checks.expect(desk.fixture.frame(1) == rect(1800, 1500), "The app with one window still goes back")
     }
@@ -164,16 +184,16 @@ enum VerifyDeskRecorder {
         let desk = Desk(Fixture(VerifyLayouts.scrambled())), model = desk.fixture.model
         defer { desk.stop() }
         await desk.settle()
-        let kept = desk.remembered
+        let kept = desk.history
         model.settings.remembersDesk = false
         desk.recorder.settingsChanged()
         mess(desk.fixture)
         desk.recorder.activity()
         await desk.settle()
-        checks.expect(kept != nil && desk.remembered == kept, "Turned off, nothing new is remembered")
-        model.forgetDesks?()
-        let stored = (try? Data(contentsOf: desk.file)).map { String(decoding: $0, as: UTF8.self) }
-        checks.expect(model.deskMemory.desks.isEmpty && stored?.contains(VerifyLayouts.browser) == false, "Forgetting empties the file too")
+        checks.expect(!kept.isEmpty && desk.history == kept, "Turned off, nothing new is remembered")
+        let problem = await model.forgetDesks?()
+        checks.expect(problem == nil && desk.history.isEmpty && !FileManager.default.fileExists(atPath: desk.file.path) && !model.hasDeskFile,
+                      "Forgetting deletes the file too")
     }
 
     private static func quietWhenNothingChanges(_ checks: CheckList) async {

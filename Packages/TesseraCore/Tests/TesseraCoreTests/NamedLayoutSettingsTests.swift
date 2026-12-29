@@ -98,6 +98,39 @@ import TesseraCore
         #expect(loaded.repairs.count == 1)
     }
 
+    @Test func aLayoutFullOfDamageDoesNotUseUpTheRepairs() throws {
+        var settings = TesseraSettings.defaults
+        settings.namedLayouts = [NamedLayout(id: "1", name: "Coding", places: [place]),
+                                 NamedLayout(id: "2", name: "Writing", places: [place])]
+        var raw = try object(settings)
+        var layouts = try #require(raw["namedLayouts"] as? [[String: Any]])
+        let places = try #require(layouts[0]["places"] as? [Any])
+        layouts[0]["places"] = places + Array(repeating: NSNull(), count: 2_001)
+        raw["namedLayouts"] = layouts
+        raw["remembersDesk"] = "perhaps"
+        let loaded = try decode(raw)
+        #expect(loaded.settings == settings)
+        #expect(loaded.repairs.first == "Removed 2001 unreadable window places from the named layout “Coding”.")
+        #expect(loaded.repairs.count == 2)
+    }
+
+    @Test func namesThatDifferOnlyByCaseAreOneNameAndShortcutsFollowTheRepair() throws {
+        var settings = TesseraSettings.defaults
+        settings.namedLayouts = [NamedLayout(id: "1", name: "Coding", places: [place]),
+                                 NamedLayout(id: "2", name: "coding", places: [place])]
+        settings.hotkeys = [shortcut("a", .applyLayout(name: "coding")), shortcut("b", .applyLayout(name: "Coding")),
+                            shortcut("c", .applyLayout(name: "Gone")), shortcut("d", .undo)]
+        for index in settings.hotkeys.indices { settings.hotkeys[index].hotkey.keyCode = UInt16(index) }
+        #expect(throws: SettingsError.self) { try SettingsValidation.validate(settings) }
+        let repaired = SettingsValidation.repair(settings).settings
+        try SettingsValidation.validate(repaired)
+        #expect(repaired.namedLayouts.map(\.name) == ["Coding", "coding 2"])
+        #expect(repaired.hotkeys.map(\.command) == [.applyLayout(name: "coding 2"), .applyLayout(name: "Coding"),
+                                                    .applyLayout(name: "Gone"), .undo])
+        // A shortcut for a layout that isn't there keeps its place in Settings but never takes its keys.
+        #expect(repaired.usableHotkeys.map(\.id) == ["a", "b", "d"])
+    }
+
     @Test func tooManyLayoutsAreCutToTheLimitInTheFileToo() throws {
         var settings = TesseraSettings.defaults
         settings.namedLayouts = (0..<(NamedLayout.capacity + 2)).map {
@@ -126,6 +159,8 @@ import TesseraCore
         #expect(try CommandParser.parse(arguments: ["layout", "Deep Work"]) == .applyLayout(name: "Deep Work"))
         let link = try #require(URL(string: "tessera://layout/Deep%20Work"))
         #expect(try CommandParser.parse(url: link) == .applyLayout(name: "Deep Work"))
+        let slash = try #require(URL(string: "tessera://layout/Work%2FHome"))
+        #expect(try CommandParser.parse(url: slash) == .applyLayout(name: "Work/Home"))
         #expect(throws: CommandParseError.self) { try CommandParser.parse(arguments: ["layout"]) }
         for words in [["restore"], ["restoreDesk"], ["desk"], ["layout", "save", "Coding"]] {
             #expect(throws: CommandParseError.self) { try CommandParser.parse(arguments: words) }
