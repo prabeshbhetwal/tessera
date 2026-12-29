@@ -41,6 +41,8 @@ struct SettingsSplitsEffect: View {
             case "Snap back immediately when a layout won’t fit": rollbackComparison
             case "Learned splits", "Forget All…":
                 if let latest = settings.learnedSplits.max(by: { $0.updated < $1.updated }) { learnedSample(latest) }
+            case "Named layouts": layoutSample
+            case "Restore desk", "Remember where windows settle": deskComparison
             case "Restore Defaults": EmptyView()
             default: closingComparison
             }
@@ -107,8 +109,9 @@ struct SettingsSplitsEffect: View {
         case "Forget All…":
             SettingsEffect(summary: "After confirmation, Tessera forgets every learned layout. Tile All Windows chooses a layout the next time it runs.",
                 facts: [.init("Saved layouts", savedCount)])
+        case "Named layouts", "Restore desk", "Remember where windows settle": layoutEffect
         case "Restore Defaults":
-            SettingsEffect(summary: "Restores Tessera’s split behaviour and keeps your learned layouts.",
+            SettingsEffect(summary: "Restores Tessera’s split behaviour and keeps your learned splits and named layouts.",
                 facts: [.init("Layouts kept", savedCount)])
         default:
             SettingsEffect(summary: "Tessera can remember a tiled layout and make room when its group changes.",

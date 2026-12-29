@@ -10,7 +10,9 @@ final class Coordinator {
     let presenter: WindowPresenter
     let executor: CommandExecutor
     let store: SettingsStore
-    private let windows: WindowService
+    let windows: WindowService
+    /// Remembers where windows settle, for Restore My Desk (see `rememberDesks`).
+    var deskRecorder: DeskRecorder?
     private let thumbnails = ThumbnailService()
     private struct IconKey: Hashable {
         let pid: pid_t
@@ -326,6 +328,7 @@ final class Coordinator {
         inputTask = nil
         input?.stop()
         input = nil
+        deskRecorder?.stop()
         executor.splitWatcher.stop()  // its AX observers too; `start()` arms them again
         cancelSession(markHint: false)
     }
@@ -344,7 +347,9 @@ final class Coordinator {
         if !result.ok { log.notice("command failed: \(result.message ?? "?", privacy: .public)") }
         // The newer command reports for itself.
         if result.superseded == true { return }
-        if hotkey, result.ok, model.settings.showHUD, session == nil, ![.openSettings, .explain].contains(command) {
+        // The receipt is narrower than the message panel, which takes anything longer.
+        let fits = (result.message?.count ?? 0) <= 60
+        if hotkey, fits, result.ok, model.settings.showHUD, session == nil, ![.openSettings, .explain].contains(command) {
             let title = result.message ?? command.summary
             let action: WindowAction? = if case let .apply(.action(value), _) = command { value }
                 else { WindowAction.allCases.first { $0.displayName == title.components(separatedBy: " · ")[0] } }
@@ -832,6 +837,7 @@ final class Coordinator {
         input?.updatePrimaryHeight(DisplayService.primaryHeight, cancelSelection: true)
         ScreenNames.refresh()  // waking posts no screen notification for it to hear itself
         presenter.updateDisplays(displays.displays)
+        deskRecorder?.displaysChanged()
         cancelSession(markHint: false) // spec §7: display unplugged mid-session
     }
 
@@ -853,6 +859,7 @@ final class Coordinator {
         displays.refreshForSettingsChange()
         presenter.updateDisplays(displays.displays)
         presenter.updateSettingsWindowLevel()
+        deskRecorder?.settingsChanged()
         onSettingsChange?(settings)
         if !model.isReplacingSettings { scheduleSave(settings) }
     }

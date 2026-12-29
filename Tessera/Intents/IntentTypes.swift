@@ -72,6 +72,13 @@ struct CycleNameOptionsProvider: DynamicOptionsProvider {
     }
 }
 
+/// Supplies the saved layouts' names to the Apply Layout picker.
+struct LayoutNameOptionsProvider: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        await MainActor.run { CommandBridge.layoutNames() }
+    }
+}
+
 /// A connected display, so Shortcuts can pick one.
 struct DisplayEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Display"

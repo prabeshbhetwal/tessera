@@ -107,6 +107,8 @@ extension SettingsValidation {
             s.learnedSplits = retainedSplits.map { s.learnedSplits[$0] }
         }
 
+        repairLayouts(&s, repairs: &repairs, retainedArrayIndices: &retainedArrayIndices)
+
         for key in s.soloLayouts?.keys.sorted() ?? [] {
             guard SoloLayout.isValidKey(key) else {
                 s.soloLayouts?[key] = nil

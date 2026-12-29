@@ -55,6 +55,7 @@ final class ExecutorFixture {
         service = WindowService(readFrame: read ?? windows.read, writeFrame: write ?? windows.write,
                                 visibleWindows: visible ?? { _, _, _, retaining in windows.visible(retaining: retaining) },
                                 removalKind: windows.removal, unreadWindows: unread, windowRows: rows ?? windows.windowServerRows,
+                                allWindowRows: windows.allWindowServerRows,
                                 mutationContext: context, enhancedUI: enhancedUI)
         let displays = DisplayService(settings: { model.settings }, snapshotProvider: { connected.withLock { $0 } })
         self.displays = displays
@@ -67,6 +68,11 @@ final class ExecutorFixture {
 
     func unplugSecond() {
         connected.withLock { [display] in $0 = [display] }
+        displays.refresh()
+    }
+
+    func replugSecond() {
+        connected.withLock { [display, second] in $0 = [display] + [second].compactMap { $0 } }
         displays.refresh()
     }
 

@@ -76,6 +76,11 @@ extension HelpEvent {
             portrait: display.range.isPortrait, key: nil, split: nil, previousSplit: nil)
     }
 
+    /// A layout or the desk can span every display, so its card is about the whole move and not one display's windows.
+    var coversDisplays: Bool {
+        if case .arranged = kind { true } else { false }
+    }
+
     /// "CHG90", or "this display".
     @MainActor
     static func displayName(_ display: DisplayContext) -> String {

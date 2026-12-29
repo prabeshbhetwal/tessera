@@ -25,6 +25,7 @@ public enum CommandParser {
           tessera tile [--display D]               (use the learned split or equal shares, including covered windows by default)
           tessera tile evenly [--display D]        (use equal shares, including covered windows by default)
           tessera remember [--display D]           (save how the windows are arranged now; Tile reuses it)
+          tessera layout <name>                    (move open windows to a named layout's places)
           tessera explain                          (open What Just Happened? for the latest event)
           tessera forget [--display D]             (forget the learned split for the apps on the display now)
           tessera undo
@@ -37,7 +38,7 @@ public enum CommandParser {
         Use `..` for ranges that involve a negative column. Negative columns count from the right (-1 is the last).
         """
 
-    private static let verbs = "apply, action, cycle, columns, move, tile, remember, forget, explain, undo, displays, window, settings"
+    private static let verbs = "apply, action, cycle, columns, move, tile, layout, remember, forget, explain, undo, displays, window, settings"
 
     // MARK: Entry points
 
@@ -145,6 +146,11 @@ public enum CommandParser {
             guard let name = firstPositional() else { throw invalid("cycle needs a cycle name, for example left") }
             try finish()
             return .cycle(name: name)
+
+        case "layout":
+            guard let name = firstPositional() else { throw invalid("layout needs a layout name, for example Coding") }
+            try finish()
+            return .applyLayout(name: name)
 
         case "columns":
             let set = try value("set"), delta = try value("delta")

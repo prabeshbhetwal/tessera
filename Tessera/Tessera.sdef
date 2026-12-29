@@ -56,6 +56,11 @@
             <direct-parameter type="text"/>
         </command>
 
+        <command name="apply layout" code="TessLayt" description="Move open windows to their places in a layout saved in Settings.">
+            <cocoa class="TesseraApplyLayoutCommand"/>
+            <direct-parameter type="text"/>
+        </command>
+
         <command name="set columns" code="TessScol" description="Set a display’s column count.">
             <cocoa class="TesseraSetColumnsCommand"/>
             <direct-parameter type="integer"/>

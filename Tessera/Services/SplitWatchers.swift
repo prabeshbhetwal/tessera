@@ -116,6 +116,8 @@ final class SplitWatchers {
     var pendingContextRefresh: Task<Void, Never>?
     var pendingContextSpaceChange = false
     var onSpaceChange: (() -> Void)?
+    /// Something may have moved a window: an app came to the front, or one of Tessera's own moves ended.
+    var onActivity: (() -> Void)?
     var arming = 0
     private var nextReconciliation: [String: ContinuousClock.Instant] = [:]
 

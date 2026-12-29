@@ -11,7 +11,10 @@ enum CycleShortcutStatus: Equatable {
     }
 
     static func selection(for name: String, in settings: TesseraSettings) -> (binding: HotkeyBinding?, status: Self) {
-        let command = Command.cycle(name: name)
+        selection(for: .cycle(name: name), in: settings)
+    }
+
+    static func selection(for command: Command, in settings: TesseraSettings) -> (binding: HotkeyBinding?, status: Self) {
         let bindings = settings.hotkeys.filter { $0.command == command }
         let recorded = bindings.filter { !$0.hotkey.isNone }
         guard let first = recorded.first else { return (bindings.first, .unassigned) }

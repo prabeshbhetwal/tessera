@@ -203,11 +203,17 @@ public enum CoachScript {
                 title: stoppedTile ? "Tiling didn’t finish" : "Last move undone",
                 body: [done, missed].compactMap { $0 }.joined(separator: " "),
                 actions: [.done])]
+        case .arranged(let report, let reasons):
+            return [arranged(report, reasons: reasons, undo: undo)]
+        case .layoutSaved(let name, let windows, let updated):
+            return [layoutSaved(name, windows: windows, updated: updated)]
         case .stopped(let command, let reason):
             let title = switch command {
             case .tile: "Tiling didn’t finish"
             case .snap(let app): "\(app) didn’t finish moving"
             case .undo: "Undo didn’t finish"
+            case .arrange(.desk): "Restore My Desk didn’t finish"
+            case .arrange(.layout(let name)): "“\(name)” wasn’t applied"
             }
             let body = switch reason {
             case .undone: "Undo stopped it, and no windows moved."

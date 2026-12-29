@@ -19,6 +19,9 @@ struct ShortcutsPane: View {
             if case let .cycle(name) = binding.command, !cycleNames.contains(name) {
                 conflicts[binding.id] = "Cycle \(name) is missing. Choose another cycle or remove this shortcut."
             }
+            if case let .applyLayout(name) = binding.command, model.settings.namedLayout(name) == nil {
+                conflicts[binding.id] = "Layout \(name) is missing. Choose another layout or remove this shortcut."
+            }
         }
         return conflicts
     }
@@ -46,7 +49,7 @@ struct ShortcutsPane: View {
             }
 
             if let draft = navigation.shortcutDraft {
-                Section("New cycle shortcut") {
+                Section(draft.command.hotkeyGroup == .cycles ? "New cycle shortcut" : "New layout shortcut") {
                     HStack {
                         Text(draft.command.summary)
                         Spacer()
@@ -104,6 +107,7 @@ struct ShortcutsPane: View {
             binding: binding(for: item.id),
             conflict: conflict,
             cycleNames: cycleNames,
+            layoutNames: model.settings.namedLayouts.map(\.name),
             preview: item.enabled && !item.hotkey.isNone && item.target(cycles: model.settings.cycles) != nil
                 ? { showLayoutDemo(item.id) } : nil,
             remove: {
@@ -119,6 +123,7 @@ private struct HotkeyRow: View {
     @Binding var binding: HotkeyBinding
     let conflict: String?
     let cycleNames: [String]
+    let layoutNames: [String]
     let preview: (() -> Void)?
     let remove: () -> Void
     @State private var confirmingRemoval = false
@@ -127,7 +132,7 @@ private struct HotkeyRow: View {
     var body: some View {
         let summary = binding.command.summary
         DisclosureGroup {
-            CommandEditor(command: $binding.command, cycleNames: cycleNames)
+            CommandEditor(command: $binding.command, cycleNames: cycleNames, layoutNames: layoutNames)
             if let preview { Button("Preview Layout", action: preview) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {

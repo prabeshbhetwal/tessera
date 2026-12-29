@@ -130,6 +130,14 @@ final class CommandExecutor: CommandExecuting {
             return try await rememberSplit(selector)
         case let .forgetSplit(selector):
             return try await forgetSplit(selector, source: source)
+        case let .applyLayout(name):
+            return try await applyLayout(name, source: source)
+        case let .saveLayout(name, replacing):
+            guard source == .menu else { throw Failure(message: "Save layouts in Settings › Splits.") }
+            return try await saveLayout(name, replacing: replacing)
+        case .restoreDesk:
+            guard source != .automation else { throw Failure(message: "Restore My Desk only runs when you choose it yourself.") }
+            return try await restoreDesk(source: source)
         case .explain:
             try beginChanges()
             onExplain?()
@@ -141,11 +149,13 @@ final class CommandExecutor: CommandExecuting {
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
             }
-            let expectedMarker = CommandBridge.coachRequest?.event.undoMarker
+            let event = CommandBridge.coachRequest?.event
+            let expectedMarker = event?.undoMarker
             if source == .coach, expectedMarker == nil {
                 throw Failure(message: "The move described by the card is no longer available to undo")
             }
-            let note = try await undoLast(expectedMarker: expectedMarker, expectedDisplay: CommandBridge.coachRequest?.event.displayKey)
+            let note = try await undoLast(expectedMarker: expectedMarker,
+                                          expectedDisplay: event?.coversDisplays == true ? nil : event?.displayKey)
             return CommandResult(ok: true, message: note)
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
             guard Permissions.isAccessibilityTrusted else {

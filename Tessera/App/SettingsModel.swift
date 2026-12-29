@@ -24,6 +24,10 @@ final class SettingsModel {
     var isTilingPaused = false
     @ObservationIgnored var setTilingPaused: ((Bool) -> Void)?
 
+    /// What Restore My Desk remembers. `DeskRecorder` owns it and its file; it is never part of the settings.
+    var deskMemory = DeskMemory(session: "")
+    @ObservationIgnored var forgetDesks: (() -> Void)?
+
     var saveError: String?
     /// Starting or finishing a replacement drops any Login Items read begun before it, even when the replacement
     /// keeps the same Boolean.

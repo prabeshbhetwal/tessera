@@ -90,6 +90,7 @@ extension SplitWatchers {
     func armFocusedSoon() { scheduleArm(after: SplitWatcher.settle) }
 
     private func scheduleArm(after delay: Duration) {
+        onActivity?()
         pendingArm?.cancel()
         pendingArm = nil
         guard model.settings.learnSplits else { return }

@@ -11,6 +11,8 @@ This guide covers every feature, with examples. Jump to the part you need:
 5. [Cycles](#5-cycles)
 6. [Tiling every window](#6-tiling-every-window)
 7. [Learned splits](#7-learned-splits)
+   - [7a. Named layouts](#7a-named-layouts)
+   - [7b. Restore My Desk](#7b-restore-my-desk)
 8. [Undo](#8-undo)
    - [8a. What Just Happened?](#8a-what-just-happened)
 9. [The menu bar menu](#9-the-menu-bar-menu)
@@ -315,6 +317,45 @@ Below the settings, **Learned splits** lists each display once, with how many sp
 
 ---
 
+## 7a. Named layouts
+
+A named layout remembers where your windows are under a name you choose, such as Writing, Coding or Meeting.
+
+1. Put your windows where you want them.
+2. Open **Settings › Splits › Named layouts** and choose **Save Current Arrangement…**.
+3. Type a name and press Return.
+
+**Apply** a layout from **Layouts** in the menu bar, from Settings, or with its own shortcut. Tessera moves the windows that are open to their places. It never opens, closes, minimises or hides anything, and windows the layout doesn’t mention stay where they are. The **⋯** beside each layout renames it, updates it to the current arrangement, sets its shortcut or deletes it. Tessera asks before it updates or deletes one. Renaming a layout keeps its shortcut; deleting it removes the shortcut. You can keep up to 50.
+
+- **What is saved.** Each window’s app, display and position. Never its title, its contents or a file name. Layouts are part of your settings, so an exported settings file includes them.
+- **What is left out.** Excluded apps, sheets, dialogs, and windows that are minimised, hidden, full screen or on another Space. Tessera doesn’t save them in a layout or move them.
+- **Several windows of one app.** A layout treats them alike. A window already in one of the places stays there, and the others each go to the nearest place. If there are more windows than places, the front-most ones are used.
+- **When a display changes.** Positions are shares of the display’s usable area, so a layout still fits after you change the resolution, the Dock, or the gap and padding.
+- **When a display isn’t connected.** Windows saved on it stay where they are, and the message says so. There is one exception: if the whole layout was on one display and only one display is connected now, Tessera uses that one.
+- **When an app won’t take the size.** It goes to its place and keeps the size it allows, and the message says so.
+
+---
+
+## 7b. Restore My Desk
+
+**Restore My Desk** puts your windows back where they were: after you unplug a display, restart your Mac or have a messy afternoon. Choose it from the menu bar or **Settings › Splits**, or give it a shortcut in **Settings › Shortcuts**. It never runs by itself.
+
+Tessera remembers one arrangement for each set of connected displays, so your desk and your laptop on its own are kept apart. An arrangement counts once no window has moved for **10 minutes**. When displays connect or disconnect, macOS moves windows around; Tessera doesn’t remember those positions unless you then move the windows yourself.
+
+It skips a window it isn’t sure of and tells you why, for example "7 of 8 windows back in place · 1 skipped: Preview isn’t open". Until you restart your Mac, it recognises each window. After a restart it can only be sure when an app had one window and has one now, so an app with several windows is skipped. For that case, use a [named layout](#7a-named-layouts). Windows that are minimised, hidden, full screen or on another Space are left there. When there’s nothing to put back, it says so.
+
+What it remembers is each window’s app, display and position, and never a title. It is kept in `~/Library/Application Support/Tessera/desks.json`, stays on this Mac and is never part of exported settings.
+
+- **Remember where windows settle** (on by default) stops or starts remembering. Turning it off keeps what is already stored.
+- **Forget Remembered Desks…** erases it, after asking. Your named layouts stay.
+
+For both features:
+- One **⌃⌥Z** puts every window back.
+- Automatic tiling takes the result as it stands and doesn’t rearrange it.
+- Both still work while **Pause Automatic Tiling** is on.
+
+---
+
 ## 8. Undo
 
 **⌃⌥Z** (or **Undo Last Move** in the menu bar) puts back the most recent move. Each press goes one step further back, up to 500 steps.
@@ -323,6 +364,7 @@ One step can cover several windows:
 - a whole tile
 - the neighbours that followed a resize
 - the windows that filled a closed window's space
+- everything a named layout or Restore My Desk moved
 
 ---
 
@@ -361,6 +403,8 @@ The buttons only act on the windows the card is about. If a window was closed an
 | Undo Last Move | Same as ⌃⌥Z. |
 | What Just Happened? | Same as its hotkey (⌃⌥/ by default): explains the latest thing Tessera did. |
 | Tile All Windows | Same as ⌃⌥T: tiles the windows on this display. |
+| Restore My Desk | Puts windows back where they last settled on the displays you have connected. See [Restore My Desk](#7b-restore-my-desk). |
+| Layouts › | Your [named layouts](#7a-named-layouts), then **Manage Layouts…**. Shown once you’ve saved one. |
 | Snap Front Window › | Remember Split and Tile Evenly, then every layout (Maximise, Centre, halves, quarters). At the end, **Last Window** arranges a window that is alone on its display, and **Undo and Don’t Auto-Tile** takes back the latest automatic tile and leaves that app alone from then on. Both are greyed when they don’t apply. |
 | Columns › | One More Column, One Fewer Column, then the column counts (see [Columns and displays](#3-columns-and-displays)). The current count is ticked. Counts the front window’s display doesn’t allow are greyed, as are One More and One Fewer at the ends of the range. Your choice changes that display, even if another window comes to the front first. |
 | Don’t Tile Safari | Names the app in front. Ticked when Tessera leaves that app out of automatic tiling; choose it again to undo that. The same list is in **Settings › Excluded Apps**. |
@@ -439,7 +483,7 @@ Identical displays get separate profiles when macOS gives each a distinct identi
 
 ### Splits
 
-Control when Tessera learns layouts, follows manual resizes, rebalances neighbours after snapping, handles closed or minimised windows and makes room for new ones. Edge-case behaviours sit inside collapsible **Snap rebalancing options**, **Closing and minimise rules** and **New window and overflow rules** sections, and search (**⌘F**) expands them automatically. Manage learned layouts by display.
+Control when Tessera learns layouts, follows manual resizes, rebalances neighbours after snapping, handles closed or minimised windows and makes room for new ones. Edge-case behaviours sit inside collapsible **Snap rebalancing options**, **Closing and minimise rules** and **New window and overflow rules** sections, and search (**⌘F**) expands them automatically. Manage learned layouts by display. **Named layouts** and **Restore My Desk** are at the end of the pane. See [Named layouts](#7a-named-layouts) and [Restore My Desk](#7b-restore-my-desk). **Restore Defaults** keeps your learned splits, named layouts and remembered desks.
 
 **Restore last order** puts each app back in its saved slot. When it’s off, Tessera keeps your current app order for saved rows and portrait columns. A saved grid still returns apps to their saved slots. **Empty space when order changes** then decides whether a saved gap stays at its position in the row or moves with the window that had the gap beside it. The preview marks the gap and shows both outcomes when the saved order takes precedence. See [Learned splits](#7-learned-splits).
 
@@ -503,6 +547,7 @@ tessera columns --delta -1
 tessera move next
 tessera tile                             # learned split or display’s group layout
 tessera tile evenly
+tessera layout Writing                   # move open windows to a named layout's places
 tessera remember                         # save the current arrangement
 tessera explain                          # open What Just Happened? for the latest event
 tessera forget [--display D]             # forget the learned split for the apps on the display now
@@ -534,7 +579,9 @@ open "tessera://apply?cols=2-4&band=top"
 open "tessera://tile"
 ```
 
-For safety, URLs can't read or write files or query state. `displays`, `window`, `settings export` and `settings import` aren't available this way, and neither is `forget`. `explain` is.
+For safety, URLs can't read or write files or query state. `displays`, `window`, `settings export` and `settings import` aren't available this way, and neither is `forget`. `explain` and `layout` are, as in `tessera://layout/Writing`.
+
+Automation can apply a named layout, but can’t save, change or delete one. **Restore My Desk** isn’t available to automation at all: only you can start it.
 
 ### AppleScript
 
@@ -543,11 +590,11 @@ tell application "Tessera" to apply columns "2-4" band top
 tell application "Tessera" to tile evenly
 ```
 
-Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, remember split, undo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
+Commands: apply columns, perform action, run cycle, set columns, change columns, move to display, tile evenly, apply layout, remember split, undo move, list displays, describe window, open settings. Open Tessera's dictionary in Script Editor for the full syntax.
 
 ### Shortcuts and Spotlight
 
-Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Undo Move, List Displays, Describe Window, Open Settings.
+Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Action, Run Cycle, Set Columns, Change Columns, Move to Display, Tile All Windows, Tile Evenly, Apply Layout, Undo Move, List Displays, Describe Window, Open Settings.
 
 ---
 

@@ -12,20 +12,31 @@ struct LastAutoTileAction: Equatable {
 extension CommandExecutor {
     struct TileScan {
         var calledOff = false
+        /// What Undo reports as stopped.
+        let command: HelpEvent.StoppedCommand
         /// `manualPlacements` when the Tile began.
         let placements: Int
     }
 
     /// Runs a Tile, and journals why when it stops early. When Undo stopped it, that entry is Undo's.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
+        let display = DisplayResolver.resolve(selector, displays: displays.displays, windowFrame: nil, cursor: NSEvent.mouseLocation)
+        return try await arranging(.tile, on: display, source: source) { () async throws(Failure) in
+            try await runTile(selector, evenly: evenly, source: source)
+        }
+    }
+
+    /// Runs one command that arranges many windows at a time: a Tile, a named layout or Restore My Desk.
+    func arranging(_ command: HelpEvent.StoppedCommand, on display: DisplayContext?, source: CommandSource,
+                   _ body: () async throws(Failure) -> CommandResult) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
         let began = Date()
         tiling = true
-        tileScan = TileScan(placements: manualPlacements)
-        tileDisplay = DisplayResolver.resolve(selector, displays: displays.displays, windowFrame: nil, cursor: NSEvent.mouseLocation)
+        tileScan = TileScan(command: command, placements: manualPlacements)
+        tileDisplay = display
         defer { tiling = false; tileScan = nil; tileDisplay = nil }
-        do { return try await runTile(selector, evenly: evenly, source: source) } catch {
-            if error.cause != .undone { reportStop(.tile, error.stopReason, on: tileDisplay, began: began, source: source) }
+        do { return try await body() } catch {
+            if error.cause != .undone { reportStop(command, error.stopReason, on: tileDisplay, began: began, source: source) }
             throw error
         }
     }
@@ -109,7 +120,7 @@ extension CommandExecutor {
         guard let scan = tileScan, !scan.calledOff, scan.placements == manualPlacements else { return false }
         tileScan?.calledOff = true
         // Now, not when the scan ends: whatever happens until then is newer.
-        reportStop(.tile, .undone, on: tileDisplay ?? displays.displays.display(at: NSEvent.mouseLocation), source: .coach)
+        reportStop(scan.command, .undone, on: tileDisplay ?? displays.displays.display(at: NSEvent.mouseLocation), source: .coach)
         return true
     }
 
@@ -118,9 +129,11 @@ extension CommandExecutor {
 
     /// Leaves what the Tile did to the group with its undo step. When Undo has already taken that step, takes the rest
     /// back here and returns false.
-    func keep(_ change: WorkspaceChange, with batch: Int) async -> Bool {
-        if await windows.attach(UndoStepChanges(workspaces: [change]), toBatch: batch) { return true }
-        splitWatcher.putBack(change)
+    func keep(_ changes: WorkspaceChange..., with batch: Int) async -> Bool { await keep(changes, with: batch) }
+
+    func keep(_ changes: [WorkspaceChange], with batch: Int) async -> Bool {
+        if await windows.attach(UndoStepChanges(workspaces: changes), toBatch: batch) { return true }
+        for change in changes { splitWatcher.putBack(change) }
         return false
     }
 

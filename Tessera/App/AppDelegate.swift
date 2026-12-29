@@ -77,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             wireHelp(coordinator)
             wireSetup(coordinator)
+            coordinator.rememberDesks(in: fileURL.deletingLastPathComponent().appendingPathComponent("desks.json"))
+            CommandBridge.layoutNames = { [weak self] in self?.model.settings.namedLayouts.map(\.name) ?? [] }
             CommandBridge.cycleNames = { [weak self] in self?.model.settings.cycles.map(\.name) ?? Cycle.defaults.map(\.name) }
             if let refusal = loaded.saveRefusal {
                 model.saveError = loaded.notice?.message ?? refusal.localizedDescription
@@ -290,9 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // URLs have a narrower command list than trusted local automation.
         switch command {
         case .apply, .cycle, .columns, .moveToDisplay, .tileWindows, .tileEvenly, .rememberSplit,
-             .explain, .undo, .openSettings:
+             .explain, .undo, .openSettings, .applyLayout:
             await coordinator.run(command, source: .automation)
-        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile, .soloWindow:
+        case .exportSettings, .importSettings, .listDisplays, .describeWindow, .forgetSplit, .undoAndSkipAutoTile, .soloWindow,
+             .saveLayout, .restoreDesk:
             log.notice("Refused restricted automation URL command")
         }
     }

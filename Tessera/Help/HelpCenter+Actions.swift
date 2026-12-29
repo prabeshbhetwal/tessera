@@ -58,6 +58,11 @@ extension HelpCenter {
     /// The windows on `event`'s display, or nil when they are no longer the ones the card describes or `action` would
     /// no longer do what it says.
     private func windows(for action: CoachAction, event: HelpEvent, ticket: WindowMutationContext.Ticket) async -> DisplayWindows? {
+        if event.coversDisplays {
+            guard action == .undoMove, let display = event.cardDisplay(in: executor.displays.displays),
+                  await executor.windows.canUndo(event.undoMarker) else { return nil }
+            return (display, [])
+        }
         let tiles = action == .tileEvenly || action == .tileAll || action == .undoSplitChange
         let current = try? await executor.windowsOnDisplayCounted(.id(event.displayKey),
             includeCovered: tiles && model.settings.tileIncludesCoveredWindows)

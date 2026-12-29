@@ -6,16 +6,24 @@ import TesseraCore
 struct CommandEditor: View {
     @Binding var command: Command
     let cycleNames: [String]
+    var layoutNames: [String] = []
 
     private enum Kind: String, CaseIterable, Identifiable {
         case apply = "Move Window", cycle = "Run Cycle", columns = "Change Columns", move = "Move to Display"
         case tile = "Tile All Windows", tileEvenly = "Tile Evenly", remember = "Remember Split"
+        case layout = "Apply Layout", desk = "Restore My Desk"
         case forgetSplit = "Forget This Split", explain = "What Just Happened?"
         case undo = "Undo Last Move", openSettings = "Open Settings", listDisplays = "List Displays"
         case describeWindow = "Describe Window", exportSettings = "Export Settings", importSettings = "Import Settings"
         var id: Self { self }
 
-        static let offered: [Kind] = [.apply, .cycle, .tile, .tileEvenly, .remember, .forgetSplit, .explain, .columns, .move, .undo, .openSettings]
+        static let offered: [Kind] = [.apply, .cycle, .tile, .tileEvenly, .layout, .desk, .remember, .forgetSplit, .explain, .columns, .move, .undo, .openSettings]
+    }
+
+    /// Apply Layout needs a layout to name.
+    private var offered: [Kind] {
+        let offered = Kind.offered.filter { $0 != .layout || !layoutNames.isEmpty }
+        return offered.contains(kind) ? offered : offered + [kind]
     }
 
     private var kind: Kind {
@@ -29,6 +37,8 @@ struct CommandEditor: View {
         case .rememberSplit: .remember
         case .forgetSplit: .forgetSplit
         case .explain: .explain
+        case .applyLayout, .saveLayout: .layout
+        case .restoreDesk: .desk
         case .undo, .undoAndSkipAutoTile: .undo
         case .soloWindow: .apply
         case .openSettings: .openSettings
@@ -50,6 +60,8 @@ struct CommandEditor: View {
         case .remember: .rememberSplit(display: .current)
         case .forgetSplit: .forgetSplit(display: .current)
         case .explain: .explain
+        case .layout: .applyLayout(name: layoutNames.first ?? "")
+        case .desk: .restoreDesk
         case .undo: .undo
         case .openSettings: .openSettings
         case .listDisplays: .listDisplays
@@ -61,7 +73,7 @@ struct CommandEditor: View {
 
     var body: some View {
         Picker("Command", selection: Binding.choice(kind) { command = defaultCommand($0) }) {
-            ForEach(Kind.offered.contains(kind) ? Kind.offered : Kind.offered + [kind]) { Text($0.rawValue).tag($0) }
+            ForEach(offered) { Text($0.rawValue).tag($0) }
         }
         parameters
     }
@@ -77,6 +89,10 @@ struct CommandEditor: View {
             Picker("Cycle", selection: Binding(get: { name }, set: { command = .cycle(name: $0) })) {
                 ForEach(cycleNames.contains(name) ? cycleNames : cycleNames + [name], id: \.self) { Text($0).tag($0) }
             }
+        case .applyLayout(let name):
+            Picker("Layout", selection: Binding(get: { name }, set: { command = .applyLayout(name: $0) })) {
+                ForEach(layoutNames.contains(name) ? layoutNames : layoutNames + [name], id: \.self) { Text($0).tag($0) }
+            }
         case .columns(let change, let display):
             columnsEditor(change, display)
         case .moveToDisplay(let step):
@@ -91,7 +107,8 @@ struct CommandEditor: View {
             DisplaySelectorEditor(title: "Display", selector: Binding(get: { display }, set: { command = .forgetSplit(display: $0) }))
         case .exportSettings, .importSettings:
             Caption("Settings file shortcuts are no longer supported. Use Advanced › Settings files instead.")
-        case .soloWindow, .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain:
+        case .soloWindow, .undo, .undoAndSkipAutoTile, .openSettings, .listDisplays, .describeWindow, .explain,
+             .saveLayout, .restoreDesk:
             EmptyView()
         }
     }
@@ -159,6 +176,9 @@ extension Command {
         case .tileEvenly(let display): return "Tile Evenly" + on(display)
         case .rememberSplit(let display): return "Remember Split" + on(display)
         case .forgetSplit(let display): return "Forget This Split" + on(display)
+        case .applyLayout(let name): return "Apply Layout “\(name)”"
+        case .saveLayout(let name, _): return "Save Layout “\(name)”"
+        case .restoreDesk: return "Restore My Desk"
         case .explain: return "What Just Happened?"
         case .soloWindow: return "Last Window"
         case .undo: return "Undo Last Move"
@@ -180,7 +200,8 @@ enum HotkeyGroup: String, CaseIterable {
 extension Command {
     var hotkeyGroup: HotkeyGroup {
         switch self {
-        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .soloWindow: .windows
+        case .apply, .tileWindows, .tileEvenly, .undo, .undoAndSkipAutoTile, .soloWindow,
+             .applyLayout, .saveLayout, .restoreDesk: .windows
         case .columns: .columns
         case .moveToDisplay, .listDisplays: .displays
         case .cycle: .cycles

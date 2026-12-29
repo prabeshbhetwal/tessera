@@ -43,6 +43,8 @@ actor WindowService {
     private let fullscreen: @Sendable (WindowRef) -> Bool?
     /// The window server's list of what is on screen, for `windowsInSight`.
     let windowRows: @Sendable () -> [[String: Any]]
+    /// The same with windows that aren't on screen, for `readWindowServer`.
+    let allWindowRows: @Sendable () -> [[String: Any]]
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -54,6 +56,9 @@ actor WindowService {
          windowRows: @escaping @Sendable () -> [[String: Any]] = {
              CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
          },
+         allWindowRows: @escaping @Sendable () -> [[String: Any]] = {
+             CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+         },
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
@@ -64,6 +69,7 @@ actor WindowService {
         removalOverride = removalKind
         unreadOverride = unreadWindows
         self.windowRows = windowRows
+        self.allWindowRows = allWindowRows
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)

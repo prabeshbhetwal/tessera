@@ -65,7 +65,7 @@ enum SettingsJSONPatch {
     /// An ambiguous match could attach a deleted entry's fields to a different entry.
     private static func matchEntries(_ prior: [[String: Any]], _ next: [[String: Any]], key: String?) throws -> [Int?] {
         let field: String? = switch key {
-        case "hotkeys": "id"
+        case "hotkeys", "namedLayouts": "id"
         case "cycles", "customThemes": "name"
         case "learnedSplits": "key"
         case "slots": "bundleID"

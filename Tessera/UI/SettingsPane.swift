@@ -28,7 +28,8 @@ enum SettingsPane: CaseIterable, Hashable {
         switch (self, anchor) {
         case (.ring, "Chord"), (.ring, "Scroll while holding to change the column count"),
              (.overlay, "Save theme"), (.overlay, "Show on Screen"), (.overlay, "Show the hint again"),
-             (.splits, "Forget All…"), (.preview, "Screen Recording"),
+             (.splits, "Forget All…"), (.splits, "Save Current Arrangement…"), (.splits, "Forget Remembered Desks…"),
+             (.preview, "Screen Recording"),
              (.motion, "Announce the selection with VoiceOver"), (.motion, "Show Tips Again"),
              (.motion, "Preview Shortcut"):
             return false
