@@ -14,6 +14,7 @@ enum VerifySnapPreview {
         await showsASmallSizeOnceItWasTaken(checks)
         await forgetsSizesWhenAnAppQuits(checks)
         await VerifySnapFollowing.run(checks)
+        await VerifySnapApps.run(checks)
         try checks.finish()
     }
 
@@ -27,11 +28,12 @@ enum VerifySnapPreview {
         ClosePriorityFixture(slots(frames), frontToBack: Array(frames.indices), minimumWidths: minimumWidths, usable: usable)
     }
 
-    private static func read(_ f: ExecutorFixture, _ index: Int = 0) async -> SnapPreviewContext? {
-        var context: SnapPreviewContext?
-        await f.executor.readSnapSurroundings(of: f.windows.windows[index], current: f.frame(index), displays: f.displays.displays,
-                                              ticket: f.service.mutationContext.capture()) { context = $0 }
-        return context
+    /// What the Ring knows once every display has been read, or nil when no snap would move a neighbour.
+    private static func read(_ f: ExecutorFixture) async -> SnapPreviewContext? {
+        let ring = SnapPreviewRing(f, windowOutline: false)
+        await eventually { ring.finished || ring.context?.surroundings.groups.count == f.displays.displays.count }
+        await ring.close()
+        return ring.context
     }
 
     static func preview(_ f: ExecutorFixture, _ context: SnapPreviewContext?, _ goal: CGRect, changed: Set<String> = []) -> [CGRect] {

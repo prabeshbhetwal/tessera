@@ -139,7 +139,7 @@ public struct SnapSurroundings: Equatable, Sendable {
     }
 
     public let current: CGRect
-    public let limits: WindowSizeLimits
+    public var limits: WindowSizeLimits
     /// By `DisplayID.storageKey`. A display that hasn't been read yet has none.
     public var groups: [String: Group] = [:]
 

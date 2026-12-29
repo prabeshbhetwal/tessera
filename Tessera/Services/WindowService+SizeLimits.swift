@@ -7,6 +7,8 @@ struct WindowSizeHistory {
     private var windows: [WindowUndoHistory.Key: (pid: pid_t, limits: WindowSizeLimits, asked: Bool)] = [:]
     /// What each app's last window refused. By process, so a new run of the app starts with nothing known.
     private var apps: [pid_t: WindowSizeLimits] = [:]
+    /// Counts apps quitting, so a move that was under way then isn't recorded for a process ID that may be used again.
+    private(set) var quits = 0
 
     /// A window that hasn't been asked for a size yet is taken to refuse what the app's last one refused.
     func limits(of window: WindowRef) -> WindowSizeLimits {
@@ -32,6 +34,7 @@ struct WindowSizeHistory {
 
     /// The app quit.
     mutating func forget(pid: pid_t) {
+        quits += 1
         windows = windows.filter { $0.value.pid != pid }
         apps[pid] = nil
     }
@@ -50,22 +53,33 @@ struct WindowSizeHistory {
 /// A window on screen, as the window server lists it.
 struct WindowInSight: Equatable, Sendable {
     let id: CGWindowID
+    let pid: pid_t
     let frame: CGRect
 }
 
-/// Reads for the snap preview. They run on a queue of their own, so no move ever queues behind one.
+/// The lanes a preview reads apps on: never a move's, so no move queues behind one. Each app has at most one preview read
+/// in progress, and those the Ring left waiting behind it are skipped when their turn comes.
+enum PreviewReadLane {
+    private static let queues = (0..<16).map {
+        DispatchQueue(label: "com.prabeshbhetwal.Tessera.ax-preview.\($0)", qos: .userInitiated)
+    }
+
+    static func queue(for pid: pid_t) -> DispatchQueue { queues[Int(UInt32(bitPattern: pid) % UInt32(queues.count))] }
+}
+
+/// Reads for the snap preview.
 extension WindowService {
-    private static let previewQueue = DispatchQueue(
-        label: "com.prabeshbhetwal.Tessera.snap-preview", qos: .userInitiated, attributes: .concurrent)
+    private static let windowListQueue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.window-list", qos: .userInitiated)
 
     /// Cancelling lets the caller go at once. A read that hasn't started is skipped; one already with an app ends within
     /// `timeout` (0.3 s), holding up only its own thread.
-    private static func previewRead<Value: Sendable>(_ read: @escaping @Sendable () -> Value?) async -> Value? {
+    private static func previewRead<Value: Sendable>(
+        on queue: DispatchQueue, _ read: @escaping @Sendable () -> Value?) async -> Value? {
         let completion = ScanCompletion<Value?>(empty: nil)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard completion.arm(continuation) else { return }
-                previewQueue.async { if !completion.isCancelled { completion.resume(returning: read()) } }
+                queue.async { if !completion.isCancelled { completion.resume(returning: read()) } }
             }
         } onCancel: {
             completion.cancel()
@@ -74,24 +88,25 @@ extension WindowService {
 
     /// `frame(of:)` for a preview.
     nonisolated func previewFrame(of window: WindowRef, primaryHeight: CGFloat) async -> CGRect? {
-        await Self.previewRead { [readFrame] in
+        await Self.previewRead(on: PreviewReadLane.queue(for: window.pid)) { [readFrame] in
             AXUIElementSetMessagingTimeout(window.element, Self.timeout)
             return readFrame(window).flatMap { AX.isUsableFrame($0) ? CoordinateSpace.fromAX($0, primaryHeight: primaryHeight) : nil }
         }
     }
 
-    /// Other apps' windows on screen, front to back. Asks the window server only, never an app, so it is cheap enough to
-    /// repeat while the Ring is open: any window that opens, closes, moves or changes order makes it differ.
-    nonisolated func windowsInSight() async -> [WindowInSight]? {
-        await Self.previewRead { [windowRows] in
+    /// Other apps' ordinary windows on screen and `window`, front to back, in AppKit coordinates. Asks the window server
+    /// only, never an app, so it is cheap enough to repeat while the Ring is open: any window that opens, closes, moves or
+    /// changes order makes it differ.
+    nonisolated func windowsInSight(including window: WindowRef, primaryHeight: CGFloat) async -> [WindowInSight]? {
+        await Self.previewRead(on: Self.windowListQueue) { [windowRows] in
             let ownPID = ProcessInfo.processInfo.processIdentifier
             return windowRows().compactMap { row in
-                guard (row[kCGWindowLayer as String] as? Int) == 0,
+                guard let id = row[kCGWindowNumber as String] as? CGWindowID,
+                      (row[kCGWindowLayer as String] as? Int) == 0 || id == window.windowID,
                       let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
-                      let id = row[kCGWindowNumber as String] as? CGWindowID,
                       let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                       let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-                return WindowInSight(id: id, frame: frame)
+                return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
             }
         }
     }

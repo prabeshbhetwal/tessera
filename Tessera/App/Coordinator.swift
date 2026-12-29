@@ -77,7 +77,7 @@ final class Coordinator {
         var cursor: CGPoint
         var anchor: SpanAnchor?
         var neighbours: [CGRect] = []
-        /// The windows a snap may move, for the neighbour preview. Nil while they are changing.
+        /// Whether the window is still at `current`, and the windows a snap may move with it. Nil until first read.
         var around: SnapPreviewContext?
         /// Window snapshot or app icon, per `PreviewSettings.style`.
         var image: CGImage?
@@ -503,18 +503,14 @@ final class Coordinator {
             }
             session?.contextTasks.append(task)
         }
-        if preview.showNeighbourGoals, let s = session, let current = s.current {
-            let task = Task { [weak self, executor] in
-                // The display the ring opened on first: flicks act there.
-                let ordered = s.displays.filter { $0.frame.contains(s.origin) } + s.displays.filter { !$0.frame.contains(s.origin) }
-                await executor.followSnapSurroundings(of: target, current: current, displays: ordered,
-                                                      ticket: s.mutationTicket) { [weak self] around in
-                    guard let self, allowsPreview(for: id, target: target) else { return }
-                    session?.around = around
-                    refreshSelection()
-                }
+        if let s = session, let current = s.current {
+            let follower = SnapPreviewFollower(executor, window: target, current: current, displays: s.displays,
+                                               ticket: s.mutationTicket, preview: preview) { [weak self] around in
+                guard let self, allowsPreview(for: id, target: target) else { return }
+                session?.around = around
+                refreshSelection()
             }
-            session?.contextTasks.append(task)
+            session?.contextTasks.append(Task { await follower.run() })
         }
         switch preview.style {
         case .tint:
@@ -645,7 +641,7 @@ final class Coordinator {
         } else { [CGRect]() }
         let layers = frame.map {
             PreviewModel.layers(
-                PreviewInput(target: $0, current: s.current, neighbours: s.neighbours,
+                PreviewInput(target: $0, current: s.around?.isInPlace == false ? nil : s.current, neighbours: s.neighbours,
                              neighbourGoals: neighbourGoals, selection: selection, reduceMotion: s.reduceMotion, portrait: portrait),
                 settings: settings.preview, hint: s.hint && s.nav == nil // clicks span columns; keys don't
             )

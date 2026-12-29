@@ -5,7 +5,8 @@ private final class RingCoordinatorOverlay {
     func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme, reduceMotion: Bool) {}
     func update(selection: Selection, layers: PreviewLayers?, image: CGImage?, displays: [DisplayContext], pointMode: Bool,
                 cancelling: Bool, keyboard: Bool = false, keyboardEnabled: Bool = true, tapToTile: Bool = false,
-                hasMoved: Bool = false, reduceMotion: Bool = false) {}
+                hasMoved: Bool = false, reduceMotion: Bool = false) { outline = layers?.fromOutline }
+    fileprivate private(set) var outline: CGRect?
     func hide() {}
     func hideHUD() {}
     func showHUD(_ text: String, position: HUDPosition, seconds: Double, appearance: AppearanceMode) {}
@@ -23,6 +24,7 @@ extension Coordinator {
         await handle(event, inputGeneration: inputGeneration, epoch: 0, present: true)
     }
 
+    fileprivate var windowOutline: CGRect? { overlay.outline }
     fileprivate var currentSelection: Selection? { session?.selection }
 }
 
@@ -37,8 +39,15 @@ private struct RingCoordinatorFixture {
         .init(number: 1, key: id.storageKey, bounds: bounds, identity: id)
     ])
     static let windowFrame = CGRect(x: 500, y: 100, width: 700, height: 500)
-    @MainActor static let window = WindowRef(element: AXUIElementCreateSystemWide(), pid: 1, windowID: nil, bundleID: "fixture.ring")
+    @MainActor static let window = WindowRef(element: AXUIElementCreateSystemWide(), pid: 1, windowID: 41, bundleID: "fixture.ring")
+    static let rows = OSAllocatedUnfairLock(uncheckedState: [row(windowFrame)])
     @MainActor static var placements: [CGRect] = []
+
+    /// The fixture's window at `frame`, as the window server lists it. A floating window isn't on the ordinary layer.
+    static func row(_ frame: CGRect) -> [String: Any] {
+        [kCGWindowLayer as String: 3, kCGWindowNumber as String: CGWindowID(41), kCGWindowOwnerPID as String: pid_t(1),
+         kCGWindowBounds as String: CoordinateSpace.toAX(frame, primaryHeight: bounds.height).dictionaryRepresentation]
+    }
 
     @MainActor static func place(_ frame: CGRect) -> ApplyResult {
         placements.append(frame)
@@ -52,6 +61,7 @@ private struct RingCoordinatorFixture {
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let scenario = CommandLine.arguments[2]
         if scenario == "all" || scenario == "scroll" { await scrollWithDrift(folder: folder) }
+        if scenario == "all" || scenario == "outline" { await outlineFollowsTheWindow(folder: folder) }
         if scenario == "all" || scenario == "span" { await clickAfterFlick(folder: folder) }
     }
 
@@ -88,6 +98,28 @@ private struct RingCoordinatorFixture {
         precondition(cancelled.model.settings.displayOverrides.isEmpty, "Cancelling saved a draft")
         precondition(placements.isEmpty, "A column-only release moved a window")
         print("PASS Coordinator saves column drafts despite pointer drift and discards them on cancel")
+    }
+
+    /// `learnSplits` is off here, so no snap moves a neighbour and only the window's own outline shows.
+    @MainActor private static func outlineFollowsTheWindow(folder: URL) async {
+        func soon(_ outline: CGRect?, _ claim: String) async {
+            let clock = ContinuousClock(), began = clock.now
+            while coordinator.windowOutline != outline, clock.now - began < .seconds(5) { try? await Task.sleep(for: .milliseconds(5)) }
+            precondition(coordinator.windowOutline == outline, claim)
+        }
+        let coordinator = makeCoordinator(folder: folder), origin = CGPoint(x: 1920, y: 500)
+        await coordinator.send(.open(origin: origin, at: 10))
+        await coordinator.send(.move(CGPoint(x: 1800, y: 500), at: 10.05))
+        await soon(windowFrame, "The window about to move isn't outlined")
+        rows.withLockUnchecked { $0 = [row(windowFrame.offsetBy(dx: 300, dy: 0))] }
+        await soon(nil, "The outline stayed where the window no longer is")
+        rows.withLockUnchecked { $0 = [row(windowFrame)] }
+        await soon(windowFrame, "The outline didn't come back with the window")
+        rows.withLockUnchecked { $0 = [] }
+        await soon(nil, "The outline outlived its window")
+        await coordinator.send(.cancel)
+        precondition(placements.isEmpty, "Looking at an outline moved a window")
+        print("PASS Coordinator outlines the window about to move only while it is there")
     }
 
     @MainActor private static func clickAfterFlick(folder: URL) async {

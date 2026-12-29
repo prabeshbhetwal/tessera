@@ -141,7 +141,7 @@ actor WindowService {
         let element = window.element
         AXUIElementSetMessagingTimeout(element, Self.timeout)
         let key = Self.key(for: window)
-        let topology = ticket.topology
+        let topology = ticket.topology, quits = sizes.quits
         let goal = CoordinateSpace.toAX(target, primaryHeight: primaryHeight)
         let reachable = (AX.isUsableFrame(goal) ? topology.key(containing: goal) : nil)
             .flatMap { destinationKey == nil || destinationKey == $0 ? $0 : nil }
@@ -291,7 +291,7 @@ actor WindowService {
         guard !mustReach || topology.key(containing: actual) == destination else {
             return failed("The app didn’t move the window to the requested display")
         }
-        sizes.learn(window, asked: goal.size, landed: actual.size)
+        if sizes.quits == quits { sizes.learn(window, asked: goal.size, landed: actual.size) }
         // Acknowledged but never moved, or resized and left somewhere else: not placed.
         let unmoved = Self.matches(actual, now) && !Self.matches(now, goal)
             && max(abs(actual.minX - anchored.x), abs(actual.minY - anchored.y)) > 2
