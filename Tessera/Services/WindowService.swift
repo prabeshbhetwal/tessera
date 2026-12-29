@@ -45,6 +45,7 @@ actor WindowService {
     let windowRows: @Sendable () -> [[String: Any]]
     /// The same with windows that aren't on screen, for `readWindowServer`.
     let allWindowRows: @Sendable () -> [[String: Any]]
+    private let minimisedOverride: (@Sendable (pid_t) -> Bool)?
     let enhancedUI: EnhancedUI
 
     init(readFrame: @escaping @Sendable (WindowRef) -> CGRect? = { AX.frame($0.element) },
@@ -59,6 +60,7 @@ actor WindowService {
          allWindowRows: @escaping @Sendable () -> [[String: Any]] = {
              CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
          },
+         hasMinimised: (@Sendable (pid_t) -> Bool)? = nil,
          mutationContext: WindowMutationContext = WindowMutationContext(),
          fullscreen: (@Sendable (WindowRef) -> Bool?)? = nil,
          enhancedUI: EnhancedUI? = nil) {
@@ -70,6 +72,7 @@ actor WindowService {
         unreadOverride = unreadWindows
         self.windowRows = windowRows
         self.allWindowRows = allWindowRows
+        minimisedOverride = hasMinimised
         self.mutationContext = mutationContext
         self.fullscreen = fullscreen ?? { [live = writeFrame == nil] in live ? AX.isFullScreen($0.element) : false }
         self.enhancedUI = enhancedUI ?? (writeFrame == nil ? .live : .off)
@@ -388,6 +391,7 @@ actor WindowService {
 
     /// Checks off the main actor whether `pid` has a minimised window (bounded by the usual AX timeout).
     func hasMinimisedWindow(pid: pid_t) -> Bool {
+        if let minimisedOverride { return minimisedOverride(pid) }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, Self.timeout)
         let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []

@@ -16,6 +16,7 @@ enum VerifyLayouts {
         await missingApp(checks)
         await sizeLimitAndRefusal(checks)
         await automaticTilingTakesTheResult(checks)
+        await undoGivesBackTheGroup(checks)
         await savesAndUpdates(checks)
         await leavesExcludedAndUnlistedAlone(checks)
         await undoWhileReading(checks)
@@ -130,6 +131,22 @@ enum VerifyLayouts {
         await eventually { watcher?.isBusy == false }
         try? await Task.sleep(for: .seconds(2))
         checks.expect(fixture.windows.state.withLock { $0.writes.isEmpty } && frames(fixture) == placed, "Nothing moves the windows afterwards")
+    }
+
+    /// A pair was tiled with a third window floating over it. The layout tiles all three.
+    private static func undoGivesBackTheGroup(_ checks: CheckList) async {
+        let windows = ClosePriorityFixture([(browser, rect(1000, 900)), (editor, rect(0, 1920)), (chat, rect(1920, 1920))], frontToBack: [0, 1, 2])
+        let fixture = Fixture(windows), pair = Array(windows.windows[1...])
+        defer { fixture.watchers.stop() }
+        let group = windows.visible().filter { pair.contains($0.window) }
+        fixture.watchers.watch(group, display: fixture.display)
+        add("Three", [(browser, rect(0, 1280)), (editor, rect(1280, 1280)), (chat, rect(2560, 1280))], to: fixture)
+        _ = await apply("Three", fixture)
+        checks.expect(fixture.watchers.workspaceStore[fixture.origin]?.group.count == 3, "The layout’s windows become the display’s group")
+        let undone = await fixture.undo()
+        let members = fixture.watchers.workspaceStore[fixture.origin]?.group.map(\.window) ?? []
+        checks.expect(undone && Set(members.map(\.windowID)) == Set(pair.map(\.windowID)) && fixture.watchers.watchers[fixture.key]?.watches(group) == true,
+                      "Undo gives automatic tiling back the pair it had, without the window floating over it")
     }
 
     private static func savesAndUpdates(_ checks: CheckList) async {

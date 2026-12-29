@@ -14,10 +14,14 @@ enum VerifyDeskRecorder {
         await settlesThenRestores(checks)
         await unpluggingIsNotSaved(checks)
         await skipsWhatItIsNotSureOf(checks)
+        await aMinimisedTwinIsNotIgnored(checks)
+        await waitsWhileBusy(checks)
         await switchAndForget(checks)
         await quietWhenNothingChanges(checks)
         try checks.finish()
     }
+
+    @MainActor private final class Flag { var on = false }
 
     /// A recorder whose waits pass at once and move its clock on by as much.
     @MainActor private final class Desk {
@@ -25,16 +29,20 @@ enum VerifyDeskRecorder {
         let recorder: DeskRecorder
         let file: URL
         private let clock: OSAllocatedUnfairLock<Date>
-        private let running = OSAllocatedUnfairLock(initialState: true)
+        /// A mouse button is down, the Mac is locked or Tessera is moving windows.
+        let busy = Flag()
+        var now: Date { clock.withLock { $0 } }
 
-        init(_ fixture: ExecutorFixture, file: URL? = nil, session: String = "this start") {
+        init(_ fixture: ExecutorFixture, file: URL? = nil, session: String = "this start", busy: Bool = false) {
+            self.busy.on = busy
+            let flag = self.busy
             self.fixture = fixture
             let file = file ?? FileManager.default.temporaryDirectory.appending(path: "tessera-verify-desk-\(UUID().uuidString)/desks.json")
             self.file = file
             let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSinceReferenceDate: 900_000))
             self.clock = clock
             recorder = DeskRecorder(model: fixture.model, displays: fixture.displays, windows: fixture.service, file: file, session: session,
-                                    surroundings: .init(isBusy: { false }, now: { clock.withLock { $0 } }, sleep: { seconds in
+                                    surroundings: .init(isBusy: { flag.on }, now: { clock.withLock { $0 } }, sleep: { seconds in
                                         try Task.checkCancellation()
                                         clock.withLock { $0 += seconds }
                                     }))
@@ -76,6 +84,8 @@ enum VerifyDeskRecorder {
             checks.expect(desk.remembered?.windows.count == 3, "An arrangement left alone is remembered")
             mess(fixture)
             let messy = frames(desk)
+            let refused = await desk.restore(.automation)
+            checks.expect(!refused.ok && frames(desk) == messy, "Automation can’t restore the desk, even with one remembered")
             let result = await desk.restore(.hotkey)
             checks.expect(result.ok && result.message == "3 windows back in place" && frames(desk) == home,
                           "\(paused ? "Paused: " : "")Restore My Desk puts every window back, two of one app included: \(result.message ?? "nothing")")
@@ -121,6 +131,33 @@ enum VerifyDeskRecorder {
         checks.expect(result.ok && desk.fixture.frame(1) == home[1], "After a restart, an app’s only window goes back")
         checks.expect(desk.fixture.frame(0) == rect(500, 900) && result.message?.contains("skipped") == true,
                       "One window for two places is left alone, and says so: \(result.message ?? "nothing")")
+    }
+
+    private static func aMinimisedTwinIsNotIgnored(_ checks: CheckList) async {
+        let apps = [(VerifyLayouts.browser, rect(0, 900)), (VerifyLayouts.editor, rect(1800, 1500))]
+        let first = Desk(Fixture(ClosePriorityFixture(apps, frontToBack: [0, 1])))
+        await first.settle()
+        first.stop()
+        let desk = Desk(Fixture(ClosePriorityFixture(apps, frontToBack: [0, 1])), file: first.file, session: "after a restart")
+        defer { desk.stop() }
+        mess(desk.fixture)
+        let messy = frames(desk)
+        let twin = desk.fixture.windows.windows[0].pid
+        desk.fixture.minimisedApps.withLock { $0 = [twin] }
+        let result = await desk.restore()
+        checks.expect(desk.fixture.frame(0) == messy[0] && result.message?.contains("can’t tell fixture.browser’s windows apart") == true,
+                      "An app’s only open window isn’t taken for the remembered one while another is minimised: \(result.message ?? "nothing")")
+        checks.expect(desk.fixture.frame(1) == rect(1800, 1500), "The app with one window still goes back")
+    }
+
+    private static func waitsWhileBusy(_ checks: CheckList) async {
+        let desk = Desk(Fixture(VerifyLayouts.scrambled()), busy: true), start = desk.now
+        defer { desk.stop() }
+        await eventually { desk.now.timeIntervalSince(start) > 3 * DeskTracker.settleTime }
+        checks.expect(desk.remembered == nil && desk.now > start, "Nothing is remembered while a mouse button is down or Tessera is moving windows")
+        desk.busy.on = false
+        await desk.settle()
+        checks.expect(desk.remembered?.windows.count == 3, "It is once that is over")
     }
 
     private static func switchAndForget(_ checks: CheckList) async {
