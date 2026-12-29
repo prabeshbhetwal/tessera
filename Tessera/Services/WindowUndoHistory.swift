@@ -89,6 +89,17 @@ struct WindowUndoHistory {
         return true
     }
 
+    /// `attach`, keeping what the step already holds.
+    mutating func add(_ changes: UndoStepChanges, toBatch batch: Int) {
+        guard let index = steps.lastIndex(where: { $0.batch == batch }) else { return }
+        var all = steps[index].changes ?? UndoStepChanges()
+        all.split = changes.split ?? all.split
+        all.workspaces += changes.workspaces
+        all.focusPaused.formUnion(changes.focusPaused)
+        steps[index].changes = all
+    }
+
+    func isLatest(batch: Int) -> Bool { latestIndex.map { steps[$0].batch == batch } ?? false }
     func holds(batch: Int) -> Bool { steps.contains { $0.batch == batch } }
 
     /// The step whose command started last; the later one when two share an order.

@@ -45,7 +45,7 @@ extension CommandExecutor {
     /// Journals an Undo or Redo that moved nothing, and returns why.
     func stoppedUndo(_ failure: Failure, _ result: UndoResult, began: Date, command: HelpEvent.StoppedCommand = .undo) -> Failure {
         reportStop(command, failure.stopReason, on: displays.displays.first { $0.id.storageKey == result.leftOn }
-            ?? displays.displays.display(at: NSEvent.mouseLocation), began: began, source: .coach)
+            ?? displays.displays.display(at: PointerLocation.current()), began: began, source: .coach)
         return failure
     }
 

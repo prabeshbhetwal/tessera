@@ -81,6 +81,7 @@ actor WindowService {
 
     var undo = WindowUndoHistory()
     var redo = RedoSteps(limit: WindowUndoHistory.maxSteps)
+    var unfinishedRedo: UnfinishedRedo?
     var undoReports = UndoReports()
     /// Verified landings, so a close that arrives before a watch refreshes its baseline still knows where a window was.
     /// Windows confirmed closed by ordering out (`markOrderedOut`), keyed to the monotonic generation when marked,

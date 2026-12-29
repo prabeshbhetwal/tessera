@@ -139,7 +139,7 @@ extension VerifySetupAndMenu {
             let desk = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("Preview")], away: 1, from: "9:40 am")
             var refused = ArrangeReport(subject: .desk, moved: 2, settled: 0, skips: [.refused("Terminal")], from: "9:40 am")
             refused.triesAgain = true
-            let oldest = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "Mon 9:40 am", isOldest: true)
+            let oldest = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "Mon 9:40 am", oldest: .inPlace)
             let layout = ArrangeReport(subject: .layout("Coding"), moved: 3, settled: 0, skips: [.displayMissing("Notes"), .notOpen("Terminal")])
             let kinds: [HelpEventKind] = [.arranged(desk, reasons: desk.reasons { $0 }), .arranged(refused, reasons: refused.reasons { $0 }), .arranged(oldest, reasons: []), .arranged(layout, reasons: layout.reasons { $0 }),
                                           .layoutSaved(name: "Writing", windows: 2, updated: false)]

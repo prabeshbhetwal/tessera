@@ -19,16 +19,22 @@ extension WindowService {
 
     /// True when the window is off screen now and its app no longer lists it although its element still answers:
     /// closed by ordering out (Slack, WhatsApp). The caller marks it (`markOrderedOut`) once its own checks stand.
-    func isOrderedOut(_ window: WindowRef) -> Bool {
+    func isOrderedOut(_ window: WindowRef) -> Bool { Self.isOrderedOut(window, rows: windowRows, facts: facts) }
+
+    private static func isOrderedOut(_ window: WindowRef, rows: @Sendable () -> [[String: Any]], facts: WindowFacts) -> Bool {
         guard let id = window.windowID else { return false }
-        let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let onScreen = rows()
         guard !onScreen.isEmpty, !onScreen.contains(where: { $0[kCGWindowNumber as String] as? CGWindowID == id }) else { return false }
-        let app = AXUIElementCreateApplication(window.pid)
-        AXUIElementSetMessagingTimeout(app, Self.timeout)
-        guard let listed = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] else { return false }
         // A listed window whose ID can't be read may be this one: no answer, not "closed".
-        let ids = listed.map { SPI.windowID(of: $0) }
+        guard let ids = facts.listedWindows(window.pid) else { return false }
         return !ids.contains(nil) && !ids.contains(id)
+    }
+
+    /// Closed by ordering out, for a caller that asks once and watches no Space. An app doesn't list its windows on other
+    /// desktops either, but those belong to one; minimised windows stay listed, and a hidden app's are only hidden.
+    static func isPutAway(_ window: WindowRef, rows: @Sendable () -> [[String: Any]], facts: WindowFacts) -> Bool {
+        guard let id = window.windowID, facts.isOnADesktop(id) == false, !facts.isHidden(window.pid) else { return false }
+        return isOrderedOut(window, rows: rows, facts: facts)
     }
 
     /// `removalKind` answers closed for these until a scan started after this mark sees them on screen again or their app quits.

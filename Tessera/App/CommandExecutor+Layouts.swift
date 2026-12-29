@@ -57,7 +57,7 @@ extension CommandExecutor {
             let starts = windows.facts.starts(saved.compactMap(\.pid) + desk.open.compactMap { $0.identity?.pid })
             let away = server.existing.subtracting(desk.open.compactMap(\.identity)), running = Self.runningApps()
             let several = await appsWithMoreWindows(Set(saved.map(\.place.bundleID)), desk: desk, server: server)
-            let last = model.restoredDesk(windows.moves)
+            let last = model.restoredDesk(windows.moves, seeing: desk.open)
             let choice = DeskChoice(history, after: last?.id, again: last?.triesAgain == true) { remembered in
                 ArrangePlan.desk(remembered.windows, windows: desk.open, displays: connected, running: running,
                                  starts: starts, away: away, several: several)
@@ -66,8 +66,8 @@ extension CommandExecutor {
             case .restore(let desk, let plan)?:
                 return Arrangement(plan: plan, from: DeskTime.text(desk.updated), restored: desk.id)
             case .inPlace(_, let plan)?: return Arrangement(plan: plan)
-            case .oldest(let desk)?:
-                return Arrangement(plan: ArrangePlan(), from: DeskTime.text(desk.updated), isOldest: true)
+            case .oldest(let desk, let isInPlace)?:
+                return Arrangement(plan: ArrangePlan(), from: DeskTime.text(desk.updated), oldest: isInPlace ? .inPlace : .notReached)
             case nil:
                 throw Failure(message: model.settings.remembersDesk
                     ? "Nothing to restore yet for these displays"

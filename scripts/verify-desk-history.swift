@@ -5,10 +5,10 @@ import TesseraCore
 /// Restore My Desk's short history, and which moves count as the person's own (PRO-203).
 @MainActor
 enum VerifyDeskHistory {
-    private typealias Desk = VerifyDeskRecorder.Desk
-    private static let rect = ExecutorFixture.rect
-    private static let mess = VerifyDeskRecorder.mess
-    private static func frames(_ desk: Desk) -> [CGRect] { VerifyDeskRecorder.frames(desk).map(\.integralRounded) }
+    typealias Desk = VerifyDeskRecorder.Desk
+    static let rect = ExecutorFixture.rect
+    static let mess = VerifyDeskRecorder.mess
+    static func frames(_ desk: Desk) -> [CGRect] { VerifyDeskRecorder.frames(desk).map(\.integralRounded) }
 
     static func run() async throws {
         let checks = CheckList()
@@ -20,11 +20,12 @@ enum VerifyDeskHistory {
         await aTwinElsewhere(checks)
         await waitsForUnlock(checks)
         await dragsAreNoticed(checks)
+        await presses(checks)
         try checks.finish()
     }
 
     /// Three settled arrangements, and a mess on screen that hasn't settled. Newest first.
-    private static func messyAfternoon(refusing: OSAllocatedUnfairLock<Bool>? = nil) async -> (desk: Desk, settled: [[CGRect]]) {
+    static func messyAfternoon(refusing: OSAllocatedUnfairLock<Bool>? = nil) async -> (desk: Desk, settled: [[CGRect]]) {
         let windows = VerifyLayouts.scrambled(), editor = windows.windows[1]
         // The editor's app says yes and leaves its window alone.
         let write: ExecutorFixture.Write = { frame, window, crossing in
@@ -143,7 +144,8 @@ enum VerifyDeskHistory {
         }
         let ids = desk.history.map(\.id)
         checks.expect(went == [ids[0], ids[0], ids[1], ids[1], ids[2], ids[2], ids[2]], "A window that always refuses gets one more try at each desk and never stops it going back")
-        checks.expect(await desk.restore().message?.hasPrefix("Already at the oldest desk") == true, "Then it says it is at the oldest")
+        checks.expect(await desk.restore().message?.hasPrefix("No desk older than the one from ") == true,
+                      "Then it says there is no older one, not that it got there")
     }
 
     private static func wakingIsNotTheirMove(_ checks: CheckList) async {

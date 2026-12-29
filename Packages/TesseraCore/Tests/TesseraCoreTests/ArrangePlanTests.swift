@@ -183,8 +183,11 @@ import TesseraCore
         #expect(say(.layout("Coding"), 0, 0, [.held("mail")]) == "Coding: nothing moved · 1 skipped: Mail was being moved")
         var old = ArrangeReport(subject: .desk, moved: 5, settled: 2, skips: [.notOpen("preview")], from: "Mon 9:40 am")
         #expect(old.message(appName: name) == "Desk from Mon 9:40 am: 7 of 8 windows back in place · 1 skipped: Preview isn’t open")
-        old = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "9:40 am", isOldest: true)
+        old = ArrangeReport(subject: .desk, moved: 0, settled: 0, skips: [], from: "9:40 am", oldest: .inPlace)
         #expect(old.message(appName: name) == "Already at the oldest desk Tessera remembers, from 9:40 am")
+        // A window kept refusing, so the screen never was that desk.
+        old.oldest = .notReached
+        #expect(old.message(appName: name) == "No desk older than the one from 9:40 am")
         #expect(say(.desk, 0, 8) == "Everything is already in place")
         #expect(say(.desk, 0, 0, [.unsure("safari"), .unsure("safari")])
             == "Nothing moved · 2 skipped: can’t tell Safari’s windows apart")

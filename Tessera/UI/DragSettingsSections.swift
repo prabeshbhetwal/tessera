@@ -85,8 +85,15 @@ struct DragSnapSample: View {
         }
     }
 
+    /// While a window is dragged it is under the pointer, so the real preview has no outline of it.
+    private var theme: Theme {
+        var theme = settings.activeTheme
+        theme.preview.showCurrentOutline = false
+        return theme
+    }
+
     var body: some View {
-        OverlaySample(theme: settings.activeTheme, action: action)
+        OverlaySample(theme: theme, action: action)
             .overlay {
                 GeometryReader { proxy in
                     Image(systemName: "cursorarrow").font(.title3).foregroundStyle(.white)

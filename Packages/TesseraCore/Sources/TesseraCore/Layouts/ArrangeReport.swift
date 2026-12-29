@@ -5,6 +5,13 @@ public struct ArrangeReport: Equatable, Sendable {
         case desk
     }
 
+    /// There was no older desk to go back to, so nothing was tried.
+    public enum Oldest: Equatable, Sendable {
+        case inPlace
+        /// A window of it isn't in its place.
+        case notReached
+    }
+
     public var subject: Subject
     public var moved: Int
     /// Windows that were already in place.
@@ -14,20 +21,19 @@ public struct ArrangeReport: Equatable, Sendable {
     public var away: Int
     /// When the desk that was restored is from (see `DeskTime`).
     public var from: String?
-    /// There was no older desk to go back to, so nothing was tried.
-    public var isOldest: Bool
+    public var oldest: Oldest?
     /// A window refused its place, and the next Restore My Desk tries the same desk again.
     public var triesAgain = false
 
     public init(subject: Subject, moved: Int, settled: Int, skips: [PlaceSkip], away: Int = 0, from: String? = nil,
-                isOldest: Bool = false) {
+                oldest: Oldest? = nil) {
         self.subject = subject
         self.moved = moved
         self.settled = settled
         self.skips = skips
         self.away = away
         self.from = from
-        self.isOldest = isOldest
+        self.oldest = oldest
     }
 
     public var placed: Int { moved + settled }
@@ -36,7 +42,7 @@ public struct ArrangeReport: Equatable, Sendable {
     /// "Desk from 9:40 am: 7 of 8 windows back in place", without the reasons.
     public var headline: String {
         let text = result
-        if isOldest { return text }
+        if oldest != nil { return text }
         switch subject {
         case .layout(let name): return "\(name): \(text)"
         case .desk: return from.map { "Desk from \($0): \(text)" } ?? text.prefix(1).uppercased() + text.dropFirst()
@@ -48,7 +54,11 @@ public struct ArrangeReport: Equatable, Sendable {
         func windows(_ count: Int) -> String {
             skips.isEmpty ? (total == 1 ? "1 window" : "\(total) windows") : "\(count) of \(total) \(total == 1 ? "window" : "windows")"
         }
-        if isOldest { return "Already at the oldest desk Tessera remembers\(from.map { ", from \($0)" } ?? "")" }
+        switch oldest {
+        case .inPlace?: return "Already at the oldest desk Tessera remembers\(from.map { ", from \($0)" } ?? "")"
+        case .notReached?: return from.map { "No desk older than the one from \($0)" } ?? "No older desk to go back to"
+        case nil: break
+        }
         if total == 0 { return away > 0 ? "nothing to restore on this desktop" : isDesk ? "nothing to restore" : "no windows to move" }
         if moved > 0 { return "\(windows(placed)) \(isDesk ? "back in place" : "in place")" }
         if skips.isEmpty { return "everything is already in place" }
