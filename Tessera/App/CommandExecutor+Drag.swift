@@ -4,7 +4,7 @@ import TesseraCore
 /// What Tessera worked out about a window as the person began to drag it.
 struct DragPlan {
     let window: WindowRef
-    /// Where the window stood before the drag.
+    /// Where the window stood as the button went down. A nudge may have left it a little off its slot on the `board`.
     let before: CGRect
     let ticket: WindowMutationContext.Ticket
     /// The tiled group the window is in, itself first, in the order of `board`'s slots. Empty when it is in none.
@@ -35,8 +35,8 @@ extension CommandExecutor {
     func planDrag(of window: WindowRef, dragged: DraggedWindow, ticket: WindowMutationContext.Ticket) async -> DragPlan {
         var plan = DragPlan(window: window, before: dragged.frame, ticket: ticket, surroundings: SnapSurroundings(current: dragged.frame))
         if let group = await swapGroup(for: window, dragged: dragged, ticket: ticket) {
-            plan = DragPlan(window: window, before: group.members[0].frame, ticket: ticket, members: group.members, board: group.board,
-                            surroundings: SnapSurroundings(current: group.members[0].frame))
+            plan.members = group.members
+            plan.board = group.board
         }
         guard model.settings.dragSnap.enabled, model.settings.preview.showNeighbourGoals, snapMovesNeighbours(of: window) else { return plan }
         for display in displays.displays where !Task.isCancelled {

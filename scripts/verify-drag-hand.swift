@@ -75,6 +75,15 @@ final class DragHand {
         try? await Task.sleep(for: .milliseconds(12))
     }
 
+    /// ⌥ goes down or comes up, with the pointer still.
+    func option(_ isDown: Bool) async {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: isDown)!
+        event.type = .flagsChanged
+        event.flags = isDown ? .maskAlternate : []
+        controller.deliver(.flagsChanged, event)
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
     func place(_ frame: CGRect, of index: Int) { VerifySnapFollowing.set(f, index, to: frame) }
 
     /// Presses `point`, or the title bar, as the person does before moving.

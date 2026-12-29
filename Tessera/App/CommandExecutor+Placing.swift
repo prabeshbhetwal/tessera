@@ -38,6 +38,7 @@ extension CommandExecutor {
             }
         }
         let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
+        guard mayClaimLayout else { return .superseded }
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
             return stopped(original, on: relevant)
         }
@@ -45,6 +46,10 @@ extension CommandExecutor {
         return await placeAlone(window, goal: goal, batch: batch, destinationKey: destinationKey, ticket: next,
                                 leaving: overrides, interrupted: interrupted)
     }
+
+    /// False for a drop that something newer called off. Claiming the display then would leave the newer command with a
+    /// ticket that no longer holds, so this is asked right before each claim, with nothing awaited in between.
+    var mayClaimLayout: Bool { WindowMutationScope.handPause?.isCalledOff != true }
 
     /// Moves one window under `ticket`, neighbours untouched. The splits it leaves (`leaving`) are given up once it has
     /// landed: when its app refuses instead, they and the work the move interrupted carry on.

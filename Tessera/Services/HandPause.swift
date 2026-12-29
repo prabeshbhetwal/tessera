@@ -32,6 +32,9 @@ final class HandPause {
         heldInLane = Self.anyButtonDown
     }
 
+    /// Something newer has called this move off, and it hasn't written anything yet.
+    var isCalledOff: Bool { gate?.isOff == true }
+
     /// Whether a window's first write must stay back. Asked on its write lane.
     nonisolated var holdsFirstWrite: @Sendable () -> Bool {
         { [heldInLane, gate] in heldInLane() || gate?.begin() == false }
@@ -40,12 +43,12 @@ final class HandPause {
     fileprivate enum Wait { case none, released, over }
 
     fileprivate func wait() async -> Wait {
-        if handMoved || gaveUp || gate?.isOff == true { return .over }
+        if handMoved || gaveUp || isCalledOff { return .over }
         guard held else { return .none }
         let deadline = ContinuousClock.now + Self.limit
         while held {
             guard .now < deadline else { gaveUp = true; break }
-            if gate?.isOff == true { return .over }
+            if isCalledOff { return .over }
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return .over }
         }
         return .released

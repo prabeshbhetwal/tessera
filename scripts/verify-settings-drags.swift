@@ -58,7 +58,8 @@ func verifyDragSettings(in output: URL) throws {
         (snap.enabled, snap.sides, snap.corners, snap.top) = (choice & 1 != 0, choice & 2 != 0, choice & 4 != 0, choice & 8 != 0)
         for anchor in anchors {
             try require(DragSnapSample.description(anchor, snap, both).contains("macOS already tiles"), "\(anchor) hides that macOS tiles there")
-            try require(!DragSnapSample.description(anchor, snap, .off).contains("macOS"), "\(anchor) mentions macOS with its tiling off")
+            let own = DragSnapSample.description(anchor, snap, .off)
+            try require(!own.contains("macOS") && !own.contains("leaves") && !own.contains("stays"), "\(anchor) promises too much: \(own)")
         }
     }
     var top = DragSnapSettings()

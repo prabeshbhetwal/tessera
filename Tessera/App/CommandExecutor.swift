@@ -102,6 +102,11 @@ final class CommandExecutor: CommandExecuting {
 
     private func run(_ command: Command, source: CommandSource) async throws(Failure) -> CommandResult {
         switch command {
+        // A drop still waiting for the hand is older than this command, which must not find its own ticket out of date.
+        case .apply, .cycle, .moveToDisplay, .tileWindows, .tileEvenly, .soloWindow: releaseDrop()
+        default: break
+        }
+        switch command {
         case let .apply(target, selector):
             let (window, frame) = try await frontmost()
             let display = try resolve(selector, windowFrame: frame)

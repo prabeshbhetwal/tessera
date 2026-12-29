@@ -19,7 +19,6 @@ extension CommandExecutor {
     /// Runs a Tile, and journals why when it stops early. When Undo stopped it, that entry is Undo's.
     func tile(_ selector: DisplaySelector, evenly: Bool, source: CommandSource) async throws(Failure) -> CommandResult {
         guard !tiling else { throw Failure(message: "Already tiling") }
-        releaseDrop()
         let began = Date()
         tiling = true
         tileScan = TileScan(placements: manualPlacements)

@@ -56,6 +56,9 @@ final class WindowDragMonitor: @unchecked Sendable {
     private let onOutput: @MainActor (Output, Int) -> Void
     private let lookups = DispatchQueue(label: "com.prabeshbhetwal.Tessera.window-drag", qos: .userInteractive)
     private let control = OSAllocatedUnfairLock(uncheckedState: Control())
+    /// The press still to be looked up. A newer one takes its place, so fast clicks never queue up.
+    private let waiting = OSAllocatedUnfairLock(initialState: (press: Press?.none, isLooking: false))
+    private struct Press { let number: Int, point: CGPoint, primaryHeight: CGFloat }
     // Used on the tap's thread only.
     private var tap: CFMachPort?
     private var tracker = WindowDragTracker()
@@ -150,10 +153,10 @@ final class WindowDragMonitor: @unchecked Sendable {
     }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    /// When the event happened, which can be a while before this thread gets to it.
-    private static func time(of event: CGEvent) -> Double {
-        let now = now, happened = Double(event.timestamp) / 1e9
-        return (0...1).contains(now - happened) ? happened : now
+    /// When the event happened, which can be a while before this thread gets to it. Nil when it doesn't credibly say.
+    private static func time(of event: CGEvent) -> Double? {
+        let happened = Double(event.timestamp) / 1e9
+        return (-0.01...1).contains(now - happened) ? happened : nil
     }
 
     private func perform(_ block: @escaping @Sendable (WindowDragMonitor) -> Void) {
@@ -176,10 +179,20 @@ final class WindowDragMonitor: @unchecked Sendable {
             cancelledAt = cancellation.value
             handle(tracker.down(at: point(event)))
         case .leftMouseDragged:
-            handle(tracker.dragged(to: point(event), time: Self.time(of: event), option: event.flags.contains(.maskAlternate)))
+            var time = Self.now
+            if !tracker.hasMoved {
+                // Whether the windows were listed before this first movement turns on when it happened.
+                guard let happened = Self.time(of: event) else {
+                    Self.log.notice("Left a press alone: its first movement has no usable time")
+                    return handle(tracker.cancel())
+                }
+                time = happened
+            }
+            handle(tracker.dragged(to: point(event), time: time, option: event.flags.contains(.maskAlternate)))
         case .flagsChanged:
             handle(tracker.optionChanged(event.flags.contains(.maskAlternate), time: Self.now))
         case .leftMouseUp:
+            waiting.withLock { $0.press = nil }  // a click that is over needs no look
             // Esc or the Ring came first: the drag is over, whatever the order the events reached us in.
             if cancellation.value != cancelledAt { handle(tracker.cancel()) }
             released = point(event)
@@ -219,17 +232,33 @@ final class WindowDragMonitor: @unchecked Sendable {
     /// One look at the window server's list for each press while the monitor is on, never on the tap's thread. It is the
     /// only way to know which window was pressed and where it stood: once a drag has begun, both are guesses.
     private func look(at point: CGPoint, press: Int) {
-        lookups.async { [weak self, source, primaryHeight] in
-            let windows = WindowInSight.list(source.rows(), primaryHeight: primaryHeight, withCovers: true), time = Self.now
-            let found = windows.first { $0.frame.contains(point) }.map { hit in
-                DraggedWindow(id: hit.id, pid: hit.pid, frame: hit.frame, others: windows.filter { $0.id != hit.id })
-            }
-            self?.perform { monitor in
-                guard monitor.tracker.press == press else { return }
-                monitor.window = found
-                monitor.handle(monitor.tracker.found(found?.frame, at: time, press: press))
-            }
+        let next = Press(number: press, point: point, primaryHeight: primaryHeight)
+        let starts = waiting.withLock { state in
+            state.press = next
+            defer { state.isLooking = true }
+            return !state.isLooking
         }
+        if starts { lookups.async { [weak self] in self?.lookUpWaiting() } }
+    }
+
+    private func lookUpWaiting() {
+        let press = waiting.withLock { state in
+            defer { state.press = nil }
+            if state.press == nil { state.isLooking = false }
+            return state.press
+        }
+        guard let press else { return }
+        let windows = WindowInSight.list(source.rows(), primaryHeight: press.primaryHeight, withCovers: true), time = Self.now
+        let found = windows.first { $0.frame.contains(press.point) }.map { hit in
+            DraggedWindow(id: hit.id, pid: hit.pid, frame: hit.frame, others: windows.filter { $0.id != hit.id })
+        }
+        perform { monitor in
+            guard monitor.tracker.press == press.number else { return }
+            monitor.window = found
+            monitor.handle(monitor.tracker.found(found?.frame, at: time, press: press.number))
+        }
+        // Behind whatever else is queued, such as a frame read for the drag now under way.
+        lookups.async { [weak self] in self?.lookUpWaiting() }
     }
 
     private func measure(press: Int) {

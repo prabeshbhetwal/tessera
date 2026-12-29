@@ -27,6 +27,7 @@ enum VerifyWindowDrags {
         await costsNothing(checks)
         await reviewed(checks)
         await pickedUpAndNewer(checks)
+        await lastRound(checks)
         try checks.finish()
     }
 

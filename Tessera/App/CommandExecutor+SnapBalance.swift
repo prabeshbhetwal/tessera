@@ -19,6 +19,7 @@ extension CommandExecutor {
                 relevant.insert(src)
             }
             let interrupted = relevant.map { splitWatcher.snapshotWorkspace($0, ticket: original) }
+            guard mayClaimLayout else { return .superseded }
             guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
                 return stopped(original, on: relevant)
             }
@@ -72,6 +73,7 @@ extension CommandExecutor {
         let destBefore = splitWatcher.snapshotWorkspace(destKey, ticket: original)
         let sourceBefore = sourceInfo.map { splitWatcher.snapshotWorkspace($0.display.id.storageKey, ticket: original) }
         var interrupted = [destBefore] + (sourceBefore.map { [$0] } ?? [])
+        guard mayClaimLayout else { return .superseded }
         guard let next = windows.mutationContext.overridingLayouts(original, on: relevant) else {
             return stopped(original, on: relevant)
         }
@@ -90,7 +92,7 @@ extension CommandExecutor {
         if result.outcome == .preflightRefused {
             // If a neighbour shifted in the narrow window after `canBeginGroupMove` while `next` is still current,
             // fall back cleanly to single-window placement under `next` instead of hard-failing or stranding the epoch.
-            guard !Task.isCancelled else { return .superseded }
+            guard !Task.isCancelled, mayClaimLayout else { return .superseded }
             guard windows.mutationContext.isCurrent(next, on: relevant, refreshSpaces: true) else { return stopped(next, on: relevant) }
             let overrides = splitWatcher.manualOverrides(window, goal: goal, ticket: next)
             let extra = overrides.subtracting(relevant)

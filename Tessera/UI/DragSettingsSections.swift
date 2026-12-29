@@ -121,16 +121,12 @@ struct DragSnapSample: View {
             return "macOS already tiles windows dragged to \(kept), whatever you choose here, and Esc cancels only Tessera’s part. "
                 + "To use Tessera there, turn that off in System Settings › Desktop & Dock."
         }
-        guard snap.enabled else { return "Off. Tessera leaves windows dragged to an edge where you let go." }
+        guard snap.enabled else { return "Drag to snap is off." }
         let on = isOn(anchor, snap)
         switch anchor {
-        case "Left and right edges":
-            return on ? "Let go at the left or right edge and the window takes that half." : "Letting go at the left or right edge leaves the window there."
-        case "Corners":
-            return on ? "Let go in a corner and the window takes that quarter." : snap.sides
-                ? "Corners count as part of the left and right edges." : "Letting go in a corner leaves the window there."
-        case "Top edge":
-            return on ? "Let go at the top edge and the window fills the display." : "Letting go at the top edge leaves the window there."
+        case "Left and right edges": return on ? "The left and right edges give halves." : "Halves at the left and right edges are off."
+        case "Corners": return on ? "The corners give quarters." : "Quarters in the corners are off."
+        case "Top edge": return on ? "The top edge fills the display." : "Filling the display from the top edge is off."
         case "Pause at shared edges":
             return "Where two displays meet, the pointer has to rest at the edge for \(String(format: "%.1f", snap.sharedEdgePause)) seconds before the window can snap."
         default: return "The preview appears once the pointer reaches an edge. Let go to snap, or move away to cancel."

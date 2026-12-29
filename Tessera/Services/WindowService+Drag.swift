@@ -19,13 +19,17 @@ extension WindowService {
         }
     }
 
-    /// The window on top at `point`, ignoring `dragged` and the system's own overlays. Asks the window server only.
-    nonisolated func topWindowID(at point: CGPoint, ignoring dragged: CGWindowID?, primaryHeight: CGFloat) async -> CGWindowID? {
-        let top: CGWindowID?? = await Self.previewRead(on: PreviewReadLane.queue(for: 0)) { [windowRows] in
-            WindowInSight.list(windowRows(), primaryHeight: primaryHeight, withCovers: true)
-                .first { $0.id != dragged && $0.frame.contains(point) }?.id
-        }
-        return top ?? nil
+    enum Cover { case clear, covered, gone }
+
+    /// What is over `target` at `point`, besides the `dragged` window and what macOS draws itself. `gone` when it is no
+    /// longer there itself, or nobody can say. Asks the window server only.
+    nonisolated func cover(of target: WindowRef, at point: CGPoint, ignoring dragged: WindowRef, primaryHeight: CGFloat) async -> Cover {
+        await Self.previewRead(on: PreviewReadLane.queue(for: 0)) { [windowRows] in
+            let there = WindowInSight.list(windowRows(), primaryHeight: primaryHeight, withCovers: true)
+                .filter { $0.id != dragged.windowID && $0.frame.contains(point) }
+            guard there.contains(where: { $0.id == target.windowID }) else { return .gone }
+            return there.first?.id == target.windowID ? .clear : .covered
+        } ?? .gone
     }
 
     /// Where `window` came to rest once it was let go: its app can finish the drag a moment after the button comes up.

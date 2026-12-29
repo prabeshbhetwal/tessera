@@ -53,6 +53,8 @@ public struct WindowDragTracker {
 
     /// Counts presses of the button.
     public private(set) var press = 0
+    /// The pointer has moved since the button went down.
+    public var hasMoved: Bool { firstMove != nil }
     public var isDragging: Bool { if case .dragging = phase { true } else { false } }
 
     private var phase = Phase.idle

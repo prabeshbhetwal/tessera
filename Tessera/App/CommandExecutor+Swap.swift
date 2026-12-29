@@ -57,6 +57,8 @@ extension CommandExecutor {
         let names = (app: HelpEvent.appName(plan.window), other: HelpEvent.appName(members[slot].window))
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let goals = board.trading(with: slot), standing = [now] + board.slots.dropFirst()
+        // Where everything goes back to: the dragged window to where it was picked up, not to its slot.
+        let origin = [plan.before] + board.slots.dropFirst()
         /// Where each window stands against `slots`, as far as its app says.
         func positions(of windows: [WindowRef], against slots: [CGRect]) async -> [(name: String, position: SwapPosition)] {
             var found: [(name: String, position: SwapPosition)] = []
@@ -74,9 +76,9 @@ extension CommandExecutor {
         func refuse(_ reason: String) async -> CommandResult {
             guard isOn(drop) else { return Failure.overtaken.result }
             guard !pause.handMoved, !pause.gaveUp else { return failed(.overtaken) }
-            _ = await windows.apply(board.slots[0], to: plan.window, primaryHeight: ticket.topology.primaryHeight,
+            _ = await windows.apply(origin[0], to: plan.window, primaryHeight: ticket.topology.primaryHeight,
                                     crossingDisplays: false, duration: model.rollbackSeconds, expectedFrame: now)
-            let there = await positions(of: [plan.window], against: [board.slots[0]])
+            let there = await positions(of: [plan.window], against: [origin[0]])
             return failed(Failure(message: SwapReport.message(names.app, names.other, reason: reason, windows: there)))
         }
 
@@ -86,8 +88,11 @@ extension CommandExecutor {
         }
         guard await windows.canBeginGroupMove(Array(zip(members.map(\.window), standing))) else { return await refuse("a window beside them moved") }
         // Something may have come over the other tile, or opened there, since it was lit.
-        let top = await windows.topWindowID(at: drop.point, ignoring: plan.window.windowID, primaryHeight: ticket.topology.primaryHeight)
-        guard top == members[slot].window.windowID else { return await refuse("another window is over \(names.other)") }
+        switch await windows.cover(of: members[slot].window, at: drop.point, ignoring: plan.window, primaryHeight: ticket.topology.primaryHeight) {
+        case .clear: break
+        case .covered: return await refuse("another window is over \(names.other)")
+        case .gone: return await refuse("the windows there changed")
+        }
         // Nothing is awaited between here and the claim.
         guard isOn(drop) else { return Failure.overtaken.result }
         let before = splitWatcher.snapshotWorkspace(key, ticket: ticket)
@@ -100,7 +105,7 @@ extension CommandExecutor {
                 zip(members, goals).map { (window: $0.window, goal: $1) }, primaryHeight: next.topology.primaryHeight,
                 duration: model.glideSeconds, rollbackDuration: model.rollbackSeconds, gap: display.profile.gap,
                 minimumTileSize: board.minimumTileSize(GroupTiling.minimumTileSize(on: display)),
-                undoingIfRefused: board.slots, expectedFrames: Array(standing))
+                undoingIfRefused: origin, expectedFrames: Array(standing))
             switch result.outcome {
             case .landed: break
             case .cancelled: return result.undone || !isOn(drop) ? Failure.overtaken.result : failed(.overtaken)
@@ -110,7 +115,7 @@ extension CommandExecutor {
             case .unfitted, .refused:
                 splitWatcher.resumeInterrupted([before], ticket: next)
                 let reason = result.outcome == .unfitted ? "they don’t fit in each other’s places" : "one of them didn’t accept its new place"
-                let there = await positions(of: members.map(\.window), against: board.slots)
+                let there = await positions(of: members.map(\.window), against: origin)
                 // A changed Space or display keeps its own reason, and nothing is moved after it.
                 if windows.mutationContext.isOvertaken(next, on: [key]) { return failed(.overtaken) }
                 let cause = windows.mutationContext.isCurrent(next, on: [key], refreshSpaces: true) ? reason : "the display or Space changed"

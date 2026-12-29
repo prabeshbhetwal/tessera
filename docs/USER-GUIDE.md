@@ -123,7 +123,7 @@ Where two displays meet, the pointer can pass straight through, so it has to res
 
 A dragged window follows the same rules as one you place with the Ring: gaps, padding, excluded apps, minimum sizes and making room for neighbours. **⌃⌥Z** puts it back where it was before you picked it up.
 
-**If macOS already does this.** macOS 15 and later can tile a window you drag to an edge, and Tessera never changes that setting. While macOS handles an edge, Tessera leaves it alone, so only one of them moves your window. A note under the Drag to snap switches says which edges those are. macOS tiles by itself even while Tessera's switch is off, and **Esc** cancels only Tessera's part, so a window let go at such an edge can still be tiled by macOS. To use Tessera there instead, open **System Settings › Desktop & Dock › Windows** and turn off **Drag windows to left or right edge of screen to tile** (it covers the corners too) and **Drag windows to menu bar to fill screen**. If **Hold ⌥ key while dragging windows to tile** is on, Tessera also does nothing while you hold ⌥.
+**If macOS already does this.** macOS 15 and later can tile a window you drag to an edge. Tessera never changes that setting, and stays out of the way at the edges macOS uses. macOS may tile a window there whatever Tessera is set to, and **Esc** cancels only Tessera's part. To use Tessera at those edges, open **System Settings › Desktop & Dock › Windows** and turn off **Drag windows to left or right edge of screen to tile** (it covers the corners too) and **Drag windows to menu bar to fill screen**. If **Hold ⌥ key while dragging windows to tile** is on, Tessera also does nothing while you hold ⌥.
 
 ### Driving the ring with the keyboard
 
