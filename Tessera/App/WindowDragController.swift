@@ -163,7 +163,7 @@ final class WindowDragController {
 
     private func draw() {
         guard let drag, let plan = drag.plan else { return }
-        let layers = drag.goal.flatMap { layers(for: $0, plan: plan, in: drag) }
+        let layers: PreviewLayers? = drag.goal.flatMap { goal in self.layers(for: goal, plan: plan, in: drag) }
         hooks.draw(layers, layers == nil ? nil : drag.image, drag.displays)
         guard let label = layers?.label, executor.model.settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled else { return }
         VoiceOverAnnouncement.post(label)
