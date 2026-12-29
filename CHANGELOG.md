@@ -4,6 +4,16 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.51] — 2026-12-30
+
+### Added
+- **Named layouts:** save where your windows are under a name, such as Writing or Meeting, then put them back from **Layouts** in the menu bar or with a shortcut. Save and manage them in **Splits › Named layouts**.
+- **Restore My Desk** puts windows back where they last settled on the displays you have connected. It only runs when you choose it, from the menu bar or **Splits**, and leaves alone any window it isn’t sure of. Choose it again to go back further.
+- **Redo Last Move** (⌃⌥⇧Z) puts back what you just undid. If you already use those keys in Tessera, your shortcut stays as it is.
+
+### Fixed
+- Tessera now stops filling a gap when you drop another window on a screen edge, so the drop is less likely to be ignored.
+
 ## [0.2.0-beta.50] — 2026-12-29
 
 ### Added
