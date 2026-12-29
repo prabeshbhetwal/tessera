@@ -31,6 +31,9 @@ public enum HelpEventKind: Equatable, Sendable {
     /// One window went where a Ring flick, shortcut, cycle or menu item sent it. `neighbours` moved to fit around it, and
     /// `filled` grew into the space it left on another display.
     case snapped(app: String, frame: CGRect, neighbours: [String], filled: [String] = [], cycle: HelpEvent.CycleStep? = nil)
+    /// The person dropped `app` on `other`, and the two traded places. `adjusted` when one wouldn't take the other's size,
+    /// so the tiles around them changed too.
+    case swapped(app: String, other: String, adjusted: Bool)
     /// Undo moved this many windows back (none when they were all in place already), which stopped a Tile partway when `stoppedTile`. `left` names the apps whose
     /// windows did not go back.
     case undone(windows: Int, stoppedTile: Bool = false, left: [String] = [])
@@ -54,7 +57,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         }
     }
 
-    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), undo }
+    public enum StoppedCommand: Equatable, Sendable { case tile, snap(app: String), swap(app: String, other: String), undo }
 
     public enum StopReason: Equatable, Sendable {
         /// Undo called it off before any window moved.
@@ -166,7 +169,7 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
-        case .snapped, .undone, .stopped: nil
+        case .snapped, .swapped, .undone, .stopped: nil
         }
     }
 

@@ -39,7 +39,7 @@ FIXTURE="$WORK/SettingsPreviewFixture.app/Contents"
 mkdir -p "$FIXTURE/MacOS" "$FIXTURE/Resources" "$WORK/source/Tessera"
 cp Tessera/Assets.xcassets/AppIcon.appiconset/icon_256x256.png "$FIXTURE/Resources/AppIcon.png"
 rsync -a Tessera/ "$WORK/source/Tessera/"
-cp scripts/verify-settings-{consistency,seams,late-answers,behaviour,persistence}.swift scripts/verify-settings-preview{,-checks}.swift scripts/verify-settings-visual-examples.swift "$WORK/source/"
+cp scripts/verify-settings-{consistency,seams,late-answers,behaviour,persistence}.swift scripts/verify-settings-preview{,-checks}.swift scripts/verify-settings-visual-examples.swift scripts/verify-settings-drags.swift "$WORK/source/"
 PLIST="$FIXTURE/Info.plist"
 plutil -create xml1 "$PLIST"
 plutil -insert CFBundleIdentifier -string "local.tessera.settings-preview-check.$(uuidgen)" "$PLIST"
@@ -55,8 +55,8 @@ xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -I "$
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \
   Tessera/UI/*.swift Tessera/Overlay/*.swift Tessera/App/SettingsModel{,+Cycles}.swift \
   Tessera/App/{MenuBarGlyph,MenuShortcuts,Coordinator+Saving,SettingsQuitSave}.swift \
-  Tessera/Services/{DisplayService,KeyboardLayout,WindowTopology,Permissions,UpdateService}.swift \
-  Tessera/Automation/CLIInstaller.swift Tessera/Help/HelpInterruptions.swift verify-settings-{consistency,seams,late-answers,behaviour,persistence}.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift \
+  Tessera/Services/{DisplayService,KeyboardLayout,WindowTopology,Permissions,UpdateService,SystemTiling}.swift \
+  Tessera/Automation/CLIInstaller.swift Tessera/Help/HelpInterruptions.swift verify-settings-{consistency,seams,late-answers,behaviour,persistence}.swift verify-settings-preview{,-checks}.swift verify-settings-visual-examples.swift verify-settings-drags.swift \
   "${CORE_OBJECTS[@]}" -o "$FIXTURE/MacOS/verify-settings-preview"
 "$FIXTURE/MacOS/verify-settings-preview" "$OUTPUT"
 echo "Settings renders: $OUTPUT"

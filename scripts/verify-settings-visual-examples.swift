@@ -60,6 +60,7 @@ func verifyVisualExamples(in output: URL) throws {
     try verifyCycleTeaching(in: output)
     try verifyConditionalArtwork(in: output)
     try verifySnapOutlines(in: output)
+    try verifyDragSettings(in: output)
 }
 
 /// Each outline switch starts on, brings up its own Live Preview when changed, and leaves the other alone.
@@ -274,7 +275,7 @@ private func verifyCycleRecorder() throws {
 }
 
 @MainActor
-private func changedArtwork(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, topic: String,
+func changedArtwork(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, topic: String,
                             countingGreys: Bool = false) throws {
     try require(before.pixelsWide == after.pixelsWide && before.pixelsHigh == after.pixelsHigh,
                 "\(topic) changed the window size")

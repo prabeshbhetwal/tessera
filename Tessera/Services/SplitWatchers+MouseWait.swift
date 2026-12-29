@@ -27,8 +27,8 @@ extension SplitWatchers {
         mouseWaits = [:]
     }
 
-    func handPause(on display: String, ticket: WindowMutationContext.Ticket) -> HandPause {
-        HandPause(mouseDown: mouseDown) { [weak self] in await self?.mouseReleased(on: [display], ticket: ticket) ?? false }
+    func handPause(on display: String, ticket: WindowMutationContext.Ticket, gate: DropGate? = nil) -> HandPause {
+        HandPause(mouseDown: mouseDown, gate: gate) { [weak self] in await self?.mouseReleased(on: [display], ticket: ticket) ?? false }
     }
 
     private func mouseWait(on display: String, ticket: WindowMutationContext.Ticket) -> Task<Bool?, Never> {

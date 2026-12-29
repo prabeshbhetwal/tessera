@@ -109,8 +109,9 @@ final class OverlayController {
 
     /// `origin` is the cursor at open time, in global AppKit coordinates. `theme.preview` supplies
     /// preview styling, so pass the user's current `PreviewSettings` inside the theme.
+    /// `showsRing` false leaves only the window preview, for a window dragged by hand.
     func show(origin: CGPoint, displays: [DisplayContext], ring: RingSettings, theme: Theme,
-              reduceMotion: Bool = OverlayAccessibility.shared.reduceMotion) {
+              reduceMotion: Bool = OverlayAccessibility.shared.reduceMotion, showsRing: Bool = true) {
         self.theme = theme
         self.ring = ring
         let reduceTransparency = OverlayAccessibility.shared.reduceTransparency
@@ -150,7 +151,7 @@ final class OverlayController {
             scene.preview.clear()
             let center = CGPoint(x: origin.x - scene.origin.x, y: origin.y - scene.origin.y)
             let visibleBounds = display.visibleFrame.offsetBy(dx: -scene.origin.x, dy: -scene.origin.y)
-            let ringVisible = bounds.insetBy(dx: -orbitExtent, dy: -orbitExtent).contains(center)
+            let ringVisible = showsRing && bounds.insetBy(dx: -orbitExtent, dy: -orbitExtent).contains(center)
             scene.ringVisible = ringVisible
             if ringVisible {
                 scene.ring.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,

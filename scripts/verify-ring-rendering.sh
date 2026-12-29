@@ -16,6 +16,6 @@ xcrun swiftc -parse-as-library -swift-version 6 -I "$MODULES" \
   Tessera/Overlay/RingGeometry.swift Tessera/Overlay/RingHubLayer.swift Tessera/Overlay/RingMotion.swift \
   Tessera/UI/RingDiagram.swift \
   Tessera/Overlay/OverlayController.swift Tessera/Overlay/OverlayController+Grid.swift Tessera/Overlay/VoiceOverAnnouncement.swift \
-  Tessera/Overlay/RingCaptionLayer.swift Tessera/Overlay/PreviewLayer.swift scripts/verify-ring-rendering.swift scripts/verify-preview-rendering.swift \
+  Tessera/Overlay/RingCaptionLayer.swift Tessera/Overlay/PreviewLayer.swift scripts/verify-ring-rendering.swift scripts/verify-preview-rendering.swift scripts/verify-drag-rendering.swift \
   "${CORE_OBJECTS[@]}" -o "$SCRATCH/verify-ring-rendering"
 "$SCRATCH/verify-ring-rendering" "$OUTPUT" "${@:2}"

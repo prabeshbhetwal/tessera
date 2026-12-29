@@ -24,6 +24,7 @@ enum SearchQuickToggles {
     private static let menuBar: @MainActor (TesseraSettings) -> Bool = { $0.showMenuBarIcon }
     private static let learning: @MainActor (TesseraSettings) -> Bool = { $0.learnSplits }
     private static let ringShown: @MainActor (TesseraSettings) -> Bool = { $0.ring.showRing }
+    private static let dragSnapping: @MainActor (TesseraSettings) -> Bool = { $0.dragSnap.enabled }
     private static let pointing: @MainActor (TesseraSettings) -> Bool = { $0.ring.pointing }
 
     private static let all: [String: Switch] = {
@@ -58,12 +59,17 @@ enum SearchQuickToggles {
             }),
             "splits/Fill the space when a window closes": Switch(path: \.splitFillsClosedGap, enabled: learning),
             "splits/Make room when a window opens": Switch(path: \.splitTilesNewWindow, enabled: learning),
+            "splits/Drag a tiled window onto another to swap them": Switch(path: \.dragSwapsWindows),
             "splits/Snap back immediately when a layout won’t fit": Switch(path: \.splitInstantRollback),
             "ring/Directions: flick towards a layout": Switch(path: \.ring.directions),
             "ring/Pointing: slow down to pick a column": Switch(path: \.ring.pointing),
             "ring/Click while pointing to span several columns": Switch(path: \.ring.clickToSpan, enabled: pointing),
             "ring/Scroll while holding to change the column count": Switch(path: \.ring.scrollChangesColumns),
             "ring/Press and release without moving to tile all windows": Switch(path: \.ring.tapTilesWindows),
+            "ring/Snap windows dragged to a screen edge": Switch(path: \.dragSnap.enabled),
+            "ring/Left and right edges": Switch(path: \.dragSnap.sides, enabled: dragSnapping),
+            "ring/Corners": Switch(path: \.dragSnap.corners, enabled: dragSnapping),
+            "ring/Top edge": Switch(path: \.dragSnap.top, enabled: dragSnapping),
             "overlay/Show the ring": Switch(path: \.ring.showRing),
             "overlay/Action name and input hints": Switch(path: \.ring.showActionLabels, enabled: ringShown),
             "overlay/Dashed circle where pointing begins": Switch(path: \.ring.showBoundary, enabled: {
