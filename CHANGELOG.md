@@ -4,6 +4,18 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.52] — 2026-12-30
+
+### Changed
+- The **Drag to snap** example in Settings now matches the real preview, with no dashed outline.
+
+### Fixed
+- **Restore My Desk** no longer goes back one arrangement too far when you choose it right after dragging a window.
+- After your Mac wakes or a display changes, **Restore My Desk** no longer remembers a place a window only partly reached.
+- **Restore My Desk** says you’re at the oldest desk only when every window is back in its place.
+- When **Redo Last Move** needs a second press to finish, one **Undo** now takes it all back.
+- **Redo Last Move** no longer gets stuck on a window you’ve closed.
+
 ## [0.2.0-beta.51] — 2026-12-30
 
 ### Added
