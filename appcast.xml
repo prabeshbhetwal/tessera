@@ -4,6 +4,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.50</title>
+            <pubDate>Tue, 29 Dec 2026 12:04:13 +0000</pubDate>
+            <sparkle:version>20261229.112259</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.50</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Added
+- Drag a tiled window onto another to swap them. **Undo** puts both back. Turn it off in **Splits › Swapping windows**.
+- **Drag to snap:** drop a window at a screen edge or corner to place it there. It’s off until you turn it on in **Ring › Drag to snap**. Where macOS already tiles windows at an edge, macOS goes first.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.50/Tessera-0.2.0-beta.50.zip" length="8153787" type="application/octet-stream" sparkle:edSignature="+r+UkS3RrEMWzasi5Y2lQ+hnZSDcHPR/7wUAzVR5nCI63L4TscbpCjC/6iNr/8cfcVNVbck4m7mJefDXvuoQBA=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.49</title>
             <pubDate>Tue, 29 Dec 2026 06:13:48 +0000</pubDate>
             <sparkle:version>20261229.060118</sparkle:version>
@@ -469,24 +481,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - While Tessera finds the front window, the submenu briefly shows "Finding Front Window…"; with no window in front it says "No Window in Front".</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.21/Tessera-0.2.0-beta.21.zip" length="5181198" type="application/octet-stream" sparkle:edSignature="51tlz/nZj+GOYnfX3PmGxvVpd3rqcdvl2Kw5kHOXz+u7aQ6nMlXiA6gYq+IjZYooqEfw8GvQwBNcTw9oMqP2CQ=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.20</title>
-            <pubDate>Tue, 10 Nov 2026 05:19:37 +0000</pubDate>
-            <sparkle:version>20261110.051800</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.20</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Settings search: results drop down, flip switches in place
-
-- **Search sits in the middle of the title bar** ("Search Tessera", **⌘F**). Results now drop down under it instead of replacing the sidebar, which stays where it is.
-- Results are grouped by pane under its icon, with the words you typed in bold and where each setting lives.
-- **On/off settings have their own switch in the results.** Click it, or press **⌥↩**, to change the setting without leaving the search.
-- **↑ ↓** move, **↩** opens the setting's pane with the row highlighted, **esc** clears. Click back into the field to see the results again.
-- The sidebar ends with Tessera's icon, name and version; click it for About.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.20/Tessera-0.2.0-beta.20.zip" length="5166139" type="application/octet-stream" sparkle:edSignature="WDQ0iirZFHBAu0LT/ax6VJDLY6n2Dw+iyk/HgAqxQpBIFbvAdafpHbTkyLtGwRwJP72svV6byouVDsR6/OUlAQ=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cNMm5jjRSdE46CLtSqEXCjZuy9898Is9OelpuHNBbhZIHN8qHlP4s+UMQp3VZ9qEt+k2abWjqZlEtMP/CH8xDw==
-length: 52120
+edSignature: xeKUNPs9t/kfB31lswbXHOSaJlsyCyz84sooyNlmaxWy14QTmKWXsQpoXGJqpTlelkLLvlEysxRAZSr1FcOYAQ==
+length: 51751
 -->
