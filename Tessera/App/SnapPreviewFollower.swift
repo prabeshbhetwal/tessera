@@ -108,7 +108,8 @@ final class SnapPreviewFollower {
             // Something changed under the read, so its frames may be from before.
             guard let list, look(at: display, in: list) == seen else { return }
             context.surroundings.groups[key] = read.group
-            context.surroundings.limits = read.limits
+            // An uncertain read knows no limits, and all displays share them: keep what another read found.
+            if read.group.isCertain { context.surroundings.limits = read.limits }
             context.cohorts[key] = seen.cohort
             let retries = watches[key]?.retries ?? 0
             watches[key]?.wait = !read.group.isCertain && retries < Self.retries ? Self.retryPause : nil
