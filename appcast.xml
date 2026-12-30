@@ -4,6 +4,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.52</title>
+            <pubDate>Wed, 30 Dec 2026 00:22:20 +0000</pubDate>
+            <sparkle:version>20261229.235657</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.52</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Changed
+- The **Drag to snap** example in Settings now matches the real preview, with no dashed outline.
+
+### Fixed
+- **Restore My Desk** no longer goes back one arrangement too far when you choose it right after dragging a window.
+- After your Mac wakes or a display changes, **Restore My Desk** no longer remembers a place a window only partly reached.
+- **Restore My Desk** says you’re at the oldest desk only when every window is back in its place.
+- When **Redo Last Move** needs a second press to finish, one **Undo** now takes it all back.
+- **Redo Last Move** no longer gets stuck on a window you’ve closed.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.52/Tessera-0.2.0-beta.52.zip" length="8772949" type="application/octet-stream" sparkle:edSignature="6s0q3AFRzZeYJatrVXeOrmgcdV1xgLPqDdY0y3lZLOaNpqAKALhLZ0Zg1I3p9HA33ysT51aftR1WsHYLK8TBDw=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.51</title>
             <pubDate>Tue, 29 Dec 2026 19:26:00 +0000</pubDate>
             <sparkle:version>20261229.190636</sparkle:version>
@@ -469,21 +487,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - **New setting: Settings › Splits › Wait before tiling a new app.** Enter a number of seconds (0–60). A window from apps you haven't arranged together before is tiled in equal shares only if it's still open when the wait ends, so an app you open for a moment (Wispr Flow, Finder) is left alone. Apps you've arranged together before get their remembered split straight away. 0 (the default) tiles right away. Search Settings for "wait" or "delay" to find it.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.23/Tessera-0.2.0-beta.23.zip" length="5218346" type="application/octet-stream" sparkle:edSignature="NRvqLW+DH8HkgJTAgjuDqv9JqRN1qmREBmzPpodT/Opg0mI+gVverA0MZgetqSVxgGqUkE1gZ9zoTLkSDhgFDA=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.22</title>
-            <pubDate>Tue, 10 Nov 2026 13:54:11 +0000</pubDate>
-            <sparkle:version>20261110.135239</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.22</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Splits: closing a window fills its space more reliably
-
-- **Closing a window now fills its space even when the window came back late or in its old spot.** Apps such as Wispr Flow reopen exactly where Tessera last tiled them, or show their window a moment after you switch to them. Tessera used to miss those windows, so closing one left an empty column. It now picks them up and re-tiles the rest into your remembered split.
-- **New setting: Settings › Splits › When a window closes but its app keeps running.** Choose *Re-tile remaining windows* (the default) or *Leave the space empty* for apps that stay in the Dock after you click the close button. Search Settings for "close button" or "dock" to find it.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.22/Tessera-0.2.0-beta.22.zip" length="5183495" type="application/octet-stream" sparkle:edSignature="sxZdKs48Jd6J00cXfcpP/TmXF7enOn3uofe0iRd4HVQOXkhlGjDK8iG7LJtpAuC/D5IPZwudA4+k1I7bZXlADQ=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: FFRtfdbBxUyRHMFkxOR8y36OeuJ5yA9nG5ErF+LFQnpBXomOoAZjRIPWWBmXnMrF1Zssjw5Nrc7XNWBw647wCA==
-length: 51968
+edSignature: HdpQ35i5p4WrNj0r+XS+YfrqFNTWLYNGznhO2Q8YRP3/VN3hBsl/X6M1pXASQO/JSg2r8sF80kD5I1qA+iorCQ==
+length: 51875
 -->
