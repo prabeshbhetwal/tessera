@@ -4,6 +4,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.54</title>
+            <pubDate>Thu, 31 Dec 2026 09:50:01 +0000</pubDate>
+            <sparkle:version>20261231.092516</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.54</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Fixed
+- When a tiled window closes behind another window, Tessera can now wait up to 40 seconds for the space to clear and then fill the gap. Moving a tile yourself or choosing a new layout cancels the repair.
+- Closing several windows in quick succession or waiting for a slow app to respond is less likely to leave an empty tile. **What Just Happened?** can explain why Tessera left a gap.
+- Snapping a window to another display now also repairs the space it left behind when your settings allow it. **Undo** restores both displays together.
+- New windows can fit alongside a space you kept for a minimised window. Tessera also avoids learning temporary gaps as part of your usual layout.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.54/Tessera-0.2.0-beta.54.zip" length="8927843" type="application/octet-stream" sparkle:edSignature="JmFnKXj/dSsH30i2cxdQWgW0OjYqzhSF8ohEKdXGjjuKzf79qrvmD+vak/OzGyC0mZeyt+aPsGM53dHOn6h8Ag=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.53</title>
             <pubDate>Thu, 31 Dec 2026 03:50:48 +0000</pubDate>
             <sparkle:version>20261231.032247</sparkle:version>
@@ -475,22 +489,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Tile now says "Already in your split" when the windows are already in their split, instead of "Tiled" with nothing moving.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.25/Tessera-0.2.0-beta.25.zip" length="5221963" type="application/octet-stream" sparkle:edSignature="d8HFw3dcnBHajR0jvgyWQMBgIPNskMhUZbiU/Bkkoknum65XYbI3++1a8GECrPTKm9w6Pfp8YA60LcOI6PQyDA=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.24</title>
-            <pubDate>Wed, 11 Nov 2026 07:42:59 +0000</pubDate>
-            <sparkle:version>20261111.074154</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.24</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">## Splits, hotkeys and the shortcut card
-
-- **A quit app comes back to its split when you reopen it.** If you quit an app that sat beside other windows, the window left behind grows to fill the space. Reopening the app now puts it back beside that window, in your remembered split when there is one. Before, with Settings › Splits › Make room on set to "Displays already tiled", the reopened app opened on top of the window instead.
-- **The menu no longer shows hotkeys while they're switched off.** With Settings › Shortcuts › Use global hotkeys off, the menu still listed each item's hotkey, so they seemed to work only while the menu was open. Turn the switch on and hotkeys work in every app.
-- **The shortcut confirmation shows its full text.** Messages such as "Tiled 3 windows · your split" were cut off at the end.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.24/Tessera-0.2.0-beta.24.zip" length="5221040" type="application/octet-stream" sparkle:edSignature="ti9GAvv/kDx5NzRktqWU1tYH9O2a8PKfOFPr8OoHhWVqs41EDOPZWZIk5n+CwhdN0CSlTiiGDQDFxK+bXKvVCg=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: eZyvUbRfKbkfJ2pQ2yov/AJ9FQDIrcLrDj3MNiYuOLOH9FTaIXwfLU6wtkrxZcEys992buXBDdGRA2yTPaS2DA==
-length: 52084
+edSignature: l/+K0Liij+VX/T3m5b2evh/OOVkFxzK0kafWbcvsuHSs8BrJ4inImydB/Eo+duHPM1R7J4pPyEsR8r0JQLMjDQ==
+length: 51947
 -->
