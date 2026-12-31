@@ -35,6 +35,7 @@ final class CommandExecutor: CommandExecuting {
     var onPlaced: (([OpenWindow.Identity: CGRect]) -> Void)?
     /// A window the person snapped has landed. The date is when they asked.
     var onSnap: ((WindowRef, HelpEvent, MoveReceipt, Date) -> Void)?
+    var onInteractiveUndo: ((UndoResult, Date) -> Void)?
     /// What the last balanced snap moved with it, until `reportSnap` journals that snap.
     var snapFollowers: SnapFollowers?
     /// What the last placed window's move did, until `reportSnap` passes it on.
@@ -173,7 +174,7 @@ final class CommandExecutor: CommandExecuting {
             if let event, event.coversDisplays, !spacesStillShow(event) {
                 throw Failure(message: WindowService.changedMessage)
             }
-            let note = try await undoLast(expectedMarker: expectedMarker,
+            let note = try await undoLast(expectedMarker: expectedMarker, source: source,
                                           expectedDisplay: event?.coversDisplays == true ? nil : event?.displayKey)
             return CommandResult(ok: true, message: note)
         case .redo:

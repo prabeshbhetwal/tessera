@@ -66,8 +66,11 @@ extension WindowService {
             }
             if expectedMarker != nil { return UndoResult(outcome: .nothing) }
         }
-        while let step = undo.popStep(upTo: ceiling) {
-            if let result = await restore(step.moves, order: step.order, changes: step.changes, excluding: excluding) {
+        while true {
+            let marker = undo.lastOrder <= ceiling ? undo.marker : nil
+            guard let step = undo.popStep(upTo: ceiling) else { break }
+            if var result = await restore(step.moves, order: step.order, changes: step.changes, excluding: excluding) {
+                result.undoneMarker = marker
                 return keepForRedo(result, order: step.order, since: era)
             }
             if expectedMarker != nil { break }

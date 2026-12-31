@@ -21,6 +21,7 @@ extension VerifySetupAndMenu {
             try setup(2, "3-move-before", snap: snap)
             snap.lookForWindow = { false }
             try setup(2, "3-move-no-window", snap: snap)
+            snap.lookForWindow = { true }
             snap.listeningSince = Date()
             let right = event(CGRect(x: 500, y: 0, width: 500, height: 800))
             snap.record(right, of: 1, receipt: MoveReceipt(), began: Date())
@@ -28,23 +29,34 @@ extension VerifySetupAndMenu {
             snap.listeningSince = Date()
             snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 1), began: Date())
             try setup(2, "3-move-after", snap: snap)
+            snap.undo = { _ in "Something else moved since this snap." }
+            await snap.undoMove()
+            try setup(2, "3-move-undo-unavailable", snap: snap)
+            snap.listeningSince = Date()
+            snap.record(right, of: 1, receipt: MoveReceipt(moved: true), began: Date())
+            try setup(2, "3-move-no-undo-marker", snap: snap)
+            snap.listeningSince = Date()
+            snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 2), began: Date())
             snap.undo = { _ in nil }
             await snap.undoMove()
             try setup(2, "3-move-undone", snap: snap)
-            try setup(3, "4-tidy-new")
             var settings = TesseraSettings.defaults
             settings.splitFillsClosedGap = false
             let mix = SettingsModel(settings: settings)
             var writes = 0
             mix.onChange = { _ in writes += 1 }
-            try setup(3, "4-tidy-own-mix", model: mix)
-            try setup(4, "5-ready", model: mix)
+            try setup(4, "4-ready", model: mix)
             checks.expect(writes == 0 && mix.settings.splitTilesNewWindow && !mix.settings.splitFillsClosedGap,
                           "Going through setup again changes no setting by itself (\(name))")
-            settings.hotkeys.removeAll { $0.command == .tileWindows(display: .current) }
+            settings.showMenuBarIcon = false
+            try setup(4, "4-ready-no-menu", model: SettingsModel(settings: settings))
             settings.trigger = TriggerChord(keyCodes: [61, 54])
-            settings.launchAtLogin = true
-            try setup(4, "5-ready-no-shortcut", model: SettingsModel(settings: settings))
+            settings.ring.directions = false
+            try setup(2, "3-pointing", model: SettingsModel(settings: settings))
+            settings.trigger = TriggerChord(keyCodes: [])
+            try setup(2, "3-snap-shortcut", model: SettingsModel(settings: settings))
+            settings.hotkeysEnabled = false
+            try setup(2, "3-snap-settings", model: SettingsModel(settings: settings))
 
             func menu(_ title: String, _ fixture: MenuFixture, submenus: Bool = false) async throws {
                 fixture.open()

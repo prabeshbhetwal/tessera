@@ -69,6 +69,8 @@ struct UndoResult: Sendable {
     /// The display (storage key) of the first window that did not go back.
     var leftOn: String?
     var changes: UndoStepChanges?
+    /// Marker of the latest completed step selected by Undo, when it was still at the top of the history.
+    var undoneMarker: Int?
     /// Live windows of the step that did not go back: their app refused, or a newer command has them.
     var refused: [WindowRef] = []
     var overtaken: [WindowRef] = []

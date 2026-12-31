@@ -28,21 +28,18 @@ This guide covers every feature, with examples. Jump to the part you need:
 
 ### First launch
 
-A short setup window walks you through five steps:
+A short setup window walks you through four pages:
 
 | Step | What it does |
 |---|---|
-| Snap windows with the ring | An animation of the gesture. |
+| Make room for your work | See what Tessera does, then choose **Get Started**. |
 | Allow Accessibility | **Required.** Tessera moves and resizes other apps’ windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
-| Move your first window | Hold the trigger and flick a real window. Setup tells you where it went, and **Undo it** puts back that exact move. If the window was already there, setup says so; try another direction. You can continue without trying it. |
-| Should Tessera tidy up for you? | **Only when I ask**: windows stay put until you move them. **Automatically**: when you open an app, the others make room for it, and they fill the space when one closes. |
-| You’re ready | Your three main shortcuts, where Tessera lives, and **Open Tessera when I log in**. |
+| Practice | Click a window in another app, hold the keys shown in setup and flick right. If you have no window open, choose **Open Finder**. Setup confirms where the window landed. If it was already there, try another direction. Choose **Undo Move** or use your Undo shortcut to put the window back. You can also choose **Skip Practice** or **Skip Undo**. |
+| Tessera is ready | Find Tessera in the menu bar and choose **Done**. |
 
-On a new Mac, **Only when I ask** is already chosen, so nothing rearranges by itself until you choose otherwise, even if you close setup early. If you already use Tessera, updating changes nothing. Setup shows how it behaves now and changes it only if you pick the other choice. If your own mix in **Settings › Splits** matches neither, setup says so and leaves it alone.
+On a new install, automatic tiling starts off. You can turn on [making room for new windows](#opening-a-window-makes-room) or [filling a closed window’s space](#closing-a-tiled-window) in **Settings › Splits**. To start Tessera when you sign in, use **Launch at login** in **Settings › General**.
 
-You can close setup at any point. **Finish Setup…** stays in the menu bar menu and brings you back to the page you left, until you choose **Start using Tessera**. If you set Tessera up before this was added, you won’t see it.
-
-With **Only when I ask**, Tessera doesn't [make room for new windows](#opening-a-window-makes-room) or [fill a closed window's space](#closing-a-tiled-window). Turn either on later in **Settings › Splits**.
+You can close setup and come back to the same page with **Finish Setup…** in Tessera’s menu. Choose **Done** to finish setup.
 
 > **Accessibility still shows "Not granted"?** An older Tessera build may have left a stale entry. Choose **Fix Permission** on that step to reset it, then grant again.
 

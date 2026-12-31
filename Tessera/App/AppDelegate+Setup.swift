@@ -17,7 +17,7 @@ extension AppDelegate {
         Bundle.main.bundleIdentifier.flatMap(UserDefaults.standard.persistentDomain(forName:)) ?? [:]
     }
 
-    /// What to start with. On a Mac new to Tessera, nothing rearranges by itself until setup has asked; that is saved
+    /// What to start with. On a Mac new to Tessera, nothing rearranges by itself until enabled in Settings; that is saved
     /// at once, so closing setup early or a relaunch keeps it. Anyone else gets exactly what was loaded. Whether this Mac
     /// is new is settled before the save, so one that fails leaves the next launch to try again, still unanswered.
     static func startingSettings(_ loaded: SettingsStore.LoadResult, ranBefore: Bool, store: SettingsStore,
@@ -36,6 +36,10 @@ extension AppDelegate {
         let snap = coordinator.presenter.setupSnap
         coordinator.executor.onSnap = { [weak snap] in
             snap?.record($1, of: WindowService.key(for: $0), receipt: $2, began: $3)
+        }
+        coordinator.executor.onInteractiveUndo = { [weak snap] result, began in
+            guard let snap, snap.listeningSince != nil, let marker = result.undoneMarker else { return }
+            snap.recordUndo(marker: marker, restored: result.reversed.map { AnyHashable($0.move.key) }, began: began)
         }
         snap.undo = { event in
             let result = await CommandBridge.execute(.undo, source: .coach, coachRequest: .init(event: event, action: .undoMove))

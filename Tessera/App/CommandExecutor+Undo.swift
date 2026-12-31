@@ -43,7 +43,8 @@ extension CommandExecutor {
 
     /// Returns what to say besides "Undone": which windows did not go back, or nil when all of them did.
     @discardableResult
-    func undoLast(expectedMarker: Int? = nil, expectedDisplay: String? = nil) async throws(Failure) -> String? {
+    func undoLast(expectedMarker: Int? = nil, source: CommandSource? = nil,
+                  expectedDisplay: String? = nil) async throws(Failure) -> String? {
         try beginChanges()
         let began = Date()
         if expectedMarker == nil, callOffDrop() || callOffTileScan() { return nil }
@@ -78,7 +79,10 @@ extension CommandExecutor {
             reportUndo(result)
             if let step = result.reverseStep, !again.isEmpty { await windows.attachToRedo(again, step: step) }
             let left = result.refused + result.overtaken
-            guard let first = left.first else { return nil }
+            guard let first = left.first else {
+                if source?.isInteractive == true { onInteractiveUndo?(result, began) }
+                return nil
+            }
             return "Undone · \(left.count == 1 ? "\(HelpEvent.appName(first)) wasn’t" : "\(left.count) windows weren’t") moved back"
         case .nothing:
             throw Failure(message: expectedMarker == nil ? "Nothing to undo" : "The move described by the card is no longer available to undo")

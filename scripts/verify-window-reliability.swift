@@ -170,10 +170,13 @@ private enum ReliabilityFailure: Error { case partialBatchUndo, commandOrder, ca
         precondition(still.outcome.restored && still.frames.isEmpty && stillEvent?.kind == .undone(windows: 0),
                      "An Undo that moved nothing went unrecorded, or claimed that it did")
         _ = await coachService.apply(newTarget, to: window, primaryHeight: 1000, crossingDisplays: false)
+        let movedMarker = await coachService.latestUndoMarker
         let moved = await coachService.undoLastWithFrames(excluding: [], expectedMarker: nil)
         precondition(moved.frames.count == 2 && moved.restored.count == 1
                          && HelpEvent.undone(moved, displays: [undoDisplay])?.kind == .undone(windows: 1),
                      "Undo counted frames, not windows that it moved back")
+        precondition(movedMarker != nil && moved.undoneMarker == movedMarker,
+                     "Regular Undo did not report which step it restored")
         print("PASS: Undo counts each window it moved back once, and none that was already in place")
 
         fixture.state.withLock { $0.minimumHeight = 700 }
