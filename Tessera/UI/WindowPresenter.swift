@@ -93,7 +93,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
-        let clampedStep = min(max(startStep, 0), OnboardingView.stepCount - 1)
+        let clampedStep = OnboardingView.Step(resuming: startStep).rawValue
         if let window = onboardingWindow, window.isVisible,
            (SetupProgress().openStep ?? onboardingStartStep) == clampedStep {
             if activate { present(window, activate: true) }
@@ -207,6 +207,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         // Closing setup (its last button, Esc or the close button) stops it opening by itself; quitting the app does not close windows,
         // so a "Quit & Reopen" keeps the saved step and setup resumes there.
         if closing === onboardingWindow {
+            setupSnap.listeningSince = nil
             SetupProgress().windowClosed()
             onboardingStartStep = nil
         }

@@ -93,7 +93,8 @@ extension VerifySetupAndMenu {
             fixture.open()
             return fixture
         }
-        for step in 0..<OnboardingView.stepCount {
+        for page in OnboardingView.Step.allCases {
+            let step = page.rawValue
             var closed = 0
             let window = setupWindow(at: step, defaults) { closed += 1 }
             press("\u{1b}", 53, in: window)
@@ -104,6 +105,11 @@ extension VerifySetupAndMenu {
                               && SetupProgress(defaults: defaults).openStep == nil,
                           "Setup closed on page \(step + 1) can be finished from the menu, on that page")
         }
+        let practice = setupWindow(at: OnboardingView.Step.practice.rawValue, defaults) {}
+        press("\u{0d}", 36, in: practice)
+        checks.expect(SetupProgress(defaults: defaults).openStep == OnboardingView.Step.practice.rawValue,
+                      "Return doesn’t silently skip practice before a window moves")
+        practice.close()
         checks.expect(menu(granted: false).menu.setupStep == OnboardingView.accessibilityStep, "Permission lost later opens where that is fixed")
         for step in 0...OnboardingView.accessibilityStep {
             let waiting = MenuFixture(.newInstall, granted: false, unfinished: step).menu!
@@ -115,10 +121,12 @@ extension VerifySetupAndMenu {
             checks.expect(waiting.setupStep == OnboardingView.accessibilityStep, "A broken trigger opens where that is fixed")
         }
         var closed = 0
-        let last = setupWindow(at: OnboardingView.stepCount - 1, defaults) { closed += 1 }
+        let last = setupWindow(at: OnboardingView.Step.ready.rawValue, defaults) { closed += 1 }
         press("\r", 36, in: last)
         last.close()
-        checks.expect(closed == 1 && !menu().shown.contains("Finish Setup…"), "Start using Tessera finishes setup for good")
+        checks.expect(closed == 1 && !menu().shown.contains("Finish Setup…"), "Done finishes setup for good")
+        checks.expect(OnboardingView.Step(resuming: 3) == .ready && OnboardingView.Step(resuming: 2) == .practice,
+                      "An older tiling-choice page resumes at Done, and an unfinished snap resumes at practice")
         let again = setupWindow(at: OnboardingView.accessibilityStep, defaults) {}
         again.close()
         checks.expect(!menu().shown.contains("Finish Setup…"), "Fixing permission later doesn’t bring it back")

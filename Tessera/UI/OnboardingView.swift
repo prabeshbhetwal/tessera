@@ -1,23 +1,33 @@
 import SwiftUI
 import TesseraCore
 
-/// First-run flow: welcome, Accessibility, a first real snap, whether to tidy up automatically, what to remember.
+/// First-run flow: welcome, Accessibility, a real snap and undo, and where to find Tessera next.
 /// Optional Screen Recording is requested just-in-time in Settings › Window Preview.
 struct OnboardingView: View {
-    static let stepCount = 5
+    enum Step: Int, CaseIterable {
+        case welcome = 0
+        case accessibility = 1
+        case practice = 2
+        // Keep the saved value. Older versions used 3 for the automatic tiling choice.
+        case ready = 4
+
+        init(resuming saved: Int) {
+            self = Self(rawValue: saved) ?? (saved >= 3 ? .ready : .welcome)
+        }
+    }
 
     let model: SettingsModel
     let snap: SetupSnap
     let progress: SetupProgress
     let onClose: () -> Void
-    @State private var step: Int
+    @State private var step: Step
     @State private var showFix = false
     @State private var fixTimer: Task<Void, Never>?
     private let access = TriggerAccess.shared
 
     init(startStep: Int = 0, model: SettingsModel = SettingsModel(), snap: SetupSnap = SetupSnap(),
          progress: SetupProgress = SetupProgress(), onClose: @escaping () -> Void) {
-        _step = State(initialValue: min(max(startStep, 0), Self.stepCount - 1))
+        _step = State(initialValue: Step(resuming: startStep))
         self.model = model
         self.snap = snap
         self.progress = progress
@@ -28,11 +38,10 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             Group {
                 switch step {
-                case 0: welcome
-                case 1: accessibility
-                case 2: OnboardingMoveStep(model: model, snap: snap)
-                case 3: OnboardingTidyStep(model: model)
-                default: OnboardingReadyStep(model: model)
+                case .welcome: welcome
+                case .accessibility: accessibility
+                case .practice: OnboardingMoveStep(model: model, snap: snap)
+                case .ready: OnboardingReadyStep(settings: model.settings)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,33 +53,42 @@ struct OnboardingView: View {
             footer
         }
         .frame(width: 600, height: 500)
-        .onChange(of: step, initial: true) { _, now in progress.moved(to: now) }
+        .onChange(of: step, initial: true) { _, now in progress.moved(to: now.rawValue) }
         .onChange(of: access.state) { _, state in
             if state != .missing { showFix = false }
-            if state == .working, step == Self.accessibilityStep { step += 1 }
+            if state == .working, step == .accessibility { step = .practice }
+            if state != .working, step == .ready { step = .accessibility }
         }
         .onDisappear { fixTimer?.cancel() }
     }
 
-    static let accessibilityStep = 1
+    static let accessibilityStep = Step.accessibility.rawValue
 
     /// Accessibility (and a working event tap) is required: nothing past its step is reachable until healthy.
-    private var isBlocked: Bool { step == Self.accessibilityStep && access.state != .working }
+    private var isBlocked: Bool { step == .accessibility && access.state != .working }
 
     private var footer: some View {
         HStack(spacing: 12) {
-            StepIndicator(count: Self.stepCount, current: step)
+            StepIndicator(count: Step.allCases.count, current: Step.allCases.firstIndex(of: step) ?? 0)
             Spacer()
-            if step == Self.accessibilityStep && access.state == .missing {
+            if step == .accessibility && access.state == .missing {
                 Button("Quit Tessera") { NSApplication.shared.terminate(nil) }
             }
-            if step > 0 { Button("Back") { step -= 1 } }
-            if step < Self.stepCount - 1 {
-                Button("Continue") { step += 1 }
+            if step != .welcome {
+                Button("Back", action: goBack).disabled(snap.isUndoing)
+            }
+            switch step {
+            case .welcome:
+                Button("Get Started") { step = access.state == .working ? .practice : .accessibility }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isBlocked)
-            } else {
-                Button("Start using Tessera") {
+            case .accessibility:
+                if !isBlocked {
+                    Button("Continue") { step = .practice }.keyboardShortcut(.defaultAction)
+                }
+            case .practice:
+                practiceActions
+            case .ready:
+                Button("Done") {
                     progress.finish()
                     onClose()
                 }
@@ -79,7 +97,7 @@ struct OnboardingView: View {
             // Esc closes the window, as it does everywhere else. Setup reopens until Accessibility is granted, and
             // Finish Setup… in the menu comes back to this page.
             KeyCommand(.cancelAction) {
-                guard !isBlocked else { return }
+                guard !isBlocked, !snap.isUndoing else { return }
                 onClose()
             }
         }
@@ -88,28 +106,42 @@ struct OnboardingView: View {
         .padding(.vertical, 14)
     }
 
+    @ViewBuilder private var practiceActions: some View {
+        if snap.phase == .undone {
+            Button("Continue") { step = .ready }.keyboardShortcut(.defaultAction)
+        } else {
+            Button(snap.didSnap ? "Skip Undo" : "Skip Practice") { step = .ready }
+                .disabled(snap.isUndoing)
+            if snap.move?.undoMarker != nil {
+                Button(snap.isUndoing ? "Undoing…" : "Undo Move") { Task { await snap.undoMove() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!snap.canUndo || access.state != .working)
+            }
+        }
+    }
+
+    private func goBack() {
+        switch step {
+        case .welcome: break
+        case .accessibility: step = .welcome
+        case .practice: step = access.state == .working ? .welcome : .accessibility
+        case .ready: step = .practice
+        }
+    }
+
     // MARK: Steps
 
     private var welcome: some View {
-        VStack(spacing: 24) {
-            FlickDemo(settings: model.settings)
-                .frame(height: 160)
-            VStack(spacing: 8) {
-                Text("Snap windows with the ring").font(.largeTitle.weight(.bold))
-                Text("Hold the trigger and flick towards an edge for a half, a corner for a quarter, or up to fill the screen. To point at a column, move past the icons and slow down or pause.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 440)
-            }
-            KeycapRow(keys: ModifierKey.names(model.settings.trigger.keyCodes), prominent: true)
+        StepPage(symbol: "macwindow", title: "Make room for your work",
+                 text: "Tessera arranges the windows on your Mac. Try snapping a window into place, then put it back with Undo.") {
+            EmptyView()
         }
     }
 
     private var accessibility: some View {
         StepPage(
             symbol: "accessibility", title: "Allow Accessibility",
-            text: "Tessera moves and resizes other apps’ windows through macOS Accessibility. The trigger does nothing until it’s allowed."
+            text: "Allow Tessera in System Settings so it can move and resize the windows you choose."
         ) {
             PermissionRow(title: "Accessibility", status: access.state, actionTitle: "Grant…") {
                 Permissions.promptAccessibility()
@@ -124,7 +156,7 @@ struct OnboardingView: View {
                     Button("Fix Permission") {
                         Task { if await access.repair() { startFixTimer() } }
                     }
-                        .controlSize(.regular)
+                    .controlSize(.regular)
                     if access.repairFailed {
                         Caption(TriggerAccess.repairFailedMessage)
                             .multilineTextAlignment(.center)
@@ -173,8 +205,9 @@ private struct PermissionRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button(actionTitle, action: action)
-                .disabled(granted)
+            if status == .missing {
+                Button(actionTitle, action: action).keyboardShortcut(.defaultAction)
+            }
         }
         .padding(16)
         .frame(maxWidth: 440)

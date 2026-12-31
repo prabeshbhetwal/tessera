@@ -31,20 +31,19 @@ extension VerifySetupAndMenu {
             snap.undo = { _ in nil }
             await snap.undoMove()
             try setup(2, "3-move-undone", snap: snap)
-            try setup(3, "4-tidy-new")
             var settings = TesseraSettings.defaults
             settings.splitFillsClosedGap = false
             let mix = SettingsModel(settings: settings)
             var writes = 0
             mix.onChange = { _ in writes += 1 }
-            try setup(3, "4-tidy-own-mix", model: mix)
-            try setup(4, "5-ready", model: mix)
+            try setup(4, "4-ready", model: mix)
             checks.expect(writes == 0 && mix.settings.splitTilesNewWindow && !mix.settings.splitFillsClosedGap,
                           "Going through setup again changes no setting by itself (\(name))")
-            settings.hotkeys.removeAll { $0.command == .tileWindows(display: .current) }
+            settings.showMenuBarIcon = false
+            try setup(4, "4-ready-no-menu", model: SettingsModel(settings: settings))
             settings.trigger = TriggerChord(keyCodes: [61, 54])
-            settings.launchAtLogin = true
-            try setup(4, "5-ready-no-shortcut", model: SettingsModel(settings: settings))
+            settings.ring.directions = false
+            try setup(2, "3-pointing", model: SettingsModel(settings: settings))
 
             func menu(_ title: String, _ fixture: MenuFixture, submenus: Bool = false) async throws {
                 fixture.open()
