@@ -57,8 +57,12 @@ enum VerifyWorkspaceTransactions {
         fixture.state.withLock { $0.refuses = [] }
         watchers.workspaceStore[key]?.retryAfter = .now - .seconds(1)
         watchers.retryPendingRecoveries()
-        try await wait { fixture.read(fixture.refs[1]) == CGRect(x: 0, y: 0, width: 1000, height: 800) }
-        guard watchers.workspaceStore[key]?.recoveryPending == false else { throw Failure.refusalForgotten }
+        // The window actor can expose the new frame before the watcher records the result.
+        // Let the resume and the fill it starts finish before checking both outcomes.
+        try await wait { watchers.pendingResumes[key.display] == nil && watchers.pendingFills[key.display] == nil }
+        guard fixture.read(fixture.refs[1]) == CGRect(x: 0, y: 0, width: 1000, height: 800),
+              let recovered = watchers.workspaceStore[key], !recovered.recoveryPending,
+              recovered.recovery == nil, recovered.retryAfter == nil else { throw Failure.retryIncomplete }
         print("PASS: A refused placement retains its original vacancy and a bounded delayed retry recovers it")
 
         watchers.stop()
@@ -138,7 +142,7 @@ enum VerifyWorkspaceTransactions {
         throw Failure.timedOut
     }
     private enum Failure: Error {
-        case staleRecord, refusalForgotten, policyCommitted, columnChangeRejected, columnChangedSpace, newcomerLost
+        case staleRecord, refusalForgotten, retryIncomplete, policyCommitted, columnChangeRejected, columnChangedSpace, newcomerLost
         case activeEvicted, inactiveRetained, convergenceMissing, timedOut
     }
 }
