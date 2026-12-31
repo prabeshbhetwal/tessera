@@ -7,7 +7,7 @@ struct OnboardingReadyStep: View {
     var body: some View {
         StepPage(symbol: "checkmark.circle", title: "Tessera is ready", text: nextStep) {
             if settings.showMenuBarIcon && settings.menuBarItems.explain {
-                Caption("Choose Explain in the Tessera menu to learn more as you work.")
+                Caption("Choose What Just Happened? in the Tessera menu to see what a move did.")
             }
         }
     }
