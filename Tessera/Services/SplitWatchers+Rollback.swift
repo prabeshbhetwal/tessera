@@ -73,8 +73,13 @@ extension SplitWatchers {
         let before = edit.before, after = edit.after
         for group in before.noLearn.union(after.noLearn).union(before.choices.keys).union(after.choices.keys)
         where noLearn.contains(group) == after.noLearn.contains(group) && learningChoices[group] == after.choices[group] {
-            if before.noLearn.contains(group) { noLearn.insert(group) } else { noLearn.remove(group) }
+            let learns = !before.noLearn.contains(group)
+            if learns { noLearn.remove(group) } else { noLearn.insert(group) }
             learningChoices[group] = before.choices[group]
+            if let observer = soloObservers[group.display], observer.key == group, observer.learns != learns {
+                observer.cancelAdjustment()
+                observer.learns = learns
+            }
         }
     }
 

@@ -33,8 +33,13 @@ extension SplitWatchers {
             stopSolo(on: key)
             return
         }
+        let learns = !noLearn.contains(SplitKey(group, on: display))
         if let active = soloObservers[key], active.watches(group) {
-            active.renewIfStale(ticket)
+            if active.learns != learns {
+                WindowMutationScope.$ticket.withValue(ticket) { active.updateBaseline(group, learns: learns) }
+            } else {
+                active.renewIfStale(ticket)
+            }
             return
         }
         stopSolo(on: key)
@@ -49,7 +54,7 @@ extension SplitWatchers {
             if self.lastSoloMove?.display == key { self.lastSoloMove = nil }
         }
         soloObservers[key] = watcher
-        watcher.watch(group, display: display)
+        watcher.watch(group, display: display, learns: learns)
     }
 
     /// Only launch/startup paths call this. Re-arming a watcher or focusing an app must never move it.
@@ -107,7 +112,7 @@ extension SplitWatcher {
                 adjusting = false
             }
         }
-        guard let handWindow, let app = handWindow.bundleID, SoloLayout.isValidKey(app),
+        guard learns, let handWindow, let app = handWindow.bundleID, SoloLayout.isValidKey(app),
               let ticket = watchContext, let before = baseline.first, before.window == handWindow,
               let display = displays.displays.first(where: { $0.id.storageKey == key.display }),
               ticket.topology.contains(display), !model.isReplacingSettings else { return }

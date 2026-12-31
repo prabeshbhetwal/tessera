@@ -131,6 +131,9 @@ extension CommandExecutor {
         }
         try beginChanges()
         splitWatcher.stopSolo(on: key)
+        if action != .useForDisplay {
+            splitWatcher.setLearning(true, for: SplitKey(display: key, bundleIDs: [app]))
+        }
         model.settings = next
         splitWatcher.armSoon()
         return CommandResult(ok: true, message: message)

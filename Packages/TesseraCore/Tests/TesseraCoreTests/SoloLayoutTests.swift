@@ -289,7 +289,8 @@ import TesseraCore
                          updated: Date(timeIntervalSinceReferenceDate: Double(i)), pinned: true)
         }
         settings.learnedSplits = fullMulti + [legacyPinnedSolo]
-        #expect(settings.rememberSolo(savedFrame, for: t3, on: display))
+        let savedSolo = settings.rememberSolo(savedFrame, for: t3, on: display)
+        #expect(savedSolo)
         #expect(settings.soloLayout(on: display)?.apps[t3] == UnitRect(savedFrame, in: screen))
         #expect(settings.soloLayout(on: display)?.keepApps.contains(t3) == false)
         #expect(SplitMemory.lookup(legacySoloKey, in: settings.learnedSplits) == nil)
@@ -297,7 +298,8 @@ import TesseraCore
 
         // 2. keepSolo sets keepApps, clears apps and removes any legacy 1-window split.
         settings.learnedSplits = [pairSplit, legacyPinnedSolo]
-        #expect(settings.keepSolo(t3, on: display))
+        let keptSolo = settings.keepSolo(t3, on: display)
+        #expect(keptSolo)
         #expect(settings.soloLayout(on: display)?.keepApps.contains(t3) == true)
         #expect(settings.soloLayout(on: display)?.apps[t3] == nil)
         #expect(SplitMemory.lookup(legacySoloKey, in: settings.learnedSplits) == nil)
@@ -310,22 +312,22 @@ import TesseraCore
         #expect(!settings.hasSoloPreference(for: t3, on: display))
         #expect(settings.learnedSplits == [pairSplit])
 
-        // 4. forgetSplits on a legacy pinned 1-window split also clears the shadowed soloLayouts entry,
-        //    whereas forgetting an unpinned 1-window split leaves soloLayouts intact.
+        // 4. forgetSplits on a legacy pinned 1-window split (even behind a duplicate unpinned entry) also clears
+        //    the shadowed soloLayouts entry, whereas forgetting only an unpinned 1-window split leaves soloLayouts intact.
         var shadowed = SoloLayout()
         shadowed.apps[t3] = staleThird
         shadowed.apps["com.other"] = staleThird
+        let unpinnedLegacy = LearnedSplit(
+            key: legacySoloKey,
+            slots: [Slot(bundleID: t3, rect: UnitRect(savedFrame, in: screen))],
+            updated: Date(timeIntervalSinceReferenceDate: 1), pinned: nil)
         settings.setSoloLayout(shadowed, on: display)
-        settings.learnedSplits = [pairSplit, legacyPinnedSolo]
+        settings.learnedSplits = [pairSplit, unpinnedLegacy, legacyPinnedSolo]
         settings.forgetSplits([legacySoloKey])
         #expect(settings.soloLayout(on: display)?.apps[t3] == nil)
         #expect(settings.soloLayout(on: display)?.apps["com.other"] == staleThird)
         #expect(settings.learnedSplits == [pairSplit])
 
-        let unpinnedLegacy = LearnedSplit(
-            key: legacySoloKey,
-            slots: [Slot(bundleID: t3, rect: UnitRect(savedFrame, in: screen))],
-            updated: Date(timeIntervalSinceReferenceDate: 2), pinned: nil)
         settings.setSoloLayout(shadowed, on: display)
         settings.learnedSplits = [pairSplit, unpinnedLegacy]
         settings.forgetSplits([legacySoloKey])

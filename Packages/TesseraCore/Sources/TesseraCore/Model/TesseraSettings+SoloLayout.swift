@@ -113,7 +113,7 @@ public extension TesseraSettings {
     /// single-window preference in `soloLayouts` so a forgotten layout cannot resurface an older frame.
     mutating func forgetSplits(_ keys: [SplitKey]) {
         for key in keys {
-            if let entry = SplitMemory.lookup(key, in: learnedSplits)?.pinnedSoloEntry {
+            if let entry = learnedSplits.last(where: { $0.key == key && $0.pinnedSoloEntry != nil })?.pinnedSoloEntry {
                 forgetSolo(entry.bundleID, forDisplayKey: entry.display)
             } else {
                 learnedSplits = SplitMemory.forget(key, in: learnedSplits)
