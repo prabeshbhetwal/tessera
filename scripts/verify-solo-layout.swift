@@ -4,12 +4,12 @@ import TesseraCore
 /// Drives the production AX callbacks, debounce, fill and join against synthetic window frames only.
 @MainActor enum VerifySoloLayout {
     enum Failure: Error { case wrongFrame, missedLearning, unexpectedLearning, undo, staleMove, splitChanged, commandFailed }
-    static let screen = CGRect(x: 0, y: 0, width: 3840, height: 1050)
-    static let half = CGRect(x: 0, y: 0, width: 1920, height: 1050)
-    static let third = CGRect(x: 1280, y: 0, width: 1280, height: 1050)
-    static let custom = CGRect(x: 1320, y: 40, width: 1200, height: 930)
-    static let remembered = CGRect(x: 802, y: 0, width: 1758, height: 1050)
-    static let app = "fixture.editor"
+    nonisolated static let screen = CGRect(x: 0, y: 0, width: 3840, height: 1050)
+    nonisolated static let half = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+    nonisolated static let third = CGRect(x: 1280, y: 0, width: 1280, height: 1050)
+    nonisolated static let custom = CGRect(x: 1320, y: 40, width: 1200, height: 930)
+    nonisolated static let remembered = CGRect(x: 802, y: 0, width: 1758, height: 1050)
+    nonisolated static let app = "fixture.editor"
 
     static func pair() -> ClosePriorityFixture {
         ClosePriorityFixture([(app, half), ("fixture.peer", half.offsetBy(dx: 1920, dy: 0))],
