@@ -23,7 +23,8 @@ struct DisplaySoloControls: View {
     @State private var expanded = false
 
     private var layout: SoloLayout { model.settings.soloLayout(on: display) ?? SoloLayout() }
-    private var apps: [String] { Set(layout.apps.keys).union(layout.keepApps).sorted() }
+    private var effective: SoloLayout { model.settings.effectiveSoloLayout(on: display) }
+    private var apps: [String] { Set(effective.apps.keys).union(effective.keepApps).sorted() }
     static let title = "When one window remains"
     static let learning = "Learn manual moves and resizes"
     static let opening = "Apply when opening alone"
@@ -80,17 +81,17 @@ struct DisplaySoloControls: View {
                 HStack {
                     Text(name).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    if layout.keepApps.contains(app) {
+                    if effective.keepApps.contains(app) {
                         Text("Keep in place").font(.caption)
-                    } else if let rect = layout.apps[app] {
+                    } else if let rect = effective.apps[app] {
                         Text("\(Int((rect.width * 100).rounded()))% × \(Int((rect.height * 100).rounded()))%")
                             .font(.caption).monospacedDigit()
                     }
                     Button("Forget") {
-                        update(Self.title) {
-                            $0.apps[app] = nil
-                            $0.keepApps.remove(app)
-                        }
+                        var next = model.settings
+                        next.forgetSolo(app, on: display)
+                        model.settings = next
+                        inspect(Self.title)
                     }
                     .controlSize(.small)
                     .accessibilityLabel("Forget last-window preference for \(name)")

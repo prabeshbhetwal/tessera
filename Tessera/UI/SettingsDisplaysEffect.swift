@@ -37,7 +37,7 @@ struct SettingsDisplaysEffect: View {
 
     var body: some View {
         if let anchor, DisplaySoloControls.anchors.contains(anchor), let chosen {
-            DisplaySoloPreview(display: snapshot(chosen), layout: settings.soloLayout(on: chosen) ?? SoloLayout())
+            DisplaySoloPreview(display: snapshot(chosen), layout: settings.effectiveSoloLayout(on: chosen))
         } else if let anchor, DisplayGroupLayoutControls.previews(anchor) {
             if let chosen {
                 DisplayGroupTilingPreview(display: snapshot(chosen), anchor: anchor, windowCount: sampleCount)

@@ -68,7 +68,7 @@ extension CommandExecutor {
               front.window == entry.window, !model.settings.tilingExcludedBundleIDs.contains(app),
               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true),
               displays.displays.contains(display) else { return nil }
-        let policy = model.settings.soloLayout(on: display) ?? SoloLayout()
+        let policy = model.settings.effectiveSoloLayout(on: display)
         var marker: Int?
         if let move = splitWatcher.lastSoloMove, move.marker == latest, move.window == front.window,
            move.display == key, Self.sameFrame(move.frame, entry.frame),
@@ -103,37 +103,38 @@ extension CommandExecutor {
 
         try requireSettingsEditable()
         guard !live.display.id.hasTransientStorageKey else { throw changed }
-        var policy = model.settings.soloLayout(on: live.display) ?? SoloLayout()
+        var next = model.settings
         let message: String
         switch action {
-        case .remember, .useForDisplay:
-            // Validate from scratch. An old app entry must never make a rejected save look successful.
-            var sample = SoloLayout()
-            guard sample.remember(live.frame, for: app, usable: live.usable), let rect = sample.apps[app] else {
+        case .remember:
+            guard next.rememberSolo(live.frame, for: app, on: live.display) else {
                 throw Failure(message: "Move the window into the usable area of this display and try again.")
             }
-            if action == .remember {
-                policy.keepApps.remove(app)
-                policy.apps[app] = rect
-                message = "Remembered size and position for " + live.appName
-            } else {
-                policy.mode = .custom
-                policy.custom = rect
-                message = "Saved this display’s last-window layout"
+            message = "Remembered size and position for " + live.appName
+        case .useForDisplay:
+            guard let rect = SoloLayout.unitRect(for: live.frame, usable: live.usable) else {
+                throw Failure(message: "Move the window into the usable area of this display and try again.")
             }
+            var policy = next.soloLayout(on: live.display) ?? SoloLayout()
+            policy.mode = .custom
+            policy.custom = rect
+            next.setSoloLayout(policy, on: live.display)
+            message = "Saved this display’s last-window layout"
         case .keep:
-            policy.apps[app] = nil
-            policy.keepApps.insert(app)
+            guard next.keepSolo(app, on: live.display) else { throw changed }
             message = live.appName + " will stay in place when alone"
         case .forget:
-            policy.apps[app] = nil
-            policy.keepApps.remove(app)
+            next.forgetSolo(app, on: live.display)
             message = "Forgot last-window preference for " + live.appName
         case .undo, .centreThird:
             throw changed
         }
+        try beginChanges()
         splitWatcher.stopSolo(on: key)
-        model.settings.setSoloLayout(policy, on: live.display)
+        if action != .useForDisplay {
+            splitWatcher.setLearning(true, for: SplitKey(display: key, bundleIDs: [app]))
+        }
+        model.settings = next
         splitWatcher.armSoon()
         return CommandResult(ok: true, message: message)
     }

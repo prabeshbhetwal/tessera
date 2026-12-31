@@ -4,6 +4,15 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.53] — 2026-12-31
+
+### Fixed
+- **Remember Split** with a single window on screen now updates that app’s last-window layout on the display, so closing other windows, **Tile All Windows** and (when **Apply when opening alone** is on) reopening the app alone all return it to the size and position you saved.
+- Single-window layouts already saved with **Remember Split** now take effect when other windows close and appear accurately in **Settings › Displays › Last-window preferences**.
+- **Tile All Windows** with one window on screen now respects your saved last-window layout, **Keep in Place** choice and display default instead of expanding the window to fill the screen. **Tile Evenly** still fills the display while keeping your saved preference.
+- **Forget This Split**, **Last Window › Forget Preference** and forgetting a single-window entry in **Settings** now clear the preference everywhere so an older size cannot come back.
+- Legacy single-window splits no longer skew multi-window resize restoration or prevent Tessera from restoring stacked multi-window groups at startup.
+
 ## [0.2.0-beta.52] — 2026-12-30
 
 ### Changed

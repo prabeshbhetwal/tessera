@@ -157,16 +157,22 @@ final class SplitWatchers {
         missingAttempts[display.id.storageKey] = nil
         lifecycle.remember(group.map(\.window))
         let key = SplitKey(group, on: display)
-        if learns != nil {
-            lastLearningChoice += 1
-            learningChoices[key] = lastLearningChoice
-        }
-        let learns = learns ?? !noLearn.contains(key)
-        if learns { noLearn.remove(key) } else { noLearn.insert(key) }
+        if let learns { setLearning(learns, for: key) }
+        let effectiveLearns = !noLearn.contains(key)
         let watcher = watcher(for: display)
-        if watcher.watches(group) { watcher.updateBaseline(group, learns: learns) }
-        else { watcher.watch(group, display: display, learns: learns) }
+        if watcher.watches(group) { watcher.updateBaseline(group, learns: effectiveLearns) }
+        else { watcher.watch(group, display: display, learns: effectiveLearns) }
         return true
+    }
+
+    func setLearning(_ learns: Bool, for key: SplitKey) {
+        lastLearningChoice += 1
+        learningChoices[key] = lastLearningChoice
+        if learns { noLearn.remove(key) } else { noLearn.insert(key) }
+        if let observer = soloObservers[key.display], observer.key == key, observer.learns != learns {
+            observer.cancelAdjustment()
+            observer.learns = learns
+        }
     }
 
     func save(_ found: [(window: WindowRef, frame: CGRect)], display: DisplayContext)

@@ -125,8 +125,9 @@ public enum SplitRestoration {
         var appCounts: [String: Int] = [:]
 
         for split in splits where split.key.display == display {
-            // A multi-window column width must never shrink or size a lone surviving window.
-            guard windows.count > 1 || split.slots.count == 1 else { continue }
+            // A multi-window column width must never shrink or size a lone surviving window,
+            // and a single-window frame must never size a window inside a multi-window group.
+            guard (windows.count == 1) == (split.slots.count == 1) else { continue }
             guard split.slots.map(\.bundleID).sorted() == split.key.apps,
                   split.slots.allSatisfy({ $0.rect.isUsableForRestoration }) else { continue }
             let slots = Dictionary(grouping: split.slots, by: \.bundleID)

@@ -261,10 +261,10 @@ extension SplitWatchers {
         var goals = current
         var rebuiltGrid = false
         let solo = protected.isEmpty && left.count == 1
-        if solo {
+        let soloPolicy = solo ? settings.effectiveSoloLayout(on: display) : nil
+        if let soloPolicy {
             // Solo preferences never consult the multi-window history, even for a stacked corner.
-            let policy = settings.soloLayout(on: display) ?? SoloLayout()
-            goals = [policy.target(for: left[0].window.bundleID, current: current[0], usable: usable) ?? current[0]]
+            goals = [soloPolicy.target(for: left[0].window.bundleID, current: current[0], usable: usable) ?? current[0]]
         } else if let plan = balancerPlan, plan.inTrackCornerClose {
             if settings.splitCornerCloseAction == .restoreSplit, let learned {
                 goals = learned
@@ -393,9 +393,9 @@ extension SplitWatchers {
             guard let actual = landed[index] else { return true }
             return unfitted.contains(index) || (!isLine && !CommandExecutor.sameFrame(actual, goals[index]))
         }
-        let kind: HelpEventKind = if solo, stuck.isEmpty, let entry = finals.first {
+        let kind: HelpEventKind = if let soloPolicy, stuck.isEmpty, let entry = finals.first {
             .lastWindow(app: HelpEvent.appName(entry.window),
-                        personalised: settings.soloLayout(on: display)?.apps[entry.window.bundleID ?? ""] != nil)
+                        personalised: entry.window.bundleID.map { soloPolicy.apps[$0] != nil } ?? false)
         } else if stuck.isEmpty {
             .gapFilled(closed: closed.map { HelpEvent.appName($0.window) }, filled: grew,
                        usedSplit: usedLearned || preferred != nil, minimised: minimised)

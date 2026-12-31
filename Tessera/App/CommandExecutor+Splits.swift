@@ -36,29 +36,119 @@ extension CommandExecutor {
     }
 
     /// Saves how the windows on the display are arranged now, then watches them; Tile reuses the split.
+    /// With one window on the display, saves that app's last-window layout on this display so closing neighbours,
+    /// opening alone and Tile All Windows all use the same preference.
     func rememberSplit(_ selector: DisplaySelector) async throws(Failure) -> CommandResult {
-        let (display, found) = try await windowsOnDisplay(selector)
+        let (display, found, skipped) = try await windowsOnDisplayCounted(selector)
         try requireSettingsEditable()
+        if found.count == 1, let entry = found.first {
+            let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
+            let complete = await windows.visibleWindowsCounted(
+                on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                excluding: model.settings.tilingExcludedBundleIDs, includeCovered: true)
+            guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+                  displays.displays.contains(display) else {
+                throw failure(ticket, on: display, reason: WindowService.changedMessage)
+            }
+            try requireSettingsEditable()
+            guard skipped == 0, complete.skipped == 0 else {
+                throw Failure(message: "Tessera couldn’t read every window on this display; try again")
+            }
+            guard !complete.found.isEmpty else {
+                throw Failure(message: SplitRejection.noWindows.message)
+            }
+            guard complete.found.count == 1, let verified = complete.found.first, verified.window == entry.window else {
+                throw Failure(message: complete.found.count > 1 ? SplitRejection.overlap.message : WindowService.changedMessage)
+            }
+            guard !display.id.hasTransientStorageKey else {
+                throw Failure(message: SplitRejection.ambiguousDisplay.message)
+            }
+            guard let app = verified.window.bundleID, SoloLayout.isValidKey(app) else {
+                throw Failure(message: "Tessera can’t remember a layout for an app without an identifier")
+            }
+            var next = model.settings
+            guard next.rememberSolo(verified.frame, for: app, on: display) else {
+                throw Failure(message: "Move the window into the usable area of this display and try again.")
+            }
+            try beginChanges()
+            let key = SplitKey([verified], on: display)
+            splitWatcher.stopSolo(on: key.display)
+            splitWatcher.watchers[key.display]?.stop()
+            splitWatcher.setLearning(true, for: key)
+            model.settings = next
+            splitWatcher.armSoon()
+            return CommandResult(ok: true, message: "Remembered split · \(SplitLabel.apps(key)) · "
+                + SplitLabel.display(key, displays: [display]))
+        }
         try beginChanges()
         let context = windows.mutationContext, ticket = WindowMutationScope.ticket ?? context.capture()
         switch splitWatcher.save(found, display: display) {
         case let .failure(rejection):
             throw Failure(message: rejection.message)
         case let .success((key, _)):
-            if found.count > 1 {
-                // Saving changes the display's layout, which retires the ticket the watch and its choice need.
-                let saved = context.acceptingLayoutChange(ticket, on: [display.id.storageKey]) ?? ticket
-                WindowMutationScope.$ticket.withValue(saved) { _ = splitWatcher.watch(found, display: display, learns: true) }
-            } else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+            // Saving changes the display's layout, which retires the ticket the watch and its choice need.
+            let saved = context.acceptingLayoutChange(ticket, on: [display.id.storageKey]) ?? ticket
+            WindowMutationScope.$ticket.withValue(saved) { _ = splitWatcher.watch(found, display: display, learns: true) }
             return CommandResult(ok: true, message: "Remembered split · \(SplitLabel.apps(key)) · "
                 + SplitLabel.display(key, displays: [display]))
         }
     }
 
-    /// Forgets the learned split for the apps on the display now.
+    /// Forgets the learned split for the apps on the display now, or the app's last-window preference when alone.
     func forgetSplit(_ selector: DisplaySelector, source: CommandSource) async throws(Failure) -> CommandResult {
-        let (display, found) = try await windowsOnDisplay(selector)
+        let (display, found, skipped) = try await windowsOnDisplayCounted(selector)
         try requireSettingsEditable()
+        if found.count == 1, let entry = found.first {
+            let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
+            let complete = await windows.visibleWindowsCounted(
+                on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                excluding: model.settings.tilingExcludedBundleIDs, includeCovered: true)
+            guard windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true),
+                  displays.displays.contains(display) else {
+                throw failure(ticket, on: display, reason: WindowService.changedMessage)
+            }
+            try requireSettingsEditable()
+            guard skipped == 0, complete.skipped == 0 else {
+                throw Failure(message: "Tessera couldn’t read every window on this display; try again")
+            }
+            guard complete.found.contains(where: { $0.window == entry.window }) else {
+                throw failure(ticket, on: display, reason: WindowService.changedMessage)
+            }
+            if complete.found.count == 1, let verified = complete.found.first,
+               let app = verified.window.bundleID, SoloLayout.isValidKey(app) {
+                let key = SplitKey([verified], on: display)
+                let hadSolo = model.settings.hasSoloPreference(for: app, on: display)
+                let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits)
+                guard hadSolo || previous != nil else {
+                    throw Failure(message: "No split for these apps")
+                }
+                try beginChanges()
+                splitWatcher.cancelLearning(on: key.display)
+                splitWatcher.stopSolo(on: key.display)
+                splitWatcher.setLearning(true, for: key)
+                var next = model.settings
+                next.forgetSolo(app, on: display)
+                model.settings = next
+                splitWatcher.armSoon()
+                return CommandResult(ok: true, message: "Forgot split · \(SplitLabel.apps(key))")
+            }
+            guard complete.found.count > 1, model.settings.tileIncludesCoveredWindows else {
+                throw Failure(message: "No split for these apps")
+            }
+            let group = complete.found
+            let key = SplitKey(group, on: display)
+            guard let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits) else {
+                throw Failure(message: "No split for these apps")
+            }
+            try beginChanges()
+            splitWatcher.cancelLearning(on: key.display)
+            model.settings.learnedSplits = SplitMemory.forget(key, in: model.settings.learnedSplits)
+            splitWatcher.armSoon()
+            onEvent?(.make(kind: .splitForgotten, source: source, display: display,
+                           group: onScreenOrder(group, portrait: display.range.isPortrait), split: nil,
+                           previous: previous))
+            return CommandResult(ok: true, message: "Forgot split · \(SplitLabel.apps(key))")
+        }
         let key = SplitKey(found, on: display)
         guard let previous = SplitMemory.lookup(key, in: model.settings.learnedSplits) else {
             throw Failure(message: "No split for these apps")
@@ -120,41 +210,77 @@ extension CommandExecutor {
         let ordered = onScreenOrder(found, portrait: display.range.isPortrait)
         // Check capacity before superseding a pending close or join. A Coach restore first reinstates the split.
         let prepared = restoreEvent == nil ? try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) : nil
+        if case let .keepInPlace(appSpecific) = prepared?.solo, let entry = ordered.first {
+            let lead = appSpecific ? "\(HelpEvent.appName(entry.window)) stays in place" : "Kept in place"
+            return CommandResult(ok: true, message: lead + skippedNote + " · Tile Evenly to fill display")
+        }
         let original = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         try beginChanges()
         let before = splitWatcher.snapshotWorkspace(display.id.storageKey, ticket: original)
         guard let ticket = splitWatcher.beginExplicitTile(on: display.id.storageKey, using: original, restoring: restoreEvent) else {
             throw failure(original, on: display, reason: "Display, Space or saved split changed; try again")
         }
-        let tile: (slots: [CGRect], plan: GroupTilingPlan?)
+        let tile: TilePlan
         if let prepared { tile = prepared }
         else { tile = try prepareTile(ordered, on: display, evenly: evenly, skippedNote: skippedNote) }
         do {
             return try await WindowMutationScope.$ticket.withValue(ticket) {
-                try await tileOnDisplay(display, ordered: ordered, slots: tile.slots, plan: tile.plan, before: before,
+                try await tileOnDisplay(display, ordered: ordered, tile: tile, before: before,
                                         skippedNote: skippedNote, evenly: evenly, source: source)
             }
         } catch let error as Failure { throw error }
         catch { throw Failure(message: "Tiling interrupted; try again") }
     }
 
+    private enum SoloTile: Equatable { case appPreference, displayDefault, keepInPlace(appSpecific: Bool) }
+    private struct TilePlan {
+        let slots: [CGRect]
+        let plan: GroupTilingPlan?
+        let solo: SoloTile?
+    }
+
     private func prepareTile(_ ordered: ManagedWindowGroup, on display: DisplayContext, evenly: Bool, skippedNote: String)
-        throws(Failure) -> (slots: [CGRect], plan: GroupTilingPlan?) {
-        if !evenly, let saved = model.settings.learnedFrames(for: ordered, display: display) { return (saved, nil) }
+        throws(Failure) -> TilePlan {
+        if !evenly, ordered.count == 1, let entry = ordered.first {
+            let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
+            let policy = model.settings.effectiveSoloLayout(on: display)
+            let app = entry.window.bundleID
+            if let app, SoloLayout.isValidKey(app), policy.keepApps.contains(app) {
+                return TilePlan(slots: [entry.frame], plan: nil, solo: .keepInPlace(appSpecific: true))
+            }
+            if let target = policy.appTarget(for: app, usable: usable) {
+                return TilePlan(slots: [target], plan: nil, solo: .appPreference)
+            }
+            if policy.mode != .fill {
+                if let target = policy.target(for: nil, current: entry.frame, usable: usable) {
+                    return TilePlan(slots: [target], plan: nil, solo: .displayDefault)
+                }
+                return TilePlan(slots: [entry.frame], plan: nil, solo: .keepInPlace(appSpecific: false))
+            }
+        }
+        if !evenly, let saved = model.settings.learnedFrames(for: ordered, display: display) {
+            return TilePlan(slots: saved, plan: nil, solo: nil)
+        }
         if let plan = GroupTiling.plan(for: ordered.map(\.frame), display: display, evenly: evenly) {
-            return (plan.frames, plan)
+            return TilePlan(slots: plan.frames, plan: plan, solo: nil)
         }
         let capacity = GroupTiling.capacity(on: display)
         throw Failure(message: "Only \(capacity) of \(ordered.count) windows fit with this display’s group layout" + skippedNote)
     }
 
     /// `before` is the display's group as the Tile found it, for Undo to give back.
-    private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, slots: [CGRect], plan: GroupTilingPlan?,
+    private func tileOnDisplay(_ display: DisplayContext, ordered: ManagedWindowGroup, tile: TilePlan,
                                before: WorkspaceSnapshot, skippedNote: String, evenly: Bool, source: CommandSource) async throws(Failure)
         -> CommandResult {
+        let (slots, plan, solo) = (tile.slots, tile.plan, tile.solo)
+        let learning = LearningEdits()
+        if case let .keepInPlace(appSpecific) = solo, let entry = ordered.first {
+            let lead = appSpecific ? "\(HelpEvent.appName(entry.window)) stays in place" : "Kept in place"
+            return CommandResult(ok: true, message: lead + skippedNote + " · Tile Evenly to fill display")
+        }
         let groupGrid = plan.flatMap { $0.isGrid
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
-        let learned = plan == nil
+        let learned = plan == nil && (solo == nil || solo == .appPreference)
         let alreadyThere = learned && zip(ordered, slots).allSatisfy { Self.sameFrame($0.frame, $1) }
         splitWatcher.beginOwnMove()
         defer { splitWatcher.endOwnMove() }
@@ -163,7 +289,6 @@ extension CommandExecutor {
         let undoMarker: Int?
         let batch: Int?
         let constrained: Int
-        let learning = LearningEdits()
         if let plan {
             // Verify the whole arrangement before replacing the old group and its reservations.
             let result = await movePlannedTiles(ordered, plan: plan, display: display, source: source, ticket: ticket,
@@ -207,7 +332,14 @@ extension CommandExecutor {
         if placed.count == n {
             if placed.count > 1 {
                 splitWatcher.recordLearning(on: before.key.display, in: learning) { splitWatcher.watch(placed, display: display, learns: !evenly) }
-            } else { splitWatcher.watchers[display.id.storageKey]?.stop() }
+            } else {
+                splitWatcher.watchers[display.id.storageKey]?.stop()
+                if let entry = placed.first {
+                    splitWatcher.recordLearning(on: before.key.display, in: learning) {
+                        splitWatcher.setLearning(!evenly, for: SplitKey([entry], on: display))
+                    }
+                }
+            }
         }
         let change = splitWatcher.change(since: before,
                                          members: splitWatcher.workspaceStore[before.key]?.group.map(\.window) ?? [],
@@ -222,12 +354,16 @@ extension CommandExecutor {
         let moved = n - stuck.count
         let splitKey = SplitKey(ordered, on: display)
         let split = SplitMemory.lookup(splitKey, in: model.settings.learnedSplits)
-        if learned, moved > 0 { splitWatcher.usedSplit(splitKey) }
+        if learned, moved > 0, split != nil { splitWatcher.usedSplit(splitKey) }
         let kind: HelpEventKind = if moved < n {
             .tilePartial(moved: moved, total: n,
                          stuck: stuck.map { HelpEvent.appName(ordered[$0].window) })
         } else if evenly {
-            .tiledEvenly(hasSplit: split != nil)
+            .tiledEvenly(hasSplit: n == 1
+                ? model.settings.hasSoloPreference(for: ordered[0].window.bundleID, on: display)
+                : split != nil)
+        } else if let solo {
+            .lastWindow(app: HelpEvent.appName(ordered[0].window), personalised: solo == .appPreference)
         } else {
             .tiled(usedSplit: learned)
         }
@@ -236,7 +372,9 @@ extension CommandExecutor {
         onEvent?(.make(kind: kind, source: source, display: display, group: after, split: split, previous: nil,
                        undoMarker: undoMarker, groupGrid: groupGrid))
         if alreadyThere, moved == n {
-            return CommandResult(ok: true, message: "Already in your split · Tile Evenly for equal shares")
+            return CommandResult(ok: true, message: solo == .appPreference
+                ? "Already in your split · Tile Evenly to fill display"
+                : "Already in your split · Tile Evenly for equal shares")
         }
         let message = (moved == n ? "Tiled \(n) window\(n == 1 ? "" : "s")" : "Tiled \(moved) of \(n) windows") + skippedNote
             + (learned ? " · your split" : evenly ? " evenly" : "")
