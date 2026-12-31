@@ -445,6 +445,25 @@ import TesseraCore
               let reenabled = fixture.watchers.soloObservers[fixture.key], reenabled.learns else {
             throw Failure.missedLearning
         }
+
+        // Tile Evenly -> Tile All Windows -> Settings Forget -> Undo Tile All Windows must keep learning enabled.
+        _ = windows.write(CoordinateSpace.toAX(remembered, primaryHeight: screen.height), windows.windows[0], false)
+        guard fixture.model.settings.rememberSolo(remembered, for: app, on: fixture.display) else {
+            throw Failure.commandFailed
+        }
+        let evenlyAgain = await fixture.executor.execute(.tileEvenly(display: .index(1)), source: .menu)
+        guard evenlyAgain.ok, WindowService.matches(fixture.frame(0), screen) else { throw Failure.wrongFrame }
+        let tiledAfterEvenly = await fixture.executor.execute(.tileWindows(display: .index(1)), source: .menu)
+        guard tiledAfterEvenly.ok, WindowService.matches(fixture.frame(0), remembered) else { throw Failure.wrongFrame }
+        var forgottenAfterTile = fixture.model.settings
+        forgottenAfterTile.forgetSolo(app, on: fixture.display)
+        fixture.model.settings = forgottenAfterTile
+        guard await fixture.undo() else { throw Failure.undo }
+        await eventually { fixture.watchers.soloObservers[fixture.key]?.learns == true }
+        guard fixture.watchers.noLearn.isEmpty,
+              let keptLearning = fixture.watchers.soloObservers[fixture.key], keptLearning.learns else {
+            throw Failure.missedLearning
+        }
         print("PASS: Tile Evenly on one window preserves the saved preference across hand resizes, Undo, Redo and Settings Forget")
     }
 

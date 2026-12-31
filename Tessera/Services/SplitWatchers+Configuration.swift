@@ -23,7 +23,7 @@ extension SplitWatchers {
                 || (!model.isLearningSplits && !WindowLayoutPolicy.sameSplits(previous, settings, display: $0))
         })
         if !model.isLearningSplits {
-            for key in Array(noLearn) where key.apps.count == 1 {
+            for key in noLearn.union(learningChoices.keys) where key.apps.count == 1 {
                 let app = key.apps[0]
                 let oldSolo = previous.effectiveSoloLayout(forDisplayKey: key.display)
                 let newSolo = settings.effectiveSoloLayout(forDisplayKey: key.display)
