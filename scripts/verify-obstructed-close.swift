@@ -18,6 +18,7 @@ enum VerifyObstructedClose {
         await knownBackgroundAndBlocker(checks)
         await handMoveAfterClearRead(checks)
         await anotherQuitDuringWait(checks)
+        await lastWindowAfterObstruction(checks)
         await savedSizeWithLooseEdge(checks)
         await verifyRecoveryRetries(checks)
         await verifyReservedTiles(checks)
@@ -252,6 +253,30 @@ enum VerifyObstructedClose {
         let ends = row.fixture.visible().sorted { $0.frame.minX < $1.frame.minX }
         checks.expect(ends.count == 2 && ends[0].frame.maxX == ends[1].frame.minX,
                       "A second app quitting while blocked preserves the first vacancy")
+    }
+
+    private static func lastWindowAfterObstruction(_ checks: CheckList) async {
+        let row = Row()
+        defer { row.watchers.stop() }
+        let saved = CGRect(x: 960, y: 0, width: 1920, height: Row.usable.height)
+        row.watchers.model.settings.learnedSplits = [LearnedSplit(
+            key: SplitKey(display: row.key, bundleIDs: ["tile.0"]),
+            slots: [Slot(bundleID: "tile.0", rect: UnitRect(saved, in: Row.usable))],
+            updated: Date(), pinned: true)]
+        var events: [HelpEvent] = []
+        row.watchers.onHelpEvent = { events.append($0) }
+        row.panel(inFront: true)
+        row.fixture.remove(2)
+        row.fixture.remove(3)
+        row.close()
+        await row.settle()
+        checks.expect(row.untouched && row.watchers.workspaceStore[row.origin]?.obstructedClose != nil,
+                      "A last window waits for the overlapping panel to leave")
+        await row.dismiss()
+        checks.expect(row.fixture.visible().first?.frame == saved,
+                      "Delayed recovery honours a single window saved with Remember Split")
+        checks.expect(events.last?.kind == .lastWindow(app: HelpEvent.appName(row.fixture.windows[0]), personalised: true),
+                      "The last-window explanation recognises the saved preference after a delay")
     }
 
     private static func savedSizeWithLooseEdge(_ checks: CheckList) async {
