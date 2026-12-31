@@ -17,13 +17,26 @@ extension SplitWatchers {
     }
 
     func configurationChanged(_ settings: TesseraSettings) {
+        let previous = lastLayoutSettings
         let affected = Set(displays.displays.map { $0.id.storageKey }.filter {
-            !WindowLayoutPolicy.matches(lastLayoutSettings, settings, display: $0)
-                || (!model.isLearningSplits && !WindowLayoutPolicy.sameSplits(lastLayoutSettings, settings, display: $0))
+            !WindowLayoutPolicy.matches(previous, settings, display: $0)
+                || (!model.isLearningSplits && !WindowLayoutPolicy.sameSplits(previous, settings, display: $0))
         })
+        if !model.isLearningSplits {
+            for key in Array(noLearn) where key.apps.count == 1 {
+                let app = key.apps[0]
+                let oldSolo = previous.effectiveSoloLayout(forDisplayKey: key.display)
+                let newSolo = settings.effectiveSoloLayout(forDisplayKey: key.display)
+                if oldSolo.apps[app] != newSolo.apps[app]
+                    || oldSolo.keepApps.contains(app) != newSolo.keepApps.contains(app)
+                    || (!oldSolo.learn && newSolo.learn) {
+                    setLearning(true, for: key)
+                }
+            }
+        }
         if model.isLearningSplits {
             for key in watchers.keys where fillGroups[key]?.isEmpty != false
-                && !WindowLayoutPolicy.sameSplits(lastLayoutSettings, settings, display: key) { snapshotSettledGroup(on: key) }
+                && !WindowLayoutPolicy.sameSplits(previous, settings, display: key) { snapshotSettledGroup(on: key) }
         }
         lastLayoutSettings = settings
         guard !affected.isEmpty else { return }

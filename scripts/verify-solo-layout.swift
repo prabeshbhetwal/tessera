@@ -253,14 +253,19 @@ import TesseraCore
         let filled = await fixture.executor.execute(.tileEvenly(display: .index(1)), source: .menu)
         guard filled.ok, WindowService.matches(fixture.frame(0), screen) else { throw Failure.wrongFrame }
 
-        // 3. Forget Split clears the solo preference (without emitting a stale splitForgotten card);
-        //    Tile All Windows then uses the display's solo mode, and unconfigured custom stays put.
+        // 3. Forget Split clears both soloLayouts and any legacy pinned 1-window split without emitting a stale
+        //    splitForgotten Coach card; Tile All Windows then uses the display's solo mode, and unconfigured custom stays put.
         var displayMode = fixture.model.settings.soloLayout(on: fixture.display) ?? SoloLayout()
         displayMode.mode = .third
         fixture.model.settings.setSoloLayout(displayMode, on: fixture.display)
+        let legacySoloKey = SplitKey(display: fixture.key, bundleIDs: [app])
+        fixture.model.settings.learnedSplits = [LearnedSplit(
+            key: legacySoloKey, slots: [Slot(bundleID: app, rect: UnitRect(remembered, in: screen))],
+            updated: Date(), pinned: true)]
         events.removeAll()
         let forgotten = await fixture.executor.execute(.forgetSplit(display: .index(1)), source: .menu)
         guard forgotten.ok, !fixture.model.settings.hasSoloPreference(for: app, on: fixture.display),
+              SplitMemory.lookup(legacySoloKey, in: fixture.model.settings.learnedSplits) == nil,
               !events.contains(where: { $0.kind == .splitForgotten }) else {
             throw Failure.commandFailed
         }
@@ -269,9 +274,11 @@ import TesseraCore
         let defaulted = await fixture.executor.execute(.tileWindows(display: .index(1)), source: .menu)
         guard defaulted.ok, WindowService.matches(fixture.frame(0), third) else { throw Failure.wrongFrame }
         _ = windows.write(CoordinateSpace.toAX(half, primaryHeight: screen.height), windows.windows[0], false)
-        displayMode.mode = .custom
-        displayMode.custom = nil
-        fixture.model.settings.setSoloLayout(displayMode, on: fixture.display)
+        var customMode = fixture.model.settings.soloLayout(on: fixture.display) ?? SoloLayout()
+        guard customMode.apps.isEmpty, customMode.keepApps.isEmpty else { throw Failure.commandFailed }
+        customMode.mode = .custom
+        customMode.custom = nil
+        fixture.model.settings.setSoloLayout(customMode, on: fixture.display)
         let unconfiguredCustom = await fixture.executor.execute(.tileWindows(display: .index(1)), source: .menu)
         guard unconfiguredCustom.ok, WindowService.matches(fixture.frame(0), half) else { throw Failure.wrongFrame }
         print("PASS: Tile All Windows, Tile Evenly and Forget Split honour unified single-window preferences")
@@ -324,7 +331,71 @@ import TesseraCore
         guard !rememberUnread.ok, !forgetUnread.ok,
               let keptUnread = unreadFixture.model.settings.soloLayout(on: unreadFixture.display)?.apps[app],
               WindowService.matches(keptUnread.absolute(in: screen), remembered) else { throw Failure.splitChanged }
-        print("PASS: Remember Split and Forget Split leave solo preferences intact when peers are covered or unreadable")
+
+        // 3. If the exposed window closes between scans and exposes an unrelated saved pair, Forget must not delete it.
+        let replaced = ClosePriorityFixture([
+            (app, screen), ("fixture.otherA", half), ("fixture.otherB", half.offsetBy(dx: 1920, dy: 0)),
+        ], frontToBack: [0], usable: screen)
+        let raceModel = SettingsModel()
+        raceModel.settings.snapSeconds = 0
+        raceModel.settings.tileIncludesCoveredWindows = true
+        let otherPairKey = SplitKey(display: key, bundleIDs: ["fixture.otherA", "fixture.otherB"])
+        raceModel.settings.learnedSplits = [LearnedSplit(
+            key: otherPairKey,
+            slots: [Slot(bundleID: "fixture.otherA", rect: UnitRect(half, in: screen)),
+                    Slot(bundleID: "fixture.otherB", rect: UnitRect(half.offsetBy(dx: 1920, dy: 0), in: screen))],
+            updated: Date(), pinned: true)]
+        let raceService = WindowService(
+            readFrame: replaced.read, writeFrame: replaced.write,
+            visibleWindows: { _, _, _, _ in [(replaced.windows[0], screen)] },
+            coveredWindows: { _, _, _, _ in
+                [(replaced.windows[1], half), (replaced.windows[2], half.offsetBy(dx: 1920, dy: 0))]
+            },
+            removalKind: replaced.removal, mutationContext: context)
+        let raceDisplays = DisplayService(settings: { raceModel.settings }, displays: [display])
+        let raceExecutor = CommandExecutor(model: raceModel, displays: raceDisplays, windows: raceService,
+                                           presenter: WindowPresenter(), store: SettingsStore(fileURL: settingsFile))
+        defer { raceExecutor.splitWatcher.stop() }
+        let forgetReplaced = await raceExecutor.execute(.forgetSplit(display: .index(1)), source: .menu)
+        guard !forgetReplaced.ok,
+              SplitMemory.lookup(otherPairKey, in: raceModel.settings.learnedSplits) != nil else {
+            throw Failure.splitChanged
+        }
+
+        // 4. Starting a settings import during the complete-scan suspension must fail Remember and Forget cleanly.
+        let importWindows = ClosePriorityFixture([(app, custom)], frontToBack: [0], usable: screen)
+        let gate = Gate()
+        let importModel = SettingsModel()
+        importModel.settings.snapSeconds = 0
+        let importService = WindowService(
+            readFrame: importWindows.read, writeFrame: importWindows.write,
+            visibleWindows: { _, _, _, _ in [(importWindows.windows[0], custom)] },
+            coveredWindows: { _, _, _, _ in
+                gate.pass()
+                return [(importWindows.windows[0], custom)]
+            },
+            removalKind: importWindows.removal, mutationContext: context)
+        let importDisplays = DisplayService(settings: { importModel.settings }, displays: [display])
+        let importExecutor = CommandExecutor(model: importModel, displays: importDisplays, windows: importService,
+                                             presenter: WindowPresenter(), store: SettingsStore(fileURL: settingsFile))
+        defer { importExecutor.splitWatcher.stop() }
+        guard importModel.settings.rememberSolo(remembered, for: app, on: display) else { throw Failure.commandFailed }
+        for command in [Command.rememberSplit(display: .index(1)), Command.forgetSplit(display: .index(1))] {
+            importModel.isReplacingSettings = false
+            gate.arm()
+            let task = Task { await importExecutor.execute(command, source: .menu) }
+            await gate.waitUntilHolding()
+            importModel.isReplacingSettings = true
+            gate.release()
+            let outcome = await task.value
+            importModel.isReplacingSettings = false
+            guard !outcome.ok,
+                  let preserved = importModel.settings.soloLayout(on: display)?.apps[app],
+                  WindowService.matches(preserved.absolute(in: screen), remembered) else {
+                throw Failure.splitChanged
+            }
+        }
+        print("PASS: Remember Split and Forget Split leave solo preferences intact when peers are covered, unreadable, replaced, or importing")
     }
 
     /// Tile Evenly on one window suppresses solo learning until undone or replaced by an explicit save.
@@ -365,10 +436,19 @@ import TesseraCore
         guard let suppressedAgain = fixture.watchers.soloObservers[fixture.key], !suppressedAgain.learns else {
             throw Failure.unexpectedLearning
         }
-        print("PASS: Tile Evenly on one window preserves the saved preference across hand resizes, Undo and Redo")
+        // Forgetting the preference in Settings restores solo learning.
+        var afterSettingsForget = fixture.model.settings
+        afterSettingsForget.forgetSolo(app, on: fixture.display)
+        fixture.model.settings = afterSettingsForget
+        await eventually { fixture.watchers.soloObservers[fixture.key]?.learns == true }
+        guard fixture.watchers.noLearn.isEmpty,
+              let reenabled = fixture.watchers.soloObservers[fixture.key], reenabled.learns else {
+            throw Failure.missedLearning
+        }
+        print("PASS: Tile Evenly on one window preserves the saved preference across hand resizes, Undo, Redo and Settings Forget")
     }
 
-    /// Keep in Place during Tile All Windows must not discard active workspace reservations.
+    /// Keep in Place during Tile All Windows must not discard active workspace reservations or minimised tracking.
     private static func keepInPlacePreservesWorkspaceReservations() async throws {
         let windows = ClosePriorityFixture([(app, half), ("fixture.reserved", half.offsetBy(dx: 1920, dy: 0))],
                                            frontToBack: [0], usable: screen)
@@ -376,17 +456,23 @@ import TesseraCore
         defer { fixture.watchers.stop() }
         let origin = fixture.origin
         let reservedEntry = (window: windows.windows[1], frame: half.offsetBy(dx: 1920, dy: 0))
+        fixture.watchers.minimisedWindows.initialNotice = { _ in nil }
+        fixture.watchers.activeWorkspaceKeys[fixture.key] = origin
         fixture.watchers.workspaceStore.remember([(windows.windows[0], half)], at: origin,
                                                  topology: fixture.service.mutationContext.capture().topology, baselineAt: .now)
         fixture.watchers.workspaceStore.reserve([reservedEntry], at: origin)
+        fixture.watchers.workspaceStore.trackRestore(reservedEntry.window, others: [windows.windows[0]], at: origin)
+        fixture.watchers.minimisedWindows.add(reservedEntry.window, others: [windows.windows[0]], displayKey: fixture.key)
         guard fixture.model.settings.keepSolo(app, on: fixture.display) else { throw Failure.commandFailed }
 
         let result = await fixture.executor.execute(.tileWindows(display: .index(1)), source: .menu)
         guard result.ok, WindowService.matches(fixture.frame(0), half),
-              fixture.watchers.workspaceStore[origin]?.reserved.contains(where: { $0.window == reservedEntry.window }) == true else {
+              fixture.watchers.workspaceStore[origin]?.reserved.contains(where: { $0.window == reservedEntry.window }) == true,
+              fixture.watchers.workspaceStore[origin]?.restores.contains(where: { $0.window == reservedEntry.window }) == true,
+              fixture.watchers.minimisedWindows.isWatching(reservedEntry.window) else {
             throw Failure.commandFailed
         }
-        print("PASS: Keep in Place during Tile All Windows leaves active workspace reservations intact")
+        print("PASS: Keep in Place during Tile All Windows leaves active workspace reservations and minimised tracking intact")
     }
 
     /// A legacy 1-window learnedSplit must not stop startup from scanning covered peers and restoring a stacked 2-window split.

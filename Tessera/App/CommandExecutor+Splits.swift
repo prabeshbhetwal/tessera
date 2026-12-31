@@ -50,6 +50,7 @@ extension CommandExecutor {
                   displays.displays.contains(display) else {
                 throw failure(ticket, on: display, reason: WindowService.changedMessage)
             }
+            try requireSettingsEditable()
             guard skipped == 0, complete.skipped == 0 else {
                 throw Failure(message: "Tessera couldn’t read every window on this display; try again")
             }
@@ -106,10 +107,14 @@ extension CommandExecutor {
                   displays.displays.contains(display) else {
                 throw failure(ticket, on: display, reason: WindowService.changedMessage)
             }
+            try requireSettingsEditable()
             guard skipped == 0, complete.skipped == 0 else {
                 throw Failure(message: "Tessera couldn’t read every window on this display; try again")
             }
-            if complete.found.count == 1, let verified = complete.found.first, verified.window == entry.window,
+            guard complete.found.contains(where: { $0.window == entry.window }) else {
+                throw failure(ticket, on: display, reason: WindowService.changedMessage)
+            }
+            if complete.found.count == 1, let verified = complete.found.first,
                let app = verified.window.bundleID, SoloLayout.isValidKey(app) {
                 let key = SplitKey([verified], on: display)
                 let hadSolo = model.settings.hasSoloPreference(for: app, on: display)
