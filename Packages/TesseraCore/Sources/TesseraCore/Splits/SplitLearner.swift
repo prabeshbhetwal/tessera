@@ -21,9 +21,6 @@ public enum SplitRejection: Error, Equatable {
 public enum SplitLearner {
     /// Overlap, in points, that still counts as two windows side by side. More than this on both axes is a stack.
     public static let overlapTolerance: Double = 24
-    /// Added to the profile gap to decide how sloppy an edge or gap may be and still snap.
-    private static let snapSlack: Double = 8
-
     /// Slots come back in reading order. Coordinates are AppKit orientation, as in `UnitRect`.
     public static func learn(_ windows: [(bundleID: String?, frame: CGRect)], usable: CGRect, gap: Double)
         -> Result<[Slot], SplitRejection> {
@@ -42,7 +39,7 @@ public enum SplitLearner {
         if stacked { return .failure(.overlap) }
 
         let bounds = Box(usable)
-        let reach = gap + snapSlack
+        let reach = gap + SplitReflow.slack
         for i in boxes.indices {
             boxes[i].x.snap(to: bounds.x, within: reach)
             boxes[i].y.snap(to: bounds.y, within: reach)
@@ -83,7 +80,7 @@ public enum SplitLearner {
     }
 
     /// Resets the space between windows that sit one after the other along `axis` and share a band `across` it
-    /// (only spaces from 0 up to `gap + snapSlack`; small overlaps are left as they are). Edges that face each other,
+    /// (only spaces from 0 up to `gap + SplitReflow.slack`; small overlaps are left as they are). Edges that face each other,
     /// directly or through a neighbour, form a group. The group's edges are put `gap` apart around the middle of the
     /// group's extent, so every window across the same seam gets exactly `gap` and input order cannot matter.
     private static func settleGaps(_ boxes: [Box], along axis: WritableKeyPath<Box, Interval>,
@@ -102,7 +99,7 @@ public enum SplitLearner {
         for i in boxes.indices {
             for j in boxes.indices where i != j {
                 let space = boxes[j][keyPath: axis].lo - boxes[i][keyPath: axis].hi
-                guard space >= 0, space <= gap + snapSlack,
+                guard space >= 0, space <= gap + SplitReflow.slack,
                       boxes[i][keyPath: across].sharesBand(with: boxes[j][keyPath: across]) else { continue }
                 parent[root(2 * i + 1)] = root(2 * j)
                 facing.formUnion([2 * i + 1, 2 * j])

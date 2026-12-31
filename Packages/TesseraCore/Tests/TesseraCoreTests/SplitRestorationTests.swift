@@ -86,6 +86,33 @@ import Testing
         #expect(try recover(from: inset) == [row[2], rect(0, 1100), row[3]])
     }
 
+    @Test(arguments: [false, true], [0.0, 8.0])
+    func smallLandingErrorsDoNotPreserveAClosedColumn(portrait: Bool, gap: Double) throws {
+        let area = portrait ? CGRect(x: 0, y: 0, width: 1050, height: 3840) : CGRect(x: 0, y: 0, width: 3840, height: 1050)
+        let extent = (3840 - 3 * gap) / 4
+        func tile(_ index: Int, shortBy: Double = 0) -> CGRect {
+            let start = Double(index) * (extent + gap)
+            return portrait
+                ? CGRect(x: 0, y: area.maxY - start - extent + shortBy, width: area.width, height: extent - shortBy)
+                : CGRect(x: start, y: 0, width: extent - shortBy, height: area.height)
+        }
+        let slots = ["first", "closing", "third", "last"].enumerated().map {
+            Slot(bundleID: $0.element, rect: UnitRect(tile($0.offset), in: area))
+        }
+        var saved = LearnedSplit(key: SplitKey(display: display, bundleIDs: slots.map(\.bundleID)),
+                                 slots: slots, updated: .now)
+        saved.recordResize(slots[0], usable: area)
+        for short in [2.0, 4.0, 8.0] {
+            for edge in [2, 3] {
+                let previous = (0..<4).map { tile($0, shortBy: edge == $0 ? short : 0) }
+                let survivors = [0, 2, 3].map { (Optional(slots[$0].bundleID), previous[$0]) }
+                let result = try #require(SplitRestoration.frames(windows: survivors, usable: area, gap: gap,
+                    portrait: portrait, display: display, splits: [saved], previousFrames: previous))
+                #expect(LearnedSplit.coverage(of: result, in: area, gap: gap) >= 0.999)
+            }
+        }
+    }
+
     @Test func skipsRestorationWhenClosingOutOfATwoDimensionalSplit() throws {
         let screen = CGRect(x: 0, y: 0, width: 1800, height: 1130)
         var t3Solo = LearnedSplit(

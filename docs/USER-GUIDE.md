@@ -315,7 +315,9 @@ When you close or quit a tiled window and **Fill the space when a window closes*
 - **Then remembered sizes.** For a row or column without a matching split, Tessera gives the freed space to the apps with the strongest record of direct resizes or distinctive saved sizes. It uses the remaining space for the next app with a remembered size.
 - **A nearby window can fill the gap.** Without useful size history, the recently used window beside the empty space stretches into it. A column beside a closed column can widen together. If overlapping windows prevent this, Tessera fits the remaining tiled windows back into the available space, accounting for each app’s minimum size.
 
-Tessera leaves the space empty if you've already moved one of the remaining windows, or if it still can't fill the space after a few tries. The remaining windows go on following your edits.
+If another window is in the way when a tile closes, Tessera leaves it alone. For a layout that filled the display and has no reserved spaces, Tessera waits up to 40 seconds for the obstruction to clear. It checks the remaining windows again before it fills the space. Moving a tile by hand, choosing another layout or undoing a move on that display cancels the wait.
+
+If a gap remains, press **⌃⌥/** for **What Just Happened?**. You can also choose **Snap Front Window › Tile Evenly** from the menu bar to give the windows equal sizes and keep your saved split. Automatic filling can give more space to one neighbour, so three windows on a wide display won’t always get equal thirds.
 
 Press **⌃⌥Z** to put the windows back. It needs **Learn from my adjustments** and **Fill the space when a window closes** on. The second is off on a new install unless you chose **Automatically** in setup.
 
@@ -323,7 +325,7 @@ Minimising a window uses the same sizing rules. When you restore it, it fits bac
 
 ### Opening a window makes room
 
-**Make room when a window opens** is also off on a new install unless you chose **Automatically** in setup. When Tessera makes room for a window, it keeps any slot reserved for an app or window returning to its group. If there is a saved split for the apps now on the display, Tessera uses it. Otherwise it uses the display’s group layout, the same as Tile All Windows. If the new group won’t fit, Tessera leaves the existing layout in place.
+**Make room when a window opens** is also off on a new install unless you chose **Automatically** in setup. If there is a saved split for the apps now on the display, Tessera uses it. Otherwise it uses the display’s group layout, the same as Tile All Windows. When a returning app or window has a reserved space, the other windows can share a row or column beside it. If the new group won’t fit, Tessera leaves the existing layout in place.
 
 Tessera waits until you let go of the mouse button before it adds a window to a layout or fills an empty space.
 
@@ -690,6 +692,7 @@ Search for "Tessera" in the Shortcuts app. Actions: Apply Columns, Perform Actio
 | Holding the trigger does nothing | Allow Accessibility (the menu bar icon shows a warning triangle until you do). Also check that the front app isn't in Excluded Apps, and that Ring › Gestures or the Ring keyboard is on. |
 | "This app is excluded in Tessera settings" | Remove the app in Settings › Excluded Apps. |
 | Windows don't make room or fill gaps by themselves | In Settings › Splits, turn on **Learn from my adjustments**, then **Make room when a window opens** or **Fill the space when a window closes**. Check that **Pause Automatic Tiling** isn't ticked in the menu, and that **Don't Tile** isn't ticked for that app. |
+| A whole tile stays empty after an app quits | Check **What Just Happened?** with **⌃⌥/**. Dismiss any window covering the tiles. If the gap remains, choose **Snap Front Window › Tile Evenly**. Check for a minimised or hidden window before using its space. |
 | The menu says "Paused while entering a password" | Finish with the password field, or click elsewhere. |
 | Dragging to an edge does nothing | Turn on **Snap windows dragged to a screen edge** in Settings › Ring › Drag to snap. Where macOS tiles that edge itself, see [Drag to snap](#drag-to-snap-off-by-default). |
 | Accessibility is on but still not granted | Choose **Fix Permission** in setup, in **Settings › General** or in the alert, then grant again. |

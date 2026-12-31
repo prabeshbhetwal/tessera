@@ -8,6 +8,8 @@ enum VerifySnapPreview {
     static func run() async throws {
         let checks = CheckList()
         await matchesTheSnap(checks)
+        await leavesATiledDisplay(checks)
+        await verifyVacancies(checks)
         await showsNothingWhenUnsure(checks)
         await learnsAMinimumSize(checks)
         await readsOnceOffTheMainThread(checks)
@@ -29,7 +31,7 @@ enum VerifySnapPreview {
     }
 
     /// What the Ring knows once every display has been read, or nil when no snap would move a neighbour.
-    private static func read(_ f: ExecutorFixture) async -> SnapPreviewContext? {
+    static func read(_ f: ExecutorFixture) async -> SnapPreviewContext? {
         let ring = SnapPreviewRing(f, windowOutline: false)
         await eventually { ring.finished || ring.context?.surroundings.groups.count == f.displays.displays.count }
         await ring.close()
@@ -87,6 +89,34 @@ enum VerifySnapPreview {
         await check("a second display, closing the space left behind", away, to: rect(3840, 1920), tiled: true, secondDisplay: true, moving: 2)
         await check("a second display, from windows that aren't tiled", away, to: rect(3840, 1920), tiled: false, secondDisplay: true, moving: 1)
         await check("Maximise", halves, to: wide, tiled: true, moving: 0)
+    }
+
+    private static func leavesATiledDisplay(_ checks: CheckList) async {
+        let rect = ExecutorFixture.rect
+        let source = [rect(960, 960), rect(0, 960), rect(1920, 960), rect(2880, 960)]
+        let goal = rect(3840, 1920)
+        for scope in [SplitSnapRebalanceScope.tiledDisplays, .everyDisplay] {
+            let before = scope == .tiledDisplays ? source + [rect(4000, 1200)] : source
+            let windows = fixture(before)
+            let f = ExecutorFixture(windows, secondDisplay: true, visible: { display, _, _, retained in
+                windows.visible(on: display, retaining: retained)
+            })
+            defer { f.watchers.stop() }
+            f.model.settings.splitSnapRebalanceScope = scope
+            f.watchers.watch(windows.visible(on: f.display.frame, retaining: []), display: f.display)
+            let outline = preview(f, await read(f), goal)
+            let written = await snap(f, to: goal)
+            let left = (1...3).map(f.frame).sorted { $0.minX < $1.minX }
+            checks.expect(!written.isEmpty && same(outline, written) && f.frame(0) == goal
+                          && left[0].minX == 0 && left[2].maxX == wide.maxX
+                          && zip(left, left.dropFirst()).allSatisfy { $0.maxX == $1.minX }
+                          && (before.count == 4 || f.frame(4) == before[4]),
+                          "The source fills as previewed when the destination has no eligible group (\(scope))",
+                          seen: ["outline \(outline), written \(written), left \(left)"])
+            let undone = await f.undo()
+            checks.expect(undone && before.indices.map(f.frame) == before,
+                          "One Undo restores both displays after the source fills (\(scope))")
+        }
     }
 
     private static func showsNothingWhenUnsure(_ checks: CheckList) async {

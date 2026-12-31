@@ -12,15 +12,30 @@ extension VerifyWindowDrags {
             return windows.write(goal, window, crossing)
         })
         f.watchers.watch(windows.visible(), display: f.display)
-        f.watchers.mouseDown = { held.withLock { $0 } }
+        var sawHeldDrop = false
+        f.watchers.mouseDown = { [weak executor = f.executor] in
+            let down = held.withLock { $0 }
+            if down, executor?.windowDrop != nil { sawHeldDrop = true }
+            return down
+        }
         let hand = DragHand(f)
         defer { hand.close() }
         await hand.pickUp()
         await hand.carry(to: middle(split[1]))
+        await eventually { hand.shown?.frame == split[1] }
         held.withLock { $0 = true }
-        Task { try? await Task.sleep(for: .milliseconds(400)); held.withLock { $0 = false } }
-        await hand.letGo(at: middle(split[1]))
-        checks.expect(early.withLock { $0 } == 0 && same(hand.frames, [split[1], split[0]]), "Nothing is written until every button is up")
+        // The monitor delivers the drop asynchronously. Start the hold once the command
+        // has seen the other button, even if the mouse-up was slow to arrive.
+        let release = Task { await hand.letGo(at: middle(split[1])) }
+        await eventually { sawHeldDrop || !hand.results.isEmpty }
+        try? await Task.sleep(for: .milliseconds(400))
+        held.withLock { $0 = false }
+        await release.value
+        checks.expect(sawHeldDrop, "The swap saw the second button held after the drop")
+        checks.expect(early.withLock { $0 } == 0, "Nothing is written until every button is up")
+        await eventually { !hand.results.isEmpty }
+        checks.expect(hand.results.first?.ok == true && same(hand.frames, [split[1], split[0]]),
+                      "The swap completes once every button is up", seen: ["Frames \(hand.frames), results \(hand.results)"])
     }
 
     static func costsNothing(_ checks: CheckList) async {

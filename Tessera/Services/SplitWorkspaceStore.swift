@@ -17,10 +17,14 @@ final class SplitWorkspaceStore {
         var restored = false
     }
     struct Recovery {
-        let group: ManagedWindowGroup
+        var group: ManagedWindowGroup
         let topology: WindowTopology
         let baselineAt: ContinuousClock.Instant
         let minimised: Bool
+        var batch: Int?
+        /// Evidence from the original group, even if some survivors have since moved in this batch.
+        var background: [CGWindowID: BackgroundWindow] = [:]
+        var obstructionDeadline: ContinuousClock.Instant?
         func frames(in current: WindowTopology) -> ManagedWindowGroup {
             projectManagedFrames(group, from: topology, into: current)
         }
@@ -29,6 +33,7 @@ final class SplitWorkspaceStore {
         let pid: pid_t
         let frame: CGRect
         let coveringMembers: Set<CGWindowID>
+        var visibleThroughGap = false
     }
     struct ReopenedReservation {
         let window: WindowRef
@@ -45,6 +50,7 @@ final class SplitWorkspaceStore {
         var restores: [Restore] = []
         var recoveryPending = false
         var recovery: Recovery?
+        var obstructedClose: SplitWatchers.ObstructedClose?
         var pendingMinimised = false
         var retryAfter: ContinuousClock.Instant?
         var recoveryRetries = 0
@@ -99,7 +105,11 @@ final class SplitWorkspaceStore {
         get { records[key] }
         set {
             guard var value = newValue else { records[key] = nil; return }
-            if !value.recoveryPending { value.survivors = nil }
+            if !value.recoveryPending {
+                value.survivors = nil
+                value.recovery = nil
+                value.retryAfter = nil
+            }
             let old = records[key]
             let changed = old.map { $0.topology != value.topology || !sameManagedFrames($0.group, value.group)
                 || !sameManagedFrames($0.reserved, value.reserved) || $0.closedReservations != value.closedReservations
@@ -116,6 +126,7 @@ final class SplitWorkspaceStore {
         if record.topology != topology || record.group.count != group.count
             || !record.group.allSatisfy({ member in group.contains { $0.window == member.window } }) {
             record.backgroundWindows = [:]
+            record.obstructedClose = nil
         }
         record.reserved = record.project(record.reserved, into: topology)
         if !retainingReservations {

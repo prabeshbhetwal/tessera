@@ -23,6 +23,9 @@ extension SplitWatcher {
         let learned = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)
         return learned.flatMap { slots in
             let key = SplitKey(found, on: display)
+            // A temporary slot belongs to the absent app. Only Remember Split may
+            // save that space as part of the other apps' arrangement.
+            if onlyIfChanged, !reservedFrames().isEmpty { return .success((key, false)) }
             let stored = SplitMemory.lookup(key, in: model.settings.learnedSplits)
             var split = LearnedSplit(key: key, slots: slots, updated: Date(), resizePreferences: stored?.resizePreferences,
                                      gap: display.profile.gap, usableSize: usable.size,

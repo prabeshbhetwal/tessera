@@ -35,20 +35,20 @@ extension SplitWatchers {
     /// Moves the windows of a fill from `group` to `goals`. One that takes up a stopped fill joins its undo step, so one
     /// ⌃⌥Z still puts everything back.
     func moveFill(_ group: ManagedWindowGroup, origin: SplitWorkspaceStore.Key,
-                  move: () async -> GroupMoveResult) async -> (landed: [CGRect?], undoMarker: Int?) {
+                   move: () async -> GroupMoveResult) async -> GroupMoveResult {
         let earlier = stoppedFills.removeValue(forKey: origin)
-        movingFills[origin] = MovingFill(id: fillIDs[origin.display], group: earlier?.group ?? group, batch: earlier?.batch)
+        let firstBatch = earlier?.batch ?? workspaceStore[origin]?.recovery?.batch
+        movingFills[origin] = MovingFill(id: fillIDs[origin.display], group: earlier?.group ?? group, batch: firstBatch)
         beginOwnMove()
-        let result = await move()
+        var result = await move()
         endOwnMove()  // re-arms the watchers from where the windows ended up
         movingFills[origin] = nil
-        var (batch, marker) = (result.batch, result.undoMarker)
-        if let first = earlier?.batch {
-            if let batch { marker = await windows.joinBatch(batch, to: first) }
-            batch = first
+        if let first = firstBatch {
+            if let batch = result.batch { result.undoMarker = await windows.joinBatch(batch, to: first) }
+            result.batch = first
         }
-        stoppedFills[origin]?.batch = batch
-        return (result.landed, marker)
+        stoppedFills[origin]?.batch = result.batch
+        return result
     }
 
     /// `left` as it stood before a stopped fill moved any of it.

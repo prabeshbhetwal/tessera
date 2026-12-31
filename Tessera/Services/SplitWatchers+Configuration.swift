@@ -48,7 +48,6 @@ extension SplitWatchers {
         if !settings.splitFillsClosedGap {
             for key in currentWorkspaceKeys() where affected.contains(key.display) {
                 workspaceStore[key]?.recoveryPending = false
-                workspaceStore[key]?.recovery = nil
             }
         }
         for key in affected {
@@ -72,12 +71,18 @@ extension SplitWatchers {
         watchers[display]?.cancelAdjustment()
     }
 
-    /// ⌃⌥Z supersedes automatic recovery still under way: once Undo puts the windows back, the vacancy that recovery
-    /// was filling must not be filled again by the next re-arm.
-    func undoSupersedesRecovery() {
-        let interrupted = Set(pendingFills.keys).union(pendingResumes.keys)
+    /// Stop active work as Undo begins. Once the restored frames are known, only those
+    /// displays lose their delayed retries. A hidden group still waits for its app to return.
+    func undoSupersedesRecovery(on restored: Set<String>? = nil) {
+        let affected = restored ?? Set(pendingFills.keys).union(pendingResumes.keys)
+        guard !affected.isEmpty else { return }
+        let ticket = windows.mutationContext.capture()
+        let interrupted = affected.filter { key in
+            guard let record = workspaceStore[workspaceKey(key, ticket: ticket)] else { return false }
+            return record.obstructedClose != nil || (record.recoveryPending && !record.group.isEmpty)
+        }
         guard !interrupted.isEmpty else { return }
-        explicitLayout(on: interrupted, ticket: windows.mutationContext.capture())
+        explicitLayout(on: interrupted, ticket: ticket)
     }
 
     /// A Coach restore changes the learned layout synchronously. Carry its new layout epoch into
@@ -105,9 +110,8 @@ extension SplitWatchers {
         cancelLayouts(displays)
         for key in displays {
             let origin = workspaceKey(key, ticket: ticket)
+            workspaceStore[origin]?.obstructedClose = nil
             workspaceStore[origin]?.recoveryPending = false
-            workspaceStore[origin]?.recovery = nil
-            workspaceStore[origin]?.retryAfter = nil
             watchers[key]?.renewContext(ticket)
         }
     }
@@ -119,9 +123,8 @@ extension SplitWatchers {
         pendingFills[display]?.cancel(); pendingFills[display] = nil; fillIDs[display] = nil; fillGroups[display] = nil
         pendingResumes[display]?.cancel(); pendingResumes[display] = nil; resumeIDs[display] = nil
         let key = workspaceKey(display, ticket: ticket)
+        workspaceStore[key]?.obstructedClose = nil
         workspaceStore[key]?.recoveryPending = false
-        workspaceStore[key]?.recovery = nil
-        workspaceStore[key]?.retryAfter = nil
         watchers[display]?.acceptHandContext(ticket)
     }
 }

@@ -3,7 +3,7 @@ import TesseraCore
 
 extension SplitWatchers {
     func readAndArm(_ display: DisplayContext) async {
-        guard pendingResumes[display.id.storageKey] == nil else { return }
+        guard ownMoves == 0, pendingResumes[display.id.storageKey] == nil, pendingFills[display.id.storageKey] == nil else { return }
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         guard ticket.topology.contains(display) else { return }
         let origin = workspaceKey(display.id.storageKey, ticket: ticket)
@@ -11,15 +11,19 @@ extension SplitWatchers {
         if current?.isReservingMinimised == true { return }
         let revision = current?.revision
         // A pending recovery's own windows count even when covered: only their absence gives the display away.
-        let recovering = pendingFills[origin.display] == nil && workspaceStore[origin]?.recoveryPending == true
+        let previous = workspaceStore[origin]
+        let moves = ownMoveCount
+        let recovering = previous?.recoveryPending == true || previous?.obstructedClose != nil
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                                                       excluding: model.settings.tilingExcludedBundleIDs,
                                                       retaining: recovering ? (workspaceStore[origin]?.members.map(\.window) ?? []) : [])
         let found = read.found
-        guard !Task.isCancelled, watchers[display.id.storageKey] === current,
+        guard !Task.isCancelled, ownMoves == 0, ownMoveCount == moves, watchers[display.id.storageKey] === current,
+              pendingResumes[origin.display] == nil, pendingFills[origin.display] == nil,
+              previous?.revision == workspaceStore[origin]?.revision,
               current?.revision == revision, displays.displays.contains(display),
               windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { return }
-        if pendingFills[origin.display] == nil, let record = workspaceStore[origin], record.recoveryPending {
+        if let record = workspaceStore[origin], record.recoveryPending {
             // A recovery waits for its own windows. Once two or more other windows hold the display and none of the
             // record's is among them, the space it kept is gone: let them be watched, or nothing joins here again.
             let related = found.contains { entry in record.members.contains { $0.window == entry.window } }
@@ -29,16 +33,45 @@ extension SplitWatchers {
             // has none to watch: it tries again only once one is back.
             let spent = record.recoveryRetries >= Self.recoveryRetryLimit
             guard displaced || (spent && !record.group.isEmpty) else {
-                if !spent || related, record.retryAfter.map({ $0 <= .now }) ?? true {
+                if !mouseDown(), !spent || related, record.retryAfter.map({ $0 <= .now }) ?? true {
                     workspaceStore[origin]?.recoveryRetries += 1
                     resumeWorkspace(origin)
                 }
                 return
             }
             lifecycleLog.notice("Recovery abandoned: \(displaced ? "other windows hold the display" : "out of retries", privacy: .public)")
-            recoveredWorkspace(found.filter { entry in record.members.contains { $0.window == entry.window } }, displayKey: origin.display)
+            explainGap(displaced ? .obstructed : .exhausted, on: display)
+            let left = found.filter { entry in record.members.contains { $0.window == entry.window } }
+            // If arm keeps this watch, its next close carries the watch's timestamp.
+            // Recording a newer one here would discard that close as stale.
+            let baseline = current.flatMap { $0.watches(left) ? $0.settledGroup.at : nil }
+            recoveredWorkspace(left, displayKey: origin.display, baselineAt: baseline ?? .now)
+        }
+        if read.skipped > 0, current?.watched.isEmpty != false {
+            stopSolo(on: origin.display)
+            // An incomplete snapshot after wake or a Space change cannot replace a known
+            // group with the subset that happened to answer. Reattach to its known members
+            // only when every missing frame is accounted for by an unread window.
+            if let record = workspaceStore[origin], record.topology == ticket.topology,
+               !record.focusPaused, !record.recoveryPending, record.group.count > 1, !found.isEmpty,
+               found.allSatisfy({ entry in record.group.contains { $0.window == entry.window } }),
+               record.group.allSatisfy({ entry in
+                   !model.settings.tilingExcludedBundleIDs.contains(entry.window.bundleID ?? "")
+                       && (found.contains { $0.window == entry.window && WindowService.near($0.frame, entry.frame) }
+                           || read.unread.contains { WindowService.near($0, entry.frame) })
+               }) {
+                watch(record.group, display: display)
+            }
+            retryMissing(on: origin.display)
+            return
         }
         await arm(found, on: display, completeRead: read.skipped == 0)
+    }
+
+    private func retryMissing(on display: String) {
+        guard missingAttempts[display, default: 0] < 3 else { return }
+        missingAttempts[display, default: 0] += 1
+        armSoon(after: .milliseconds(200))
     }
 
     /// Reconciles one display snapshot before replacing its managed window group.
@@ -53,6 +86,7 @@ extension SplitWatchers {
         let revision = current?.revision
         if !completeRead || found.count != 1 { stopSolo(on: display.id.storageKey) }
         let origin = workspaceKey(display.id.storageKey, ticket: ticket)
+        if resumeIfClear(found, at: origin, completeRead: completeRead) { return }
         // A focus move (`Maximize` / `Center`) covers its peers without closing them; keep the cohort intact until
         // the user snaps back, undoes or arranges a non-overlapping layout.
         if workspaceStore[origin]?.focusPaused == true {
@@ -103,10 +137,7 @@ extension SplitWatchers {
                 guard !Task.isCancelled, ownMoves == 0, current.revision == revision,
                   windows.mutationContext.isCurrent(ticket, on: [display.id.storageKey], refreshSpaces: true) else { return }
                 if unresolved {
-                    if missingAttempts[display.id.storageKey, default: 0] < 3 {
-                        missingAttempts[display.id.storageKey, default: 0] += 1
-                        armSoon(after: .milliseconds(200))
-                    }
+                    retryMissing(on: display.id.storageKey)
                     // Fast retries may end; ownership must survive until a removal or departure is confirmed.
                     // The identity timer and Workspace termination handler continue from this same group.
                     return
@@ -124,6 +155,15 @@ extension SplitWatchers {
         let frames = found.map { (bundleID: $0.window.bundleID, frame: $0.frame) }
         guard found.count > 1, case .success = SplitLearner.learn(frames, usable: usable, gap: display.profile.gap)
         else {
+            // A foreground window can obscure a settled group without replacing it. Keep
+            // close notifications alive. currentGroup still refuses to reflow through it.
+            if let current, !current.watched.isEmpty, found.count > current.watched.count,
+               current.settledGroup.group.allSatisfy({ member in
+                   found.contains { $0.window == member.window && WindowService.near($0.frame, member.frame) }
+               }) {
+                current.renewIfStale(ticket)
+                return
+            }
             if let group = groupInFront(of: found, at: origin),
                case .success = SplitLearner.learn(group.map { ($0.window.bundleID, $0.frame) }, usable: usable, gap: display.profile.gap) {
                 watch(group, display: display)

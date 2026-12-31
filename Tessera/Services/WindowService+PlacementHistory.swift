@@ -37,6 +37,10 @@ extension WindowService {
         return isOrderedOut(window, rows: rows, facts: facts)
     }
 
+    func isPutAway(_ window: WindowRef) -> Bool {
+        Self.isPutAway(window, rows: windowRows, facts: facts)
+    }
+
     /// `removalKind` answers closed for these until a scan started after this mark sees them on screen again or their app quits.
     func markOrderedOut(_ ids: [CGWindowID]) {
         guard !ids.isEmpty else { return }

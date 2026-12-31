@@ -4,6 +4,14 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.54] — 2026-12-31
+
+### Fixed
+- When a tiled window closes behind another window, Tessera can now wait up to 40 seconds for the space to clear and then fill the gap. Moving a tile yourself or choosing a new layout cancels the repair.
+- Closing several windows in quick succession or waiting for a slow app to respond is less likely to leave an empty tile. **What Just Happened?** can explain why Tessera left a gap.
+- Snapping a window to another display now also repairs the space it left behind when your settings allow it. **Undo** restores both displays together.
+- New windows can fit alongside a space you kept for a minimised window. Tessera also avoids learning temporary gaps as part of your usual layout.
+
 ## [0.2.0-beta.53] — 2026-12-31
 
 ### Fixed

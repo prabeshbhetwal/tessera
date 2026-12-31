@@ -132,6 +132,17 @@ struct SnapSurroundingsTests {
             == [CGRect(x: 2400, y: 0, width: 800, height: 1000)])
     }
 
+    @Test func sendingToAnEmptyDisplayStillPreviewsTheSourceFill() {
+        let first = Self.display(1), second = Self.display(2, x: 1600)
+        let goal = CGRect(x: 1600, y: 0, width: 800, height: 1000)
+        let source = Group(neighbours: [Self.shrunk(right)], holdsWindow: true)
+        let around = Self.around(left, [(first, source), (second, Group(isLoose: true))])
+        #expect(around.neighbourGoals(for: goal, displays: [first, second]) == [first.visibleFrame])
+        #expect(around.neighbourGoals(for: second.visibleFrame, displays: [first, second]).isEmpty)
+        let uncertain = Self.around(left, [(first, source), (second, Group(isCertain: false))])
+        #expect(uncertain.neighbourGoals(for: goal, displays: [first, second]).isEmpty)
+    }
+
     @Test func sizeLimitsAreLearntAndForgotten() {
         var limits = WindowSizeLimits()
         #expect(limits.allow(CGSize(width: 1, height: 9000)))

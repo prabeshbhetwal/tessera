@@ -62,6 +62,24 @@ import Testing
         #expect(SplitFill.frames(filling: holes, frames: [survivor], gap: gap, requireAll: true) == nil)
     }
 
+    @Test func touchingBothEndsDoesNotCoverTheMiddleOfAVacancy() {
+        let hole = rect(0, 495)
+        let outside = [rect(505, 1000, 0, 140), rect(505, 1000, 360, 500)]
+        #expect(SplitFill.frames(filling: [hole], frames: outside, gap: gap, requireAll: true) == nil)
+        let packed = [rect(505, 1000, 0, 245), rect(505, 1000, 255, 500)]
+        #expect(SplitFill.frames(filling: [hole], frames: packed, gap: gap, requireAll: true)
+            == [rect(0, 1000, 0, 245), rect(0, 1000, 255, 500)])
+    }
+
+    @Test func aReservedSlotCannotGrowOrBeCovered() {
+        let fixed = rect(250, 490)
+        let survivor = rect(0, 240)
+        #expect(SplitFill.frames(filling: [rect(500, 740)], frames: [survivor], gap: gap, reserved: [fixed]) == nil)
+        // A reserved slot has priority in neither direction. Pick the live neighbours.
+        #expect(SplitFill.frames(filling: [rect(500, 740)], frames: [survivor, rect(750, 1000)], gap: gap, reserved: [fixed])
+            == [survivor, rect(500, 1000)])
+    }
+
     /// Only windows that share the hole's band count: one above or below it, or none at all, leaves it alone.
     @Test func nothingBesideTheSpaceLeavesTheWindowsAlone() {
         #expect(fill(rect(600, 1000, 0, 200), [rect(0, 300, 300, 500)]) == nil)

@@ -106,6 +106,7 @@ extension CommandExecutor {
                 splitWatcher.workspaceStore.setFocusPaused(false, at: key)
             }
             if forCard { splitWatcher.explicitLayout(on: touched, ticket: context.capture()) }
+            else { splitWatcher.undoSupersedesRecovery(on: touched) }
         }
         guard var changes = result.changes else { return again }
         // Learning first: it says for itself whether anyone has chosen since, whoever has the display now.

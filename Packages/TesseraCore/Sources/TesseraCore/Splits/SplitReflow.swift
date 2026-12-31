@@ -8,7 +8,7 @@ public enum SplitReflow {
     /// Edges closer than this, in points, have not moved.
     static let stillness: Double = 1
     /// Added to the gap when deciding whether two edges face each other.
-    static let slack: Double = 8
+    public static let slack: Double = 8
 
     /// Every window's frame, in input order, once the one window that changed between `before` and `after` has pulled
     /// its neighbours along. An edge that moved drags the facing edge of the nearest windows beside it (sharing a band

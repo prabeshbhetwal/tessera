@@ -69,11 +69,14 @@ public enum GridGeometry {
     /// neighbours. (Grid columns instead trim half a gap from each inner edge, which leaves middle columns a
     /// gap narrower than the outer ones; tiling promises equal shares.)
     public static func tiles(_ count: Int, display: DisplayContext) -> [CGRect] {
-        guard count > 0 else { return [] }
         let usable = usableFrame(display.visibleFrame, profile: display.profile)
-        let portrait = display.range.isPortrait
+        return tiles(count, in: usable, gap: display.profile.gap, portrait: display.range.isPortrait)
+    }
+
+    static func tiles(_ count: Int, in usable: CGRect, gap requested: Double, portrait: Bool) -> [CGRect] {
+        guard count > 0 else { return [] }
         let extent = portrait ? usable.height : usable.width
-        let gap = min(max(display.profile.gap, 0), count > 1 ? extent / Double(count - 1) : 0)
+        let gap = min(max(requested, 0), count > 1 ? extent / Double(count - 1) : 0)
         let size = max(0, (extent - gap * Double(count - 1)) / Double(count))
         return (0..<count).map { i in
             let offset = Double(i) * (size + gap)
