@@ -4,6 +4,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.55</title>
+            <pubDate>Thu, 31 Dec 2026 17:37:33 +0000</pubDate>
+            <sparkle:version>20261231.172920</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.55</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Changed
+- First-time setup walks you through snapping a real window and restoring it. Use **Undo Move** or your usual Undo shortcut. If you have no window open, setup can open Finder.
+- You can skip either practice step or pick up where you left off with **Finish Setup…**. Automatic tiling and launch-at-login choices are in Settings.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.55/Tessera-0.2.0-beta.55.zip" length="8923374" type="application/octet-stream" sparkle:edSignature="ox9MfKnP2rMROM1/gCO5Ge6ZzX1lsX/t0cYYfxfbHhLSQ93jSty4JemWbTJrzP/nwJIgXyTCSTnWhBNf0kn2BQ=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.54</title>
             <pubDate>Thu, 31 Dec 2026 09:50:01 +0000</pubDate>
             <sparkle:version>20261231.092516</sparkle:version>
@@ -478,19 +490,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - VoiceOver, confirmations and wording polished throughout.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.26/Tessera-0.2.0-beta.26.zip" length="6400227" type="application/octet-stream" sparkle:edSignature="GKwDIYPm4ME7573Dj3EyDQSdOcIA5yBwtQc/ZPPtE7epaah1/iZICegHYkhEXGVSgToCA0XOkKXt5whG+2NvCg=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.25</title>
-            <pubDate>Thu, 12 Nov 2026 05:41:58 +0000</pubDate>
-            <sparkle:version>20261112.053640</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.25</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- Splits are now learned only from changes you make with the mouse. An app resizing its own window (such as Finder), or macOS moving windows after sleep or a Space switch, no longer saves a split. That could leave a big empty space in the middle that Tile and closing windows kept putting back.
-- Tile now says "Already in your split" when the windows are already in their split, instead of "Tiled" with nothing moving.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.25/Tessera-0.2.0-beta.25.zip" length="5221963" type="application/octet-stream" sparkle:edSignature="d8HFw3dcnBHajR0jvgyWQMBgIPNskMhUZbiU/Bkkoknum65XYbI3++1a8GECrPTKm9w6Pfp8YA60LcOI6PQyDA=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: l/+K0Liij+VX/T3m5b2evh/OOVkFxzK0kafWbcvsuHSs8BrJ4inImydB/Eo+duHPM1R7J4pPyEsR8r0JQLMjDQ==
-length: 51947
+edSignature: L4HSEdevV65D3N7O3HGgXLXUKcs8pGzBM0hdeLmO65lenI2oNVtBzPnr4Rnbg6F8iu4bHk15uOJNmNPD8VsLBQ==
+length: 51869
 -->
