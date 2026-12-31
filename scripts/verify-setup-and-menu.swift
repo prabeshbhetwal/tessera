@@ -97,6 +97,7 @@ enum VerifySetupAndMenu {
         verifyLayouts(checks)
         try await verifyStartingSettings(checks, in: work)
         await verifySetupSnap(checks)
+        verifyRegularUndoInPractice(checks)
         await verifyLogin(checks)
         try verifyFinishSetup(checks)
         try await renderEverything(checks, to: output)

@@ -34,7 +34,7 @@ A short setup window walks you through four pages:
 |---|---|
 | Make room for your work | See what Tessera does, then choose **Get Started**. |
 | Allow Accessibility | **Required.** Tessera moves and resizes other apps’ windows through macOS Accessibility. You can open Settings and edit preferences before granting access. Choose **Grant…** and turn Tessera on in System Settings. |
-| Practice | Click a window in another app, hold the keys shown in setup and flick right. If you have no window open, choose **Open Finder**. Setup confirms where the window landed. If it was already there, try another direction. Choose **Undo Move** to restore the window’s previous size and position. You can also choose **Skip Practice** or **Skip Undo**. |
+| Practice | Click a window in another app, hold the keys shown in setup and flick right. If you have no window open, choose **Open Finder**. Setup confirms where the window landed. If it was already there, try another direction. Choose **Undo Move** or use your Undo shortcut to put the window back. You can also choose **Skip Practice** or **Skip Undo**. |
 | Tessera is ready | Find Tessera in the menu bar and choose **Done**. |
 
 On a new install, automatic tiling starts off. You can turn on [making room for new windows](#opening-a-window-makes-room) or [filling a closed window’s space](#closing-a-tiled-window) in **Settings › Splits**. To start Tessera when you sign in, use **Launch at login** in **Settings › General**.

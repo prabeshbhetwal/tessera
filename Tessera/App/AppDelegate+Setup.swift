@@ -37,6 +37,10 @@ extension AppDelegate {
         coordinator.executor.onSnap = { [weak snap] in
             snap?.record($1, of: WindowService.key(for: $0), receipt: $2, began: $3)
         }
+        coordinator.executor.onInteractiveUndo = { [weak snap] result, began in
+            guard let snap, snap.listeningSince != nil, let marker = result.undoneMarker else { return }
+            snap.recordUndo(marker: marker, restored: result.reversed.map { AnyHashable($0.move.key) }, began: began)
+        }
         snap.undo = { event in
             let result = await CommandBridge.execute(.undo, source: .coach, coachRequest: .init(event: event, action: .undoMove))
             if result.ok, result.message == nil { return nil }

@@ -16,6 +16,21 @@ private final class MemoryDefaults: UserDefaults {
 
 /// What a first launch starts with, what setup remembers, and the login switch at its end.
 extension VerifySetupAndMenu {
+    static func verifyRegularUndoInPractice(_ checks: Checks) {
+        let snap = SetupSnap()
+        let start = Date()
+        snap.listeningSince = start
+        let right = event(CGRect(x: 500, y: 0, width: 500, height: 800))
+        snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 7), began: start)
+        snap.recordUndo(marker: 8, restored: [1], began: start)
+        snap.recordUndo(marker: 7, restored: [2], began: start)
+        snap.recordUndo(marker: 7, restored: [1], began: start.addingTimeInterval(-1))
+        checks.expect(snap.phase == .worked(position: "is on the right") && snap.canUndo,
+                      "Undo of another move, another window or an earlier command doesn’t finish practice")
+        snap.recordUndo(marker: 7, restored: [1], began: start)
+        checks.expect(snap.phase == .undone && !snap.canUndo, "The regular Undo command completes practice for the exact move")
+    }
+
     static func verifyStartingSettings(_ checks: Checks, in work: URL) async throws {
         /// One launch: what it starts with, given the preferences it found.
         func launch(_ file: URL, _ defaults: MemoryDefaults, traces: [String: Any] = [:]) async -> TesseraSettings {

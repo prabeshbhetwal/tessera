@@ -50,6 +50,7 @@ final class SetupSnap {
     func record(_ event: HelpEvent, of window: AnyHashable, receipt: MoveReceipt, began: Date) {
         guard phase != .undone, let listeningSince, began >= listeningSince, event.source.isInteractive,
               case let .snapped(_, frame, _, _, _) = event.kind else { return }
+        hasWindow = true
         let position = SnapPosition.phrase(for: frame, in: event.usable)
         if receipt.moved {
             move = event
@@ -75,6 +76,17 @@ final class SetupSnap {
         isUndoing = false
         // A snap made meanwhile is the newer news.
         guard self.move?.id == move.id else { return }
+        finishUndo(failure)
+    }
+
+    func recordUndo(marker: Int, restored: [AnyHashable], began: Date) {
+        guard let listeningSince, began >= listeningSince, move?.undoMarker == marker,
+              let movedWindow, restored.contains(movedWindow) else { return }
+        finishUndo(nil)
+        onResult?()
+    }
+
+    private func finishUndo(_ failure: String?) {
         self.move = nil
         phase = failure.map(Phase.undoFailed) ?? .undone
         VoiceOverAnnouncement.post(failure ?? Self.undoneText)
@@ -115,6 +127,16 @@ struct OnboardingMoveStep: View {
     private var hasSnapMenu: Bool { settings.showMenuBarIcon && settings.menuBarItems.snapSubmenu }
     private var undoPending: Bool { snap.move?.undoMarker != nil }
     private var isComplete: Bool { snap.phase == .undone }
+    private var retrying: Bool {
+        switch snap.phase {
+        case .alreadyThere, .undoFailed: true
+        default: false
+        }
+    }
+    private var undoShortcut: String? {
+        guard settings.hotkeysEnabled else { return nil }
+        return settings.hotkeys.first { $0.enabled && !$0.hotkey.isNone && $0.command == .undo }?.hotkey.displayString
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -125,6 +147,14 @@ struct OnboardingMoveStep: View {
                 if !undoPending && !isComplete { instructions }
             }
             status
+            if access.state == .working && !snap.hasWindow && !undoPending && !isComplete
+                && (canFlick || canPoint || hasSnapMenu) {
+                Button("Open Finder") {
+                    finderOpenFailed = !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+                }
+                .keyboardShortcut(.defaultAction)
+                if finderOpenFailed { Caption("Open Finder from the Dock and press Command–N for a window.") }
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 440)
@@ -150,7 +180,7 @@ struct OnboardingMoveStep: View {
     }
 
     @ViewBuilder private var hero: some View {
-        if isComplete || undoPending || !canFlick {
+        if isComplete || undoPending || !canFlick || retrying {
             Image(systemName: isComplete ? "checkmark.circle.fill" : undoPending ? "arrow.uturn.backward" : "macwindow")
                 .font(.system(size: 40, weight: .medium))
                 .foregroundStyle(Color.accentColor)
@@ -189,18 +219,18 @@ struct OnboardingMoveStep: View {
                 Callout(.warning, access.state == .broken
                     ? "Tessera can’t read the trigger yet, so this won’t work. Go back to Allow Accessibility to fix it."
                     : "Accessibility isn’t allowed yet, so this won’t work. Go back to Allow Accessibility.")
-            } else if !snap.hasWindow && (canFlick || canPoint || hasSnapMenu) {
-                Button("Open Finder") {
-                    finderOpenFailed = !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
-                }
-                .keyboardShortcut(.defaultAction)
-                if finderOpenFailed { Caption("Open Finder from the Dock and press Command–N for a window.") }
             }
         case let .worked(position):
             Callout(.success, SetupSnap.success(position))
-            Caption(undoPending
-                ? "Choose Undo Move to restore its previous size and position."
-                : "Try another snap to practise Undo.")
+            if undoPending {
+                if let undoShortcut {
+                    Caption("Choose Undo Move or press \(undoShortcut) to put it back.")
+                } else {
+                    Caption("Choose Undo Move to put it back.")
+                }
+            } else {
+                Caption("Try another snap to practise Undo.")
+            }
             if undoPending, access.state != .working { Callout(.warning, "Go back to restore Accessibility before using Undo.") }
         case let .alreadyThere(position): Callout(.info, SetupSnap.alreadyThere(position))
         case .undone: Callout(.success, SetupSnap.undoneText)

@@ -21,6 +21,7 @@ extension VerifySetupAndMenu {
             try setup(2, "3-move-before", snap: snap)
             snap.lookForWindow = { false }
             try setup(2, "3-move-no-window", snap: snap)
+            snap.lookForWindow = { true }
             snap.listeningSince = Date()
             let right = event(CGRect(x: 500, y: 0, width: 500, height: 800))
             snap.record(right, of: 1, receipt: MoveReceipt(), began: Date())
