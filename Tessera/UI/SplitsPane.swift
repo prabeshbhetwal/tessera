@@ -223,14 +223,20 @@ struct SplitsPane: View {
         .sheet(isPresented: Binding(get: { managing != nil }, set: { if !$0 { managing = nil } })) {
             let group = displayGroups.first { $0.id == managing }
             LearnedSplitsSheet(title: group?.title ?? "", splits: group?.splits ?? []) { keys in
-                model.settings.learnedSplits = keys.reduce(model.settings.learnedSplits) { SplitMemory.forget($1, in: $0) }
+                var next = model.settings
+                next.forgetSplits(keys)
+                model.settings = next
             }
         }
         .confirmationDialog(
             "Forget all learned splits? Tile All Windows will choose layouts again.",
             isPresented: $confirmingForgetAll, titleVisibility: .visible
         ) {
-            Button("Forget All", role: .destructive) { model.settings.learnedSplits = [] }
+            Button("Forget All", role: .destructive) {
+                var next = model.settings
+                next.forgetSplits(next.learnedSplits.map(\.key))
+                model.settings = next
+            }
         }
     }
 

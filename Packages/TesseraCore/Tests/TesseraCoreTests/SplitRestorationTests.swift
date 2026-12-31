@@ -199,6 +199,35 @@ import Testing
         #expect(result == [rect(0, 1080), rect(1080, 1800), rect(2880, 960)])
     }
 
+    @Test func multiWindowRestorationIgnoresSingleWindowSplitResizeHistory() throws {
+        var soloT3 = LearnedSplit(
+            key: SplitKey(display: display, bundleIDs: ["t3code"]),
+            slots: [Slot(bundleID: "t3code", rect: UnitRect(rect(802, 1758), in: usable))],
+            updated: Date(timeIntervalSinceReferenceDate: 10),
+            pinned: true)
+        for _ in 0..<13 { soloT3.recordResize(soloT3.slots[0], usable: usable) }
+
+        var browserPair = split(["browser", "notes"], widths: [1800, 2040], updated: 5)
+        browserPair.recordResize(browserPair.slots[0], usable: usable)
+
+        // Closing a 3rd window leaves [t3code, browser]. The 1-window t3code split with 13 resizes must not
+        // participate in multi-window restoration; browser keeps its 1800 pt multi-window width and t3code fills the rest.
+        let restored = try #require(SplitRestoration.restore(
+            windows: [("t3code", rect(0, 1280)), ("browser", rect(1280, 1280))],
+            usable: usable, gap: 0, portrait: false, display: display,
+            splits: [soloT3, browserPair],
+            previousFrames: [rect(0, 1280), rect(1280, 1280), rect(2560, 1280)]))
+        #expect(restored.frames == [rect(0, 2040), rect(2040, 1800)])
+        #expect(restored.used == [browserPair.key])
+
+        // With only a 1-window split in history, multi-window restoration returns nil.
+        #expect(SplitRestoration.restore(
+            windows: [("t3code", rect(0, 1280)), ("browser", rect(1280, 1280))],
+            usable: usable, gap: 0, portrait: false, display: display,
+            splits: [soloT3],
+            previousFrames: [rect(0, 1280), rect(1280, 1280), rect(2560, 1280)]) == nil)
+    }
+
     private func restore(_ windows: [(String?, CGRect)], history: [LearnedSplit]) -> [CGRect]? {
         SplitRestoration.frames(windows: windows, usable: usable, gap: 0, portrait: false, display: display, splits: history)
     }

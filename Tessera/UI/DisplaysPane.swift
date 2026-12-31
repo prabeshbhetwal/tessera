@@ -51,6 +51,7 @@ struct DisplaysPane: View {
                 var next = model.settings
                 next.displayOverrides = [:]
                 next.soloLayouts = nil
+                next.learnedSplits.removeAll { $0.pinnedSoloEntry != nil }
                 next.sizing = .default
                 next.defaultGap = TesseraSettings.defaults.defaultGap
                 next.defaultPadding = TesseraSettings.defaults.defaultPadding

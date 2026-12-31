@@ -20,6 +20,7 @@ enum WindowLayoutPolicy {
             && a.defaultGap == b.defaultGap && a.defaultPadding == b.defaultPadding && a.sizing == b.sizing
             && a.displayOverrides[display] == b.displayOverrides[display]
             && a.soloLayouts?[display] == b.soloLayouts?[display]
+            && a.effectiveSoloLayout(forDisplayKey: display) == b.effectiveSoloLayout(forDisplayKey: display)
     }
 
     static func sameSplits(_ a: TesseraSettings, _ b: TesseraSettings, display: String) -> Bool {

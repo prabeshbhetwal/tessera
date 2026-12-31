@@ -26,7 +26,7 @@ extension SplitWatchers {
         let origin = workspaceKey(key, ticket: ticket)
         let settings = model.settings
         guard ownMoves == 0, settings.learnSplits, group.count == 1, let entry = group.first,
-              let app = entry.window.bundleID, !app.isEmpty, !settings.tilingExcludedBundleIDs.contains(app),
+              let app = entry.window.bundleID, SoloLayout.isValidKey(app), !settings.tilingExcludedBundleIDs.contains(app),
               let layout = settings.soloLayout(on: display), layout.learn || layout.restoreOnOpen,
               workspaceStore[origin]?.reserved.isEmpty != false, workspaceStore[origin]?.focusPaused != true,
               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true) else {
@@ -74,7 +74,8 @@ extension SplitWatchers {
               workspaceStore[origin]?.recoveryPending != true,
               soloObservers[key]?.adjusting != true, !mouseDown(), !model.isTilingPaused else { return false }
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
-        guard let goal = policy.target(for: candidate.bundleID, current: entry.frame, usable: usable),
+        let effective = settings.effectiveSoloLayout(on: display)
+        guard let goal = effective.target(for: candidate.bundleID, current: entry.frame, usable: usable),
               !CommandExecutor.sameFrame(goal, entry.frame) else {
             observeSolo(read.found, on: display, ticket: ticket)
             return true
@@ -106,17 +107,17 @@ extension SplitWatcher {
                 adjusting = false
             }
         }
-        guard let handWindow, let app = handWindow.bundleID, !app.isEmpty,
+        guard let handWindow, let app = handWindow.bundleID, SoloLayout.isValidKey(app),
               let ticket = watchContext, let before = baseline.first, before.window == handWindow,
               let display = displays.displays.first(where: { $0.id.storageKey == key.display }),
-              ticket.topology.contains(display), !model.isReplacingSettings,
-              let layout = model.settings.soloLayout(on: display), layout.learn,
-              !layout.keepApps.contains(app) else { return }
+              ticket.topology.contains(display), !model.isReplacingSettings else { return }
+        let layout = model.settings.effectiveSoloLayout(on: display)
+        guard layout.learn, !layout.keepApps.contains(app) else { return }
         let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
                                                        excluding: model.settings.tilingExcludedBundleIDs, includeCovered: true)
         guard !Task.isCancelled, revision == generation, !mouseButtonsPressed(),
               model.settings.learnSplits, !model.isReplacingSettings, displays.displays.contains(display),
-              model.settings.soloLayout(on: display) == layout, !model.settings.tilingExcludedBundleIDs.contains(app),
+              model.settings.effectiveSoloLayout(on: display) == layout, !model.settings.tilingExcludedBundleIDs.contains(app),
               windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return }
         guard read.skipped == 0, read.found.count == 1, let after = read.found.first, after.window == handWindow else {
             stop()
@@ -128,7 +129,9 @@ extension SplitWatcher {
         let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile)
         guard !CommandExecutor.sameFrame(before.frame, after.frame),
               updated.remember(after.frame, for: app, usable: usable) else { return }
-        model.settings.setSoloLayout(updated, on: display)
+        var next = model.settings
+        guard next.rememberSolo(after.frame, for: app, on: display) else { return }
+        model.settings = next
         onLearned?("Remembered last window · " + HelpEvent.appName(handWindow))
     }
 }

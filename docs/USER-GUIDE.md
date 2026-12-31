@@ -189,7 +189,7 @@ Open **Last-window preferences** on that display to choose what Tessera learns.
 
 Both options start off. Automatic placement and learning require **Learn from my adjustments** in Splits. Closing a neighbour also requires **Fill the space when a window closes**. A reserved space stays empty when **Leave the space empty** is selected.
 
-When just one eligible window is present, **Snap Front Window › Last Window** in the menu bar lets you centre it at one third, remember the current frame for the app, or keep the app in place. After an automatic expansion, choose **Undo Automatic Expansion** or use **Undo Last Move** (⌃⌥Z by default) before making another move.
+When just one eligible window is present, **Snap Front Window › Last Window** in the menu bar lets you centre it at one third, remember the current frame for the app, or keep the app in place. **Remember Split** and **Forget This Split** update the same per-app preference when only one window is on the display, and **Tile All Windows** reuses that preference (or the display’s last-window layout) instead of expanding over it; use **Tile Evenly** to fill the display without changing what you saved. After an automatic expansion, choose **Undo Automatic Expansion** or use **Undo Last Move** (⌃⌥Z by default) before making another move.
 
 **Moving to another display:** **⌃⌥N** (next) and **⌃⌥P** (previous). The window keeps its relative column position on the new display. If it wasn't in a column, it is scaled to the same proportion of the screen.
 

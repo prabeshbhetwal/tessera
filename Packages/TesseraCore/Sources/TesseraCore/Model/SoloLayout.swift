@@ -50,17 +50,29 @@ public struct SoloLayout: Codable, Equatable, Sendable {
         return CGRect(x: usable.minX + (usable.width - width) / 2, y: usable.minY, width: width, height: usable.height)
     }
 
-    /// Explicit saves work even when automatic learning is off. Only a valid save clears a keep exception.
-    @discardableResult
-    public mutating func remember(_ frame: CGRect, for bundleID: String, usable: CGRect) -> Bool {
-        guard Self.isValidKey(bundleID), Self.hasArea(usable), Self.hasArea(frame) else { return false }
+    /// Saved app-specific frame for `bundleID`, ignoring display defaults and returning nil for `keepApps`.
+    public func appTarget(for bundleID: String?, usable: CGRect) -> CGRect? {
+        guard Self.hasArea(usable), let bundleID, Self.isValidKey(bundleID),
+              !keepApps.contains(bundleID) else { return nil }
+        return apps[bundleID]?.soloFrame(in: usable)
+    }
+
+    /// Validated unit rectangle for `frame` clipped inside `usable`, or nil if invalid.
+    public static func unitRect(for frame: CGRect, usable: CGRect) -> UnitRect? {
+        guard hasArea(usable), hasArea(frame) else { return nil }
         let clipped = frame.intersection(usable)
-        guard Self.hasArea(clipped) else { return false }
+        guard hasArea(clipped) else { return nil }
         var rect = UnitRect(clipped, in: usable)
         // Rounding the position and size separately can put the far edge just past one.
         if rect.x + rect.width > 1 { rect.width = 1 - rect.x }
         if rect.y + rect.height > 1 { rect.height = 1 - rect.y }
-        guard rect.isValidSoloRect else { return false }
+        return rect.isValidSoloRect ? rect : nil
+    }
+
+    /// Explicit saves work even when automatic learning is off. Only a valid save clears a keep exception.
+    @discardableResult
+    public mutating func remember(_ frame: CGRect, for bundleID: String, usable: CGRect) -> Bool {
+        guard Self.isValidKey(bundleID), let rect = Self.unitRect(for: frame, usable: usable) else { return false }
 
         let cleared = keepApps.remove(bundleID) != nil
         if let old = apps[bundleID], old.isValidSoloRect, old.matchesSoloRect(rect) {
