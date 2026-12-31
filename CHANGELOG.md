@@ -4,6 +4,12 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.55] — 2027-01-01
+
+### Changed
+- First-time setup walks you through snapping a real window and restoring it. Use **Undo Move** or your usual Undo shortcut. If you have no window open, setup can open Finder.
+- You can skip either practice step or pick up where you left off with **Finish Setup…**. Automatic tiling and launch-at-login choices are in Settings.
+
 ## [0.2.0-beta.54] — 2026-12-31
 
 ### Fixed
