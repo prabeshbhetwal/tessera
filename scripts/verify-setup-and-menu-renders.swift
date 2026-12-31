@@ -29,6 +29,14 @@ extension VerifySetupAndMenu {
             snap.listeningSince = Date()
             snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 1), began: Date())
             try setup(2, "3-move-after", snap: snap)
+            snap.undo = { _ in "Something else moved since this snap." }
+            await snap.undoMove()
+            try setup(2, "3-move-undo-unavailable", snap: snap)
+            snap.listeningSince = Date()
+            snap.record(right, of: 1, receipt: MoveReceipt(moved: true), began: Date())
+            try setup(2, "3-move-no-undo-marker", snap: snap)
+            snap.listeningSince = Date()
+            snap.record(right, of: 1, receipt: MoveReceipt(moved: true, undoMarker: 2), began: Date())
             snap.undo = { _ in nil }
             await snap.undoMove()
             try setup(2, "3-move-undone", snap: snap)
@@ -45,6 +53,10 @@ extension VerifySetupAndMenu {
             settings.trigger = TriggerChord(keyCodes: [61, 54])
             settings.ring.directions = false
             try setup(2, "3-pointing", model: SettingsModel(settings: settings))
+            settings.trigger = TriggerChord(keyCodes: [])
+            try setup(2, "3-snap-shortcut", model: SettingsModel(settings: settings))
+            settings.hotkeysEnabled = false
+            try setup(2, "3-snap-settings", model: SettingsModel(settings: settings))
 
             func menu(_ title: String, _ fixture: MenuFixture, submenus: Bool = false) async throws {
                 fixture.open()

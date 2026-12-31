@@ -125,6 +125,7 @@ struct OnboardingMoveStep: View {
     private var canFlick: Bool { !keys.isEmpty && settings.ring.directions && settings.ring.wedges.indices.contains(2) }
     private var canPoint: Bool { !keys.isEmpty && settings.ring.pointing }
     private var hasSnapMenu: Bool { settings.showMenuBarIcon && settings.menuBarItems.snapSubmenu }
+    private var hasSnapInput: Bool { canFlick || canPoint || hasSnapMenu || snapShortcut != nil }
     private var undoPending: Bool { snap.move?.undoMarker != nil }
     private var isComplete: Bool { snap.phase == .undone }
     private var retrying: Bool {
@@ -133,9 +134,18 @@ struct OnboardingMoveStep: View {
         default: false
         }
     }
-    private var undoShortcut: String? {
+    private var snapShortcut: String? {
+        shortcut { command in
+            switch command {
+            case .apply, .cycle: true
+            default: false
+            }
+        }
+    }
+
+    private func shortcut(for accepts: (Command) -> Bool) -> String? {
         guard settings.hotkeysEnabled else { return nil }
-        return settings.hotkeys.first { $0.enabled && !$0.hotkey.isNone && $0.command == .undo }?.hotkey.displayString
+        return settings.hotkeys.first { $0.enabled && !$0.hotkey.isNone && accepts($0.command) }?.hotkey.displayString
     }
 
     var body: some View {
@@ -147,13 +157,19 @@ struct OnboardingMoveStep: View {
                 if !undoPending && !isComplete { instructions }
             }
             status
-            if access.state == .working && !snap.hasWindow && !undoPending && !isComplete
-                && (canFlick || canPoint || hasSnapMenu) {
-                Button("Open Finder") {
-                    finderOpenFailed = !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+            if access.state == .working && !undoPending && !isComplete {
+                if !hasSnapInput {
+                    Button("Open Settings") {
+                        Task { _ = await CommandBridge.execute(.openSettings, source: .coach) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                } else if !snap.hasWindow {
+                    Button("Open Finder") {
+                        finderOpenFailed = !NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    if finderOpenFailed { Caption("Open Finder from the Dock and press Command–N for a window.") }
                 }
-                .keyboardShortcut(.defaultAction)
-                if finderOpenFailed { Caption("Open Finder from the Dock and press Command–N for a window.") }
             }
         }
         .multilineTextAlignment(.center)
@@ -206,6 +222,9 @@ struct OnboardingMoveStep: View {
         } else if hasSnapMenu {
             Text("Click a window in another app, then choose a layout under Snap Front Window in Tessera’s menu.")
                 .foregroundStyle(.secondary)
+        } else if let snapShortcut {
+            Text(snap.hasWindow ? "Click a window in another app, then press \(snapShortcut)." : "Open a Finder window, then press \(snapShortcut).")
+                .foregroundStyle(.secondary)
         } else {
             Text("Set a trigger in Settings › Ring or a snap shortcut in Settings › Shortcuts, then come back to practise.")
                 .foregroundStyle(.secondary)
@@ -223,7 +242,7 @@ struct OnboardingMoveStep: View {
         case let .worked(position):
             Callout(.success, SetupSnap.success(position))
             if undoPending {
-                if let undoShortcut {
+                if let undoShortcut = shortcut(for: { $0 == .undo }) {
                     Caption("Choose Undo Move or press \(undoShortcut) to put it back.")
                 } else {
                     Caption("Choose Undo Move to put it back.")

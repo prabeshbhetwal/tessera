@@ -108,7 +108,7 @@ extension VerifySetupAndMenu {
             fixture.open()
             return fixture
         }
-        for page in OnboardingView.Step.allCases {
+        for (index, page) in OnboardingView.Step.allCases.enumerated() {
             let step = page.rawValue
             var closed = 0
             let window = setupWindow(at: step, defaults) { closed += 1 }
@@ -118,7 +118,7 @@ extension VerifySetupAndMenu {
             let fixture = menu()
             checks.expect(closed == 1 && fixture.shown.contains("Finish Setup…") && fixture.menu.setupStep == step
                               && SetupProgress(defaults: defaults).openStep == nil,
-                          "Setup closed on page \(step + 1) can be finished from the menu, on that page")
+                          "Setup closed on page \(index + 1) can be finished from the menu, on that page")
         }
         let practice = setupWindow(at: OnboardingView.Step.practice.rawValue, defaults) {}
         press("\u{0d}", 36, in: practice)
