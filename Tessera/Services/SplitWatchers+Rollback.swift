@@ -42,9 +42,8 @@ extension SplitWatchers {
         guard Self.sameWindows(workspaceStore[before.key]?.group.map(\.window) ?? [], change.members) else { return false }
         restoreLearning(change)
         var record = before.record
+        record?.obstructedClose = nil
         record?.recoveryPending = false
-        record?.recovery = nil
-        record?.retryAfter = nil
         workspaceStore[before.key] = record
         // Letting the group go also stopped watching the windows minimised out of it.
         for entry in record?.restores ?? [] where !entry.restored && !minimisedWindows.isWatching(entry.window) {
@@ -97,6 +96,12 @@ extension SplitWatchers {
             workspaceStore[before.key]?.recoveryPending = old.recoveryPending
             workspaceStore[before.key]?.recovery = old.recovery
             workspaceStore[before.key]?.retryAfter = old.retryAfter
+            workspaceStore[before.key]?.survivors = old.survivors
+            if var close = old.obstructedClose, close.expires > .now, close.ticket.topology == ticket.topology,
+               let current = workspaceStore[before.key], Self.sameWindows(old.group.map(\.window), current.group.map(\.window)) {
+                close.ticket = ticket
+                workspaceStore[before.key]?.obstructedClose = close
+            }
             workspaceStore.setFocusPaused(old.focusPaused, at: before.key)
             if before.recovering || old.recoveryPending { resumeWorkspace(before.key) }
         }

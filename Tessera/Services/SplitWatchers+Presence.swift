@@ -8,6 +8,7 @@ extension SplitWatchers {
         var onScreenWindows: @MainActor () -> [pid_t: Set<CGWindowID>]?
         var hiddenPIDs: @MainActor () -> Set<pid_t>
         var appInfo: @MainActor (pid_t) -> (bundleID: String?, isHidden: Bool, isFrontmost: Bool)?
+        var isRunning: @MainActor (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.isTerminated == false }
 
         static let live = ProcessProbe(
             onScreenWindows: {
@@ -35,10 +36,8 @@ extension SplitWatchers {
             guard row[kCGWindowLayer as String] as? Int == 0,
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t,
                   let id = row[kCGWindowNumber as String] as? CGWindowID else { continue }
-            if let alpha = row[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
-            if let dict = row[kCGWindowBounds as String] as? NSDictionary,
-               let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
-               bounds.width < 120 || bounds.height < 80 { continue }
+            let bounds = (row[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+            guard WindowInspection.mayBeVisible(row, bounds: bounds) else { continue }
             byPID[pid, default: []].insert(id)
         }
         return byPID

@@ -22,6 +22,8 @@ public enum HelpEventKind: Equatable, Sendable {
     /// `closed` left a tiled group (closed, or `minimised`); `filled` grew into its space, or the apps left went
     /// back to their learned split (`usedSplit`).
     case gapFilled(closed: [String], filled: [String], usedSplit: Bool, minimised: Bool = false)
+    /// A close could not be handled safely. Available on request, without an automatic tip.
+    case gapLeftOpen(reason: String)
     /// `joined` opened (or was `restored` after a minimise) alongside a tiled group, and the group was tiled again
     /// with it: in the learned split for the apps now there (`usedSplit`), otherwise in the default layout.
     case windowJoined(joined: [String], usedSplit: Bool, restored: Bool = false)
@@ -178,14 +180,14 @@ public struct HelpEvent: Equatable, Sendable, Identifiable {
         case .splitLearned: .splitLearned
         case .splitNotLearned: .splitNotLearned
         case .splitForgotten: .splitForgotten
-        case .snapped, .swapped, .undone, .redone, .arranged, .layoutSaved, .stopped: nil
+        case .gapLeftOpen, .snapped, .swapped, .undone, .redone, .arranged, .layoutSaved, .stopped: nil
         }
     }
 
     /// Something that did not happen (a partial tile, a split not learned, a stopped command) rather than a change.
     public var isNonEvent: Bool {
         switch kind {
-        case .tilePartial, .splitNotLearned, .stopped: true
+        case .gapLeftOpen, .tilePartial, .splitNotLearned, .stopped: true
         default: false
         }
     }

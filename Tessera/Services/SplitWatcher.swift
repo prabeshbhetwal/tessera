@@ -25,6 +25,7 @@ final class SplitWatcher {
     var onReflowEnded: (() -> Void)?
     var onHandBegan: (() -> Void)?
     var onManualDeparture: (() -> Void)?
+    var reservedFrames: () -> [CGRect] = { [] }
     var soloOnly = false
     /// A watched window closed or was minimised (see `closed`): the group as it last settled, its display's storage
     /// key, and whether a minimise rather than a close ended the watch.

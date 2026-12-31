@@ -151,6 +151,10 @@ public enum CoachScript {
             return [CoachStep(
                 title: "Space filled", body: body + " You can turn this off in Settings › Splits.",
                 actions: [.done] + undo + [.openSplitsSettings])]
+        case .gapLeftOpen(let reason):
+            return [CoachStep(title: "Space left open",
+                              body: "\(reason) Use Tile Evenly to arrange the windows in equal shares.",
+                              actions: [.done, .openSplitsSettings])]
         case .windowJoined(let joined, let usedSplit, let restored):
             let opened = CoachCopy.list(joined)
             let came = opened + (restored ? " came back" : " opened")

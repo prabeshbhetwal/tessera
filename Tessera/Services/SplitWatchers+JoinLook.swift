@@ -182,13 +182,29 @@ extension SplitWatchers {
         let record = workspaceStore[origin]
         let revision = record?.revision
         let reopened = record?.reopenedReservations(for: joined, into: ticket.topology) ?? []
-        let usedSplit = usedLearnedSplit && reopened.isEmpty
-        let planned = reopened.isEmpty ? plan : nil
+        let opening = ordered.map(\.window) + reopened.map(\.previous)
+        let reserved = record.map { value in
+            value.project(value.reserved.filter { !opening.contains($0.window) }, into: ticket.topology).map(\.frame)
+        } ?? []
+        let hasReservations = !reopened.isEmpty || !reserved.isEmpty
+        let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
+        // Whole-display plans assume every slot is available. Share an occupied
+        // stretch beside a reservation when the proposed layout would cover it.
+        let proposed = learned ?? plan?.frames
+        let sharesTiles = reopened.isEmpty && !reserved.isEmpty && !GroupTiling.keepsClear(proposed ?? [], of: reserved)
+        let usedSplit = usedLearnedSplit && reopened.isEmpty && !sharesTiles
+        let planned = reopened.isEmpty && !sharesTiles ? plan : nil
         let groupGrid = planned.flatMap { $0.isGrid
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
         let goals: [CGRect]
-        if reopened.isEmpty {
-            guard let proposed = learned ?? planned?.frames else { return .retryable(JoinSkip.tooMany.rawValue) }
+        if sharesTiles {
+            guard let shared = GroupTiling.sharingTiles(ordered.map(\.frame), newcomers: newcomers,
+                                                       reserved: reserved, on: display,
+                                                       allowPerpendicular: settings.splitJoinOverflowAction == .arrangeInGrid)
+            else { return .unfitted }
+            goals = shared
+        } else if reopened.isEmpty {
+            guard let proposed else { return .retryable(JoinSkip.tooMany.rawValue) }
             goals = proposed
         } else {
             goals = ordered.map { entry in
@@ -202,16 +218,10 @@ extension SplitWatchers {
         guard !unread.contains(where: { silent in
             goals.contains { WindowVisibility.exposedIndices(present + [$0.intersection(silent)]).contains(present.count) }
         }) else { return .retryable("appNotAnswering") }
-        let opening = ordered.map(\.window) + reopened.map(\.previous)
-        let reserved = record.map { value in
-            value.project(value.reserved.filter { !opening.contains($0.window) }, into: ticket.topology).map(\.frame)
-        } ?? []
-        let hasReservations = !reopened.isEmpty || !reserved.isEmpty
         if hasReservations {
             let usable = GridGeometry.usableFrame(display.visibleFrame, profile: display.profile).insetBy(dx: -2, dy: -2)
-            guard goals.indices.allSatisfy({ i in
+            guard GroupTiling.keepsClear(goals, of: reserved), goals.indices.allSatisfy({ i in
                 usable.contains(goals[i])
-                    && !reserved.contains { overlapsWindow($0, goals[i]) }
                     && !goals.dropFirst(i + 1).contains { overlapsWindow($0, goals[i]) }
             }) else { return .retryable("moveRefused") }
         }
@@ -234,7 +244,6 @@ extension SplitWatchers {
         // Row groups can follow the real edge of a window that lands short. Compact and reserved slots need an exact fit.
         // A window still loading can refuse its first move: it is asked again in the same undo step rather than left
         // floating over the group that just made room for it.
-        let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
         let exact = hasReservations || groupGrid != nil || usesOpenCorner
         let fallbackPlan = !usedSplit && !hasReservations && planned?.isGrid == false
             && settings.splitJoinOverflowAction == .arrangeInGrid
@@ -244,9 +253,9 @@ extension SplitWatchers {
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: planned != nil || usesOpenCorner ? GroupTiling.minimumTileSize(on: display) : nil,
+            minimumTileSize: planned != nil || usesOpenCorner || sharesTiles ? GroupTiling.minimumTileSize(on: display) : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
-            fallbackGoals: fallbackPlan?.frames,
+            fallbackGoals: fallbackPlan?.frames, reserved: reserved,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
@@ -255,7 +264,7 @@ extension SplitWatchers {
                               return self.supersededNewWindows[entry.window.pid]?[id]?.contains(key) == true
                           }),
                           !usedSplit || GroupTiling.acceptsLearnedFrames(verified, on: display),
-                          (planned == nil && !usesOpenCorner) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
+                          (planned == nil && !usesOpenCorner && !sharesTiles) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
                                                    display: display, ticket: ticket, revision: revision, claim: claim)

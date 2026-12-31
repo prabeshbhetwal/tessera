@@ -205,14 +205,19 @@ extension WindowService {
                     var depth: [CGWindowID: Int] = [:]
                     var onScreenIDs: [CGWindowID] = []
                     onScreenIDs.reserveCapacity(list.count)
+                    let retainedIDs = Set(retaining.compactMap(\.windowID))
 
                     for (z, info) in list.enumerated() {
                         guard (info[kCGWindowLayer as String] as? Int) == 0,
                               let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
                               let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
-                        windowsByPID[pid, default: []].insert(id)
                         onScreenIDs.append(id)
-                        if let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) {
+                        // Presence and eligibility differ. Never lose an on-screen ID or
+                        // a member we're tracking, even halfway through an app animation.
+                        let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+                        guard retainedIDs.contains(id) || WindowInspection.mayBeVisible(info, bounds: bounds) else { continue }
+                        windowsByPID[pid, default: []].insert(id)
+                        if let bounds {
                             let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
                             if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
                                 pidsHere.insert(pid)
@@ -435,10 +440,9 @@ extension WindowService {
                         onScreenIDs.append(id)
                         depth[id] = z
                         guard !watchedIDs.contains(id) else { continue }
-                        if let alpha = info[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
                         guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
                               let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
-                              bounds.width >= 120, bounds.height >= 80 else { continue }
+                              WindowInspection.mayBeVisible(info, bounds: bounds) else { continue }
                         let frame = CoordinateSpace.fromAX(bounds, primaryHeight: primaryHeight)
                         if display.contains(CGPoint(x: frame.midX, y: frame.midY)) {
                             cgOutsiders.append((id: id, pid: pid, frame: frame, z: z))

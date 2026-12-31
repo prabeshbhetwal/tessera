@@ -27,6 +27,7 @@ final class SnapPreviewFollower {
     private struct Look: Equatable {
         let windows: [WindowInSight]
         let cohort: [WindowRef]?
+        let reserved: [CGRect]
     }
 
     private struct Watch {
@@ -72,7 +73,8 @@ final class SnapPreviewFollower {
 
     private func look(at display: DisplayContext, in list: [WindowInSight]) -> Look {
         Look(windows: list.filter { display.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) },
-             cohort: executor.splitWatcher.activeManagedCohort(on: display.id.storageKey, ticket: context.ticket)?.map(\.window))
+             cohort: executor.splitWatcher.activeManagedCohort(on: display.id.storageKey, ticket: context.ticket)?.map(\.window),
+             reserved: executor.snapReservations(on: display.id.storageKey, ticket: context.ticket))
     }
 
     private func notice(_ list: [WindowInSight]) {

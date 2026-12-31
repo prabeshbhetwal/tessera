@@ -259,7 +259,7 @@ final class SplitWatchers {
         if ownMoves == 0 { armSoon() }
     }
 
-    func checkMissingWindows() {
+    func checkMissingWindows(rows supplied: [[String: Any]]? = nil) {
         guard model.settings.learnSplits, Permissions.isAccessibilityTrusted else { return }
         lifecycle.reconcileKnownWindowsIfNeeded()
         guard ownMoves == 0, arming == 0, reconciliation == nil else { return }
@@ -283,13 +283,15 @@ final class SplitWatchers {
                     && app.processIdentifier != ProcessInfo.processInfo.processIdentifier
                     && !model.settings.tilingExcludedBundleIDs.contains(app.bundleIdentifier ?? "")
             })
-        guard !groups.isEmpty || needsPresence else { return }
-        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let blocked = activeWorkspaceKeys.values.contains { workspaceStore[$0]?.obstructedClose != nil }
+        guard !groups.isEmpty || needsPresence || blocked else { return }
+        let rows = supplied ?? CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         // An empty list is the window server not answering (fast user switching), not every window closing.
         guard !rows.isEmpty else { return }
         recordOnScreenPresence(rows: rows)
-        guard !groups.isEmpty else { return }
         let visible = Set(rows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        if blocked { checkObstructions(rows: rows) }
+        guard !groups.isEmpty else { return }
         rememberBackgroundWindows(rows)
         // "Twice running": a window seen again, or no longer watched, starts over.
         let watchedIDs = Set(watchers.values.flatMap { $0.watched.compactMap(\.windowID) })
@@ -386,6 +388,12 @@ final class SplitWatchers {
             await self?.reserveMembers(refs, on: displayKey, minimised: true)
         }
         watcher.onHandBegan = { [weak self] in self?.handAdjusted(display.id.storageKey) }
+        watcher.reservedFrames = { [weak self] in
+            guard let self, let key = self.activeWorkspaceKeys[id], let record = self.workspaceStore[key],
+                  !record.reserved.isEmpty else { return [] }
+            let ticket = WindowMutationScope.ticket ?? self.windows.mutationContext.capture()
+            return record.project(record.reserved, into: ticket.topology).map(\.frame)
+        }
         watcher.onManualDeparture = { [weak self] in self?.relinquish([display.id.storageKey], windows: []) }
         // Moves already in flight count for the new watcher too; `endOwnMove` balances them.
         for _ in 0..<ownMoves { watcher.beginOwnMove() }

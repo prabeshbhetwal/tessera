@@ -27,13 +27,18 @@ final class WindowGroupCommit: Sendable {
 enum GroupMoveOutcome: Sendable, Equatable { case landed, unfitted, refused, cancelled, preflightRefused }
 
 struct GroupMoveResult: Sendable {
-    let landed: [CGRect?], undoMarker: Int?, outcome: GroupMoveOutcome, usedFallback: Bool
+    let landed: [CGRect?]
+    var undoMarker: Int?
+    let outcome: GroupMoveOutcome, usedFallback: Bool
     /// The undo step this move left, to attach its other changes to (`WindowService.attach`); nil when it left none.
     var batch: Int?
     /// Undo took the move back before it finished: the caller takes back what it published or changed for it too.
     var undone = false
     /// Indices of the windows someone else moved first: the user's hand, or a newer command.
     var overtaken: Set<Int> = []
+    /// A failed write can still change part of a frame. A retry compares against that
+    /// observation without treating it as a successful landing.
+    var incompleteWrites: [Int: CGRect] = [:]
 }
 
 extension WindowService {
@@ -79,7 +84,7 @@ extension WindowService {
                               requiringExactLandings: Bool = false, fallbackGoals: [CGRect]? = nil,
                               pinnedIndices: Set<Int> = [], rollbackNeighboursOnly: Bool = false,
                               minimumTileSizes: [Int: CGSize] = [:], followingOnlyOverlaps: Bool = false, tileOn: String? = nil,
-                              publish: GroupPublisher? = nil) async -> GroupMoveResult {
+                              reserved: [CGRect] = [], publish: GroupPublisher? = nil) async -> GroupMoveResult {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         return await WindowMutationScope.$ticket.withValue(ticket) {
             await moveTogetherScoped(moves, primaryHeight: primaryHeight, duration: duration, rollbackDuration: rollbackDuration,
@@ -88,7 +93,7 @@ extension WindowService {
                                      requiringExactLandings: requiringExactLandings, fallbackGoals: fallbackGoals,
                                      pinnedIndices: pinnedIndices, rollbackNeighboursOnly: rollbackNeighboursOnly,
                                      minimumTileSizes: minimumTileSizes, followingOnlyOverlaps: followingOnlyOverlaps,
-                                     tileOn: tileOn, publish: publish)
+                                     tileOn: tileOn, reserved: reserved, publish: publish)
         }
     }
 
@@ -97,7 +102,7 @@ extension WindowService {
                                     undoingIfRefused: [CGRect]?, expectedFrames: [CGRect]?, requiringExactLandings: Bool,
                                     fallbackGoals: [CGRect]?, pinnedIndices: Set<Int>, rollbackNeighboursOnly: Bool,
                                     minimumTileSizes: [Int: CGSize], followingOnlyOverlaps: Bool, tileOn: String?,
-                                    publish: GroupPublisher?) async -> GroupMoveResult {
+                                    reserved: [CGRect], publish: GroupPublisher?) async -> GroupMoveResult {
         let none = Array<CGRect?>(repeating: nil, count: moves.count)
         guard await mayWrite() else {
             return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false)
@@ -110,6 +115,7 @@ extension WindowService {
                 return frame(of: move.window).map { Self.matches($0, expected) } ?? true
             }) else { return GroupMoveResult(landed: none, undoMarker: nil, outcome: .preflightRefused, usedFallback: false) }
         }
+        let started = ContinuousClock.now
         let batch = newBatch(tileOn: tileOn)
         var results = await applyResults(moves, primaryHeight: primaryHeight, duration: duration, batch: batch,
                                          expected: expectedFrames)
@@ -146,7 +152,17 @@ extension WindowService {
                                    pinnedIndices: pinnedIndices)
         }
         func fits(_ frames: [CGRect?], goals: [CGRect], exact: Bool) -> Bool {
-            guard Self.unfittedIndices(goals: goals, landed: frames, exact: exact).isEmpty else { return false }
+            let missed = Self.unfittedIndices(goals: goals, landed: frames, exact: exact)
+            // A pinned app can round down to whole rows or characters without
+            // affecting another display. Followers still have to land exactly.
+            guard missed.allSatisfy({ index in
+                guard exact, pinnedIndices.contains(index), let frame = frames[index] else { return false }
+                return goals[index].insetBy(dx: -2, dy: -2).contains(frame)
+            }) else { return false }
+            if !reserved.isEmpty {
+                let followers = frames.indices.filter { !pinnedIndices.contains($0) }.compactMap { frames[$0] }
+                guard GroupTiling.keepsClear(followers, of: reserved) else { return false }
+            }
             return frames.indices.allSatisfy { index in
                 guard let floor = minimumTileSizes[index] ?? (moves.count > 1 ? minimumTileSize : nil) else { return true }
                 return frames[index].map { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height } ?? false
@@ -193,10 +209,22 @@ extension WindowService {
         // the windows go back, so it is asked about here, after the last wait.
         func finished(_ landed: [CGRect?], _ outcome: GroupMoveOutcome) -> GroupMoveResult {
             let undone = cancelledBatches.contains(batch), marker = mergeMoves(batch)
+            var incomplete: [Int: CGRect] = [:]
+            // A refused rollback can leave a landing or a partial write behind.
+            // Successful rollbacks have already removed their batch.
+            if !undone, undoingIfRefused == nil || !accepted {
+                for i in results.indices where (results[i].outcome.failed || !accepted) && landed[i] == nil
+                    && undo.latestMoveBelongs(to: batch, for: Self.key(for: moves[i].window)) {
+                    // Use the observation recorded by apply while it still owned the
+                    // window. A fresh frame read here could pick up a hand adjustment.
+                    incomplete[i] = placement(of: moves[i].window, after: started, primaryHeight: primaryHeight)
+                }
+            }
             return GroupMoveResult(landed: undone ? none : landed, undoMarker: undone ? nil : marker,
                                    outcome: undone ? .cancelled : outcome, usedFallback: usedFallback,
                                    batch: undo.holds(batch: batch) ? batch : nil, undone: undone,
-                                   overtaken: Set(results.indices.filter { results[$0].outcome == .superseded }))
+                                   overtaken: Set(results.indices.filter { results[$0].outcome == .superseded }),
+                                   incompleteWrites: incomplete)
         }
         if !accepted, !cancelledBatches.contains(batch), let before = undoingIfRefused, before.count == moves.count {
             // Undo, a newer command or a changed display owns its windows. Roll back only verified landings

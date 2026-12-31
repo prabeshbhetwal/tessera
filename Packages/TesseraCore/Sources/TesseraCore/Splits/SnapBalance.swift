@@ -8,36 +8,59 @@ public enum SnapBalance {
         SplitBalancer.isFocusMove(goal, usable: usable(display), gap: display.profile.gap)
     }
 
-    /// Frames for the snapped window and then `others`, in order, once it has `goal` on `display`. Nil when the others
-    /// stay where they are.
+    /// Frames for the snapped window and then its neighbours. An empty destination still
+    /// has a target so the display the window leaves can fill its space.
     public static func makingRoom(for goal: CGRect, from current: CGRect, others: [CGRect], on display: DisplayContext,
-                                  assumeLoose: Bool) -> [CGRect]? {
-        guard !others.isEmpty else { return nil }
+                                  assumeLoose: Bool, reserved: [CGRect] = []) -> [CGRect]? {
+        guard !others.isEmpty else { return [goal] }
         let limits = GroupTiling.limits(on: display)
-        return SplitBalancer.rebalanceAfterSnap(
+        let plan = SplitBalancer.rebalanceAfterSnap(
             targetIndex: 0, goal: goal, currentFrames: [current] + others, usable: usable(display),
             gap: display.profile.gap, portrait: display.range.isPortrait,
             minimumTileSize: GroupTiling.minimumTileSize(on: display),
             maxColumns: limits.effectiveColumns, maxRows: limits.effectiveRows,
             allowsOverflowStacking: (display.profile.groupLayout?.preference ?? .automatic) != .sideBySide,
             mruOrder: Array(0...others.count), assumeLoose: assumeLoose)
+        guard !reserved.isEmpty else { return plan }
+        if let plan, GroupTiling.keepsClear(Array(plan.dropFirst()), of: reserved) { return plan }
+        // The target is the user's choice. Only displaced followers may share the
+        // remaining runs, with both the chosen frame and reserved slots held fixed.
+        // A manual target may take a slot. Don't ask the planner to fit two
+        // overlapping fixed rectangles. Followers must still avoid every slot.
+        let fixed = reserved.filter { GroupTiling.keepsClear([goal], of: [$0]) } + [goal]
+        let displaced = Set(others.indices.filter { !GroupTiling.keepsClear([others[$0]], of: fixed) })
+        if displaced.isEmpty { return [goal] + others }
+        guard let shared = GroupTiling.sharingTiles(others, newcomers: displaced, reserved: fixed, on: display),
+              GroupTiling.keepsClear(shared, of: reserved) else { return nil }
+        return [goal] + shared
     }
 
     /// Frames for `survivors`, in order, once the window at `current` has left their tiled `display` for another one.
     /// Nil when they stay where they are.
-    public static func fillingSpace(leftBy current: CGRect, survivors: [CGRect], on display: DisplayContext) -> [CGRect]? {
-        guard !survivors.isEmpty,
-              let plan = SplitBalancer.rebalanceAfterClose(
-                survivors: survivors, closed: [current], usable: usable(display), gap: display.profile.gap,
-                portrait: display.range.isPortrait),
-              meetsMinimum(plan.frames, on: display) else { return nil }
-        return plan.frames
+    public static func fillingSpace(leftBy current: CGRect, survivors: [CGRect], on display: DisplayContext,
+                                    reserved: [CGRect] = []) -> [CGRect]? {
+        guard !survivors.isEmpty else { return nil }
+        let goals = reserved.isEmpty
+            ? SplitBalancer.rebalanceAfterClose(survivors: survivors, closed: [current], usable: usable(display),
+                                                gap: display.profile.gap, portrait: display.range.isPortrait)?.frames
+            : SplitFill.frames(filling: [current], frames: survivors, gap: display.profile.gap,
+                               requireAll: true, reserved: reserved)
+        guard let goals, meetsMinimum(goals, from: survivors, on: display) else { return nil }
+        return goals
     }
 
-    /// Whether every frame is at least the display's smallest tile. The snap puts neighbours back when one isn't.
-    static func meetsMinimum(_ frames: [CGRect], on display: DisplayContext) -> Bool {
+    /// A hand-sized tile that stays put doesn't have to meet the floor for new tiles.
+    static func meetsMinimum(_ frames: [CGRect], from current: [CGRect], on display: DisplayContext) -> Bool {
         let floor = GroupTiling.minimumTileSize(on: display)
-        return frames.allSatisfy { $0.width + 2 >= floor.width && $0.height + 2 >= floor.height }
+        return frames.count == current.count && zip(current, frames).allSatisfy { old, goal in
+            !moves(old, to: goal) || (goal.width + 2 >= floor.width && goal.height + 2 >= floor.height)
+        }
+    }
+
+    /// Shared by the preview and the landing check, allowing for app rounding.
+    public static func moves(_ current: CGRect, to goal: CGRect) -> Bool {
+        abs(current.minX - goal.minX) > 2 || abs(current.minY - goal.minY) > 2
+            || abs(current.width - goal.width) > 2 || abs(current.height - goal.height) > 2
     }
 
     private static func usable(_ display: DisplayContext) -> CGRect {
@@ -123,6 +146,7 @@ public struct SnapSurroundings: Equatable, Sendable {
 
     public struct Group: Equatable, Sendable {
         public let neighbours: [Neighbour]
+        public let reserved: [CGRect]
         /// The windows aren't a tiled group: they are only the ones in sight on the display.
         public let isLoose: Bool
         /// The window about to move is one of this display's tiled group, so the others take its space when it leaves.
@@ -130,8 +154,10 @@ public struct SnapSurroundings: Equatable, Sendable {
         /// False when a window couldn't be read or was still moving: nothing is shown for a snap that involves it.
         public let isCertain: Bool
 
-        public init(neighbours: [Neighbour] = [], isLoose: Bool = false, holdsWindow: Bool = false, isCertain: Bool = true) {
+        public init(neighbours: [Neighbour] = [], isLoose: Bool = false, holdsWindow: Bool = false,
+                    isCertain: Bool = true, reserved: [CGRect] = []) {
             self.neighbours = neighbours
+            self.reserved = reserved
             self.isLoose = isLoose
             self.holdsWindow = holdsWindow
             self.isCertain = isCertain
@@ -162,26 +188,23 @@ public struct SnapSurroundings: Equatable, Sendable {
     public func neighbourGoals(for goal: CGRect, displays: [DisplayContext]) -> [CGRect] {
         guard let destination = displays.display(at: CGPoint(x: goal.midX, y: goal.midY)),
               let group = groups[destination.id.storageKey], group.isCertain, limits.allow(goal.size),
-              !SnapBalance.isFocusMove(goal, on: destination),
-              let frames = SnapBalance.makingRoom(for: goal, from: current, others: group.neighbours.map(\.frame),
-                                                  on: destination, assumeLoose: group.isLoose),
-              SnapBalance.meetsMinimum(Array(frames.dropFirst()), on: destination) else { return [] }
+              !SnapBalance.isFocusMove(goal, on: destination) else { return [] }
+        let frames = SnapBalance.makingRoom(for: goal, from: current, others: group.neighbours.map(\.frame),
+                                            on: destination, assumeLoose: group.isLoose, reserved: group.reserved) ?? [goal]
         var moves = Array(zip(group.neighbours, frames.dropFirst()))
+        guard SnapBalance.meetsMinimum(moves.map(\.1), from: moves.map(\.0.frame), on: destination) else { return [] }
         if let source = displays.display(at: CGPoint(x: current.midX, y: current.midY)), source.id != destination.id {
             guard let left = groups[source.id.storageKey] else { return [] }
             if left.holdsWindow {
                 guard left.isCertain else { return [] }
-                if let filled = SnapBalance.fillingSpace(leftBy: current, survivors: left.neighbours.map(\.frame), on: source) {
+                if let filled = SnapBalance.fillingSpace(leftBy: current, survivors: left.neighbours.map(\.frame),
+                                                        on: source, reserved: left.reserved) {
                     moves += zip(left.neighbours, filled)
                 }
             }
         }
-        guard moves.allSatisfy({ $0.0.limits.expects($0.1.size, from: $0.0.frame.size) }) else { return [] }
-        return moves.filter { !Self.same($0.0.frame, $0.1) }.map(\.1)
-    }
-
-    /// Within the 2 pt apps round by.
-    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+        let changed = moves.filter { SnapBalance.moves($0.0.frame, to: $0.1) }
+        guard changed.allSatisfy({ $0.0.limits.expects($0.1.size, from: $0.0.frame.size) }) else { return [] }
+        return changed.map(\.1)
     }
 }

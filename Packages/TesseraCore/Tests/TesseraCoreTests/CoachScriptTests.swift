@@ -156,6 +156,11 @@ import Testing
         let grew = CoachScript.steps(for: Self.event(.gapFilled(closed: ["WhatsApp"], filled: ["Dia"], usedSplit: false)))
         #expect(grew.count == 1 && grew[0].actions == [.done, .undoMove, .openSplitsSettings])
         #expect(grew[0].body.hasPrefix("WhatsApp closed, so Dia grew into the space."))
+        let deferred = Self.event(.gapLeftOpen(reason: "Another window was in the way."))
+        let step = CoachScript.steps(for: deferred)[0]
+        #expect(deferred.moment == nil && deferred.isNonEvent)
+        #expect(step.body.contains("Another window was in the way.") && step.body.contains("Tile Evenly"))
+        #expect(step.actions == [.done, .openSplitsSettings])
         let split = CoachScript.steps(for: Self.event(.gapFilled(closed: ["WhatsApp"], filled: ["Dia"], usedSplit: true)))[0]
         #expect(split.body.contains("went back to your split"))
         let joined = CoachScript.steps(for: Self.event(.windowJoined(joined: ["Codex"], usedSplit: false)))

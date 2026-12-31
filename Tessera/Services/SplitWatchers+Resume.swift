@@ -2,8 +2,43 @@ import AppKit
 import TesseraCore
 
 extension SplitWatchers {
+    /// Capture the old stack before changing membership. When a panel interrupted a partial
+    /// move, the original frames are for planning and the live ones for spotting hand moves.
+    func prepareRecovery(_ group: ManagedWindowGroup, at origin: SplitWorkspaceStore.Key, topology: WindowTopology,
+                         baselineAt: ContinuousClock.Instant, minimised: Bool, retrying: Bool) -> ManagedWindowGroup {
+        let record = workspaceStore[origin]
+        let blocked = obstructedClose(at: origin).flatMap {
+            $0.survivors.count == group.count && $0.unchanged(group) ? $0 : nil
+        }
+        let prior = blocked?.recovery ?? record?.recovery
+        let reserved = record.map { $0.project($0.reserved, into: topology) } ?? []
+        var merged = group
+        for entry in reserved + (prior?.frames(in: topology) ?? []) where !merged.contains(where: { $0.window == entry.window }) {
+            merged.append(entry)
+        }
+        let retry = prior.flatMap { prior in
+            (retrying || blocked != nil) && prior.topology == topology && prior.group.count == merged.count
+                && prior.group.allSatisfy({ entry in merged.contains { $0.window == entry.window } }) ? prior : nil
+        }
+        if let retry, retry.batch != nil { merged = Self.placing(merged, as: retry.group) }
+        if !retrying { stoppedFills[origin] = nil }
+        workspaceStore.remember(merged, at: origin, topology: topology, baselineAt: baselineAt, retainingReservations: true)
+        workspaceStore[origin]?.obstructedClose = nil
+        if retry == nil { workspaceStore[origin]?.recoveryRetries = 0 }
+        workspaceStore[origin]?.recoveryPending = true
+        workspaceStore[origin]?.recovery = .init(group: merged, topology: topology, baselineAt: baselineAt,
+                                                minimised: minimised, batch: retry?.batch,
+                                                background: retry?.background ?? record?.backgroundWindows ?? [:],
+                                                obstructionDeadline: blocked?.expires ?? retry?.obstructionDeadline)
+        if let blocked { workspaceStore[origin]?.survivors = (blocked.survivors, topology) }
+        else if !retrying { workspaceStore[origin]?.survivors = nil }
+        workspaceStore[origin]?.pendingMinimised = minimised
+        return merged
+    }
+
     /// Two delayed retries complement each recovery's bounded AX polling. Persistent refusals wait for a new event.
     func retryPendingRecoveries() {
+        guard !mouseDown() else { return }
         for key in currentWorkspaceKeys() {
             guard let record = workspaceStore[key], record.recoveryPending, record.recoveryRetries < Self.recoveryRetryLimit,
                   let due = record.retryAfter, due <= .now,
@@ -73,6 +108,15 @@ extension SplitWatchers {
                      expectedRevision: record.revision)
         } else if group.allSatisfy({ entry in found.contains { $0.window == entry.window } }) {
             workspaceStore[origin]?.recoveryPending = false
+            // The next general scan runs after a debounce. Once a suspended group
+            // is confirmed unchanged, subscribe now so a close in that gap counts.
+            if ownMoves == 0, !record.focusPaused, record.reserved.isEmpty, group.count > 1,
+               watchers[origin.display]?.watched.isEmpty != false, found.count == group.count,
+               group.allSatisfy({ member in
+                   found.contains { $0.window == member.window && WindowService.matches($0.frame, member.frame) }
+               }) {
+                watch(found, display: display)
+            }
         }
         armSoon()
     }

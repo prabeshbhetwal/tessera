@@ -20,6 +20,14 @@ enum WindowInspection: Sendable {
 
     static let minimumSize = CGSize(width: 120, height: 80)
 
+    /// Filter invisible helper surfaces before asking AX. Missing dimensions are
+    /// inconclusive, so those windows still get an inspection.
+    static func mayBeVisible(_ row: [String: Any], bounds: CGRect?) -> Bool {
+        if let alpha = row[kCGWindowAlpha as String] as? Double, alpha <= 0 { return false }
+        guard let bounds else { return true }
+        return bounds.width >= minimumSize.width && bounds.height >= minimumSize.height
+    }
+
     var scanned: ScannedWindow? {
         switch self {
         case let .eligible(window): window

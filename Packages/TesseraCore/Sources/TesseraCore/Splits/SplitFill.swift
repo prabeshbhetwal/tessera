@@ -28,12 +28,13 @@ public enum SplitFill {
     /// and that space too (a window that landed short of its place, as a fixed-width app does, left a hole beside it).
     ///
     /// Nil when no side can cover the hole without stacking windows: the windows are then left where they are.
-    public static func frames(filling hole: CGRect, frames: [CGRect], gap: Double) -> [CGRect]? {
-        Self.frames(filling: hole, frames: frames, gap: gap, acrossSpace: false)
-            ?? Self.frames(filling: hole, frames: frames, gap: gap, acrossSpace: true)
+    public static func frames(filling hole: CGRect, frames: [CGRect], gap: Double, reserved: [CGRect] = []) -> [CGRect]? {
+        Self.frames(filling: hole, frames: frames, gap: gap, reserved: reserved, acrossSpace: false)
+            ?? Self.frames(filling: hole, frames: frames, gap: gap, reserved: reserved, acrossSpace: true)
     }
 
-    private static func frames(filling hole: CGRect, frames: [CGRect], gap: Double, acrossSpace: Bool) -> [CGRect]? {
+    private static func frames(filling hole: CGRect, frames: [CGRect], gap: Double, reserved: [CGRect],
+                               acrossSpace: Bool) -> [CGRect]? {
         let reach = gap + SplitReflow.slack
         var best: (rank: Int, frames: [CGRect])?
         for side in SplitReflow.Side.allCases {
@@ -49,14 +50,13 @@ public enum SplitFill {
             let nearest = acrossSpace ? max(spaces.map(\.1).min() ?? 0, 0) : 0
             let beside = spaces.filter { $0.1 <= nearest + reach }.map(\.0)
             guard let rank = beside.min(), rank < best?.rank ?? .max else { continue }
-            let extents: [Interval] = beside.map { side.across(frames[$0]) }
-            let within = extents.allSatisfy { $0.lo >= span.lo - reach && $0.hi <= span.hi + reach }
-            let lo: Double = extents.map { $0.lo }.min() ?? .infinity
-            let hi: Double = extents.map { $0.hi }.max() ?? -.infinity
-            guard within, lo <= span.lo + reach, hi >= span.hi - reach else { continue }
+            let extents = beside.map { side.across(frames[$0]) }.sorted { $0.lo < $1.lo }
+            guard let first = extents.first, let last = extents.last,
+                  abs(first.lo - span.lo) <= reach, abs(last.hi - span.hi) <= reach,
+                  zip(extents, extents.dropFirst()).allSatisfy({ $1.lo - $0.hi <= reach }) else { continue }
             var result = frames
             for j in beside { _ = facing.set(&result[j], to: facing.value(hole)) }
-            guard !SplitReflow.stacked(result) else { continue }
+            guard !SplitReflow.stacked(result), GroupTiling.keepsClear(result, of: reserved) else { continue }
             best = (rank, result)
         }
         return best?.frames
@@ -66,19 +66,28 @@ public enum SplitFill {
     /// after another fills, so adjacent closed windows (an app quitting with two columns) are covered in any order.
     /// A local fill can also cover a second hole as it grows across empty space. With `requireAll`, any remaining
     /// exposed hole rejects the partial result so its caller can rebuild the group.
-    public static func frames(filling holes: [CGRect], frames: [CGRect], gap: Double, requireAll: Bool = false) -> [CGRect]? {
+    /// Reserved slots block growth and cannot grow themselves.
+    public static func frames(filling holes: [CGRect], frames: [CGRect], gap: Double, requireAll: Bool = false,
+                              reserved: [CGRect] = []) -> [CGRect]? {
         var result = frames
         var open = holes
         while !open.isEmpty {
             let before = open.count
             open.removeAll { hole in
-                guard let next = Self.frames(filling: hole, frames: result, gap: gap) else { return false }
+                guard let next = Self.frames(filling: hole, frames: result, gap: gap, reserved: reserved) else { return false }
                 result = next
                 return true
             }
             if open.count == before { break }  // no progress: what is left can't be covered
         }
-        if requireAll, open.contains(where: { WindowVisibility.exposedIndices(result + [$0]).contains(result.count) }) { return nil }
+        if requireAll && !covers(holes, with: result, gap: gap) { return nil }
         return open.count < holes.count ? result : nil
+    }
+
+    /// Check the actual union, crediting the configured seam between neighbours
+    /// sharing a vacancy. A pre-existing inset outside these holes can stay open.
+    public static func covers(_ holes: [CGRect], with frames: [CGRect], gap: Double) -> Bool {
+        let tiles = frames.map { $0.insetBy(dx: -gap / 2, dy: -gap / 2) }
+        return !holes.contains { WindowVisibility.exposedIndices(tiles + [$0]).contains(tiles.count) }
     }
 }

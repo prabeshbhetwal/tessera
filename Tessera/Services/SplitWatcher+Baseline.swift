@@ -71,6 +71,8 @@ extension SplitWatcher {
         // Mid-drag: following a still-moving edge would leave the neighbours behind; the adjustment still waits.
         guard !mouseButtonsPressed() else { adjusting = true; return (visible, false) }
         guard visible.map(\.frame) != goals else { return nil }
+        let reserved = reservedFrames()
+        guard GroupTiling.keepsClear(goals, of: reserved) else { return nil }
         let generation = self.generation
         onReflowBegan?()
         defer { onReflowEnded?() }
@@ -79,8 +81,10 @@ extension SplitWatcher {
         let result = await WindowMutationScope.$handPause.withValue(HandPause(mouseDown: mouseButtonsPressed)) {
             await windows.moveTogetherDetailed(
                 zip(visible, goals).map { (window: $0.window, goal: $1) }, primaryHeight: watchContext.topology.primaryHeight,
-                duration: model.glideSeconds, gap: display.profile.gap, expectedFrames: visible.map(\.frame),
-                followingOnlyOverlaps: true)
+                duration: model.glideSeconds, gap: reserved.isEmpty ? display.profile.gap : nil,
+                undoingIfRefused: reserved.isEmpty ? nil : visible.map(\.frame), expectedFrames: visible.map(\.frame),
+                requiringExactLandings: !reserved.isEmpty,
+                followingOnlyOverlaps: true, reserved: reserved)
         }
         // Moved again since they were read: the next pass measures from the same baseline.
         guard result.outcome != .preflightRefused else { return (visible, false) }

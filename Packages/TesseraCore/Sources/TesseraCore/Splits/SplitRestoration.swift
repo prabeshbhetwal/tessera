@@ -263,13 +263,16 @@ public enum SplitRestoration {
             guard !frames.isEmpty, frames.allSatisfy({ $0.isFiniteAndPositive }), isSingleLine(frames) else { return false }
             let bounds = along(usable)
             let spans = frames.map(along).sorted { $0.lo < $1.lo }
-            guard let first = spans.first, abs(first.lo - bounds.lo) <= 2 else { return false }
+            // Match SplitLearner's edge and seam tolerance. A slightly short landing in a packed
+            // row must not turn a whole departed tile into an intentional inset.
+            let reach = gap + SplitReflow.slack
+            guard let first = spans.first, abs(first.lo - bounds.lo) <= reach else { return false }
             var end = first.hi
             for span in spans.dropFirst() {
-                guard span.lo <= end + gap + 2 else { return false }
+                guard span.lo <= end + reach else { return false }
                 end = max(end, span.hi)
             }
-            return abs(end - bounds.hi) <= 2
+            return abs(end - bounds.hi) <= reach
         }
 
         func place(_ frame: CGRect, at start: Double, size: Double, within usable: CGRect) -> CGRect {

@@ -32,7 +32,8 @@ extension SplitWatchers {
             return
         }
         let recovering = activeWorkspaceKeys.values.contains { key in
-            workspaceStore[key].map { $0.recoveryPending && $0.recoveryRetries < Self.recoveryRetryLimit } == true
+            guard let record = workspaceStore[key] else { return false }
+            return record.obstructedClose != nil || (record.recoveryPending && record.recoveryRetries < Self.recoveryRetryLimit)
         }
         let interval = attendance.idleSeconds() < Self.idleAfter || recovering ? Self.checkInterval : Self.idleCheckInterval
         guard lifecycleTimer?.timeInterval != interval else { return }

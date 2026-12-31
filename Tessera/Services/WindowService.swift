@@ -156,6 +156,9 @@ actor WindowService {
         let key = Self.key(for: window)
         let topology = ticket.topology, quits = sizes.quits
         let drag = WindowMutationScope.handDrag.flatMap { $0.window == window ? $0 : nil }
+        // A target-only fallback still belongs to the drop. If the user picked the
+        // window up again during preflight, the original drop no longer owns it.
+        let expectedFrame = expectedFrame ?? drag?.now
         let goal = CoordinateSpace.toAX(target, primaryHeight: primaryHeight)
         let reachable = (AX.isUsableFrame(goal) ? topology.key(containing: goal) : nil)
             .flatMap { destinationKey == nil || destinationKey == $0 ? $0 : nil }
