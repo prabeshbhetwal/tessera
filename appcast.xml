@@ -4,6 +4,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Tessera</title>
         <item>
+            <title>Tessera 0.2.0-beta.56</title>
+            <pubDate>Sat, 02 Jan 2027 12:48:40 +0000</pubDate>
+            <sparkle:version>20270102.115240</sparkle:version>
+            <sparkle:shortVersionString>0.2.0-beta.56</sparkle:shortVersionString>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown">### Fixed
+- Dropping a tiled window onto another, or on a screen edge, is no longer ignored when macOS reports the move a moment late.
+- When you resize a tiled window, Tessera asks a neighbour that won’t change size twice, then leaves it alone. If an app is slow to answer, Tessera checks again instead of treating the group as broken up.
+- Switching Spaces just after a minimised window closes no longer makes Tessera expect that window back.
+- **Undo** skips moves in apps you’ve since excluded and undoes the move before them. It also gives slow apps a moment to finish moving.
+- The Ring no longer opens while you’re dragging something, such as holding Option to copy a file. Locking your Mac or putting it to sleep with the trigger held no longer leaves it stuck.
+- Pressing **=** or **-** while you point now changes the columns on the display under the pointer.
+- With an auto-hiding menu bar on a MacBook with a notch, windows now stay below the notch.
+- One damaged item in your settings file no longer stops the other items around it from being updated or repaired.
+- Opening Tessera from its disk image no longer redirects the command-line tool to that temporary copy.</description>
+            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.56/Tessera-0.2.0-beta.56.zip" length="9066528" type="application/octet-stream" sparkle:edSignature="+zvabZA5OVJSdMSUk6yQNsoWPEk5WiB9nVlfEPw0G4bbEYmf04qJ/rtfaempOcXyW5uu+30k8wojlZOU02kTDg=="></enclosure>
+        </item>
+        <item>
             <title>Tessera 0.2.0-beta.55</title>
             <pubDate>Thu, 31 Dec 2026 17:37:33 +0000</pubDate>
             <sparkle:version>20261231.172920</sparkle:version>
@@ -474,24 +493,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - A smaller app download and a smaller command-line tool.</description>
             <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.27/Tessera-0.2.0-beta.27.zip" length="6250622" type="application/octet-stream" sparkle:edSignature="UbsJvMmHKscpNuMJ5h143z1C4RorkF9cap/aN3B4n6nG2ZAMSPOR1Siv84fYFe9qA/VoINPv9M7Wv+xOcxqFDg=="></enclosure>
         </item>
-        <item>
-            <title>Tessera 0.2.0-beta.26</title>
-            <pubDate>Fri, 13 Nov 2026 13:12:37 +0000</pubDate>
-            <sparkle:version>20261113.131053</sparkle:version>
-            <sparkle:shortVersionString>0.2.0-beta.26</sparkle:shortVersionString>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown">- Settings has a live stage beside the panes. It acts out what you point at, and you can drag the ring to resize it, drag column edges and split seams, and pick preview fills from pictures. On narrow screens the stage folds behind a Preview button.
-- Splits now recover across displays, Spaces and new windows. A fixed-size window no longer leaves a hole, and a window that landed off its slot is never resized while others settle.
-- Undo now undoes the latest command you started, including a move still under way, and ends any split recovery in progress.
-- Window moves report honestly when they fail, and placements are checked after each move.
-- Shortcut recorders no longer clash, and there is a display picker.
-- Reliability: settings load tolerates damaged files, settings save on quit, and the keyboard tap and window watchers recover on their own.
-- VoiceOver, confirmations and wording polished throughout.</description>
-            <enclosure url="https://github.com/prabeshbhetwal/tessera/releases/download/v0.2.0-beta.26/Tessera-0.2.0-beta.26.zip" length="6400227" type="application/octet-stream" sparkle:edSignature="GKwDIYPm4ME7573Dj3EyDQSdOcIA5yBwtQc/ZPPtE7epaah1/iZICegHYkhEXGVSgToCA0XOkKXt5whG+2NvCg=="></enclosure>
-        </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: L4HSEdevV65D3N7O3HGgXLXUKcs8pGzBM0hdeLmO65lenI2oNVtBzPnr4Rnbg6F8iu4bHk15uOJNmNPD8VsLBQ==
-length: 51869
+edSignature: C1ywb+Pnj7JcXaMYO0JEifzRYN8SrIMZ0PPrvLpkBoOw1rqDUn6bMEaN+LB0pyQLqIFPY+13iO+R1otiWbwlAw==
+length: 52139
 -->
