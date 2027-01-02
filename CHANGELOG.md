@@ -4,6 +4,19 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
+## [0.2.0-beta.56] — 2027-01-02
+
+### Fixed
+- Dropping a tiled window onto another, or on a screen edge, is no longer ignored when macOS reports the move a moment late.
+- When you resize a tiled window, Tessera asks a neighbour that won’t change size twice, then leaves it alone. If an app is slow to answer, Tessera checks again instead of treating the group as broken up.
+- Switching Spaces just after a minimised window closes no longer makes Tessera expect that window back.
+- **Undo** skips moves in apps you’ve since excluded and undoes the move before them. It also gives slow apps a moment to finish moving.
+- The Ring no longer opens while you’re dragging something, such as holding Option to copy a file. Locking your Mac or putting it to sleep with the trigger held no longer leaves it stuck.
+- Pressing **=** or **-** while you point now changes the columns on the display under the pointer.
+- With an auto-hiding menu bar on a MacBook with a notch, windows now stay below the notch.
+- One damaged item in your settings file no longer stops the other items around it from being updated or repaired.
+- Opening Tessera from its disk image no longer redirects the command-line tool to that temporary copy.
+
 ## [0.2.0-beta.55] — 2027-01-01
 
 ### Changed
