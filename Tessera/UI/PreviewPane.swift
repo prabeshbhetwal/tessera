@@ -92,7 +92,12 @@ struct PreviewPane: View {
                 preview.morph = next.preview.morph
                 preview.springResponse = next.preview.springResponse
                 next.preview = preview
-                if let i = customIndex { next.customThemes[i].preview = preview }
+                if let i = customIndex, next.customThemes.indices.contains(i) {
+                    var themePreview = PreviewSettings.default
+                    themePreview.morph = next.customThemes[i].preview.morph
+                    themePreview.springResponse = next.customThemes[i].preview.springResponse
+                    next.customThemes[i].preview = themePreview
+                }
                 model.settings = next
             }
         }
@@ -117,8 +122,12 @@ struct PreviewPane: View {
         Binding(
             get: { model.settings.preview[keyPath: field] },
             set: { value in
-                model.settings.preview[keyPath: field] = value
-                if let i = customIndex { model.settings.customThemes[i].preview = model.settings.preview }
+                var next = model.settings
+                next.preview[keyPath: field] = value
+                if let i = customIndex, next.customThemes.indices.contains(i) {
+                    next.customThemes[i].preview[keyPath: field] = value
+                }
+                model.settings = next
             }
         )
     }

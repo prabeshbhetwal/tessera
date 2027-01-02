@@ -4,7 +4,8 @@ set -euo pipefail
 MODE=release
 if [[ "${1:-}" == --ad-hoc ]]; then MODE=ad-hoc; shift; fi
 APP="${1:?Usage: verify-release-signature.sh [--ad-hoc] /path/to/Tessera.app}"
-REQUIREMENT='identifier "com.prabeshbhetwal.Tessera" and certificate leaf = H"b43488046b7b4372b6dff39afd2712f6dd665dbd"'
+source "$(dirname "$0")/signing-policy.sh"
+REQUIREMENT="identifier \"com.prabeshbhetwal.Tessera\" and certificate leaf = H\"$TESSERA_RELEASE_LEAF\""
 if [[ "$MODE" == release ]]; then
   /usr/bin/codesign --verify --deep --strict -R "=$REQUIREMENT" "$APP"
 else

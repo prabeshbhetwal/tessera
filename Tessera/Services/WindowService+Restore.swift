@@ -24,7 +24,8 @@ extension WindowService {
     /// leaves the history only once its window is seen back in place. `resting` is where the moves Undo has just stopped
     /// had found their windows. Redo comes through here too (`redoing`), and keeps its own unfinished moves.
     func restore(_ moves: [WindowUndoHistory.Move], order: Int, changes: UndoStepChanges?,
-                 resting: [UndoKey: RestingFrame] = [:], excluding: Set<String>, redoing: RedoSteps.Step? = nil) async -> UndoResult? {
+                 resting: [UndoKey: RestingFrame] = [:], origins: [UndoKey: RestingFrame.Value] = [:],
+                 excluding: Set<String>, redoing: RedoSteps.Step? = nil) async -> UndoResult? {
         let ticket = WindowMutationScope.ticket ?? mutationContext.capture()
         let displays = ticket.topology.recoveryDisplays
         var excluded = false
@@ -33,7 +34,12 @@ extension WindowService {
         var overtaken: [WindowRef] = []
         // Claim every window in this actor turn: an older move stops here, and a newer one takes over.
         for move in moves {
-            if let id = move.ref.bundleID, excluding.contains(id) { excluded = true; continue }
+            if let id = move.ref.bundleID, excluding.contains(id) {
+                excluded = true
+                // Keep excluded-app Undo steps on the stack so older unrelated steps are preserved.
+                if redoing == nil { newer.append(move) }
+                continue
+            }
             // A command since then has put this window somewhere else: it stays there, and this move stays undoable.
             if inFlight[move.key].map({ $0.order > order }) ?? false || undo.hasMove(of: move.key, after: order) {
                 newer.append(move)
@@ -43,7 +49,7 @@ extension WindowService {
             invalidateGroupCommits(for: move.key)
             // A former display may have moved or disconnected. Undo uses the current physical display if identifiable,
             // or brings the old title bar within reach on a remaining screen.
-            let goal = move.placement?.resolved(in: displays) ?? WindowRecovery.frame(move.frame, displays: displays.map(\.bounds))
+            let goal = move.placement?.resolved(in: displays) ?? WindowRecovery.frame(move.frame, displays: displays.map(\.visibleBounds))
             let start = resting[move.key] ?? glideStart[move.key] ?? RestingFrame()
             let (generation, permit) = claim(move.key, from: start)
             inFlight[move.key] = nil
@@ -58,9 +64,11 @@ extension WindowService {
         var retry: [WindowUndoHistory.Move] = []
         var frames: [CGRect] = []
         var reversed: [ReversedMove] = [], kept: [(move: WindowUndoHistory.Move, standing: CGRect?)] = []
+        var retryOrigins = origins
         func reverse(_ claim: Claimed, from leaving: CGRect?, to standing: CGRect) {
-            guard let leaving, AX.isUsableFrame(leaving) else { return }
-            reversed.append(ReversedMove(move: (claim.move.key, claim.move.ref, leaving, ticket.topology.placement(leaving)),
+            let origin = origins[claim.move.key]
+            guard let leaving = origin?.frame ?? leaving, AX.isUsableFrame(leaving) else { return }
+            reversed.append(ReversedMove(move: (claim.move.key, claim.move.ref, leaving, origin?.placement ?? ticket.topology.placement(leaving)),
                                          standing: (standing, ticket.topology.placement(standing))))
         }
         for (claim, result) in zip(claimed, written) {
@@ -85,6 +93,10 @@ extension WindowService {
             if result.isClosed { continue }
             let stillCurrent = !Task.isCancelled && mutationContext.isCurrent(ticket, on: result.touched, refreshSpaces: true)
             func keep() {
+                if redoing == nil, retryOrigins[claim.move.key] == nil, let from = result.leaving, AX.isUsableFrame(from),
+                   let attempt = result.attempt, attempt.actual.map({ !Self.matches(from, $0) }) ?? true {
+                    retryOrigins[claim.move.key] = (from, ticket.topology.placement(from))
+                }
                 retry.append(claim.move)
                 kept.append((claim.move, result.attempt?.actual ?? result.leaving))
                 if stillCurrent { refusal = refusal ?? window }
@@ -94,7 +106,8 @@ extension WindowService {
             let verified = stillCurrent && (result.isPlaced || actual.map { Self.matches($0, claim.goal) } ?? false)
             if let actual {
                 let moved = result.leaving.map { !Self.matches($0, actual) } ?? true
-                if moved || verified { reverse(claim, from: result.leaving, to: actual) }
+                // Only verified restores leave Undo and enter Redo; an unverified partial write stays in `retry`.
+                if verified || (redoing != nil && moved) { reverse(claim, from: result.leaving, to: actual) }
                 if moved {
                     frames += [result.leaving, actual].compactMap { $0 }
                         .map { CoordinateSpace.fromAX($0, primaryHeight: ticket.topology.primaryHeight) }
@@ -120,7 +133,9 @@ extension WindowService {
         }
         // Once any window has gone back (even to be moved on from there), so does the rest of what the command did.
         let undone = !restored.isEmpty || handedOver
-        if redoing == nil { undo.reinstate(retry + newer, order: order, changes: undone ? nil : changes) }
+        if redoing == nil {
+            undo.reinstate(retry + newer, order: order, changes: undone ? nil : changes, origins: retryOrigins)
+        }
         let refused = retry.map(\.ref)
         let outcome: UndoOutcome
         if !restored.isEmpty { outcome = .restored }
@@ -194,11 +209,33 @@ extension WindowService {
             result.movedByHand = true
             return result
         }
-        let error = write(goal)
+        if writeOverride == nil, AX.isFullScreen(window.element) == true {
+            result.attempt = (.cannotComplete, leaving)
+            return result
+        }
+        var error = write(goal)
         var actual = readFrame(window).flatMap { AX.isUsableFrame($0) ? $0 : nil }
         if redo?.neverLanded == true, let leaving, let now = actual, !matches(now, goal) {
             let end = finish(goal, from: leaving, in: ticket.topology, read: { readFrame(window) }, move: { _ = write($0, positionOnly: true) })
             (actual, result.isPlaced) = (end?.actual, end?.isPlaced ?? false)
+        } else if error == nil, writeOverride == nil, let now = actual, !matches(now, goal) {
+            // Asynchronous apps (Electron, Chrome, Safari) can apply frame writes 10–30 ms after AX returns `.success`.
+            for attempt in 0..<2 {
+                Thread.sleep(forTimeInterval: 0.04)
+                guard permit.isCurrent, context.isCurrent(ticket, on: touched) else { break }
+                if let settled = readFrame(window), AX.isUsableFrame(settled) {
+                    actual = settled
+                    if matches(settled, goal) { break }
+                }
+                if attempt == 0 {
+                    error = write(goal)
+                    if error != nil { break }
+                    if let settled = readFrame(window), AX.isUsableFrame(settled) {
+                        actual = settled
+                        if matches(settled, goal) { break }
+                    }
+                }
+            }
         }
         if let actual, matches(actual, goal) { resting.landed(actual, in: ticket.topology) }
         result.attempt = (error, actual)

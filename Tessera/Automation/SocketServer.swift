@@ -1,15 +1,12 @@
 import Foundation
 import os
+import TesseraCore
 
 /// Unix-domain socket the `tessera` CLI talks to (M2 spec §5). `SocketEndpoint` owns the file, `SocketConnections` the
 /// conversations.
 @MainActor
 final class SocketServer {
-    static var defaultURL: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Tessera", isDirectory: true)
-            .appendingPathComponent("tessera.sock")
-    }
+    static var defaultURL: URL? { UnixSocket.defaultSocketURL() }
 
     /// Waits between attempts while the copy being replaced lets go: under five seconds in all.
     static let relaunchRetryDelays: [Duration] = [50, 100, 200, 400, 800, 1_600, 1_600].map { .milliseconds($0) }

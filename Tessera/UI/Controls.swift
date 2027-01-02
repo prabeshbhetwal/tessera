@@ -207,21 +207,29 @@ extension SettingsModel {
     /// Name of the theme that takes edits made while a built-in theme is selected.
     static let editedThemeName = "Custom"
 
-    var customThemeIndex: Int? { settings.customThemes.firstIndex { $0.name == settings.themeName } }
+    var customThemeIndex: Int? {
+        guard !Theme.builtIn.contains(where: { $0.name == settings.themeName }) else { return nil }
+        return settings.customThemes.firstIndex { $0.name == settings.themeName }
+    }
 
     /// Applies `change` to the selected theme. A built-in theme is never changed: it is first copied to
     /// "Custom" (with the live preview settings) and that copy is selected and edited.
     func editTheme(_ change: (inout Theme) -> Void) {
-        if customThemeIndex == nil {
-            var forked = settings.selectedTheme
+        var next = settings
+        let index: Int
+        if let existing = customThemeIndex, next.customThemes.indices.contains(existing) {
+            index = existing
+        } else {
+            var forked = next.selectedTheme
             forked.name = Self.editedThemeName
-            forked.preview = settings.preview
-            settings.customThemes.removeAll { $0.name == Self.editedThemeName }
-            settings.customThemes.append(forked)
-            settings.themeName = Self.editedThemeName
+            forked.preview = next.preview
+            next.customThemes.removeAll { $0.name == Self.editedThemeName }
+            next.customThemes.append(forked)
+            next.themeName = Self.editedThemeName
+            index = next.customThemes.count - 1
         }
-        guard let i = customThemeIndex else { return }
-        change(&settings.customThemes[i])
+        change(&next.customThemes[index])
+        settings = next
     }
 
     /// A colour well's binding for one theme colour. Writing back an unchanged colour does nothing, so merely
@@ -238,7 +246,13 @@ extension SettingsModel {
 
     /// The selected theme's ring tint (0...1), editable like a colour.
     var themeRingTint: Binding<Double> {
-        Binding(get: { self.settings.selectedTheme.ring.opacity }, set: { v in self.editTheme { $0.ring.opacity = v } })
+        Binding(
+            get: { self.settings.selectedTheme.ring.opacity },
+            set: { v in
+                guard abs(v - self.settings.selectedTheme.ring.opacity) > 1e-6 else { return }
+                self.editTheme { $0.ring.opacity = v }
+            }
+        )
     }
 }
 

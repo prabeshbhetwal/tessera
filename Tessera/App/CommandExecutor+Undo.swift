@@ -150,7 +150,10 @@ extension CommandExecutor {
 
     /// Executes `Command.undoAndSkipAutoTile`: undoes the move with any split it learned, and skips auto-tiling `bundleID`.
     func undoAndSkipAutoTile(bundleID: String, appName: String?, expectedMarker: Int?) async throws(Failure) -> CommandResult {
+        let bundleID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleID.isEmpty else { throw Failure(message: "Missing app identifier") }
         try requireSettingsEditable()
+        try beginChanges()
         var undone: String? = "Undone"
         do {
             if let note = try await undoLast(expectedMarker: expectedMarker) { undone = note }

@@ -34,9 +34,18 @@ public enum SettingsMigration {
         return try migrate(object: object, originalData: data)
     }
 
+    /// Like JSONDecoder, accepts integral JSON numbers (including 1.0 and 1e0) and rejects booleans and fractions.
+    static func schemaVersion(in object: [String: Any]) -> Int? {
+        guard let number = object["schemaVersion"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = number.intValue
+        guard number.doubleValue == Double(value) else { return nil }
+        return value
+    }
+
     static func migrate(object: [String: Any], originalData: Data) throws -> (data: Data, migratedFrom: Int?) {
         let current = SettingsValidation.currentSchemaVersion
-        guard let version = object["schemaVersion"] as? Int, (1...current).contains(version) else {
+        guard let version = schemaVersion(in: object), (1...current).contains(version) else {
             return (originalData, nil)
         }
 
@@ -44,17 +53,24 @@ public enum SettingsMigration {
         var filled = object
         var added = fill(&filled, from: defaults.root)
         // Arrays of objects have no default element to copy from, so name a template for each.
+        // Iterate heterogeneous `[Any]` so one corrupt element never skips migration for valid siblings.
         for (key, template) in defaults.elementTemplates {
-            guard var elements = filled[key] as? [[String: Any]] else { continue }
+            guard var elements = filled[key] as? [Any] else { continue }
+            var arrayChanged = false
             for i in elements.indices {
+                guard var element = elements[i] as? [String: Any] else { continue }
                 // A theme saved before the preview had its own colour kept using its accent; keep that look.
-                if key == "customThemes", elements[i]["previewHex"] == nil, let accent = elements[i]["accentHex"] {
-                    elements[i]["previewHex"] = accent
-                    added = true
+                if key == "customThemes", element["previewHex"] == nil, let accent = element["accentHex"] {
+                    element["previewHex"] = accent
+                    arrayChanged = true
                 }
-                if fill(&elements[i], from: template) { added = true }
+                if fill(&element, from: template) { arrayChanged = true }
+                elements[i] = element
             }
-            filled[key] = elements
+            if arrayChanged {
+                filled[key] = elements
+                added = true
+            }
         }
         guard added || version < current else { return (originalData, nil) }
         filled["schemaVersion"] = current

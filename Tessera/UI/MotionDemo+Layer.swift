@@ -50,6 +50,11 @@ struct DestinationMotionLayer: NSViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            needsLayout = true
+        }
+
         override func layout() {
             super.layout()
             guard bounds.width > 0, bounds.height > 0 else { return }

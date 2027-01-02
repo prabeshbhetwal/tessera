@@ -14,6 +14,7 @@ enum VerifyHelpReports {
         await tileWhoseDisplayWent(checks)
         await undoGoneFromAnOldTile(checks)
         await undoGoneWithAMinimisedWindow(checks)
+        await newestRequestWins(checks)
         await snapAcrossDisplays(checks)
         try checks.finish()
     }
@@ -89,9 +90,9 @@ enum VerifyHelpReports {
 
         /// Opens the latest entry, as ⌃⌥/ does, and waits for its card.
         func open() async {
-            let shown = help.generation
+            let shown = CoachController.presented
             help.explainLatest()
-            await eventually { help.generation != shown }
+            await eventually { CoachController.presented != shown }
         }
     }
 
@@ -118,6 +119,24 @@ enum VerifyHelpReports {
             checks.expect(before && stillLatest && tile.help.tour != nil && !tile.offersUndo,
                           "A partial Tile's card has no Undo once window \(minimised) is minimised, though nothing moved since")
         }
+    }
+
+    /// Asked about a newer Tile while the first card is still finding out whether its Undo is left.
+    @MainActor private static func newestRequestWins(_ checks: CheckList) async {
+        let tile = await PartialTile()
+        defer { tile.scene.fixture.watchers.stop() }
+        var newer: HelpEvent?
+        tile.scene.fixture.executor.onEvent = { if $0.undoMarker != nil { newer = $0 } }
+        _ = await tile.scene.tile().value
+        guard let newer else { return checks.expect(false, "A Tile Evenly reports a move that Undo can take back") }
+        let shown = CoachController.presented
+        tile.help.explainLatest()
+        tile.help.record(newer)
+        tile.help.explainLatest()
+        await eventually { CoachController.presented != shown }
+        try? await Task.sleep(for: .milliseconds(200))
+        checks.expect(CoachController.presented == shown + 1 && tile.help.tour?.event.id == newer.id,
+                      "Of two cards asked for in a row, only the newer one opens")
     }
 
     /// Window 0 leaves the first display, where 2 fills its space, for the second, where 1 makes room.
@@ -157,9 +176,14 @@ enum VerifyHelpReports {
     var onBrowse: ((Int) -> Void)?
     var onDontShow: (() -> Void)?
     private(set) var isShowing = false
+    /// How many cards any controller has shown.
+    private(set) static var presented = 0
 
     func present(step: CoachStep, index: Int, count: Int, event: HelpEvent, display: DisplayContext,
                  presentation: CoachPresentation, keyable: Bool, theme: Theme, appearance: AppearanceMode,
-                 canBrowseEarlier: Bool, canBrowseLater: Bool, showsJournalControls: Bool, showsDontShow: Bool) { isShowing = true }
+                 canBrowseEarlier: Bool, canBrowseLater: Bool, showsJournalControls: Bool, showsDontShow: Bool) {
+        isShowing = true
+        Self.presented += 1
+    }
     func dismiss(takenAway: Bool = false) { isShowing = false }
 }

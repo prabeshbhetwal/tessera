@@ -40,6 +40,8 @@ enum VerifyMouseDuringMove {
         for dragsNew in [false, true] { await verifyStoppedJoinGoesBack(dragsNew: dragsNew, checks) }
         await verifyFollow(checks)
         await verifyMovedAgainBeforeFollowing(checks)
+        await verifyRefusedFollowEnds(checks)
+        for answersAgain in [true, false] { await verifyUnansweredLook(answersAgain: answersAgain, checks) }
         await verifyTileDoesNotWait(checks)
         try checks.finish()
     }
@@ -235,6 +237,66 @@ enum VerifyMouseDuringMove {
         }
         checks.expect(matches(fixture, [VerifyClosePriority.rect(0, 2600), VerifyClosePriority.rect(2600, 1240)]),
                       "A window resized again just before its neighbours follow keeps its new size")
+    }
+
+    /// A neighbour that never takes its new size is asked twice, not once a second for ever.
+    private static func verifyRefusedFollowEnds(_ checks: CheckList) async {
+        let fixture = halves(), asked = OSAllocatedUnfairLock(initialState: 0)
+        let (owner, model, display) = VerifySplitReopen.makeWatchers(fixture: fixture, usable: fixture.usable) { goal, window, crossing in
+            guard window == fixture.windows[1] else { return fixture.write(goal, window, crossing) }
+            asked.withLock { $0 += 1 }
+            return false
+        }
+        defer { owner.stop() }
+        var dragging = true, passes = 0
+        let watcher = SplitWatcher(windows: owner.windows, displays: owner.displays, model: model, mouseButtonsPressed: { dragging })
+        defer { watcher.stop() }
+        watcher.onReflowBegan = { passes += 1 }
+        watcher.watch(fixture.visible(), display: display)
+        let hand = fixture.windows[0]
+        fixture.state.withLock { $0.frames[hand.windowID!]?.size.width = 2200 }
+        watcher.handle(kAXResizedNotification, element: hand.element)
+        dragging = false
+        await eventually { passes > 0 && !watcher.isBusy && watcher.handWindow == nil }
+        let ended = passes
+        try? await Task.sleep(for: .milliseconds(1_500))
+        checks.expect(ended == 2 && passes == 2 && asked.withLock { $0 } > 0 && !watcher.isBusy && watcher.handWindow == nil,
+                      "A neighbour that refuses to follow is asked twice, then left alone")
+        checks.expect(watcher.baseline.first { $0.window == hand }?.frame.width == 2200, "And the next change is measured from where the windows stand")
+    }
+
+    /// An app that doesn't answer hides the group from a look. The group is kept either way.
+    private static func verifyUnansweredLook(answersAgain: Bool, _ checks: CheckList) async {
+        let fixture = halves(), silent = OSAllocatedUnfairLock(initialState: true), all = fixture.visible()
+        let (owner, model, display) = VerifySplitReopen.makeWatchers(
+            fixture: fixture, usable: fixture.usable, unread: { silent.withLock { $0 } ? [VerifyClosePriority.rect(1920, 1920)] : [] })
+        defer { owner.stop() }
+        var dragging = true, departed = false, ended = false
+        let watcher = SplitWatcher(windows: owner.windows, displays: owner.displays, model: model, mouseButtonsPressed: { dragging })
+        defer { watcher.stop() }
+        watcher.onManualDeparture = { departed = true }
+        watcher.onEnded = { ended = true }
+        watcher.watch(all, display: display)
+        let hand = fixture.windows[0]
+        fixture.state.withLock {
+            $0.frames[hand.windowID!]?.size.width = 2200
+            $0.frontToBack.removeAll { $0 == fixture.windows[1] }
+        }
+        watcher.handle(kAXResizedNotification, element: hand.element)
+        dragging = false
+        await eventually { watcher.unansweredLooks > 0 }
+        if answersAgain {
+            fixture.state.withLock { $0.frontToBack = fixture.windows }
+            silent.withLock { $0 = false }
+        }
+        for _ in 0..<160 where watcher.isBusy || watcher.handWindow != nil { try? await Task.sleep(for: .milliseconds(50)) }
+        let kept = !departed && !ended && watcher.watched.count == 2 && !watcher.isBusy
+        if answersAgain {
+            checks.expect(kept && matches(fixture, [VerifyClosePriority.rect(0, 2200), VerifyClosePriority.rect(2200, 1640)]),
+                          "The neighbour follows once a silent app answers again")
+        } else {
+            checks.expect(kept && watcher.baseline.map(\.frame) == all.map(\.frame), "A group hidden by a silent app is kept, and no longer looked at")
+        }
     }
 
     private static func verifyTileDoesNotWait(_ checks: CheckList) async {

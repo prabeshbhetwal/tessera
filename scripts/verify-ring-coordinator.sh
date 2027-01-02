@@ -12,6 +12,7 @@ fi
 build_core "${TESSERA_RING_SCRATCH:-$CORE_SCRATCH}" --jobs "${TESSERA_BUILD_JOBS:-2}"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/tessera-ring-coordinator.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
 # Substitute I/O boundaries only. Missing seams fail the fixture rather than running real I/O.
 python3 - "$WORK/Coordinator.swift" <<'PY'
 from pathlib import Path

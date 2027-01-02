@@ -82,7 +82,7 @@ struct StagePlayer<Accessory: View>: View {
             MockDesktop(display: display, settings: settings, frame: frame, ghost: ghost, overlay: overlay)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .overlay(alignment: .topTrailing) { if showsReplayHint { ReplayHint().transition(.opacity) } }
-                .animation(SettingsMotion.quick, value: showsReplayHint)
+                .animation(reduceMotion ? nil : SettingsMotion.quick, value: showsReplayHint)
                 .contentShape(Rectangle())
                 .onTapGesture { replays += 1 }
                 .help(reduceMotion ? "" : "Click to play it again")

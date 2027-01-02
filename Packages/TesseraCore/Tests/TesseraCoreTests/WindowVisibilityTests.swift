@@ -3,6 +3,16 @@ import Testing
 @testable import TesseraCore
 
 @Suite struct WindowVisibilityTests {
+    @Test func fragmentLimitCannotExposeAWindowBehindAFullCover() {
+        let frame = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let stripes = (1...20).flatMap { i in
+            [CGRect(x: i * 40, y: 0, width: 10, height: 1000), CGRect(x: 0, y: i * 40, width: 1000, height: 10)]
+        }
+        let all = stripes + [frame, frame]
+        #expect(WindowVisibility.exposedIndices(all).contains(stripes.count))
+        #expect(!WindowVisibility.exposedIndices(all).contains(all.count - 1))
+    }
+
     @Test func twoForegroundWindowsHideTheWindowBehindThem() {
         let frames = [CGRect(x: 0,y: 0,width: 500,height: 800), CGRect(x: 500,y: 0,width: 500,height: 800), CGRect(x: 0,y: 0,width: 1000,height: 800)]
         #expect(WindowVisibility.exposedIndices(frames) == [0,1])

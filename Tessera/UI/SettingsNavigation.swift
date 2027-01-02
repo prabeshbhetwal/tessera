@@ -63,7 +63,7 @@ final class SettingsNavigation {
         if inspectedEntry?.id != id { inspectedEntry = entry }
     }
 
-    private static let inspectorEntries = Dictionary(uniqueKeysWithValues: SettingsCatalog.entries.map { ($0.id, $0) })
+    private static let inspectorEntries = Dictionary(SettingsCatalog.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     /// Id of the row a search result revealed; it is drawn highlighted until cleared.
     var highlight: String?
     /// Bumped on every reveal, so revealing the same row again scrolls to it again.

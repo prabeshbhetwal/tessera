@@ -104,16 +104,32 @@ final class DisplayService {
         let identities = Dictionary(uniqueKeysWithValues: topology.displays.compactMap { display in
             display.identity.map { (display.number, $0) }
         })
-        return screens.compactMap { screen in
+        var visibleAXMap: [CGDirectDisplayID: (full: CGRect, visible: CGRect)] = [:]
+        let primaryHeight = topology.primaryHeight
+        let result: [(screen: NSScreen, context: DisplayContext)] = screens.compactMap { screen in
             let key = NSDeviceDescriptionKey("NSScreenNumber")
             guard let number = screen.deviceDescription[key] as? NSNumber,
                   let id = identities[number.uint32Value] else { return nil }
-            let visible = screen.visibleFrame
+            let displayID = number.uint32Value
+            var visible = screen.visibleFrame
+            // When the menu bar auto-hides on a notched MacBook, visibleFrame extends into the camera housing,
+            // while macOS still constrains standard windows below safeAreaInsets.top.
+            let topInset = screen.safeAreaInsets.top
+            if topInset > 0 {
+                let safeMaxY = screen.frame.maxY - topInset
+                if visible.maxY > safeMaxY { visible.size.height = max(0, safeMaxY - visible.minY) }
+            }
+            if primaryHeight > 0 {
+                visibleAXMap[displayID] = (full: CGDisplayBounds(displayID),
+                                           visible: CoordinateSpace.toAX(visible, primaryHeight: primaryHeight))
+            }
             // Sized before padding, so padding never costs a column.
             let range = SizingRule.range(for: visible.size, constants: current.sizing)
             let stored = id.storedProfile(in: current.overrides)
             let profile = DisplayProfile.resolved(stored: stored, range: range, gap: current.gap, padding: current.padding)
             return (screen, DisplayContext(id: id, frame: screen.frame, visibleFrame: visible, range: range, profile: profile))
         }
+        if !visibleAXMap.isEmpty { WindowTopology.updateVisibleBounds(visibleAXMap) }
+        return result
     }
 }

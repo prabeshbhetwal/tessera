@@ -13,6 +13,7 @@ extension Coordinator {
             }))
         deskRecorder = recorder
         executor.onPlaced = { [weak recorder] in recorder?.placed($0) }
+        watcher.onAutoMoved = { [weak recorder] in recorder?.placed($0) }
         watcher.onActivity = { [weak recorder] in recorder?.activity() }
     }
 }

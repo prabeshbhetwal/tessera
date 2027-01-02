@@ -14,12 +14,15 @@ extension SavedDesk {
         for (index, window) in new.enumerated() where window.identity != nil {
             if let position = left.firstIndex(where: {
                 $0.identity == window.identity && $0.place.bundleID == window.place.bundleID
+                    && ($0.started == nil || window.started == nil || $0.started == window.started)
             }) { take(position, for: index) }
         }
         let same = Set(pairs.map(\.new))
         for (index, window) in new.enumerated() where !same.contains(index) {
             let near = left.indices.filter {
-                left[$0].place.bundleID == window.place.bundleID && (left[$0].pid == nil || left[$0].pid != window.pid)
+                left[$0].place.bundleID == window.place.bundleID
+                    && (left[$0].pid == nil || left[$0].pid != window.pid
+                        || (left[$0].started != nil && window.started != nil && left[$0].started != window.started))
             }
             guard let position = near.min(by: {
                 window.place.distance(to: left[$0].place) < window.place.distance(to: left[$1].place)

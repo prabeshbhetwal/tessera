@@ -41,7 +41,11 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         let window = settingsWindow ?? makeSettingsWindow()
         settingsWindow = window
         updateSettingsWindowLevel()
-        if !window.isVisible { fitSettingsWindow(window) }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        } else if !window.isVisible {
+            fitSettingsWindow(window)
+        }
         present(window)
     }
 
@@ -94,8 +98,9 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     /// `startStep` 1 jumps straight to the Accessibility step (used when permission is missing).
     func showOnboarding(startStep: Int = 0, activate: Bool = true) {
         let clampedStep = OnboardingView.Step(resuming: startStep).rawValue
-        if let window = onboardingWindow, window.isVisible,
+        if let window = onboardingWindow, window.isVisible || window.isMiniaturized,
            (SetupProgress().openStep ?? onboardingStartStep) == clampedStep {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             if activate { present(window, activate: true) }
             return
         }
@@ -216,7 +221,9 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
             model.isAdjusting = false
             navigation.clearSearch()
         }
-        let stillOpen = [settingsWindow, onboardingWindow].contains { $0 !== closing && $0?.isVisible == true }
+        let stillOpen = [settingsWindow, onboardingWindow].contains {
+            $0 !== closing && ($0?.isVisible == true || $0?.isMiniaturized == true)
+        }
         if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         // A menu-bar app spends most of its life with these closed: let the window and its SwiftUI tree go once
         // the close finishes, so they don't stay resident. The show… methods rebuild them; navigation, settings

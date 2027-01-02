@@ -23,9 +23,12 @@ enum HexColor {
     }
 
     private static func parse(_ hex: String) -> CGColor {
-        var s = hex.trimmingCharacters(in: .whitespaces)
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6 || s.count == 8, let v = UInt64(s, radix: 16) else {
+        let isHex = s.unicodeScalars.allSatisfy {
+            ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") || ($0 >= "A" && $0 <= "F")
+        }
+        guard (s.count == 6 || s.count == 8), isHex, let v = UInt64(s, radix: 16) else {
             return CGColor(gray: 1, alpha: 1)
         }
         let rgba = s.count == 8 ? v : (v << 8) | 0xFF
@@ -44,7 +47,9 @@ enum HexColor {
 
     /// Choose the ink with the larger WCAG contrast ratio against an opaque accent.
     static func contrastingInk(_ hex: String) -> CGColor {
-        let c = cgColor(hex).components ?? [1, 1, 1, 1]
+        guard let c = cgColor(hex).components, c.count >= 3 else {
+            return CGColor(gray: 0, alpha: 1)
+        }
         func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         let luminance = 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
         return CGColor(gray: luminance > 0.179 ? 0 : 1, alpha: 1)

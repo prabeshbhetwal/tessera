@@ -40,9 +40,12 @@ final class InputService: @unchecked Sendable {
     private let shared: OSAllocatedUnfairLock<Shared>
 
     private let workspaceNotifications: NotificationCenter
+    private let distributedNotifications: DistributedNotificationCenter
     private var sessionObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
 
     init(chord: TriggerChord, workspaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         distributedNotifications: DistributedNotificationCenter = .default(),
          onPermissionLost: (@Sendable () -> Void)? = nil, onSessionChange: (@MainActor () -> Void)? = nil,
          onEscape: (@Sendable () -> Void)? = nil,
          onOutput: @escaping @Sendable (TriggerOutput, Int) -> Void) {
@@ -50,6 +53,7 @@ final class InputService: @unchecked Sendable {
         self.onPermissionLost = onPermissionLost
         self.onEscape = onEscape
         self.workspaceNotifications = workspaceNotifications
+        self.distributedNotifications = distributedNotifications
         self.shared = OSAllocatedUnfairLock(initialState: Shared(config: MachineConfig(chord: chord)))
         for (name, active) in [(NSWorkspace.sessionDidResignActiveNotification, false),
                                (NSWorkspace.sessionDidBecomeActiveNotification, true)] {
@@ -66,9 +70,28 @@ final class InputService: @unchecked Sendable {
                 tap?.wakeForAbort()
             })
         }
+        // Sleep and screen lock can eat key/mouse releases while Secure Input is active: reset tap state.
+        let resetTap: @Sendable (Notification) -> Void = { [weak self] _ in
+            guard let self else { return }
+            let tap = shared.withLock { state -> TapSession? in
+                state.userSessionRevision &+= 1
+                state.epoch &+= 1
+                return state.session
+            }
+            MainActor.assumeIsolated { onSessionChange?() }
+            tap?.wakeForAbort()
+        }
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            sessionObservers.append(workspaceNotifications.addObserver(forName: name, object: nil, queue: .main, using: resetTap))
+        }
+        distributedObservers.append(distributedNotifications.addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: resetTap))
     }
 
-    deinit { for token in sessionObservers { workspaceNotifications.removeObserver(token) } }
+    deinit {
+        for token in sessionObservers { workspaceNotifications.removeObserver(token) }
+        for token in distributedObservers { distributedNotifications.removeObserver(token) }
+    }
 
     var inputEpoch: Int { shared.withLock { $0.epoch } }
     var userSessionActive: Bool { shared.withLock { $0.userSessionActive } }
@@ -209,11 +232,12 @@ final class TapSession: @unchecked Sendable {
     var confirmedChord = false
     var missingPolls = 0
     let liveModifiers: () -> CGEventFlags
+    let isMouseButtonDown: () -> Bool
     typealias TimerScheduler = (TimeInterval, @escaping @Sendable () -> Void) -> Void
     let scheduleTimer: TimerScheduler?
     private var keyboardPort: Port?
     private var pointerPort: Port?
-    private var pointerEnabled = false
+    var pointerEnabled = false
     private var recoveringKeyboard = false
     private var recoveringPointer = false
     private var restarts: [TimeInterval] = []
@@ -223,10 +247,15 @@ final class TapSession: @unchecked Sendable {
 
     init(service: InputService, config: InputService.MachineConfig, generation: Int,
          liveModifiers: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) },
+         isMouseButtonDown: @escaping () -> Bool = {
+             CGEventSource.buttonState(.combinedSessionState, button: .left)
+                 || CGEventSource.buttonState(.combinedSessionState, button: .right)
+         },
          scheduleTimer: TimerScheduler? = nil) {
         self.service = service
         self.generation = generation
         self.liveModifiers = liveModifiers
+        self.isMouseButtonDown = isMouseButtonDown
         self.scheduleTimer = scheduleTimer
         self.machine = TriggerMachine(chord: config.chord, hotkeys: config.hotkeys,
                                       ringKeyNavigation: config.ringKeyNavigation)
@@ -351,7 +380,11 @@ final class TapSession: @unchecked Sendable {
         for output in machine.reset(lostKeyboard: keyboard, lostPointer: !keyboard) { service.onOutput(output, epoch) }
         candidate = nil
         pointer = nil
-        if keyboard, machine.holdsAnyChordKey(Self.pressedModifierMask(liveModifiers())) { machine.disarm() }
+        if keyboard {
+            lastModifierFlags = liveModifiers()
+            lastModifierMask = Self.pressedModifierMask(lastModifierFlags, logicalFallbackEitherSide: true)
+            if machine.holdsAnyChordKey(lastModifierMask) { machine.disarm() }
+        }
         if keyboard {
             guard !recoveringKeyboard else { return }
             recoveringKeyboard = true
@@ -372,10 +405,19 @@ final class TapSession: @unchecked Sendable {
                 guard trusted else { service.onPermissionLost?(); return }
                 if keyboard {
                     recoveringKeyboard = false
-                    if let port = keyboardPort { CGEvent.tapEnable(tap: port.tap, enable: true) }
+                    lastModifierFlags = liveModifiers()
+                    lastModifierMask = Self.pressedModifierMask(lastModifierFlags, logicalFallbackEitherSide: true)
+                    if machine.holdsAnyChordKey(lastModifierMask) { machine.disarm() }
+                    if let port = keyboardPort {
+                        CGEvent.tapEnable(tap: port.tap, enable: true)
+                        if !CGEvent.tapIsEnabled(tap: port.tap) { service.onPermissionLost?() }
+                    }
                 } else {
                     recoveringPointer = false
                     updatePointerPort()
+                    if pointerEnabled, let port = pointerPort, !CGEvent.tapIsEnabled(tap: port.tap) {
+                        service.onPermissionLost?()
+                    }
                 }
             }
         }

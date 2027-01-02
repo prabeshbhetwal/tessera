@@ -151,7 +151,7 @@ extension WindowService {
 
     /// Keeps what the Undo of the command at `order` took away, unless something newer has been done since. `heading` is
     /// where the moves it stopped were going.
-    func keepForRedo(_ result: UndoResult, order: Int, since era: Int, heading: [UndoKey: CGRect] = [:]) -> UndoResult {
+    func keepForRedo(_ result: UndoResult, order: Int, since era: Int, excluding: Set<String>, heading: [UndoKey: CGRect] = [:]) -> UndoResult {
         let isBack = result.reversed.contains { !Self.matches($0.move.frame, $0.standing.frame) }
         let isAway = result.kept.contains { kept in kept.standing.map { !Self.matches($0, kept.move.frame) } ?? true }
         var result = result, era = era
@@ -161,7 +161,7 @@ extension WindowService {
             era = redo.era
         }
         // Everything was in place already: there is nothing to put back.
-        guard undo.lastOrder <= order, result.changes != nil || isBack else { return result }
+        guard undo.lastOrder(upTo: .max, excluding: excluding) <= order, result.changes != nil || isBack else { return result }
         let topology = mutationContext.capture().topology
         result.reverseStep = redo.push(result.reversed.map { reversed in
             var move = reversed.move
@@ -194,12 +194,13 @@ extension WindowService {
         guard var actual = settled() else { return nil }
         if matches(actual, goal) { return (actual, true) }
         let destination = topology.key(containing: goal)
-        let display = topology.displays.first { $0.key == destination }?.bounds ?? displayBounds(for: goal)
-        let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
-        if anchored != actual.origin {
+        let display = topology.displays.first { $0.key == destination }?.visibleBounds ?? displayBounds(for: goal)
+        var anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
+        if abs(anchored.x - actual.origin.x) > 1 || abs(anchored.y - actual.origin.y) > 1 {
             move(CGRect(origin: anchored, size: actual.size))
             guard let moved = settled() else { return nil }
             actual = moved
+            anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: display)
         }
         return (actual, topology.key(containing: actual) == destination
             && isPlaced(actual, from: start, goal: goal, anchored: anchored, display: display))

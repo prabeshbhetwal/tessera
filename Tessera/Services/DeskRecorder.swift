@@ -28,6 +28,7 @@ final class DeskRecorder {
     private let surroundings: Surroundings
     private var tracker = DeskTracker()
     private var remembers: Bool
+    private var stopped = false
     private var pending: (task: Task<Void, Never>, due: Date)?
     private var lastRead: WindowServerRead?
     private var lastChanges: Int?
@@ -40,6 +41,13 @@ final class DeskRecorder {
     private var drags: WindowDragWatch?
     /// The file is being deleted: a look already under way must not write it back.
     private var forgetting: Task<String?, Never>?
+    private var forgetGeneration: UInt64 = 0
+    private final class ObserverTeardownBox: @unchecked Sendable {
+        let entries: [(NotificationCenter, NSObjectProtocol)]
+        init(_ entries: [(NotificationCenter, NSObjectProtocol)]) { self.entries = entries }
+        @MainActor func removeAll() { for (center, token) in entries { center.removeObserver(token) } }
+    }
+    private let notificationTokens = OSAllocatedUnfairLock<[(NotificationCenter, NSObjectProtocol)]>(uncheckedState: [])
     /// The file doesn't have what is remembered yet. The next look tries again, and so does quitting.
     private var isUnsaved = false
     /// Something is still to settle, or has just been put in place, so the next look must be complete.
@@ -76,18 +84,40 @@ final class DeskRecorder {
         }
     }
 
+    deinit {
+        let entries = notificationTokens.withLockUnchecked { list -> [(NotificationCenter, NSObjectProtocol)] in
+            defer { list = [] }
+            return list
+        }
+        guard !entries.isEmpty else { return }
+        let box = ObserverTeardownBox(entries)
+        if Thread.isMainThread { MainActor.assumeIsolated { box.removeAll() } }
+        else { Task { @MainActor in box.removeAll() } }
+    }
+
     private func listen() {
         drags = WindowDragWatch(read: { [windows] in await windows.windowsInFront() },
                                 onMoved: { [weak self] in self?.movedByHand([$0: $1]) })
         let back: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.returned() } }
+        var added: [(NotificationCenter, NSObjectProtocol)] = []
         for (center, name) in [(DistributedNotificationCenter.default() as NotificationCenter, Notification.Name("com.apple.screenIsUnlocked")),
                                (NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidBecomeActiveNotification)] {
-            _ = center.addObserver(forName: name, object: nil, queue: .main, using: back)
+            added.append((center, center.addObserver(forName: name, object: nil, queue: .main, using: back)))
         }
+        notificationTokens.withLockUnchecked { $0.append(contentsOf: added) }
     }
 
     /// Only while there is something to remember or to go back from.
-    private func watchDrags() { drags?.isOn = remembers || !model.deskMemory.desks.isEmpty }
+    private func watchDrags() {
+        drags?.isOn = !stopped && loading == nil && (remembers || !model.deskMemory.desks.isEmpty)
+    }
+
+    func resume() {
+        guard stopped else { return }
+        stopped = false
+        watchDrags()
+        activity()
+    }
 
     /// Something happened that may have moved a window.
     func activity() { schedule(after: DeskTracker.activityDelay) }
@@ -136,7 +166,9 @@ final class DeskRecorder {
 
     /// Tessera is quitting, or can't see windows any more.
     func stop() {
+        stopped = true
         stopLooking()
+        drags?.isOn = false
         guard isUnsaved, forgetting == nil, let data = try? JSONEncoder().encode(model.deskMemory) else { return }
         file.saveNow(data)
     }
@@ -162,6 +194,7 @@ final class DeskRecorder {
     private func deleteFile() async -> String? {
         await loading?.value
         stopLooking()
+        forgetGeneration &+= 1
         do { try await file.remove() } catch {
             log.error("couldn’t delete the remembered desks: \(error.localizedDescription, privacy: .public)")
             return "Tessera couldn’t delete what it remembered: \(error.localizedDescription)"
@@ -178,7 +211,7 @@ final class DeskRecorder {
 
     /// An earlier look already waiting covers this one.
     private func schedule(after delay: TimeInterval) {
-        guard remembers, loading == nil else { return }
+        guard !stopped, remembers, loading == nil else { return }
         let due = surroundings.now().addingTimeInterval(delay)
         if let pending, pending.due <= due { return }
         pending?.task.cancel()
@@ -194,7 +227,7 @@ final class DeskRecorder {
     }
 
     private func look() async {
-        guard remembers, Permissions.isAccessibilityTrusted else { return }
+        guard !stopped, remembers, Permissions.isAccessibilityTrusted else { return }
         guard !surroundings.isAway() else { return isWaiting = true }
         guard !surroundings.isBusy() else { return schedule(after: Self.retryDelay) }
         if isUnsaved, forgetting == nil { await write() }
@@ -206,7 +239,7 @@ final class DeskRecorder {
         let desk = await windows.readDesk(on: connected, primaryHeight: ticket.topology.primaryHeight,
                                           excluding: Set(model.settings.excludedBundleIDs))
         // Changed while it was read: nothing seen now can be trusted, so look again later.
-        guard remembers, forgetting == nil, connected == displays.displays, changes == self.changes, !surroundings.isBusy(), !surroundings.isAway(),
+        guard !stopped, remembers, forgetting == nil, connected == displays.displays, changes == self.changes, !surroundings.isBusy(), !surroundings.isAway(),
               context.isCurrent(ticket, on: Set(connected.map(\.id.storageKey)), refreshSpaces: true) else {
             return schedule(after: Self.retryDelay)
         }
@@ -219,18 +252,21 @@ final class DeskRecorder {
                                    now: surroundings.now())
         settling = outcome.next != nil
         // An older desk brought back is already in the history, and stays where it is there.
-        if let desk = outcome.desk, model.restoredDesk(windows.moves) == nil {
-            model.deskMemory.record(desk)
+        if let savedDesk = outcome.desk, model.restoredDesk(windows.moves, seeing: desk.open) == nil {
+            model.deskMemory.record(savedDesk)
             await write()
         }
         if let next = outcome.next { schedule(after: next + 1) }
     }
 
     private func write() async {
+        guard forgetting == nil else { return }
         let memory = model.deskMemory
+        let generation = forgetGeneration
         isUnsaved = true
         do {
             try await file.save(JSONEncoder().encode(memory))
+            guard forgetting == nil, forgetGeneration == generation else { return }
             if model.deskMemory == memory { isUnsaved = false }
             model.hasDeskFile = true
         } catch {

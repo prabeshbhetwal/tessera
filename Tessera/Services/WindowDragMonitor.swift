@@ -199,7 +199,13 @@ final class WindowDragMonitor: @unchecked Sendable {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // Events were missed, the release perhaps among them.
             handle(tracker.cancel())
-            after(0.5) { if let tap = $0.tap { CGEvent.tapEnable(tap: tap, enable: true) } }
+            after(0.5) {
+                guard let tap = $0.tap else { return }
+                CGEvent.tapEnable(tap: tap, enable: true)
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    Self.log.error("Window drag event tap could not be re-enabled")
+                }
+            }
         default: break
         }
     }
@@ -247,7 +253,9 @@ final class WindowDragMonitor: @unchecked Sendable {
             return state.press
         }
         guard let press else { return }
-        let windows = WindowInSight.list(source.rows(), primaryHeight: press.primaryHeight, withCovers: true), time = Self.now
+        // Stamp when the window server snapshot was taken, before Swift parsing and NSRunningApplication lookups.
+        let rows = source.rows(), time = Self.now
+        let windows = WindowInSight.list(rows, primaryHeight: press.primaryHeight, withCovers: true)
         let found = windows.first { $0.frame.contains(press.point) }.map { hit in
             DraggedWindow(id: hit.id, pid: hit.pid, frame: hit.frame, others: windows.filter { $0.id != hit.id })
         }

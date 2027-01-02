@@ -50,7 +50,8 @@ struct DragSnapSection: View {
         case (true, true):
             (place, option) = ("the edges and corners", "“Drag windows to left or right edge of screen to tile” and “Drag windows to menu bar to fill screen”")
         case (true, false): (place, option) = ("the side edges and corners", "“Drag windows to left or right edge of screen to tile”")
-        case (false, true): (place, option) = ("the top edge", "“Drag windows to menu bar to fill screen”")
+        case (false, true):
+            (place, option) = (snap.top ? "the top edge" : "the top corners", "“Drag windows to menu bar to fill screen”")
         case (false, false): return nil
         }
         return "macOS already tiles windows dragged to \(place), so Tessera leaves them to macOS. To use Tessera there, turn off \(option) in System Settings."
@@ -58,6 +59,7 @@ struct DragSnapSection: View {
 
     private static func openDesktopSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") else { return }
+        NotificationCenter.default.post(name: Permissions.willOpenSystemPrompt, object: nil)
         NSWorkspace.shared.open(url)
     }
 }

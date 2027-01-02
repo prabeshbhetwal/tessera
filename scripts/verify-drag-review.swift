@@ -28,6 +28,7 @@ extension VerifyWindowDrags {
         await exactDropsStillUndo(checks)
         await coveredTiles(checks)
         await briskDrags(checks)
+        await lateMovedNotification(checks)
         await watcherDoesNotAct(checks)
         await cancelledAtTheLastMoment(checks)
         await honestFailures(checks)
@@ -129,6 +130,22 @@ extension VerifyWindowDrags {
         undone = await f.undo()
         checks.expect(snapped && undone && same(hand.frames, [loose]), "The same for a snap to an edge")
         hand.close()
+    }
+
+    /// A slow app's first moved notification arrives after Tessera has planned the drag, and takes the layout for the hand.
+    private static func lateMovedNotification(_ checks: CheckList) async {
+        let (_, f) = tiled(halves)
+        f.model.settings.dragSnap.enabled = true
+        let hand = DragHand(f)
+        defer { hand.close() }
+        await hand.pickUp()
+        let planned = f.service.mutationContext.capture()
+        f.watchers.handAdjusted(f.key)
+        let bumped = !f.service.mutationContext.isCurrent(planned, on: [f.key])
+        await hand.carry(to: middle(halves[1]))
+        await hand.letGo(at: middle(halves[1]))
+        checks.expect(bumped && hand.results.first?.ok == true && same(hand.frames, [halves[1], halves[0]]),
+                      "A drop still counts when the app reports the drag's first move late")
     }
 
     /// The hand's move was noticed, and its debounce ends while the drop waits on another button: it mustn't act first.

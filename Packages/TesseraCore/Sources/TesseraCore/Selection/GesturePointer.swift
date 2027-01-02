@@ -2,26 +2,39 @@ import CoreGraphics
 
 /// Retains physical motion that macOS clips at display edges. Coordinates and deltas both use y-up points.
 public struct GesturePointer: Sendable {
+    /// Display edges shared with an adjacent screen where macOS does not clip the pointer.
+    public struct OpenEdges: OptionSet, Sendable {
+        public let rawValue: UInt8
+        public init(rawValue: UInt8) { self.rawValue = rawValue }
+        public static let minX = Self(rawValue: 1 << 0)
+        public static let maxX = Self(rawValue: 1 << 1)
+        public static let minY = Self(rawValue: 1 << 2)
+        public static let maxY = Self(rawValue: 1 << 3)
+    }
+
     private var previous: CGPoint
     private var offset = CGSize.zero
     private var scale = CGSize(width: 1, height: 1)
 
     public init(origin: CGPoint) { previous = origin }
 
-    public mutating func move(to point: CGPoint, delta: CGSize, bounds: CGRect) -> CGPoint {
+    public mutating func move(to point: CGPoint, delta: CGSize, bounds: CGRect, openEdges: OpenEdges = []) -> CGPoint {
         Self.update(point.x, from: previous.x, delta: delta.width, min: bounds.minX, max: bounds.maxX,
+                    clipLower: !openEdges.contains(.minX), clipUpper: !openEdges.contains(.maxX),
                     offset: &offset.width, scale: &scale.width)
         Self.update(point.y, from: previous.y, delta: delta.height, min: bounds.minY, max: bounds.maxY,
+                    clipLower: !openEdges.contains(.minY), clipUpper: !openEdges.contains(.maxY),
                     offset: &offset.height, scale: &scale.height)
         previous = point
         return translated(point)
     }
 
     private static func update(_ point: CGFloat, from previous: CGFloat, delta: CGFloat, min lower: CGFloat,
-                               max upper: CGFloat, offset: inout CGFloat, scale: inout CGFloat) {
+                               max upper: CGFloat, clipLower: Bool, clipUpper: Bool,
+                               offset: inout CGFloat, scale: inout CGFloat) {
         guard delta.isFinite else { return }
         let actual = point - previous
-        let clipped = (point <= lower + 1 && delta < 0) || (point >= upper - 1 && delta > 0)
+        let clipped = (clipLower && point <= lower + 1 && delta < 0) || (clipUpper && point >= upper - 1 && delta > 0)
         if clipped {
             let missing = delta * scale - actual
             // Near an edge the OS may still report all of the travel. Never invent reverse overshoot.

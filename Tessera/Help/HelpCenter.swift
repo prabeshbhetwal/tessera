@@ -24,6 +24,7 @@ final class HelpCenter {
     let executor: CommandExecutor
     let presenter: WindowPresenter
     let showHUD: (String) -> Void
+    let showAlertHUD: (String) -> Void
     private let displays: DisplayService
     private let isRingOpen: () -> Bool
     private let coach = CoachController()
@@ -32,18 +33,21 @@ final class HelpCenter {
     private var policy = CoachPolicy()
     /// The tips on the card now, remembered as seen once it closes.
     private var receipt = TipReceipt()
+    /// Seen moments queued for the deferred `model.settings.help` write, so the same turn never re-triggers them.
+    private var pendingSeenMoments: Set<String> = []
     private var interruptions: HelpInterruptions?
     private(set) var tour: Tour?
     /// Bumped by every show and close, so an action that awaited the display's windows never acts on a newer card.
     private(set) var generation = 0
 
     init(model: SettingsModel, displays: DisplayService, executor: CommandExecutor, presenter: WindowPresenter,
-         showHUD: @escaping (String) -> Void, isRingOpen: @escaping () -> Bool) {
+         showHUD: @escaping (String) -> Void, showAlertHUD: ((String) -> Void)? = nil, isRingOpen: @escaping () -> Bool) {
         self.model = model
         self.displays = displays
         self.executor = executor
         self.presenter = presenter
         self.showHUD = showHUD
+        self.showAlertHUD = showAlertHUD ?? showHUD
         self.isRingOpen = isRingOpen
         coach.onAction = { [weak self] in self?.perform($0) }
         coach.onClose = { [weak self] in self?.close() }
@@ -82,7 +86,9 @@ final class HelpCenter {
             secondsSinceTyping: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
             coachShowing: coach.isShowing, now: Date())
         let previousTile = event.key.flatMap { journal.lastTile(for: $0, before: event.id) }
-        guard let presentation = policy.presentation(for: event, help: model.settings.help,
+        var effectiveHelp = model.settings.help
+        effectiveHelp.seenMoments.formUnion(pendingSeenMoments)
+        guard let presentation = policy.presentation(for: event, help: effectiveHelp,
                                                       previousTile: previousTile, context: context) else { return }
         show(Tour(event: event, steps: steps(for: event), presentation: dimmed(presentation), keyable: false))
         if tour != nil, let moment = event.moment { receipt.shown([moment]) }
@@ -91,7 +97,7 @@ final class HelpCenter {
     /// What Just Happened?: the latest event, opened on request.
     func explainLatest() {
         guard let event = journal.latest else {
-            showHUD("Nothing to explain yet")
+            showAlertHUD("Nothing to explain yet")
             return
         }
         open(event)
@@ -102,11 +108,12 @@ final class HelpCenter {
     /// `event` from its first step, on request: the card takes the keyboard and ‹ › browse the journal.
     private func open(_ event: HelpEvent) {
         guard display(for: event) != nil else {
-            showHUD("That display isn\u{2019}t connected.")
+            showAlertHUD("That display isn\u{2019}t connected.")
             return
         }
         rememberSeen()
         guard event.undoMarker != nil else { return show(requested(event, canUndoMove: false)) }
+        generation += 1
         let shown = generation
         Task {
             let canUndoMove = await canUndoMove(event)
@@ -209,7 +216,12 @@ final class HelpCenter {
 
     private func rememberSeen() {
         let moments = receipt.closed()
-        if !moments.isEmpty { updateHelp { $0.seenMoments.formUnion(moments) } }
+        guard !moments.isEmpty else { return }
+        pendingSeenMoments.formUnion(moments)
+        updateHelp { [weak self] help in
+            help.seenMoments.formUnion(moments)
+            self?.pendingSeenMoments.subtract(moments)
+        }
     }
 
     /// Settings writes run `Coordinator.settingsChanged` at once. `record` can be called in the middle of a watcher's

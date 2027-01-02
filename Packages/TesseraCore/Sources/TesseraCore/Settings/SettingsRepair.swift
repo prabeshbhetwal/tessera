@@ -89,9 +89,15 @@ extension SettingsValidation {
             (s.ring.topBand, s.ring.bottomBand) = (d.ring.topBand, d.ring.bottomBand)
         }
 
+        if let seen = s.ring.pointingHintsSeen, seen < 0 {
+            s.ring.pointingHintsSeen = 0
+            repairs.append("The pointing hint count was \(seen) and is now 0.")
+        }
+
         preview(&s.preview)
         clamp(&s.hudSeconds, 0.3...10, d.hudSeconds, "The message duration")
         clamp(&s.snapDuration, 0...SnapSpeed.maxSeconds, d.snapDuration, "The snap duration")
+        clamp(&s.splitNewWindowWait, 0...TesseraSettings.maxNewWindowWait, "The wait before tiling a new app")
         clamp(&s.dragSnap.sharedEdgePause, DragSnapSettings.pauseRange, d.dragSnap.sharedEdgePause, "The pause at shared edges")
 
         let usable = s.learnedSplits.indices.filter { i in s.learnedSplits[i].slots.allSatisfy { isUsable($0.rect) } }
@@ -162,37 +168,109 @@ extension SettingsValidation {
             s.displayOverrides[key] = p
         }
 
+        let builtInThemes = Set(Theme.builtIn.map(\.name))
+        var takenThemeNames = builtInThemes.union(s.customThemes.map(\.name))
+        var seenThemeNames = builtInThemes
         for i in s.customThemes.indices {
             if s.customThemes[i].name.isEmpty {
-                s.customThemes[i].name = "Untitled"
-                repairs.append("A custom theme with no name is now called Untitled.")
+                var candidate = "Untitled"
+                var suffix = 2
+                while takenThemeNames.contains(candidate) { candidate = "Untitled \(suffix)"; suffix += 1 }
+                s.customThemes[i].name = candidate
+                takenThemeNames.insert(candidate)
+                seenThemeNames.insert(candidate)
+                repairs.append("A custom theme with no name is now called \(candidate).")
+            } else if !seenThemeNames.insert(s.customThemes[i].name).inserted {
+                let old = s.customThemes[i].name
+                var suffix = 2
+                while !takenThemeNames.insert("\(old) \(suffix)").inserted { suffix += 1 }
+                let renamed = "\(old) \(suffix)"
+                seenThemeNames.insert(renamed)
+                s.customThemes[i].name = renamed
+                repairs.append("Renamed a custom theme called “\(old)” to “\(renamed)”.")
             }
-            clamp(&s.customThemes[i].ring.opacity, 0...1, Theme.default.ring.opacity,
-                  "Theme “\(s.customThemes[i].name)” ring opacity")
             let name = s.customThemes[i].name
+            clamp(&s.customThemes[i].ring.opacity, 0...1, Theme.default.ring.opacity,
+                  "Theme “\(name)” ring opacity")
+            func fixHex(_ value: inout String, fallback: String, label: String) {
+                guard !isValidHex(value) else { return }
+                value = fallback
+                repairs.append("Reset Theme “\(name)” \(label) to its default.")
+            }
+            fixHex(&s.customThemes[i].ring.fillHex, fallback: Theme.default.ring.fillHex, label: "ring colour")
+            fixHex(&s.customThemes[i].ring.strokeHex, fallback: Theme.default.ring.strokeHex, label: "lines and icons colour")
+            fixHex(&s.customThemes[i].ring.gridHex, fallback: Theme.default.ring.gridHex, label: "grid colour")
+            fixHex(&s.customThemes[i].accentHex, fallback: Theme.default.accentHex, label: "selected layout colour")
+            fixHex(&s.customThemes[i].previewHex, fallback: Theme.default.previewHex, label: "snap preview colour")
+            fixHex(&s.customThemes[i].labelHex, fallback: Theme.default.labelHex, label: "label colour")
+            fixHex(&s.customThemes[i].labelTextHex, fallback: Theme.default.labelTextHex, label: "label text colour")
+            fixHex(&s.customThemes[i].outlineHex, fallback: Theme.default.outlineHex, label: "current frame outline colour")
+            fixHex(&s.customThemes[i].dimHex, fallback: Theme.default.dimHex, label: "dimming colour")
             preview(&s.customThemes[i].preview, prefix: "Theme “\(name)” · ")
         }
 
         var seen = Set<String>()
-        let unique = s.hotkeys.indices.filter { seen.insert(s.hotkeys[$0].id).inserted }
-        if unique.count < s.hotkeys.count {
-            repairs.append(count(s.hotkeys.count - unique.count, "duplicate shortcut") + " removed.")
-            retainedArrayIndices["hotkeys"] = unique
-            s.hotkeys = unique.map { s.hotkeys[$0] }
+        var duplicateHotkeys = 0
+        var disallowedHotkeys = 0
+        var retainedHotkeys: [Int] = []
+        for index in s.hotkeys.indices {
+            if isDisallowedHotkeyCommand(s.hotkeys[index].command) {
+                disallowedHotkeys += 1
+                continue
+            }
+            if s.hotkeys[index].id.isEmpty {
+                let id = UUID().uuidString
+                s.hotkeys[index].id = id
+                seen.insert(id)
+                repairs.append("Gave a shortcut without an identifier its own identifier.")
+            } else if !seen.insert(s.hotkeys[index].id).inserted {
+                duplicateHotkeys += 1
+                continue
+            }
+            if case let .apply(target, display) = s.hotkeys[index].command, case let .span(_, band) = target,
+               !isValidTarget(target) {
+                s.hotkeys[index].command = .apply(.span(columns: 1...1, band: band), display: display)
+                repairs.append("Reset an invalid column range on shortcut “\(s.hotkeys[index].id)” to column 1.")
+            }
+            retainedHotkeys.append(index)
+        }
+        if duplicateHotkeys > 0 { repairs.append(count(duplicateHotkeys, "duplicate shortcut") + " removed.") }
+        if disallowedHotkeys > 0 { repairs.append(count(disallowedHotkeys, "unsupported internal shortcut") + " removed.") }
+        if retainedHotkeys.count < s.hotkeys.count {
+            retainedArrayIndices["hotkeys"] = retainedHotkeys
+            s.hotkeys = retainedHotkeys.map { s.hotkeys[$0] }
         }
 
         var cycleNames = Set(s.cycles.map(\.name))
         var nextSuffix: [String: Int] = [:]
         seen.removeAll()
         for index in s.cycles.indices {
-            let name = s.cycles[index].name
-            guard !seen.insert(name).inserted else { continue }
-            var suffix = nextSuffix[name, default: 2]
-            while !cycleNames.insert("\(name) \(suffix)").inserted { suffix += 1 }
-            let renamed = "\(name) \(suffix)"
-            nextSuffix[name] = suffix + 1
-            s.cycles[index].name = renamed
-            repairs.append("Renamed a duplicate cycle called “\(name)” to “\(renamed)”. Existing shortcuts still use the first cycle.")
+            if s.cycles[index].name.isEmpty {
+                var candidate = "Untitled"
+                var suffix = 2
+                while cycleNames.contains(candidate) { candidate = "Untitled \(suffix)"; suffix += 1 }
+                s.cycles[index].name = candidate
+                cycleNames.insert(candidate)
+                seen.insert(candidate)
+                repairs.append("A cycle with no name is now called \(candidate).")
+            } else {
+                let name = s.cycles[index].name
+                if !seen.insert(name).inserted {
+                    var suffix = nextSuffix[name, default: 2]
+                    while !cycleNames.insert("\(name) \(suffix)").inserted { suffix += 1 }
+                    let renamed = "\(name) \(suffix)"
+                    nextSuffix[name] = suffix + 1
+                    s.cycles[index].name = renamed
+                    repairs.append("Renamed a duplicate cycle called “\(name)” to “\(renamed)”. Existing shortcuts still use the first cycle.")
+                }
+            }
+            for stepIndex in s.cycles[index].steps.indices {
+                let step = s.cycles[index].steps[stepIndex]
+                if case let .span(_, band) = step, !isValidTarget(step) {
+                    s.cycles[index].steps[stepIndex] = .span(columns: 1...1, band: band)
+                    repairs.append("Reset an invalid column range in cycle “\(s.cycles[index].name)” to column 1.")
+                }
+            }
         }
 
         let usableKeys = s.trigger.keyCodes.intersection(triggerModifierKeys)

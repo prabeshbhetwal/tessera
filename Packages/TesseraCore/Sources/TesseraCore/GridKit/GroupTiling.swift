@@ -72,8 +72,10 @@ public enum GroupTiling {
     public static func acceptsLearnedFrames(_ frames: [CGRect], on display: DisplayContext) -> Bool {
         let floor = SplitReflow.minimumSide - 2
         guard let space = Space(on: display), !frames.isEmpty, frames.count <= space.capacity,
+              frames.allSatisfy({ $0.width.isFinite && $0.height.isFinite && $0.width > 0 && $0.height > 0 }),
               frames.count == 1 || frames.allSatisfy({ $0.width >= floor && $0.height >= floor }),
               frames.allSatisfy({ space.usable.insetBy(dx: -2, dy: -2).contains($0) }) else { return false }
+        if frames.count == 1 { return true }
         guard frames.indices.allSatisfy({ i in
             !frames.dropFirst(i + 1).contains {
                 let overlap = frames[i].intersection($0)
@@ -278,18 +280,16 @@ public enum GroupTiling {
             gap = max(0, display.profile.gap)
             settings = display.profile.groupLayout ?? .defaults
             portrait = display.range.isPortrait
-            if GroupLayoutSettings.tileWidthRange.contains(settings.minimumTileWidth),
-               GroupLayoutSettings.tileHeightRange.contains(settings.minimumTileHeight),
-               GroupLayoutSettings.columnsRange.contains(settings.maximumColumns),
-               GroupLayoutSettings.rowsRange.contains(settings.maximumRows) {
-                columns = Self.fittingCells(in: usable.width, gap: gap,
-                                           minimum: CGFloat(settings.minimumTileWidth), limit: settings.maximumColumns)
-                rows = Self.fittingCells(in: usable.height, gap: gap,
-                                        minimum: CGFloat(settings.minimumTileHeight), limit: settings.maximumRows)
-            } else {
-                columns = 0
-                rows = 0
-            }
+            let minWidth = CGFloat(min(max(settings.minimumTileWidth, GroupLayoutSettings.tileWidthRange.lowerBound),
+                                       GroupLayoutSettings.tileWidthRange.upperBound))
+            let minHeight = CGFloat(min(max(settings.minimumTileHeight, GroupLayoutSettings.tileHeightRange.lowerBound),
+                                        GroupLayoutSettings.tileHeightRange.upperBound))
+            let maxCols = min(max(settings.maximumColumns, GroupLayoutSettings.columnsRange.lowerBound),
+                              GroupLayoutSettings.columnsRange.upperBound)
+            let maxRows = min(max(settings.maximumRows, GroupLayoutSettings.rowsRange.lowerBound),
+                              GroupLayoutSettings.rowsRange.upperBound)
+            columns = Self.fittingCells(in: usable.width, gap: gap, minimum: minWidth, limit: maxCols)
+            rows = Self.fittingCells(in: usable.height, gap: gap, minimum: minHeight, limit: maxRows)
         }
 
         var capacity: Int {

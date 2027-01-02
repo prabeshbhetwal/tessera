@@ -65,9 +65,8 @@ default: break
 
 // MARK: Socket round trip
 
-guard let socketPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-    .appendingPathComponent("Tessera/tessera.sock").path else {
-    fail("no Application Support directory", .notRunning)
+guard let socketPath = UnixSocket.defaultSocketURL()?.path else {
+    fail("no automation socket path available", .notRunning)
 }
 
 /// How long to wait for the app to accept the connection, and then to take the request.

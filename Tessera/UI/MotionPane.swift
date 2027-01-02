@@ -124,10 +124,11 @@ struct MotionPane: View {
         .onChange(of: focusedControl) { _, anchor in
             if let anchor { navigation?.inspect(anchor == "Transition duration" ? "Transition speed" : anchor, in: "motion") }
         }
+        .onAppear {
+            if SnapSpeed(seconds: model.settings.snapSeconds) == nil { customDurationExpanded = true }
+        }
         .onChange(of: highlight, initial: true) { _, id in
-            if id == "motion/Duration" || SnapSpeed(seconds: model.settings.snapSeconds) == nil {
-                customDurationExpanded = true
-            }
+            if id == "motion/Duration" { customDurationExpanded = true }
         }
     }
 }

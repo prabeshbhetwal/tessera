@@ -25,10 +25,14 @@ enum SettingsDirectMatches {
         return Array(matches.sorted { $0.title.count < $1.title.count }.prefix(8))
     }
 
-    static func availability(_ entry: SettingsEntry, settings: TesseraSettings) -> String? {
+    static func availability(_ entry: SettingsEntry, settings: TesseraSettings, hasRememberedDesks: Bool = false) -> String? {
         switch entry.id {
         case "motion/Show Tips Again" where settings.help.seenMoments.isEmpty: "No tips shown yet"
         case "splits/Forget All…" where settings.learnedSplits.isEmpty: "No learned splits"
+        case "splits/Forget Remembered Desks…" where !hasRememberedDesks: "No remembered desks yet"
+        case "overlay/Show the hint again" where !(settings.ring.pointing && settings.ring.clickToSpan && settings.ring.showPointingHint && !settings.ring.pointingHintDue):
+            settings.ring.pointing && settings.ring.clickToSpan && settings.ring.showPointingHint
+                ? "Hint already set to show" : "Turn on Pointing and its hint first"
         case "shortcuts/Add Shortcut" where !settings.hotkeysEnabled: "Enable global shortcuts first"
         default: nil
         }

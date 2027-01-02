@@ -161,6 +161,7 @@ final class CommandExecutor: CommandExecuting {
             guard source == .menu else { throw Failure(message: "Choose this action from the menu bar.") }
             return try await runSolo(action, token: token)
         case let .finishDrag(token):
+            guard source == .hand else { throw Failure(message: "Finish drag is an internal drag command.") }
             return try await finishDrag(token, source: source)
         case .undo:
             guard Permissions.isAccessibilityTrusted else {
@@ -183,6 +184,7 @@ final class CommandExecutor: CommandExecuting {
             }
             return CommandResult(ok: true, message: try await redoLast())
         case let .undoAndSkipAutoTile(bundleID, appName, expectedMarker):
+            guard source == .menu else { throw Failure(message: "Choose this action from the menu bar.") }
             guard Permissions.isAccessibilityTrusted else {
                 throw Failure(message: "Tessera needs Accessibility permission to move windows")
             }

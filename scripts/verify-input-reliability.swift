@@ -43,7 +43,8 @@ private final class InputFixture {
     static let undo = HotkeyBinding(id: "undo", hotkey: Hotkey(keyCode: 6, modifiers: [.control, .option]), command: .undo)
 
     init(height: CGFloat, displayBounds: [CGRect]? = nil,
-         liveModifiers: (() -> CGEventFlags)? = nil, scheduleTimer: TapSession.TimerScheduler? = nil) {
+         liveModifiers: (() -> CGEventFlags)? = nil, isMouseButtonDown: @escaping () -> Bool = { false },
+         scheduleTimer: TapSession.TimerScheduler? = nil) {
         let outputs = InputOutputs()
         self.outputs = outputs
         let service = InputService(chord: .default) { output, _ in outputs.append(output) }
@@ -51,7 +52,7 @@ private final class InputFixture {
         let (config, generation) = service.currentConfig()
         self.tap = TapSession(service: service, config: config, generation: generation,
                               liveModifiers: liveModifiers ?? { [modifierState] in modifierState.withLock { $0 } },
-                              scheduleTimer: scheduleTimer)
+                              isMouseButtonDown: isMouseButtonDown, scheduleTimer: scheduleTimer)
         self.service = service
     }
 
@@ -522,6 +523,15 @@ private final class InputFixture {
     }
 
     private static func verifyAbortAndTopology(on bounds: CGRect) {
+        let right = bounds.offsetBy(dx: bounds.width, dy: bounds.height / 2)
+        let above = bounds.offsetBy(dx: bounds.width / 2, dy: -bounds.height)
+        let screens = [bounds, right, above]
+        precondition(TapSession.sharedEdges(of: bounds, at: CGPoint(x: bounds.minX, y: bounds.minY), in: screens).isEmpty)
+        precondition(TapSession.sharedEdges(of: bounds, at: CGPoint(x: bounds.maxX - 1, y: bounds.minY), in: screens) == [.maxY])
+        precondition(TapSession.sharedEdges(of: bounds, at: CGPoint(x: bounds.minX, y: bounds.midY), in: screens) == [.maxX])
+        let dragging = InputFixture(height: bounds.height, displayBounds: [bounds], isMouseButtonDown: { true })
+        dragging.modifiers(InputFixture.chordFlags, at: bounds.origin)
+        dragging.verify([], "A held mouse button keeps a drag out of the Ring")
         let fixture = InputFixture(height: bounds.height, displayBounds: [bounds])
         let middle = CGPoint(x: bounds.midX, y: bounds.midY)
         let origin = CoordinateSpace.pointFromCG(middle, primaryHeight: bounds.height)

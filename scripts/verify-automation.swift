@@ -30,6 +30,26 @@ import TesseraCore
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
+        let tool = directory.appendingPathComponent("tessera")
+        let target = directory.appendingPathComponent("new")
+        let old = directory.appendingPathComponent("old")
+        let contents = Data("user file".utf8)
+        try contents.write(to: tool)
+        for expected in [nil, old.path] {
+            do {
+                try CLIInstaller.updateLink(at: tool, expected: expected, target: target)
+                throw Failure(message: "CLI installation replaced a foreign file")
+            } catch CLIInstaller.InstallError.occupied { }
+            guard try Data(contentsOf: tool) == contents else { throw Failure(message: "CLI path lost its contents") }
+        }
+        let alias = directory.appendingPathComponent("alias")
+        try CLIInstaller.updateLink(at: alias, expected: nil, target: old)
+        try CLIInstaller.updateLink(at: alias, expected: old.path, target: target)
+        guard try FileManager.default.destinationOfSymbolicLink(atPath: alias.path) == target.path else {
+            throw Failure(message: "Could not repoint the old CLI link")
+        }
+        try CLIInstaller.updateLink(at: alias, expected: target.path, target: nil)
+        print("PASS: CLI install and retarget preserve unexpected occupants")
         let url = directory.appendingPathComponent("tessera.sock")
         let executor = TestExecutor()
         CommandBridge.executor = nil

@@ -2,6 +2,9 @@ import CoreGraphics
 
 /// Selects windows with exposed content, in front-to-back order. Several foreground windows can jointly cover one.
 public enum WindowVisibility {
+    /// Bounds worst-case fragment splitting when dozens of overlapping windows stack on top of one another.
+    private static let maxPieces = 256
+
     public static func exposedIndices(_ frames: [CGRect]) -> [Int] {
         var covering: [CGRect] = []
         covering.reserveCapacity(frames.count)
@@ -15,9 +18,16 @@ public enum WindowVisibility {
                 pieces.append(frame)
                 for cover in covering {
                     guard cover.intersects(frame) else { continue }
+                    if cover.contains(frame) {
+                        pieces.removeAll(keepingCapacity: true)
+                        break
+                    }
                     nextPieces.removeAll(keepingCapacity: true)
                     for piece in pieces {
                         subtract(cover, from: piece, into: &nextPieces)
+                        // Keep a bounded subset of actual fragments. Every remaining cover still
+                        // has to be subtracted before any fragment is evidence of exposure.
+                        if nextPieces.count >= maxPieces { break }
                     }
                     swap(&pieces, &nextPieces)
                     if pieces.isEmpty { break }

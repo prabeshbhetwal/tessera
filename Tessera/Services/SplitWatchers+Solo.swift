@@ -95,6 +95,7 @@ extension SplitWatchers {
         }
         guard !Task.isCancelled, let frame = result.landed.first ?? nil,
               windows.mutationContext.isCurrent(ticket, on: [key], refreshSpaces: true) else { return false }
+        noteAutoMoved([(candidate, frame)])
         if let marker = result.undoMarker {
             lastSoloMove = SoloMove(window: candidate, frame: frame, marker: marker, display: key, ticket: ticket)
         }

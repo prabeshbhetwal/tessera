@@ -61,6 +61,7 @@ import TesseraCore
         try await verifyPendingReflow(fixture)
         try verifyForgetScope(fixture)
         try await verifyMinimisedClose(fixture)
+        try await verifyMinimisedClose(Fixture(frames: WorkspaceFixture(elementPID: pid)), scannedAgain: true)
         try await verifyRestoreBeforeRegistration(Fixture(frames: WorkspaceFixture(elementPID: pid)))
         try await verifyReopenedSlot(WorkspaceFixture(elementPID: pid))
         try verifyTwoReopenedSlots(fixture.frames)
@@ -159,7 +160,8 @@ import TesseraCore
         print("PASS: Forget Split preserves the other display's watch, workspace record and queued recovery")
     }
 
-    private static func verifyMinimisedClose(_ fixture: Fixture) async throws {
+    /// `scannedAgain`: a Space change interrupts the release, and the next scan finds the window gone but still "minimised".
+    private static func verifyMinimisedClose(_ fixture: Fixture, scannedAgain: Bool = false) async throws {
         let display = fixture.displays.displays[0]
         let origin = fixture.watchers.workspaceKey(display.id.storageKey)
         let minimised = fixture.frames.refs[0], survivor = fixture.frames.refs[1]
@@ -174,12 +176,14 @@ import TesseraCore
             throw Failure.reservationMissing
         }
         fixture.watchers.minimisedWindows.onClosed?(minimised)
+        if scannedAgain { await fixture.watchers.reserveMembers([minimised], on: origin.display, minimised: true) }
         let full = CGRect(x: 0, y: 0, width: 1000, height: 800)
         for _ in 0..<100 {
             if fixture.frames.read(survivor) == full,
                fixture.watchers.workspaceStore[origin]?.reserved.isEmpty == true,
                fixture.watchers.workspaceStore[origin]?.restores.isEmpty == true {
-                print("PASS: A minimised window's destruction releases its gap even when its app remains open")
+                print(scannedAgain ? "PASS: A destroyed window that still reads as minimised isn't kept for its return"
+                    : "PASS: A minimised window's destruction releases its gap even when its app remains open")
                 return
             }
             try await Task.sleep(for: .milliseconds(40))
@@ -292,6 +296,12 @@ import TesseraCore
         cache.consumeJoin([replacement, second], replacing: matches, at: key)
         guard cache[key]?.reserved.map(\.window) == [minimised] else { throw Failure.reopenedSlotsNotUnique }
         print("PASS: Same-app windows reclaim each closed slot once, with exact window identity first")
+
+        // Closed in reverse alphabetical order, so the name says nothing about the age.
+        for index in (0..<33).reversed() { cache[key]?.closedOutOf[String(format: "app.%02d", index)] = [minimised] }
+        let kept = cache[key]?.closedOutOf ?? [:]
+        guard kept.count == 32, kept["app.32"] == nil, kept["app.00"] != nil else { throw Failure.forgotNewestClosed }
+        print("PASS: Past the limit, the app closed longest ago is forgotten first")
     }
 
     private static func verifyHandResize(_ fixture: Fixture) async throws {
@@ -323,7 +333,7 @@ import TesseraCore
     }
 
     private enum Failure: Error {
-        case reflowStillCurrent, reflowWroteAfterDisable, forgetCancelledOtherDisplay
+        case forgotNewestClosed, reflowStillCurrent, reflowWroteAfterDisable, forgetCancelledOtherDisplay
         case reservationMissing, destroyedWindowStillReserved, rejectedJoinLostReservation, reopenTouchedSibling
         case joinWriteNotStarted, staleJoinReplacedCohort, reopenedSlotsNotUnique, resizeEvidenceMismatch
     }

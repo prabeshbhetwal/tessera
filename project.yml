@@ -61,8 +61,8 @@ targets:
           [ "$CONF" = "release" ] || CONF=debug
           SCRATCH="$OBJROOT/tessera-cli"
           ARCH_FLAGS=""
-          # Release follows the app's architectures; Debug builds for this Mac.
-          if [ "$CONF" = "release" ]; then for ARCH_NAME in $ARCHS; do ARCH_FLAGS="$ARCH_FLAGS --arch $ARCH_NAME"; done; fi
+          # Release follows the app's architectures (single-arch when ONLY_ACTIVE_ARCH=YES); Debug builds for this Mac.
+          if [ "$CONF" = "release" ] && [ "${ONLY_ACTIVE_ARCH:-NO}" != "YES" ]; then for ARCH_NAME in $ARCHS; do ARCH_FLAGS="$ARCH_FLAGS --arch $ARCH_NAME"; done; fi
           run_swift() {
             env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR="$DEVELOPER_DIR" \
               xcrun swift build -c "$CONF" $ARCH_FLAGS --package-path "$SRCROOT/Packages/TesseraCore" \

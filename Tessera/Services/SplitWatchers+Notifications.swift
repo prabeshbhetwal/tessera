@@ -7,16 +7,16 @@ extension SplitWatchers {
             for entry in record.restores { self?.minimisedWindows.forget(window: entry.window) }
         }
         let center = NSWorkspace.shared.notificationCenter
-        notificationTokens.append(center.addObserver(
+        recordNotification(center.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Always invalidate `WindowMutationContext` on Space switches even when `learnSplits` is off.
                 self?.contextsChanged(spaceNotification: true)
             }
-        })
+        }, on: center)
         // Displays and Spaces can change during sleep with no screen-parameters notification afterwards.
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
-            notificationTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            recordNotification(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 // The display list can still be partial here: wait for it to settle rather than act on half of it.
                 MainActor.assumeIsolated {
                     guard let self else { return }
@@ -31,11 +31,11 @@ extension SplitWatchers {
                     if self.convergenceTask == nil { self.contextsChanged(spaceNotification: false) }
                     else { self.armSoon(after: .seconds(1)) }
                 }
-            })
+            }, on: center)
         }
         minimisedWindows.onRestored = { [weak self] window, _, _ in self?.restoredWindow(window) }
         minimisedWindows.onClosed = { [weak self] window in self?.closedMinimisedWindow(window) }
-        notificationTokens.append(center.addObserver(
+        recordNotification(center.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated {
@@ -44,9 +44,9 @@ extension SplitWatchers {
                 guard self.model.settings.learnSplits else { return }
                 self.applicationTerminated(pid)
             }
-        })
+        }, on: center)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
-            notificationTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+            recordNotification(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
                 let launched = note.name == NSWorkspace.didLaunchApplicationNotification
                 MainActor.assumeIsolated {
@@ -54,24 +54,24 @@ extension SplitWatchers {
                     self.joinSoon(pid: pid, launched: launched, activated: !launched)
                     if launched { self.observeSoon(pid) }
                 }
-            })
+            }, on: center)
         }
-        notificationTokens.append(center.addObserver(
+        recordNotification(center.addObserver(
             forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated {
                 guard let self, self.model.settings.learnSplits else { return }
                 self.presenceTracker.markHidden(pid)
             }
-        })
-        notificationTokens.append(center.addObserver(
+        }, on: center)
+        recordNotification(center.addObserver(
             forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
             MainActor.assumeIsolated {
                 guard let self, self.model.settings.learnSplits else { return }
                 self.unhiddenApp(pid)
             }
-        })
+        }, on: center)
     }
 
     /// A launching app's window-created observer, asked for now and a few times more: waiting for the next re-arm
@@ -98,6 +98,12 @@ extension SplitWatchers {
     }
 
     func applicationTerminated(_ pid: pid_t) {
+        pendingJoins[pid]?.cancel()
+        clearJoinLook(for: pid)
+        pendingObserves[pid]?.cancel()
+        pendingObserves[pid] = nil
+        pendingObserveIDs[pid] = nil
+        lifecycle.forget(pid: pid)
         snapshotActiveWorkspaces()
         let affected = workspaceStore.terminated(pid, retainReopen: model.settings.learnSplits && model.settings.splitFillsClosedGap)
         lifecycleLog.notice("App termination: pid \(pid), managed workspaces \(affected.count)")

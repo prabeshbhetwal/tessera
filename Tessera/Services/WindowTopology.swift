@@ -7,20 +7,31 @@ struct WindowTopology: Equatable, Sendable {
         let number: CGDirectDisplayID
         let key: String
         let bounds: CGRect
+        /// Usable AX bounds excluding menu bar, notch and Dock; falls back to `bounds` when unavailable.
+        let visibleBounds: CGRect
         let identity: DisplayID?
         /// Nil if Core Graphics did not distinguish this UUID from another active display.
         let uuid: String?
 
-        init(number: CGDirectDisplayID, key: String, bounds: CGRect, identity: DisplayID? = nil, uuid: String? = nil) {
+        init(number: CGDirectDisplayID, key: String, bounds: CGRect, visibleBounds: CGRect? = nil,
+             identity: DisplayID? = nil, uuid: String? = nil) {
             self.number = number
             self.key = key
             self.bounds = bounds
+            self.visibleBounds = visibleBounds ?? bounds
             self.identity = identity
             self.uuid = uuid
         }
 
         var recovery: WindowPlacementSnapshot.Display {
-            .init(key: key, bounds: bounds, uuid: uuid, identityIsTransient: identity?.hasTransientStorageKey ?? false)
+            .init(key: key, bounds: bounds, visibleBounds: visibleBounds, uuid: uuid,
+                  identityIsTransient: identity?.hasTransientStorageKey ?? false)
+        }
+
+        /// Excludes `visibleBounds` so Dock/menu-bar changes or initial cache population never trigger topology resets.
+        static func == (lhs: Display, rhs: Display) -> Bool {
+            lhs.number == rhs.number && lhs.key == rhs.key && lhs.bounds == rhs.bounds
+                && lhs.identity == rhs.identity && lhs.uuid == rhs.uuid
         }
     }
     let primary: CGDirectDisplayID
@@ -88,6 +99,12 @@ struct WindowTopology: Equatable, Sendable {
     }
 
     private static let identityHistory = OSAllocatedUnfairLock(initialState: IdentityHistory())
+    private static let cachedVisibleBounds = OSAllocatedUnfairLock(initialState: [CGDirectDisplayID: (full: CGRect, visible: CGRect)]())
+
+    /// Publishes AppKit-derived usable display bounds (in AX coordinates) for off-main topology snapshots.
+    static func updateVisibleBounds(_ map: [CGDirectDisplayID: (full: CGRect, visible: CGRect)]) {
+        cachedVisibleBounds.withLock { $0 = map }
+    }
 
     @discardableResult
     static func registerQualifiedFamilies(in settings: TesseraSettings) -> Bool {
@@ -128,8 +145,9 @@ struct WindowTopology: Equatable, Sendable {
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
             return WindowTopology(primary: primary, displays: [])
         }
-        var numbers = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetActiveDisplayList(count, &numbers, &count) == .success else {
+        let capacity = max(16, count)
+        var numbers = [CGDirectDisplayID](repeating: 0, count: Int(capacity))
+        guard CGGetActiveDisplayList(capacity, &numbers, &count) == .success else {
             return WindowTopology(primary: primary, displays: [])
         }
         let active = numbers.prefix(Int(count)).sorted()
@@ -140,9 +158,15 @@ struct WindowTopology: Equatable, Sendable {
                                       uuid: uuid.map { CFUUIDCreateString(nil, $0) as String }))
         })
         let (identities, history) = identified(raw)
+        let visibleMap = cachedVisibleBounds.withLock { $0 }
         let displays = active.compactMap { number -> Display? in
             guard let identity = identities[number] else { return nil }
-            return Display(number: number, key: identity.storageKey, bounds: CGDisplayBounds(number),
+            let bounds = CGDisplayBounds(number)
+            let visible = visibleMap[number].flatMap { cached in
+                max(abs(cached.full.minX - bounds.minX), abs(cached.full.maxX - bounds.maxX),
+                    abs(cached.full.minY - bounds.minY), abs(cached.full.maxY - bounds.maxY)) <= 1 ? cached.visible : nil
+            }
+            return Display(number: number, key: identity.storageKey, bounds: bounds, visibleBounds: visible,
                            identity: identity, uuid: history.trustworthyUUID(for: identity))
         }
         return WindowTopology(primary: primary, displays: displays)

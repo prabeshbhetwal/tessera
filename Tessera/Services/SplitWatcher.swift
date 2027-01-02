@@ -23,6 +23,7 @@ final class SplitWatcher {
     var onEnded: (() -> Void)?
     var onReflowBegan: (() -> Void)?
     var onReflowEnded: (() -> Void)?
+    var onReflowMoved: ((ManagedWindowGroup) -> Void)?
     var onHandBegan: (() -> Void)?
     var onManualDeparture: (() -> Void)?
     var reservedFrames: () -> [CGRect] = { [] }
@@ -77,6 +78,13 @@ final class SplitWatcher {
     var handWindow: WindowRef?
     /// Kept while the neighbours follow and settle.
     var resizedByHand: WindowRef?
+    /// Recent reflows that followed an app's own change, limited so one bouncing its own size can't go on for ever.
+    var autoReflows: [ContinuousClock.Instant] = []
+    /// A neighbour refused the last reflow, and is being asked once more.
+    var refusedReflows = 0
+    /// Looks in a row that an app left unanswered (`GroupRead.unanswered`).
+    var unansweredLooks = 0
+    static let unansweredLimit = 5
 
     init(windows: WindowService, displays: DisplayService, model: SettingsModel,
          mouseButtonsPressed: @escaping () -> Bool = { NSEvent.pressedMouseButtons != 0 }) {
@@ -130,7 +138,7 @@ final class SplitWatcher {
                 do { try await Task.sleep(for: Self.settle) } catch { return }
             } while self?.quiet == false
             guard let self, !Task.isCancelled, generation == self.generation, !self.adjusting else { return }
-            let group = await self.currentGroup()
+            let group = await self.currentGroup().found
             guard !Task.isCancelled, generation == self.generation, !self.adjusting, self.quiet, let group else { return }
             self.baseline = group.visible
         }
@@ -277,6 +285,20 @@ final class SplitWatcher {
         }
     }
 
+    /// An app that didn't answer is no sign that the group was taken apart. Looks a few more times, then lets this
+    /// adjustment go but keeps the watch and the baseline, so the next one is still measured from the same arrangement.
+    private func lookAgain() {
+        unansweredLooks += 1
+        guard unansweredLooks >= Self.unansweredLimit else {
+            adjusting = true
+            schedule()
+            return
+        }
+        unansweredLooks = 0
+        handWindow = nil
+        resizedByHand = nil
+    }
+
     private func learnNow(_ generation: Int) async {
         guard generation == self.generation, let key else { return }
         guard model.settings.learnSplits else {
@@ -293,16 +315,17 @@ final class SplitWatcher {
             return
         }
         adjusting = false  // this pass handles it
-        let group = await currentGroup()
+        let read = await currentGroup()
         // A newer move (which cancels this task), a stop or a new watch while reading: the newer state wins.
         guard generation == self.generation, !Task.isCancelled else { return }
         guard quiet else {
+            adjusting = true
             schedule()
             return
         }
         // The display is gone, or a window joined, left or moved to another display: this is no longer the
         // arrangement that was tiled.
-        guard let group else {
+        guard let group = read.found else {
             var removed: [Bool] = []
             var protectedMinimised: [WindowRef] = []
             for window in watched {
@@ -318,6 +341,7 @@ final class SplitWatcher {
             }
             if !removed.isEmpty { closed(minimised: removed.allSatisfy { $0 }) }
             else if !protectedMinimised.isEmpty { onEnded?() }
+            else if case .unanswered = read { lookAgain() }
             else {
                 if handWindow != nil, let ticket = watchContext,
                    windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) {
@@ -328,6 +352,7 @@ final class SplitWatcher {
             }
             return
         }
+        unansweredLooks = 0
         var (display, visible) = group
         if learns, let handWindow,
            let before = baseline.first(where: { $0.window == handWindow })?.frame,
@@ -338,14 +363,14 @@ final class SplitWatcher {
         let reflowed = await reflow(visible, display: display)
         guard generation == self.generation, !Task.isCancelled else { return }
         if let reflowed {
-            guard reflowed.verified else { schedule(); return }
-            let landed = await currentGroup()
+            guard reflowed.verified else { adjusting = true; schedule(); return }
+            let landed = await currentGroup().found
             guard generation == self.generation, !Task.isCancelled else { return }
             // The resized window was not part of the move. It may have changed again while its neighbours glided.
             guard !mouseButtonsPressed(), let landed, landed.visible.count == reflowed.frames.count,
                   landed.visible.allSatisfy({ entry in
                       reflowed.frames.contains { $0.window == entry.window && CommandExecutor.sameFrame($0.frame, entry.frame) }
-                  }) else { schedule(); return }
+                  }) else { adjusting = true; schedule(); return }
             visible = landed.visible
         }
         baseline = visible

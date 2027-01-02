@@ -72,6 +72,22 @@ struct UnixSocketTests {
         #expect(UnixSocket.connect(to: path, until: .now + .seconds(1)) == .notListening)
     }
 
+    @Test func defaultSocketURLFallsBackWhenApplicationSupportExceedsSunPath() {
+        let short = URL(fileURLWithPath: "/Users/ada/Library/Application Support", isDirectory: true)
+        let user = URL(fileURLWithPath: "/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0", isDirectory: true)
+        #expect(UnixSocket.defaultSocketURL(applicationSupport: short, userDirectory: user)?.path
+                == "/Users/ada/Library/Application Support/Tessera/tessera.sock")
+
+        let longUser = String(repeating: "a", count: 80)
+        let long = URL(fileURLWithPath: "/Users/\(longUser)/Library/Application Support", isDirectory: true)
+        let fallback = UnixSocket.defaultSocketURL(applicationSupport: long, userDirectory: user)
+        #expect(fallback?.path == user.path + "/Tessera/tessera.sock")
+        #expect((fallback?.path.utf8.count ?? .max) <= UnixSocket.maxPathLength)
+        #expect(UnixSocket.defaultSocketURL(applicationSupport: nil, userDirectory: user) == fallback)
+        #expect(UnixSocket.defaultSocketURL(applicationSupport: long, userDirectory: nil) == nil)
+        #expect(UnixSocket.defaultSocketURL(applicationSupport: nil) != nil)
+    }
+
     @Test func executablePathIsAbsoluteAndResolved() throws {
         let path = try #require(ExecutablePath.current())
         #expect(path.hasPrefix("/"))

@@ -13,7 +13,9 @@ case "${3:-}" in
   "") ;;
   *) echo "Unknown signing option: $3" >&2; exit 2 ;;
 esac
-[[ "$SIGN_ID" != "Developer ID Application"* ]] || HARDENED=1
+source "$(dirname "$0")/signing-policy.sh"
+KIND="$(signing_kind "$SIGN_ID")"
+[[ "$KIND" != developer-id ]] || HARDENED=1
 
 sign_item() {
   local target="$1"
@@ -21,7 +23,7 @@ sign_item() {
   local cmd=(/usr/bin/codesign --force --sign "$SIGN_ID")
   if (( HARDENED )); then
     cmd+=(--options runtime)
-    if [[ "$SIGN_ID" == "Developer ID Application"* ]]; then cmd+=(--timestamp)
+    if [[ "$KIND" == developer-id ]]; then cmd+=(--timestamp)
     else cmd+=(--timestamp=none)
     fi
   fi
@@ -67,8 +69,8 @@ if [[ -f "$CLI" ]]; then
 fi
 
 # 4. Sign the outer app bundle last.
-if (( HARDENED )); then
-  # With no Team ID, even our own re-signed Sparkle framework fails library validation.
+if (( HARDENED )) && [[ "$KIND" != developer-id ]]; then
+  # With no Team ID (ad-hoc or self-signed), even our own re-signed Sparkle framework fails library validation.
   sign_item "$APP" --entitlements "$(dirname "$0")/Tessera.release.entitlements"
 else
   sign_item "$APP"

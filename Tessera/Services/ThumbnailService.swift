@@ -7,6 +7,9 @@ actor ThumbnailService {
     private static let budget: Duration = .milliseconds(150)
     /// Caps captured pixel dimensions so 5K/ultrawide windows fit reliably within the 150 ms budget.
     private static let maxPixelDimension: CGFloat = 1920
+    /// Caps concurrent ScreenCaptureKit captures so timed-out captures never pile up on rapid Ring opens.
+    private static let maxInFlight = 2
+    private static let inFlight = OSAllocatedUnfairLock(initialState: 0)
 
     func snapshot(windowID: CGWindowID, isAllowed: @escaping @MainActor @Sendable () -> Bool) async -> CGImage? {
         // Preflight only: never trigger the Screen Recording prompt from the hot path.
@@ -30,6 +33,13 @@ actor ThumbnailService {
     }
 
     private static func capture(_ windowID: CGWindowID, isAllowed: @MainActor @Sendable () -> Bool) async -> CGImage? {
+        let acquired = inFlight.withLock { count -> Bool in
+            guard count < maxInFlight else { return false }
+            count += 1
+            return true
+        }
+        guard acquired else { return nil }
+        defer { inFlight.withLock { $0 -= 1 } }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             // The window list is asynchronous. The Ring target may have been excluded or the session closed.

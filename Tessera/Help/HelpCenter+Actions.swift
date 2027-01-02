@@ -115,7 +115,11 @@ extension HelpCenter {
     private func execute(_ command: Command, event: HelpEvent, action: CoachAction) async {
         close()
         let result = await CommandBridge.execute(command, source: .coach, coachRequest: .init(event: event, action: action))
-        if let message = result.ok ? result.message : (result.message ?? "Command failed") { showHUD(message) }
+        if result.ok {
+            if let message = result.message { showHUD(message) }
+        } else {
+            showAlertHUD(result.message ?? "Command failed")
+        }
     }
 
     /// Forgets the event's own split key, not whatever the display holds now, so ‹ › never forgets the wrong split.

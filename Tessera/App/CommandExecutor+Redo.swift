@@ -96,7 +96,7 @@ extension CommandExecutor {
         let epochs = context.snapshot().layoutEpochs
         let isOurs = { (key: String) in ticket.layoutEpochs[key, default: 0] == epochs[key, default: 0] }
         let touched = Set(result.frames.compactMap { frame in
-            displays.displays.display(at: CGPoint(x: frame.midX, y: frame.midY))?.id.storageKey
+            DisplayResolver.display(containing: frame, in: displays.displays)?.id.storageKey
         }).filter(isOurs)
         if !touched.isEmpty {
             context.supersedeLayouts(on: touched)

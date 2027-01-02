@@ -3,6 +3,27 @@ import Testing
 @testable import TesseraCore
 
 @Suite struct SettingsPersistenceRegressionTests {
+    @Test func rollingBackupsLeaveUnrelatedFilesAndDirectoriesAlone() async throws {
+        let (folder, file) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let prefix = "settings.before-import-"
+        let directory = folder.appendingPathComponent(prefix + UUID().uuidString + ".json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let other = folder.appendingPathComponent(prefix + "manual.json")
+        let bytes = Data("unrelated".utf8)
+        try bytes.write(to: other)
+        for _ in 0..<11 {
+            try bytes.write(to: folder.appendingPathComponent(prefix + UUID().uuidString + ".json"))
+        }
+        try JSONEncoder().encode(TesseraSettings.defaults).write(to: file)
+        let store = SettingsStore(fileURL: file)
+        let current = await store.load().settings
+        try await store.replace(with: .defaults, previous: current)
+        #expect(try Data(contentsOf: other) == bytes)
+        #expect(try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix(prefix) }.count == 12)
+    }
+
     @Test func saveAndExportKeepUnknownFieldsOnSurvivingEntries() async throws {
         let (folder, file) = try fixture()
         defer { try? FileManager.default.removeItem(at: folder) }

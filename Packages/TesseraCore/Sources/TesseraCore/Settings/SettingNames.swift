@@ -27,6 +27,7 @@ enum SettingNames {
         "displayOverrides.groupLayout.maximumColumns": "the maximum group columns",
         "displayOverrides.groupLayout.maximumRows": "the maximum group rows",
         "displayOverrides.groupLayout.fullHeightSide": "the full-height side",
+        "learnedSplits.resizePreferences": "the resize preferences",
     ]
 
     /// Keys inside a custom theme that the root has no twin for. Its `preview.*` keys are the root's own.
@@ -155,6 +156,7 @@ enum SettingNames {
         "dragSnap.top": "snapping at the top edge",
         "dragSnap.sharedEdgePause": "the pause at shared edges",
         "learnedSplits": "the learned split list",
+        "soloLayouts": "the single-window layout settings",
         "namedLayouts": "the named layout list",
         "remembersDesk": "the Restore My Desk setting",
         "updates": "the update section",

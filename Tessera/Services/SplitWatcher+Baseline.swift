@@ -36,26 +36,41 @@ extension SplitWatcher {
         adjusting = false
         handWindow = nil
         resizedByHand = nil
+        autoReflows = []
+        refusedReflows = 0
+        unansweredLooks = 0
     }
 
-    /// The watched display as it is now (so a gap or padding edited since the watch began counts) and the windows on
-    /// it; nil when the display is gone or its windows are no longer the watched group.
-    func currentGroup() async -> (display: DisplayContext, visible: [(window: WindowRef, frame: CGRect)])? {
+    enum GroupRead {
+        case found(display: DisplayContext, visible: ManagedWindowGroup)
+        /// The display is gone, or its windows are no longer the watched group.
+        case gone
+        /// An app didn't answer, so this look can't tell.
+        case unanswered
+
+        var found: (display: DisplayContext, visible: ManagedWindowGroup)? {
+            if case let .found(display, visible) = self { (display, visible) } else { nil }
+        }
+    }
+
+    /// The watched display as it is now (so a gap or padding edited since the watch began counts) and the windows on it.
+    func currentGroup() async -> GroupRead {
         guard let key, let ticket = watchContext,
               windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true),
-              let display = displays.displays.first(where: { $0.id.storageKey == key.display }), ticket.topology.contains(display) else { return nil }
-        let group: [(window: WindowRef, frame: CGRect)]?
+              let display = displays.displays.first(where: { $0.id.storageKey == key.display }), ticket.topology.contains(display) else { return .gone }
+        let group: ManagedWindowGroup?, unanswered: Bool
         if windows.hasVisibleOverride {
-            let visible = await windows.visibleWindows(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                                       excluding: model.settings.tilingExcludedBundleIDs)
-            group = SplitWatchers.managedJoinWindows(in: visible, cohort: watched)
+            let read = await windows.visibleWindowsCounted(on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                                           excluding: model.settings.tilingExcludedBundleIDs)
+            group = SplitWatchers.managedJoinWindows(in: read.found, cohort: watched)
+            unanswered = read.skipped > 0
         } else {
-            group = await windows.watchedGroup(watched, on: display.frame, primaryHeight: ticket.topology.primaryHeight,
-                                               excluding: model.settings.tilingExcludedBundleIDs)
+            (group, unanswered) = await windows.watchedGroup(watched, on: display.frame, primaryHeight: ticket.topology.primaryHeight,
+                                                             excluding: model.settings.tilingExcludedBundleIDs)
         }
-        guard windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return nil }
-        guard let group, SplitKey(group, on: display) == key, watches(group) else { return nil }
-        return (display: display, visible: group)
+        guard windows.mutationContext.isCurrent(ticket, on: [key.display], refreshSpaces: true) else { return .gone }
+        guard let group, SplitKey(group, on: display) == key, watches(group) else { return unanswered ? .unanswered : .gone }
+        return .found(display: display, visible: group)
     }
 
     /// When the person has changed exactly one window since `baseline`, moves the windows beside it to follow its new
@@ -71,8 +86,15 @@ extension SplitWatcher {
         // Mid-drag: following a still-moving edge would leave the neighbours behind; the adjustment still waits.
         guard !mouseButtonsPressed() else { adjusting = true; return (visible, false) }
         guard visible.map(\.frame) != goals else { return nil }
+        if handWindow == nil {
+            autoReflows.removeAll { .now - $0 > .seconds(30) }
+            // An app that keeps changing its own size is left as it is; one change soon after another waits its turn.
+            guard autoReflows.count < 3 else { return nil }
+            if let last = autoReflows.last, .now - last < .seconds(3) { return (visible, false) }
+        }
         let reserved = reservedFrames()
         guard GroupTiling.keepsClear(goals, of: reserved) else { return nil }
+        if handWindow == nil { autoReflows.append(.now) }
         let generation = self.generation
         onReflowBegan?()
         defer { onReflowEnded?() }
@@ -89,8 +111,21 @@ extension SplitWatcher {
         // Moved again since they were read: the next pass measures from the same baseline.
         guard result.outcome != .preflightRefused else { return (visible, false) }
         let finals = zip(visible, result.landed).map { (window: $0.window, frame: $1 ?? $0.frame) }
+        let verified = result.landed.allSatisfy { $0 != nil }
+        let landedGroup: ManagedWindowGroup = zip(visible, result.landed).compactMap { entry, frame in
+            frame.map { (entry.window, $0) }
+        }
+        if !landedGroup.isEmpty { onReflowMoved?(landedGroup) }
         if generation == self.generation {
-            baseline = finals
+            // A refusal is asked once more. Then where the windows stand is the arrangement, or every pass would ask again.
+            // With nothing reserved the move keeps what did land, so a refusal shows only in `landed`.
+            let refused = !verified && (result.outcome == .refused || result.outcome == .landed)
+            if refused, refusedReflows == 0, !result.undone, result.overtaken.isEmpty {
+                refusedReflows = 1
+            } else {
+                refusedReflows = 0
+                baseline = finals
+            }
             let changedIndex = visible.indices.first { !CommandExecutor.sameFrame(visible[$0].frame, before[$0]) }
             // A follower whose app refused didn't follow.
             let followed = visible.indices.filter { $0 != changedIndex && finals[$0].frame != visible[$0].frame }
@@ -103,6 +138,6 @@ extension SplitWatcher {
                                    split: nil, previous: nil, undoMarker: result.undoMarker))
             }
         }
-        return (finals, result.landed.allSatisfy { $0 != nil })
+        return (finals, verified)
     }
 }

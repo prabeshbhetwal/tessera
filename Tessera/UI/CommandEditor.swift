@@ -21,9 +21,9 @@ struct CommandEditor: View {
                                       .openSettings]
     }
 
-    /// Apply Layout needs a layout to name.
+    /// Apply Layout needs a layout to name, and Run Cycle needs at least one cycle.
     private var offered: [Kind] {
-        let offered = Kind.offered.filter { $0 != .layout || !layoutNames.isEmpty }
+        let offered = Kind.offered.filter { ($0 != .layout || !layoutNames.isEmpty) && ($0 != .cycle || !cycleNames.isEmpty) }
         return offered.contains(kind) ? offered : offered + [kind]
     }
 

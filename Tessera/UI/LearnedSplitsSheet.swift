@@ -58,8 +58,9 @@ struct LearnedSplitsSheet: View {
             }
         }
         .onExitCommand { dismiss() }
-        // Never act on rows the search hides.
+        // Never act on rows the search hides or that were removed.
         .onChange(of: query) { _, _ in selection.formIntersection(shown.map(\.key)) }
+        .onChange(of: splits.map(\.key)) { _, _ in selection.formIntersection(shown.map(\.key)) }
         .padding(20)
         .frame(width: 540, height: 460)
         .onChange(of: splits.isEmpty) { _, empty in if empty { dismiss() } }

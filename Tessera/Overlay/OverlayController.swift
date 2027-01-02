@@ -107,6 +107,15 @@ final class OverlayController {
 
     // MARK: Session
 
+    /// Use a single owner at a seam, including the outermost pixel of an isolated display.
+    static func captionOwner(at origin: CGPoint, frames: [CGRect]) -> Int? {
+        frames.firstIndex {
+            origin.x >= $0.minX && origin.x < $0.maxX && origin.y >= $0.minY && origin.y < $0.maxY
+        } ?? frames.firstIndex {
+            origin.x >= $0.minX && origin.x <= $0.maxX && origin.y >= $0.minY && origin.y <= $0.maxY
+        }
+    }
+
     /// `origin` is the cursor at open time, in global AppKit coordinates. `theme.preview` supplies
     /// preview styling, so pass the user's current `PreviewSettings` inside the theme.
     /// `showsRing` false leaves only the window preview, for a window dragged by hand.
@@ -125,11 +134,14 @@ final class OverlayController {
         }
 
         let orbitExtent = max(RingGeometry.extent(ring), RingGeometry.orbitRadius(ring) + 16)
+        let screens = displays.map { Self.screen(for: $0) }
+        let frames = displays.indices.map { screens[$0]?.frame ?? displays[$0].frame }
+        let captionOwner = Self.captionOwner(at: origin, frames: frames)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for display in displays {
-            let screen = Self.screen(for: display)
-            let frame = screen?.frame ?? display.visibleFrame
+        for (index, display) in displays.enumerated() {
+            let screen = screens[index]
+            let frame = frames[index]
             let scale = screen?.backingScaleFactor ?? 2
             let scene = scenes[display.id] ?? Scene(frame: frame)
             scenes[display.id] = scene
@@ -157,9 +169,13 @@ final class OverlayController {
                 scene.ring.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,
                                      reduceMotion: reduceMotion, reduceTransparency: reduceTransparency,
                                      increaseContrast: increaseContrast)
-                scene.caption.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,
-                                        visibleBounds: visibleBounds, reduceTransparency: reduceTransparency,
-                                        increaseContrast: increaseContrast)
+                if index == captionOwner {
+                    scene.caption.configure(bounds: bounds, center: center, ring: ring, theme: theme, scale: scale,
+                                            visibleBounds: visibleBounds, reduceTransparency: reduceTransparency,
+                                            increaseContrast: increaseContrast)
+                } else {
+                    scene.caption.root.isHidden = true
+                }
                 Self.layoutMaterial(scene.material, center: center, ring: ring, theme: theme,
                                     reduceTransparency: reduceTransparency)
             } else {
@@ -246,12 +262,13 @@ final class OverlayController {
     func showHUD(_ text: String, position: HUDPosition = .bottom, seconds: Double = 1.2,
                  appearance: AppearanceMode = .system) {
         hudTask?.cancel()
+        hudText.font = Self.hudFont
         hudText.stringValue = text
         hudText.sizeToFit()
         let padding = CGSize(width: 20, height: 10)
         let rawSize = hudText.frame.size
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let screen = Self.screen(containing: mouse) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 800, height: 600)
         let maxPanelWidth = min(560, max(120, visible.width - 24))
         let panelWidth = min(ceil(rawSize.width) + padding.width * 2, maxPanelWidth)
@@ -412,9 +429,16 @@ final class OverlayController {
 
     // MARK: Panels
 
+    static func screen(containing point: CGPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.screens.first {
+            let f = $0.frame
+            return point.x >= f.minX && point.x <= f.maxX && point.y >= f.minY && point.y <= f.maxY
+        }
+    }
+
     private static func screen(for display: DisplayContext) -> NSScreen? {
         let center = CGPoint(x: display.visibleFrame.midX, y: display.visibleFrame.midY)
-        return NSScreen.screens.first { $0.frame.contains(center) }
+        return screen(containing: center)
     }
 
     static func makePanel(frame: CGRect) -> NSPanel {

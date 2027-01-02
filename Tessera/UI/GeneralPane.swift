@@ -64,7 +64,7 @@ struct GeneralPane: View {
                     .settingAnchor("Keep Settings on top")
                 if SettingsAssistant.supportsOS {
                     Toggle("Understand searches with Apple Intelligence", isOn: $model.settings.searchUsesAppleIntelligence)
-                        .disabled(!assistantAvailable)
+                        .disabled(!assistantAvailable && !model.settings.searchUsesAppleIntelligence)
                         .settingAnchor("Apple Intelligence search")
                 }
             } header: {
@@ -133,7 +133,9 @@ struct GeneralPane: View {
                 }
             }
 
-            ResetSection(changes: "Turns off Launch at login and Apple Intelligence search. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again.") {
+            ResetSection(changes: SettingsAssistant.supportsOS
+                         ? "Turns off Launch at login and Apple Intelligence search. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again."
+                         : "Turns off Launch at login. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again.") {
                 var next = model.settings
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true

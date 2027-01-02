@@ -46,7 +46,19 @@ final class SplitWorkspaceStore {
         var closedReservations: [WindowRef] = []
         var topology: WindowTopology
         var baselineAt: ContinuousClock.Instant
-        var closedOutOf: [String: [WindowRef]] = [:]
+        /// Keeps the 32 apps closed last. One that only lost a window it left is no newer for it.
+        var closedOutOf: [String: [WindowRef]] = [:] {
+            didSet {
+                let renewed = closedOutOf.filter { app, others in
+                    oldValue[app].map { before in !others.allSatisfy(before.contains) } ?? true
+                }.keys.sorted()
+                let kept = closedOrder.filter { closedOutOf[$0] != nil && !renewed.contains($0) } + renewed
+                for app in kept.dropLast(32) { closedOutOf[app] = nil }
+                closedOrder = Array(kept.suffix(32))
+            }
+        }
+        /// The apps in `closedOutOf`, the longest closed first.
+        private(set) var closedOrder: [String] = []
         var restores: [Restore] = []
         var recoveryPending = false
         var recovery: Recovery?
@@ -158,7 +170,7 @@ final class SplitWorkspaceStore {
     func replaceClosedContexts(_ contexts: [String: [String: [WindowRef]]], active: Set<Key>) {
         for key in active where records[key] != nil {
             records[key]?.closedOutOf = contexts.reduce(into: [:]) { result, item in
-                if let others = item.value[key.display] { result[item.key] = others }
+                if let others = item.value[key.display], !others.isEmpty { result[item.key] = others }
             }
         }
     }
@@ -254,9 +266,20 @@ final class SplitWorkspaceStore {
         var affected: Set<Key> = []
         for key in Array(records.keys) {
             guard var record = records[key] else { continue }
+            var prunedClosed = false
+            for (bundle, peers) in record.closedOutOf {
+                let alive = peers.filter { $0.pid != pid }
+                if alive.count != peers.count {
+                    prunedClosed = true
+                    record.closedOutOf[bundle] = alive.isEmpty ? nil : alive
+                }
+            }
             let leaving = record.members.filter { $0.window.pid == pid }
             let minimised = record.restores.filter { $0.window.pid == pid }
-            guard !leaving.isEmpty || !minimised.isEmpty else { continue }
+            guard !leaving.isEmpty || !minimised.isEmpty else {
+                if prunedClosed { records[key]?.closedOutOf = record.closedOutOf }
+                continue
+            }
             affected.insert(key)
             record.recoveryPending = record.recoveryPending || !leaving.isEmpty
             if !leaving.isEmpty { record.pendingMinimised = false; record.recoveryRetries = 0 }
@@ -266,7 +289,8 @@ final class SplitWorkspaceStore {
                     if let bundle = ref.bundleID { record.closedOutOf[bundle] = others }
                 }
                 for restore in minimised where !restore.others.isEmpty {
-                    if let bundle = restore.window.bundleID { record.closedOutOf[bundle] = restore.others }
+                    let liveOthers = restore.others.filter { $0.pid != pid }
+                    if let bundle = restore.window.bundleID, !liveOthers.isEmpty { record.closedOutOf[bundle] = liveOthers }
                 }
             }
             record.restores.removeAll { $0.window.pid == pid }

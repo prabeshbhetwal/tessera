@@ -54,31 +54,40 @@ class TesseraScriptCommand: NSScriptCommand {
         return s
     }
 
-    /// Reuses the CLI grammar so AppleScript accepts exactly the same columns/display syntax.
-    func parse(_ arguments: [String]) throws(InvalidInput) -> Command {
+    func parseValue<T>(_ body: () throws -> T) throws(InvalidInput) -> T {
         do {
-            return try CommandParser.parse(arguments: arguments)
+            return try body()
         } catch let CommandParseError.invalid(message) {
             throw InvalidInput(message: message)
         } catch {
             throw InvalidInput(message: error.localizedDescription)
         }
     }
+
+    func displaySelector() throws(InvalidInput) -> DisplaySelector {
+        guard let raw = text(evaluatedArguments?["display"]) else { return .current }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { throw InvalidInput(message: "Missing display value.") }
+        return try parseValue { try CommandParser.parseDisplay(trimmed) }
+    }
 }
 
 /// `apply columns "2-4" band top display "cursor"`
 @objc(TesseraApplyCommand)
 final class ApplyScriptCommand: TesseraScriptCommand {
-    private static let bands: [FourCharCode: String] = [fourCC("BFul"): "full", fourCC("BTop"): "top", fourCC("BBot"): "bottom"]
+    private static let bands: [FourCharCode: Band] = [fourCC("BFul"): .full, fourCC("BTop"): .top, fourCC("BBot"): .bottom]
 
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["apply", "--cols", try requiredText(directParameter, "columns")]
+        let cols = try requiredText(directParameter, "columns")
+        let range = try parseValue { try CommandParser.parseColumns(cols) }
+        let band: Band
         if let code = (evaluatedArguments?["band"] as? NSNumber)?.uint32Value {
-            guard let band = Self.bands[code] else { throw InvalidInput(message: "Band must be full, top or bottom.") }
-            args += ["--band", band]
+            guard let resolved = Self.bands[code] else { throw InvalidInput(message: "Band must be full, top or bottom.") }
+            band = resolved
+        } else {
+            band = .full
         }
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        return .apply(.span(columns: range, band: band), display: try displaySelector())
     }
 }
 
@@ -86,9 +95,9 @@ final class ApplyScriptCommand: TesseraScriptCommand {
 @objc(TesseraPerformActionCommand)
 final class PerformActionScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["action", try requiredText(directParameter, "action name")]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        let name = try requiredText(directParameter, "action name")
+        let action = try parseValue { try CommandParser.parseAction(name) }
+        return .apply(.action(action), display: try displaySelector())
     }
 }
 
@@ -112,9 +121,9 @@ final class ApplyLayoutScriptCommand: TesseraScriptCommand {
 @objc(TesseraSetColumnsCommand)
 final class SetColumnsScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["columns", "--set", try requiredText(directParameter, "column count")]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        let raw = try requiredText(directParameter, "column count")
+        let count = try parseValue { try CommandParser.parseInt(raw, what: "column count") }
+        return .columns(.set(count), display: try displaySelector())
     }
 }
 
@@ -122,9 +131,7 @@ final class SetColumnsScriptCommand: TesseraScriptCommand {
 @objc(TesseraRememberSplitCommand)
 final class RememberSplitScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["remember"]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        .rememberSplit(display: try displaySelector())
     }
 }
 
@@ -132,9 +139,7 @@ final class RememberSplitScriptCommand: TesseraScriptCommand {
 @objc(TesseraForgetSplitCommand)
 final class ForgetSplitScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["forget"]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        .forgetSplit(display: try displaySelector())
     }
 }
 
@@ -142,9 +147,7 @@ final class ForgetSplitScriptCommand: TesseraScriptCommand {
 @objc(TesseraTileWindowsCommand)
 final class TileWindowsScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["tile"]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        .tileWindows(display: try displaySelector())
     }
 }
 
@@ -152,9 +155,7 @@ final class TileWindowsScriptCommand: TesseraScriptCommand {
 @objc(TesseraTileEvenlyCommand)
 final class TileEvenlyScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        var args = ["tile", "evenly"]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        .tileEvenly(display: try displaySelector())
     }
 }
 
@@ -171,9 +172,7 @@ final class ChangeColumnsScriptCommand: TesseraScriptCommand {
         guard let delta = (evaluatedArguments?["delta"] as? NSNumber)?.intValue else {
             throw InvalidInput(message: "Missing \"by\" amount, e.g. change columns by -1.")
         }
-        var args = ["columns", "--delta", String(delta)]
-        if let display = text(evaluatedArguments?["display"]) { args += ["--display", display] }
-        return try parse(args)
+        return .columns(.delta(delta), display: try displaySelector())
     }
 }
 
@@ -181,7 +180,8 @@ final class ChangeColumnsScriptCommand: TesseraScriptCommand {
 @objc(TesseraMoveToDisplayCommand)
 final class MoveToDisplayScriptCommand: TesseraScriptCommand {
     override func makeCommand() throws(InvalidInput) -> Command {
-        try parse(["move", try requiredText(directParameter, "display (next, previous or a number)")])
+        let raw = try requiredText(directParameter, "display (next, previous or a number)")
+        return .moveToDisplay(try parseValue { try CommandParser.parseStep(raw) })
     }
 }
 

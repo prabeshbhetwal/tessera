@@ -65,6 +65,7 @@ final class WindowLifecycleMonitor {
         let observer: AXObserver
         let element: AXUIElement
         let refconBox: AXWeakBox<WindowLifecycleMonitor>
+        let launchDate: Date?
     }
 
     private static let notifications = [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification]
@@ -115,6 +116,16 @@ final class WindowLifecycleMonitor {
         knownWindows = [:]
     }
 
+    /// Releases an exited process's observer and window history immediately.
+    func forget(pid: pid_t) {
+        if let entry = observers.removeValue(forKey: pid) {
+            removeObserver(entry, for: pid)
+        }
+        lacksCreated.remove(pid)
+        refusedAt[pid] = nil
+        knownWindows[pid] = nil
+    }
+
     /// Asks one app again now: a just-launched app often refuses until its run loop is up.
     /// Window-server `.optionAll` queries run off `@MainActor` and only when the PID has no observer yet.
     func observe(_ pid: pid_t) async {
@@ -133,10 +144,13 @@ final class WindowLifecycleMonitor {
 
     func refresh() {
         let apps = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            // An app on its way out reports -1, and two can at once.
+            $0.activationPolicy == .regular && $0.processIdentifier > 0
+                && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
         }
-        let live = Set(apps.map(\.processIdentifier))
-        pruneDeadPIDs(live: live)
+        let launchDates = Dictionary(apps.map { ($0.processIdentifier, $0.launchDate) }, uniquingKeysWith: { first, _ in first })
+        let live = Set(launchDates.keys)
+        pruneDeadPIDs(live: live, launchDates: launchDates)
         refusedAt = refusedAt.filter { live.contains($0.key) && ContinuousClock.now - $0.value < Self.retryAfter }
 
         let pending = apps.map(\.processIdentifier).filter {
@@ -253,16 +267,21 @@ final class WindowLifecycleMonitor {
         }
     }
 
-    private func pruneDeadPIDs(live: Set<pid_t>) {
-        for pid in Array(observers.keys) where !live.contains(pid) {
+    private func pruneDeadPIDs(live: Set<pid_t>, launchDates: [pid_t: Date?]) {
+        for pid in Array(observers.keys) {
+            let stale = !live.contains(pid) || observers[pid]?.launchDate != launchDates[pid, default: nil]
+            guard stale else { continue }
             if let entry = observers.removeValue(forKey: pid) {
                 removeObserver(entry, for: pid)
             }
             lacksCreated.remove(pid)
-        }
-        // Prune all dead PIDs from `knownWindows`, including PIDs that never obtained an observer.
-        for pid in Array(knownWindows.keys) where !live.contains(pid) {
             knownWindows[pid] = nil
+        }
+        // Prune dead PIDs from `knownWindows`, while keeping live accessory/tray apps whose windows may be tiled.
+        for pid in Array(knownWindows.keys) where !live.contains(pid) {
+            if NSRunningApplication(processIdentifier: pid)?.isTerminated != false {
+                knownWindows[pid] = nil
+            }
         }
     }
 
@@ -342,7 +361,8 @@ final class WindowLifecycleMonitor {
         }
         if created != .success { lacksCreated.insert(pid); refusedAt[pid] = .now }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-        observers[pid] = ObserverEntry(observer: observer, element: element, refconBox: box)
+        let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
+        observers[pid] = ObserverEntry(observer: observer, element: element, refconBox: box, launchDate: launchDate)
         let registration = AXObserverRegistration(observer: observer, elements: [element],
                                                   notifications: Self.notifications, refconBox: box)
         activeRegistrations.withLock { $0[pid] = registration }

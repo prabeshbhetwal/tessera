@@ -10,6 +10,8 @@ enum VerifyDeskRecorder {
 
     static func run() async throws {
         let checks = CheckList()
+        await stoppedWhileLoading(checks)
+        await hiddenWindowIdentities(checks)
         await nothingRemembered(checks)
         await settlesThenRestores(checks)
         await unpluggingIsNotSaved(checks)
@@ -22,6 +24,36 @@ enum VerifyDeskRecorder {
     }
 
     @MainActor final class Flag { var on = false }
+
+    private static func stoppedWhileLoading(_ checks: CheckList) async {
+        let desk = Desk(Fixture(VerifyLayouts.scrambled()))
+        defer { desk.stop() }
+        desk.recorder.stop()
+        await desk.load()
+        desk.recorder.activity()
+        checks.expect(desk.recorder.isIdle, "An outstanding desk load cannot restart recording after permission loss")
+        desk.recorder.resume()
+        desk.recorder.resume()
+        checks.expect(!desk.recorder.isIdle, "Regranting permission resumes desk recording")
+        await desk.settle()
+    }
+
+    private static func hiddenWindowIdentities(_ checks: CheckList) async {
+        let service = WindowService(allWindowRows: {
+            (1...3).map { id -> [String: Any] in
+                var row: [String: Any] = [kCGWindowLayer as String: 0, kCGWindowNumber as String: CGWindowID(id),
+                                          kCGWindowOwnerPID as String: pid_t(981_000)]
+                if id != 1 {
+                    row[kCGWindowBounds as String] = CGRect(x: 0, y: 0, width: id == 2 ? 10 : 900, height: 800).dictionaryRepresentation
+                }
+                if id == 3 { row[kCGWindowAlpha as String] = 0.0 }
+                return row
+            }
+        })
+        let scan = await service.readWindowServer()
+        checks.expect(scan.existing.count == 3 && scan.outOfSight.isEmpty && scan.onScreen.isEmpty,
+                      "Missing bounds, small windows and transparent windows do not count as closed")
+    }
 
     /// A recorder whose waits pass at once and move its clock on by as much.
     @MainActor final class Desk {

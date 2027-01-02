@@ -248,6 +248,12 @@ extension WindowService {
                 wasCancelled = wasCancelled || Task.isCancelled || returned.contains { $0.outcome == .superseded }
             }
             if keepPinned {
+                let returnedKeys = Set(moves.indices.compactMap { index -> UndoKey? in
+                    guard !pinnedIndices.contains(index) else { return nil }
+                    guard frame(of: moves[index].window).map({ Self.near($0, before[index]) }) == true else { return nil }
+                    return Self.key(for: moves[index].window)
+                })
+                undo.removeKeys(returnedKeys, fromBatch: batch)
                 let partial = moves.indices.map { pinnedIndices.contains($0) ? results[$0].outcome.landed : nil }
                 return finished(partial, .unfitted)
             }

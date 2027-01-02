@@ -80,9 +80,13 @@ enum KeyNames {
     }
 
     private static func layoutData() -> Data? {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
-        return Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        for source in [TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+                       TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()] {
+            if let source, let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) {
+                return Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+            }
+        }
+        return nil
     }
 
     private static func character(for keyCode: UInt16, shift: Bool, data: Data?, keyboardType: UInt32) -> String? {

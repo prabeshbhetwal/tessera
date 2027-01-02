@@ -7,8 +7,18 @@ struct SettingsExpandedDemo: View {
     let navigation: SettingsNavigation
     let displays: [DisplayContext]
     @State private var interactive = false
-    @State private var cues = DemoCueState()
+    @State private var cues: DemoCueState
     @Environment(\.dismiss) private var dismiss
+
+    init(model: SettingsModel, navigation: SettingsNavigation, displays: [DisplayContext]) {
+        self.model = model
+        self.navigation = navigation
+        self.displays = displays
+        let state = DemoCueState()
+        state.cue = Self.initialCue(for: navigation)
+        state.apply = { [model] change in change(&model.settings) }
+        _cues = State(initialValue: state)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,12 +76,12 @@ struct SettingsExpandedDemo: View {
             }
         }
         .onAppear {
-            cues.cue = initialCue
+            cues.cue = Self.initialCue(for: navigation)
             cues.apply = { [model] change in change(&model.settings) }
         }
     }
 
-    private var initialCue: DemoCue? {
+    private static func initialCue(for navigation: SettingsNavigation) -> DemoCue? {
         switch navigation.pane {
         case .ring:
             switch navigation.inspectedEntry?.anchor {

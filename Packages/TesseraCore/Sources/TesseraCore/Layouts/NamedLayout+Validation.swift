@@ -6,6 +6,7 @@ extension SettingsValidation {
             if !condition { throw SettingsError.invalid(message) }
         }
         try require(layouts.count <= NamedLayout.capacity, "Too many named layouts (at most \(NamedLayout.capacity)).")
+        try require(layouts.allSatisfy { !$0.id.isEmpty }, "Every named layout needs an identifier.")
         try require(Set(layouts.map(\.id)).count == layouts.count, "Two named layouts share the same identifier.")
         try require(Set(layouts.map { NamedLayout.key($0.name) }).count == layouts.count,
                     "Each named layout needs a unique name. Capital letters don’t make a name different.")

@@ -134,8 +134,9 @@ extension MenuBarMenu {
         guard let menu = columns.submenu else { return }
         let ranges = source.displays().map(\.range)
         let low = ranges.map(\.minCols).min() ?? 1, high = max(low, ranges.map(\.maxCols).max() ?? low)
+        let allPortrait = !ranges.isEmpty && ranges.allSatisfy(\.isPortrait)
         menu.removeAllItems()
-        for (index, entry) in ColumnsMenu.entries(range: low...high, current: 0).enumerated() {
+        for (index, entry) in ColumnsMenu.entries(range: low...high, current: 0, portrait: allPortrait).enumerated() {
             let item = Self.command(entry.title, .columns(entry.change, display: .current))
             item.target = self
             item.isEnabled = false
@@ -143,7 +144,7 @@ extension MenuBarMenu {
             menu.addItem(item)
             if index == 1 { menu.addItem(.separator()) }
         }
-        columns.title = !ranges.isEmpty && ranges.allSatisfy(\.isPortrait) ? "Rows" : "Columns"
+        columns.title = allPortrait ? "Rows" : "Columns"
         columns.toolTip = "For the display the front window is on."
     }
 

@@ -16,6 +16,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 [[ -x "$CONTENTS/MacOS/Tessera" && -x "$CLI" ]] || fail "App or embedded CLI missing"
 [[ -d "$CONTENTS/Frameworks/Sparkle.framework" ]] || fail "Sparkle.framework missing from bundle"
 [[ -s "$CONTENTS/Resources/Tessera.sdef" && -s "$CONTENTS/Resources/Assets.car" ]] || fail "Bundle resources missing"
+[[ -d "$CONTENTS/Resources/Metadata.appintents" ]] || fail "App Intents metadata missing from bundle"
 [[ -s "$CONTENTS/Resources/LICENSE" && -s "$CONTENTS/Resources/THIRD-PARTY-NOTICES.md" ]] || fail "Licence files missing from bundle"
 /usr/bin/plutil -lint "$INFO"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$INFO")" == com.prabeshbhetwal.Tessera ]] || fail "Wrong bundle identity"
@@ -26,11 +27,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 FEED_URL="$(/usr/libexec/PlistBuddy -c 'Print SUFeedURL' "$INFO")"
 [[ "$FEED_URL" == https://* ]] || fail "Sparkle feed URL must use HTTPS ($FEED_URL)"
 [[ -n "$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$INFO")" ]] || fail "Sparkle EdDSA public key missing"
-if (( REQUIRE_UNIVERSAL )); then
-  [[ "$(/usr/libexec/PlistBuddy -c 'Print SURequireSignedFeed' "$INFO")" == true &&
-     "$(/usr/libexec/PlistBuddy -c 'Print SUVerifyUpdateBeforeExtraction' "$INFO")" == true ]] \
-    || fail "Sparkle signed feed and archive pre-verification must both be enabled"
-fi
+[[ "$(/usr/libexec/PlistBuddy -c 'Print SURequireSignedFeed' "$INFO")" == true &&
+   "$(/usr/libexec/PlistBuddy -c 'Print SUVerifyUpdateBeforeExtraction' "$INFO")" == true ]] \
+  || fail "Sparkle signed feed and archive pre-verification must both be enabled"
 
 APP_ARCHS="$(/usr/bin/lipo -archs "$CONTENTS/MacOS/Tessera" | tr ' ' '\n' | sort | xargs)"
 CLI_ARCHS="$(/usr/bin/lipo -archs "$CLI" | tr ' ' '\n' | sort | xargs)"

@@ -107,10 +107,27 @@ private func makeDirectory() throws -> URL {
         #expect(twice.data == once.data)
     }
 
+    @Test func wholeNumberSchemaVersionsAgreeAcrossDecoders() throws {
+        let complete = String(decoding: try JSONEncoder().encode(TesseraSettings.defaults), as: UTF8.self)
+        for value in ["2.0", "2e0"] {
+            let full = complete.replacingOccurrences(of: #""schemaVersion":2"#, with: "\"schemaVersion\":\(value)")
+            #expect(try SettingsStore.decode(Data(full.utf8)).settings == .defaults)
+            let sparse = Data("{\"schemaVersion\":\(value)}".utf8)
+            #expect(try SettingsStore.decode(sparse).settings.schemaVersion == 2)
+        }
+        #expect(throws: SettingsError.self) { _ = try SettingsStore.decode(Data(#"{"schemaVersion":1.5}"#.utf8)) }
+    }
+
     @Test func unrecognisedInputIsLeftForTheDecoderToReject() throws {
         let noVersion = Data(#"{"trigger":{}}"#.utf8)
         let r = try SettingsMigration.migrate(noVersion)
         #expect(r.migratedFrom == nil && r.data == noVersion)
+
+        // JSON `true` bridges to `NSNumber(1)`; it must never be mistaken for schemaVersion 1.
+        let boolVersion = Data(#"{"schemaVersion":true}"#.utf8)
+        let b = try SettingsMigration.migrate(boolVersion)
+        #expect(b.migratedFrom == nil && b.data == boolVersion)
+        #expect(throws: SettingsError.self) { _ = try SettingsStore.decode(boolVersion) }
     }
 
     /// A supported file missing keys (hand-edited, or written before a setting existed) gets those

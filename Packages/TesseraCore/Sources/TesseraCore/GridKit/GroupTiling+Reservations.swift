@@ -15,6 +15,13 @@ extension GroupTiling {
     /// on portrait displays) on one side of it. Keep the rest of the display intact.
     public static func sharingTiles(_ frames: [CGRect], newcomers: Set<Int>, reserved: [CGRect],
                                     on display: DisplayContext, allowPerpendicular: Bool = true) -> [CGRect]? {
+        sharingPlan(frames, newcomers: newcomers, reserved: reserved, on: display, allowPerpendicular: allowPerpendicular)?.frames
+    }
+
+    /// Only the redistributed run has to satisfy the minimum for newly arranged tiles.
+    public static func sharingPlan(_ frames: [CGRect], newcomers: Set<Int>, reserved: [CGRect],
+                                   on display: DisplayContext, allowPerpendicular: Bool = true)
+        -> (frames: [CGRect], members: [Int])? {
         guard !reserved.isEmpty, !newcomers.isEmpty, newcomers.isSubset(of: frames.indices),
               frames.count + reserved.count <= capacity(on: display) else { return nil }
         let existing = frames.indices.filter { !newcomers.contains($0) }
@@ -26,8 +33,8 @@ extension GroupTiling {
     }
 
     private static func shareRun(_ frames: [CGRect], _ newcomers: Set<Int>, _ reserved: [CGRect],
-                                 on display: DisplayContext, vertical: Bool) -> [CGRect]? {
-        let gap = display.profile.gap
+                                 on display: DisplayContext, vertical: Bool) -> (frames: [CGRect], members: [Int])? {
+        let gap = max(0, display.profile.gap)
         func start(_ frame: CGRect) -> CGFloat { vertical ? -frame.maxY : frame.minX }
         func end(_ frame: CGRect) -> CGFloat { vertical ? -frame.minY : frame.maxX }
         func sameBand(_ a: CGRect, _ b: CGRect) -> Bool {
@@ -49,7 +56,7 @@ extension GroupTiling {
             }
         }
 
-        var best: (distance: CGFloat, frames: [CGRect])?
+        var best: (distance: CGFloat, frames: [CGRect], members: [Int])?
         for run in runs {
             let area = run.reduce(CGRect.null) { $0.union(frames[$1]) }
             let members = (run + newcomers.sorted()).sorted { a, b in
@@ -59,13 +66,13 @@ extension GroupTiling {
             let slots = GridGeometry.tiles(members.count, in: area, gap: gap, portrait: vertical)
             var goals = frames
             for (index, slot) in zip(members, slots) { goals[index] = slot }
-            guard keepsClear(goals, of: reserved), preservesMinimumTileSize(goals, on: display),
+            guard keepsClear(goals, of: reserved), preservesMinimumTileSize(members.map { goals[$0] }, on: display),
                   acceptsLearnedFrames(goals + reserved, on: display) else { continue }
             let distance = members.reduce(CGFloat.zero) { sum, i in
                 sum + hypot(goals[i].midX - frames[i].midX, goals[i].midY - frames[i].midY)
             }
-            if distance < best?.distance ?? .infinity { best = (distance, goals) }
+            if distance < best?.distance ?? .infinity { best = (distance, goals, members) }
         }
-        return best?.frames
+        return best.map { ($0.frames, $0.members) }
     }
 }

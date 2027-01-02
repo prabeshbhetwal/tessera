@@ -22,6 +22,8 @@ struct WindowUndoHistory {
         let order: Int
         /// What the command changed besides frames (see `attach`).
         var changes: UndoStepChanges?
+        /// Before the first partial Undo write, including the display that owned that frame.
+        var origins: [Key: RestingFrame.Value] = [:]
     }
 
     static let maxSteps = 500
@@ -104,13 +106,19 @@ struct WindowUndoHistory {
 
     /// The step whose command started last; the later one when two share an order.
     private var latestIndex: Int? { latestIndex(upTo: .max) }
-    private func latestIndex(upTo ceiling: Int) -> Int? {
-        steps.indices.filter { steps[$0].order <= ceiling }
+    private func latestIndex(upTo ceiling: Int, excluding: Set<String> = []) -> Int? {
+        steps.indices.filter { index in
+            steps[index].order <= ceiling && (excluding.isEmpty || steps[index].moves.contains {
+                !($0.ref.bundleID.map(excluding.contains) ?? false)
+            })
+        }
             .max { steps[$0].order == steps[$1].order ? $0 < $1 : steps[$0].order < steps[$1].order }
     }
     /// The order of the latest step, or -1 with none.
     var lastOrder: Int { lastOrder(upTo: .max) }
-    func lastOrder(upTo ceiling: Int) -> Int { latestIndex(upTo: ceiling).map { steps[$0].order } ?? -1 }
+    func lastOrder(upTo ceiling: Int, excluding: Set<String> = []) -> Int {
+        latestIndex(upTo: ceiling, excluding: excluding).map { steps[$0].order } ?? -1
+    }
 
     /// Latest observed write order for a specific window. A rollback must still own that write.
     func latestMoveBelongs(to batch: Int, for key: Key) -> Bool {
@@ -130,23 +138,40 @@ struct WindowUndoHistory {
         return moves
     }
 
+    /// Removes rolled-back windows from `batch` while preserving pinned windows that stayed at their goals.
+    mutating func removeKeys(_ keys: Set<Key>, fromBatch batch: Int) {
+        guard !keys.isEmpty else { return }
+        var changed = false
+        for index in steps.indices.reversed() where steps[index].batch == batch {
+            let before = steps[index].moves.count
+            steps[index].moves.removeAll { keys.contains($0.key) }
+            if steps[index].moves.count != before { changed = true }
+            if steps[index].moves.isEmpty { steps.remove(at: index) }
+        }
+        if changed { marker += 1 }
+    }
+
     /// Takes the most recent step of the commands started up to `ceiling`: each of its windows with the frame to
     /// restore. Nil when there are no steps left.
-    mutating func popStep(upTo ceiling: Int) -> (moves: [Move], order: Int, changes: UndoStepChanges?)? {
-        guard let index = latestIndex(upTo: ceiling) else { return nil }
+    mutating func popStep(upTo ceiling: Int, excluding: Set<String> = [], requireLatest: Bool = false)
+        -> (moves: [Move], order: Int, changes: UndoStepChanges?, origins: [Key: RestingFrame.Value], marker: Int?)? {
+        guard let index = latestIndex(upTo: ceiling, excluding: excluding) else { return nil }
+        let stepMarker = index == latestIndex ? marker : nil
+        guard !requireLatest || stepMarker != nil else { return nil }
         let step = steps.remove(at: index)
         marker += 1
-        return (step.moves, step.order, step.changes)
+        return (step.moves, step.order, step.changes, step.origins, stepMarker)
     }
 
     /// Keeps only the unresolved members of an Undo at the original command order. `changes` goes back with them when
     /// Undo restored nothing, so the next try takes it back. The step goes in before any newer one: `latestMoveBelongs`
     /// and `merge` read the order of the writes from the order of the steps. A Redo adds its step the same way, tagged
     /// `batch` for `attach`.
-    mutating func reinstate(_ moves: [Move], order: Int, changes: UndoStepChanges?, batch: Int? = nil) {
+    mutating func reinstate(_ moves: [Move], order: Int, changes: UndoStepChanges?, batch: Int? = nil,
+                            origins: [Key: RestingFrame.Value] = [:]) {
         guard !moves.isEmpty else { return }
         marker += 1
-        steps.insert(Step(moves: moves, batch: batch, order: order, changes: changes),
+        steps.insert(Step(moves: moves, batch: batch, order: order, changes: changes, origins: origins),
                      at: steps.firstIndex { $0.order > order } ?? steps.endIndex)
     }
 }

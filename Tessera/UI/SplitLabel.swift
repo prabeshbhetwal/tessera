@@ -20,7 +20,7 @@ enum SplitLabel {
 
     /// The name of the key's display, or "Not connected" when it is not among `displays` or has no screen.
     static func display(_ key: SplitKey, displays: [DisplayContext]) -> String {
-        guard let display = displays.first(where: { $0.id.storageKey == key.display }),
+        guard let display = DisplayResolver.resolve(.id(key.display), displays: displays, windowFrame: nil, cursor: .zero),
               let name = ScreenNames.name(frame: display.frame) else {
             return "Not connected"
         }

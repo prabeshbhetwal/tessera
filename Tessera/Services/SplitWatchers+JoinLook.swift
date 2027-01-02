@@ -188,6 +188,7 @@ extension SplitWatchers {
         } ?? []
         let hasReservations = !reopened.isEmpty || !reserved.isEmpty
         let newcomers = Set(ordered.indices.filter { index in joined.contains { $0.window == ordered[index].window } })
+        let unmatchedNewcomers = newcomers.filter { index in !reopened.contains { $0.window == ordered[index].window } }
         // Whole-display plans assume every slot is available. Share an occupied
         // stretch beside a reservation when the proposed layout would cover it.
         let proposed = learned ?? plan?.frames
@@ -197,18 +198,34 @@ extension SplitWatchers {
         let groupGrid = planned.flatMap { $0.isGrid
             ? HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) : nil }
         let goals: [CGRect]
+        var redistributed: [Int] = []
         if sharesTiles {
-            guard let shared = GroupTiling.sharingTiles(ordered.map(\.frame), newcomers: newcomers,
+            guard let shared = GroupTiling.sharingPlan(ordered.map(\.frame), newcomers: newcomers,
                                                        reserved: reserved, on: display,
                                                        allowPerpendicular: settings.splitJoinOverflowAction == .arrangeInGrid)
             else { return .unfitted }
-            goals = shared
+            (goals, redistributed) = shared
         } else if reopened.isEmpty {
             guard let proposed else { return .retryable(JoinSkip.tooMany.rawValue) }
             goals = proposed
-        } else {
+        } else if unmatchedNewcomers.isEmpty {
             goals = ordered.map { entry in
                 reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
+            }
+        } else {
+            let placed = ordered.map { entry in
+                reopened.first(where: { $0.window == entry.window })?.frame ?? entry.frame
+            }
+            if !reserved.isEmpty {
+                guard let shared = GroupTiling.sharingPlan(placed, newcomers: unmatchedNewcomers,
+                                                           reserved: reserved, on: display,
+                                                           allowPerpendicular: settings.splitJoinOverflowAction == .arrangeInGrid)
+                else { return .unfitted }
+                (goals, redistributed) = shared
+            } else if let proposed {
+                goals = proposed
+            } else {
+                return .retryable(JoinSkip.tooMany.rawValue)
             }
         }
         // The last attempt goes ahead without an app that hangs, but covers no more of its windows than the group already
@@ -249,13 +266,16 @@ extension SplitWatchers {
             && settings.splitJoinOverflowAction == .arrangeInGrid
             ? GroupTiling.gridPlan(for: ordered.map(\.frame), display: display) : nil
         let pause = handPause(on: key, ticket: ticket)
+        let minimum = GroupTiling.minimumTileSize(on: display)
+        let floors = Dictionary(uniqueKeysWithValues: redistributed.map { ($0, minimum) })
+        let checkAll = floors.isEmpty && (planned != nil || usesOpenCorner)
         let result = await WindowMutationScope.$handPause.withValue(pause) { await windows.moveTogetherDetailed(
             ordered.indices.map { (window: ordered[$0].window, goal: goals[$0]) },
             primaryHeight: ticket.topology.primaryHeight, duration: model.glideSeconds,
             rollbackDuration: model.rollbackSeconds, gap: exact ? nil : display.profile.gap,
-            minimumTileSize: planned != nil || usesOpenCorner || sharesTiles ? GroupTiling.minimumTileSize(on: display) : nil,
+            minimumTileSize: checkAll ? minimum : nil,
             retrying: newcomers, undoingIfRefused: ordered.map(\.frame), requiringExactLandings: exact,
-            fallbackGoals: fallbackPlan?.frames, reserved: reserved,
+            fallbackGoals: fallbackPlan?.frames, minimumTileSizes: floors, reserved: reserved,
             publish: { [weak self] verified, commit in
                 commit.publish { claim in
                     guard let self, self.layoutSettingsMatch(settings, on: key),
@@ -264,7 +284,9 @@ extension SplitWatchers {
                               return self.supersededNewWindows[entry.window.pid]?[id]?.contains(key) == true
                           }),
                           !usedSplit || GroupTiling.acceptsLearnedFrames(verified, on: display),
-                          (planned == nil && !usesOpenCorner && !sharesTiles) || GroupTiling.preservesMinimumTileSize(verified, on: display) else { return false }
+                          !checkAll || GroupTiling.preservesMinimumTileSize(verified, on: display),
+                          floors.isEmpty || GroupTiling.preservesMinimumTileSize(floors.keys.map { verified[$0] }, on: display)
+                    else { return false }
                     let finals = zip(ordered, verified).map { ($0.window, $1) }
                     return self.publishJoinedGroup(finals, joined: newMembers, replacing: reopened,
                                                    display: display, ticket: ticket, revision: revision, claim: claim)
@@ -294,6 +316,7 @@ extension SplitWatchers {
             if pause.gaveUp { return .retryable(Self.mouseHeld) }
             return result.outcome == .unfitted ? .unfitted : .retryable("moveRefused")
         }
+        noteAutoMoved(finals)
         let landedGrid = result.usedFallback
             ? fallbackPlan.map { HelpEvent.GroupGrid(columns: $0.columns, rows: $0.rows, usesFullHeightSide: $0.usesFullHeightSide) }
             : groupGrid
