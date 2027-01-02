@@ -9,11 +9,12 @@ import TesseraCore
 @MainActor
 final class SentryBackend: DiagnosticsBackend {
     struct Configuration: Sendable {
-        /// Public by design: it only lets a report be sent.
-        var dsn = "https://8b115d923dc05ae448c024bb99d7e834@o4512543938969600.ingest.us.sentry.io/4512621620035584"
+        /// Public by design: it only lets a report be sent. Checks send to a server of their own.
+        var dsn = ProcessInfo.processInfo.environment["TESSERA_DIAGNOSTICS_DSN"]
+            ?? "https://8b115d923dc05ae448c024bb99d7e834@o4512543938969600.ingest.us.sentry.io/4512621620035584"
         var environment = "development"
         var folder = URL.cachesDirectory
-            .appending(path: Bundle.main.bundleIdentifier ?? "com.prabeshbhetwal.Tessera", directoryHint: .isDirectory)
+            .appending(path: Bundle.main.bundleIdentifier ?? "com.prabeshbhetwal.Tessera.Diagnostics", directoryHint: .isDirectory)
             .appending(path: "Diagnostics", directoryHint: .isDirectory)
         /// The share of commands traced in detail. Every command is still counted and timed.
         var commandTraceRate = 0.1
@@ -116,7 +117,7 @@ final class SentryBackend: DiagnosticsBackend {
 
         options.enableCrashHandler = true
         options.enableAppHangTracking = true
-        // macOS can hand these over days later, from a public build with the same bundle ID.
+        // macOS writes these itself, and can hand them over days later.
         options.enableMetricKit = false
 
         let rate = NSNumber(value: configuration.commandTraceRate)

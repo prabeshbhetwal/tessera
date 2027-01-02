@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - Diagnostics/**
+      - Tessera/App/AppDelegate*.swift
       - Packages/TesseraCore/Sources/TesseraCore/Diagnostics/**
       - project*.yml
       - scripts/build-app.sh
@@ -53,3 +54,5 @@ jobs:
           grep -F "public builds carry no telemetry" "$RUNNER_TEMP/refusal"
       - name: Report privacy checks
         run: bash scripts/verify-diagnostics.sh "$APP"
+      - name: Launch the private app and read its reports
+        run: python3 scripts/verify-diagnostics.py --app "$APP"

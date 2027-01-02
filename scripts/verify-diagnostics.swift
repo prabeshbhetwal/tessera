@@ -30,6 +30,9 @@ struct VerifyDiagnostics {
             SentrySDK.flush(timeout: 20)
             Thread.current.name = "CANARY"
             fatalError("Couldn't open CANARY payroll.csv")
+        case "exception":
+            Diagnostics.start(SentryBackend(configuration: configuration))
+            NSException(name: NSExceptionName("CANARY payroll.csv"), reason: "CANARY: reason", userInfo: ["CANARY": "CANARY"]).raise()
         case "relaunch":
             Diagnostics.start(SentryBackend(configuration: configuration))
             // Crash reports from the last run are read and sent in the background.
@@ -63,7 +66,7 @@ struct VerifyDiagnostics {
         let user = User(userId: "kept")
         user.email = "CANARY@example.com"
         event.user = user
-        let exception = Exception(value: "Couldn't read CANARY b.json", type: "Planted")
+        let exception = Exception(value: "Couldn't read CANARY b.json", type: "NSPlantedException")
         exception.mechanism = Mechanism(type: "generic")
         exception.mechanism?.data = ["CANARY": "CANARY"]
         event.exceptions = [exception]

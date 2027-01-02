@@ -19,6 +19,8 @@ logs/
 tmp/
 .remember/
 Tessera.xcodeproj/
+TesseraDiagnostics.xcodeproj/
+Diagnostics/Info.plist
 
 # Superseded files kept on disk, never committed
 _trash/

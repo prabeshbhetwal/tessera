@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             #if TESSERA_DIAGNOSTICS
-            // Private developer builds only. After the guard, so two copies never share one folder of reports.
+            // After the guard, so two copies never share one folder of reports.
             Diagnostics.start(SentryBackend())
             #endif
             let launched = Diagnostics.begin(.launch)
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // After the single-instance guard, whose short startup window the socket also handles.
             let socketServer = SocketServer()
             self.socketServer = socketServer
-            socketServer.start()
+            if !Self.isPrivateBuild { socketServer.start() }
             let store = SettingsStore(fileURL: fileURL)
             let loaded = await store.load()
             let initialLaunchAtLogin = loaded.settings.launchAtLogin
@@ -343,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         postStartTask?.cancel()
         postStartTask = Task { @MainActor [weak self] in
             await Task.yield()
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, !Self.isPrivateBuild else { return }
 
             let updates = UpdateService.shared
             // Sparkle's alert can change "install automatically"; the write saves like a Settings edit, and the
@@ -416,9 +416,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
+    /// True in Tessera Diagnostics, the private developer build that reports to Sentry. It keeps settings and desks of
+    /// its own, and leaves the installed Tessera's command-line tool and updates alone.
+    #if TESSERA_DIAGNOSTICS
+    static let isPrivateBuild = true
+    #else
+    static let isPrivateBuild = false
+    #endif
+
     static func settingsURL() -> URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Tessera", isDirectory: true)
+            .appendingPathComponent(isPrivateBuild ? "Tessera Diagnostics" : "Tessera", isDirectory: true)
             .appendingPathComponent("settings.json")
     }
 }

@@ -30,6 +30,7 @@ enum ReportScrubber {
         event.breadcrumbs = event.breadcrumbs?.filter { $0.category == breadcrumbCategory }
         for exception in event.exceptions ?? [] {
             exception.value = nil
+            exception.type = exceptionType(exception.type)
             exception.mechanism?.desc = nil
             exception.mechanism?.data = nil
             scrub(exception.stacktrace)
@@ -52,6 +53,13 @@ enum ReportScrubber {
         location.region = "Not collected"
         user.geo = location
         return user
+    }
+
+    /// An exception can be given any name, and macOS's crash text can end up here too. Only the usual kinds stay.
+    private static func exceptionType(_ type: String?) -> String {
+        let usual = #"^(EXC_[A-Z_]+|SIG[A-Z0-9]+|NS[A-Za-z]*Exception|C\+\+ Exception|(Fatal )?App Hang(ing| Fully Blocked| Non Fully Blocked))$"#
+        guard let type, type.range(of: usual, options: .regularExpression) != nil else { return "Other" }
+        return type
     }
 
     private static func scrub(_ stacktrace: SentryStacktrace?) {

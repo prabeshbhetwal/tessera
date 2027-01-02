@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Run the reporting fixture against a local server and check every byte it sends. Used by verify-diagnostics.sh."""
+"""Check every byte of a private build's reports, sent to a server on this Mac.
+
+  verify-diagnostics.py <fixture> <folder>   the reporting code on its own, crashes included: see verify-diagnostics.sh
+  verify-diagnostics.py --app <app>          the app itself, launched with a home folder of its own
+"""
 import getpass
 import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -44,11 +50,55 @@ def expect(condition, message):
         raise SystemExit(f"FAIL: {message}")
 
 
+def check_private(step, bodies, work):
+    """Every (type, payload) in `bodies`, once none of them is found to hold anything private."""
+    for body in bodies:
+        text = body.decode()
+        # Paths count wherever they appear. The account name alone could be part of an ordinary word.
+        for private in ("CANARY", str(Path.home()), f"/Users/{getpass.getuser()}", platform.node(), str(work)):
+            expect(private not in text, f"{step} sent {private!r}:\n{text[:4000]}")
+    sent = [item for body in bodies for item in items(body)]
+    for kind, payload in sent:
+        if kind in ("event", "transaction"):
+            expect(payload["user"].get("geo") == {"region": "Not collected"}, f"{step} let Sentry look up where a {kind} came from")
+    return sent
+
+
+def check_app(app, dsn):
+    """Proves the app starts reporting, which the fixture can't: it starts the reporting code itself."""
+    name = "Tessera Diagnostics"
+    with tempfile.TemporaryDirectory(prefix="tsd-", dir="/private/tmp") as home:
+        support = Path(home, "Library/Application Support")
+        support.mkdir(parents=True)
+        env = {**os.environ, "HOME": home, "CFFIXED_USER_HOME": home, "TESSERA_DIAGNOSTICS_DSN": dsn}
+        process = subprocess.Popen([app / "Contents/MacOS" / name], cwd=home, env=env, stdin=subprocess.DEVNULL)
+        launches = []
+        try:
+            until = time.monotonic() + 60
+            while not launches and time.monotonic() < until and process.poll() is None:
+                time.sleep(0.5)
+                sent = check_private("the app", list(received), home)
+                launches = [payload for kind, payload in sent if kind == "transaction" and payload["transaction"] == "launch"]
+            expect(launches, f"the app didn't report its launch (status {process.poll()}); got {[kind for kind, _ in sent]}")
+        finally:
+            process.kill()
+            process.wait(timeout=10)
+        expect(launches[0]["release"].startswith("com.prabeshbhetwal.Tessera.Diagnostics@"), f"wrong app {launches[0]['release']}")
+        expect(launches[0]["environment"] == "development", f"wrong environment {launches[0]['environment']}")
+        expect((support / name).is_dir(), "the app didn't keep settings of its own")
+        expect(not (support / "Tessera").exists(), "the app used the installed Tessera's settings folder")
+    print("PASS: The private app reports its launch, holds nothing private and keeps to its own settings.")
+
+
 def main():
-    fixture, work = sys.argv[1], Path(sys.argv[2])
     server = ThreadingHTTPServer(("127.0.0.1", 0), Collector)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     dsn = f"http://public@127.0.0.1:{server.server_port}/1"
+    if sys.argv[1] == "--app":
+        if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+            raise SystemExit("This opens the app's windows: run it only on a disposable GitHub-hosted runner.")
+        return check_app(Path(sys.argv[2]), dsn)
+    fixture, work = sys.argv[1], Path(sys.argv[2])
 
     def run(step, folder, crashes=False):
         received.clear()
@@ -56,16 +106,7 @@ def main():
         expect(result.returncode < 0 if crashes else result.returncode == 0, f"{step} ended with {result.returncode}\n{result.stderr[-3000:]}")
         time.sleep(0.5)
         bodies = list(received)
-        for body in bodies:
-            text = body.decode()
-            # Paths count wherever they appear. The account name alone could be part of an ordinary word.
-            for private in ("CANARY", str(Path.home()), f"/Users/{getpass.getuser()}", platform.node(), str(work)):
-                expect(private not in text, f"{step} sent {private!r}:\n{text[:4000]}")
-        sent = [item for body in bodies for item in items(body)]
-        for kind, payload in sent:
-            if kind in ("event", "transaction"):
-                expect(payload["user"].get("geo") == {"region": "Not collected"}, f"{step} let Sentry look up where a {kind} came from")
-        return sent, bodies
+        return check_private(step, bodies, work), bodies
 
     sent, _ = run("off", "off")
     expect(not sent and not (work / "off").exists(), "reports were sent or stored without being started")
@@ -80,7 +121,7 @@ def main():
     expect(len(saves) == 1, f"a repeated problem sent {len(saves)} reports")
     expect(saves[0]["tags"]["error_code"] == "513" and saves[0]["tags"]["data_loss"] == "true", "the error's code is missing")
     expect(saves[0]["release"] == "local.tessera.diagnostics-check@0.0.1+1", f"wrong release {saves[0]['release']}")
-    planted = [e for e in events if "Planted" in json.dumps(e)]
+    planted = [e for e in events if "NSPlantedException" in json.dumps(e)]
     expect(len(planted) == 1 and planted[0]["contexts"]["device"]["arch"] == "kept", f"expected one planted report: {planted}")
     expect(planted[0]["user"] == {"id": "kept", "geo": {"region": "Not collected"}}, f"wrong user {planted[0]['user']}")
     names = {payload["transaction"] for kind, payload in sent if kind == "transaction"}
@@ -100,6 +141,12 @@ def main():
            "the crash report doesn't say what ran before it")
     statuses = [payload.get("status") for kind, payload in sent if kind == "session"]
     expect("crashed" in statuses, f"the crash didn't count against release health: {statuses}")
+
+    # An exception's name is free text too.
+    run("exception", "exception", crashes=True)
+    sent, _ = run("relaunch", "exception")
+    types = [value["type"] for kind, payload in sent if kind == "event" for value in payload["exception"]["values"]]
+    expect(types == ["Other"], f"expected one crash of an unnamed kind, got {types}")
 
     print("PASS: Reports carry crashes, traces, logs, metrics and release health, and leave out every planted private value.")
 
