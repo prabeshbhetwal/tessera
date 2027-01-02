@@ -53,7 +53,8 @@ def expect(condition, message):
 def check_private(step, bodies, work):
     """Every (type, payload) in `bodies`, once none of them is found to hold anything private."""
     for body in bodies:
-        text = body.decode()
+        # JSON can write "/" as "\/" and letters as codes, so read what the payloads mean as well as the raw bytes.
+        text = "\n".join([body.decode().replace("\\/", "/"), *(json.dumps(payload, ensure_ascii=False) for _, payload in items(body))])
         # Paths count wherever they appear. The account name alone could be part of an ordinary word.
         for private in ("CANARY", str(Path.home()), f"/Users/{getpass.getuser()}", platform.node(), str(work)):
             expect(private not in text, f"{step} sent {private!r}:\n{text[:4000]}")
@@ -121,9 +122,10 @@ def main():
     expect(len(saves) == 1, f"a repeated problem sent {len(saves)} reports")
     expect(saves[0]["tags"]["error_code"] == "513" and saves[0]["tags"]["data_loss"] == "true", "the error's code is missing")
     expect(saves[0]["release"] == "local.tessera.diagnostics-check@0.0.1+1", f"wrong release {saves[0]['release']}")
-    planted = [e for e in events if "NSPlantedException" in json.dumps(e)]
+    planted = [e for e in events if e["user"]["id"] == "kept"]
     expect(len(planted) == 1 and planted[0]["contexts"]["device"]["arch"] == "kept", f"expected one planted report: {planted}")
     expect(planted[0]["user"] == {"id": "kept", "geo": {"region": "Not collected"}}, f"wrong user {planted[0]['user']}")
+    expect(planted[0]["exception"]["values"][0]["type"] == "Other", "an exception kept the name it was given")
     names = {payload["transaction"] for kind, payload in sent if kind == "transaction"}
     expect(names == {"launch", "command.apply_layout", "ring.snap"}, f"wrong traces {names}")
     for event in events + [payload for kind, payload in sent if kind == "transaction"]:

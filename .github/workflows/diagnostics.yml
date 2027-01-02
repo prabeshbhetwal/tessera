@@ -43,6 +43,8 @@ jobs:
         run: |
           APP="$(TESSERA_DIAGNOSTICS=1 TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-diagnostics" scripts/build-app.sh)"
           codesign --verify --deep --strict "$APP"
+          # With a tool of its own, it could take over the installed Tessera's `tessera` link.
+          [[ ! -e "$APP/Contents/Helpers" ]]
           echo "APP=$APP" >> "$GITHUB_ENV"
       - name: The public packaging check must refuse it
         run: |

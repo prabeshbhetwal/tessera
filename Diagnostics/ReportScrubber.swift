@@ -30,7 +30,7 @@ enum ReportScrubber {
         event.breadcrumbs = event.breadcrumbs?.filter { $0.category == breadcrumbCategory }
         for exception in event.exceptions ?? [] {
             exception.value = nil
-            exception.type = exceptionType(exception.type)
+            if !exceptionTypes.contains(exception.type ?? "") { exception.type = "Other" }
             exception.mechanism?.desc = nil
             exception.mechanism?.data = nil
             scrub(exception.stacktrace)
@@ -55,12 +55,15 @@ enum ReportScrubber {
         return user
     }
 
-    /// An exception can be given any name, and macOS's crash text can end up here too. Only the usual kinds stay.
-    private static func exceptionType(_ type: String?) -> String {
-        let usual = #"^(EXC_[A-Z_]+|SIG[A-Z0-9]+|NS[A-Za-z]*Exception|C\+\+ Exception|(Fatal )?App Hang(ing| Fully Blocked| Non Fully Blocked))$"#
-        guard let type, type.range(of: usual, options: .regularExpression) != nil else { return "Other" }
-        return type
-    }
+    /// An exception can be given any name, and crash text can end up here too. Only names macOS and Sentry use stay.
+    private static let exceptionTypes: Set<String> = [
+        "EXC_ARITHMETIC", "EXC_BAD_ACCESS", "EXC_BAD_INSTRUCTION", "EXC_BREAKPOINT", "EXC_CRASH", "EXC_GUARD", "EXC_RESOURCE",
+        "EXC_SOFTWARE", "SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGPIPE", "SIGSEGV", "SIGSYS", "SIGTERM", "SIGTRAP",
+        "C++ Exception", "NSGenericException", "NSInternalInconsistencyException", "NSInvalidArgumentException",
+        "NSMallocException", "NSObjectInaccessibleException", "NSObjectNotAvailableException", "NSRangeException",
+        "NSUnknownKeyException", "App Hanging", "App Hang Fully Blocked", "App Hang Non Fully Blocked",
+        "Fatal App Hang Fully Blocked", "Fatal App Hang Non Fully Blocked",
+    ]
 
     private static func scrub(_ stacktrace: SentryStacktrace?) {
         for frame in stacktrace?.frames ?? [] {

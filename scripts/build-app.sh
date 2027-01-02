@@ -109,7 +109,7 @@ unregister_app() {
 }
 if [[ "$REGISTER_APP" == 0 ]]; then
   # Xcode can register products during the build, including on a later build error.
-  trap 'unregister_app "$PRODUCTS/Tessera.app"; if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$APP"; fi' EXIT
+  trap 'unregister_app "$PRODUCTS/$NAME.app"; if [[ "$APP" != "$PRODUCTS/$NAME.app" ]]; then unregister_app "$APP"; fi' EXIT
 fi
 for attempt in 1 2 3; do
   if xcodebuild -jobs "$JOBS" -project "$PROJECT" -scheme Tessera -configuration "$CONFIG" \
@@ -142,6 +142,10 @@ if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   APP="$PACKAGED/Tessera.app"
   xcrun strip -no_code_signature_warning "$APP/Contents/MacOS/Tessera" >&2
 fi
+if [[ "$SPEC" != project.yml ]]; then
+  # Sentry is linked into the app. Xcode also copies in its framework, emptied of code, whose signature no longer fits.
+  rm -rf "$APP/Contents/Frameworks/Sentry.framework"
+fi
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
 if [[ "$CONFIG" == "Release" ]]; then
   bash scripts/sign-app.sh "$APP" "$SIGN_ID" --hardened >&2
@@ -150,7 +154,7 @@ else
 fi
 if [[ "$REGISTER_APP" == 1 ]]; then
   # Xcode registers its own product. When a copy was packaged, only the signed copy should answer to the bundle ID.
-  if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$PRODUCTS/Tessera.app"; fi
+  if [[ "$APP" != "$PRODUCTS/$NAME.app" ]]; then unregister_app "$PRODUCTS/$NAME.app"; fi
   "$LSREGISTER" -f "$APP" >&2
 fi
 echo "$APP"
