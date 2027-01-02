@@ -145,6 +145,8 @@ fi
 if [[ "$SPEC" != project.yml ]]; then
   # Sentry is linked into the app. Xcode also copies in its framework, emptied of code, whose signature no longer fits.
   rm -rf "$APP/Contents/Frameworks/Sentry.framework"
+  # A tool left by an older private build would let Settings take over the installed Tessera's `tessera` link.
+  rm -rf "$APP/Contents/Helpers"
 fi
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
 if [[ "$CONFIG" == "Release" ]]; then

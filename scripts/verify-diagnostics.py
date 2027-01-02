@@ -35,11 +35,15 @@ class Collector(BaseHTTPRequestHandler):
 
 
 def items(body):
-    """Each (type, payload) in an envelope: a JSON header line, then an item header line and its payload."""
-    _, rest = body.split(b"\n", 1)
+    """Each (type, payload) in an envelope: a JSON header line, then an item header line and its payload.
+
+    The headers come too, as type "header", so that nothing sent goes unread."""
+    first, rest = body.split(b"\n", 1)
+    yield "header", json.loads(first)
     while rest.strip():
         line, rest = rest.split(b"\n", 1)
         header = json.loads(line)
+        yield "header", header
         size = header.get("length")
         payload, rest = (rest[:size], rest[size:].lstrip(b"\n")) if size is not None else rest.partition(b"\n")[::2]
         yield header["type"], json.loads(payload)
@@ -73,7 +77,7 @@ def check_app(app, dsn):
         support.mkdir(parents=True)
         env = {**os.environ, "HOME": home, "CFFIXED_USER_HOME": home, "TESSERA_DIAGNOSTICS_DSN": dsn}
         process = subprocess.Popen([app / "Contents/MacOS" / name], cwd=home, env=env, stdin=subprocess.DEVNULL)
-        launches = []
+        sent, launches = [], []
         try:
             until = time.monotonic() + 60
             while not launches and time.monotonic() < until and process.poll() is None:
