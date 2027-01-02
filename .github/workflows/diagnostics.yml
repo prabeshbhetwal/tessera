@@ -1,0 +1,60 @@
+name: Private diagnostics build
+
+# Proves the private developer build still compiles, and checks every byte of its reports against a local server.
+# It sends nothing to Sentry and publishes nothing.
+on:
+  pull_request:
+    paths:
+      - Diagnostics/**
+      - Tessera/App/AppDelegate*.swift
+      - Packages/TesseraCore/Sources/TesseraCore/Diagnostics/**
+      - project*.yml
+      - scripts/build-app.sh
+      - scripts/verify-app-packaging.sh
+      - scripts/verify-diagnostics.*
+      - .github/workflows/diagnostics.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Named, so GitHub adds pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  private-build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      TESSERA_DIAGNOSTICS_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/macos-setup
+      - name: Build and check its signature
+        # Not the folder macos-setup caches: the release build shares that copy of the packages.
+        run: |
+          APP="$(TESSERA_DIAGNOSTICS=1 TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-diagnostics" scripts/build-app.sh)"
+          codesign --verify --deep --strict "$APP"
+          # With a tool of its own, it could take over the installed Tessera's `tessera` link.
+          [[ ! -e "$APP/Contents/Helpers" ]]
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: The public packaging check must refuse it
+        run: |
+          if bash scripts/verify-app-packaging.sh "$APP" 2> "$RUNNER_TEMP/refusal"; then exit 1; fi
+          grep -F "Telemetry found" "$RUNNER_TEMP/refusal"
+      - name: A release build must refuse it too
+        run: |
+          if TESSERA_DIAGNOSTICS=1 CONFIGURATION=Release TESSERA_REGISTER_APP=0 scripts/build-app.sh 2> "$RUNNER_TEMP/refusal"; then exit 1; fi
+          grep -F "public builds carry no telemetry" "$RUNNER_TEMP/refusal"
+      - name: Report privacy checks
+        run: bash scripts/verify-diagnostics.sh "$APP"
+      - name: Launch the private app and read its reports
+        run: python3 scripts/verify-diagnostics.py --app "$APP"

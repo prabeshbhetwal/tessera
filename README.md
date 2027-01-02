@@ -126,6 +126,8 @@ open "$app"
 
 The default is a Debug build: quick to rebuild, but unoptimised. To judge speed, animation or battery use, build with `scripts/build-app.sh --performance`, which optimises like a release for your Mac’s architecture. `CONFIGURATION=Release scripts/build-app.sh` makes the universal release build.
 
+Public builds carry no telemetry, and `verify-app-packaging.sh` refuses one that does. To chase a crash or a slow command, `TESSERA_DIAGNOSTICS=1 scripts/build-app.sh` makes Tessera Diagnostics, a separate app with its own settings that reports to the maintainer’s Sentry project. Quit Tessera before opening it, use it with test data and never share it: `bash scripts/verify-diagnostics.sh "$app"` checks what its reports hold.
+
 Checks that never move your windows:
 
 ```bash

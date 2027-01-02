@@ -127,6 +127,7 @@ final class UpdateService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStan
         } else {
             let detail = "\(error.domain) \(error.code): \(error.localizedDescription)"
             Self.log.error("update cycle aborted (\(detail, privacy: .public))")
+            Diagnostics.report(.updateStopped, error)
         }
     }
 

@@ -4,6 +4,7 @@
 #   scripts/build-app.sh                         Debug, this Mac's architecture: quick rebuilds, slow code
 #   scripts/build-app.sh --performance           optimised like a release, this Mac's architecture: use this to measure
 #   CONFIGURATION=Release scripts/build-app.sh   the universal release build
+#   TESSERA_DIAGNOSTICS=1 scripts/build-app.sh   "Tessera Diagnostics", which reports to Sentry: never distribute it
 #
 # Build output lives outside the repo: the repo may sit in iCloud Drive, which breaks codesign.
 # Diagnostics go to stderr; stdout is only the built app path. The universal release build prints a stripped, signed
@@ -19,7 +20,19 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-DERIVED="${TESSERA_DERIVED_DATA:-$HOME/Library/Caches/tessera-build/dd-main}"
+SPEC=project.yml
+NAME=Tessera
+PROJECT=Tessera.xcodeproj
+INFO=Tessera/Info.plist
+DEFAULT_DERIVED=dd-main
+if [[ "${TESSERA_DIAGNOSTICS:-0}" == 1 ]]; then
+  SPEC=project-diagnostics.yml
+  NAME="Tessera Diagnostics"
+  PROJECT=TesseraDiagnostics.xcodeproj
+  INFO=Diagnostics/Info.plist
+  DEFAULT_DERIVED=dd-diagnostics
+fi
+DERIVED="${TESSERA_DERIVED_DATA:-$HOME/Library/Caches/tessera-build/$DEFAULT_DERIVED}"
 CONFIG="${CONFIGURATION:-Debug}"
 REGISTER_APP="${TESSERA_REGISTER_APP-1}"
 case "$REGISTER_APP" in
@@ -32,6 +45,10 @@ case "${1:-}" in
   --performance) PERFORMANCE=1 CONFIG=Release ;;
   *) echo "usage: scripts/build-app.sh [--performance]" >&2; exit 2 ;;
 esac
+if [[ "$SPEC" != project.yml && "$CONFIG" == Release ]] && (( ! PERFORMANCE )); then
+  echo "A release can't report to Sentry: public builds carry no telemetry. Unset TESSERA_DIAGNOSTICS." >&2
+  exit 2
+fi
 LOCAL_ID="Tessera Local Signing"
 
 # Not `find-identity -v`: it hides a self-signed certificate that macOS doesn't trust, which this one is. Any other
@@ -46,13 +63,13 @@ else
 fi
 
 # XcodeGen's cache notices a changed spec or file list, but not edits to what it generated. Those empty the cache.
-SPEC_CACHE=Tessera.xcodeproj/xcodegen.cache
+SPEC_CACHE="$PROJECT/xcodegen.cache"
 generated() {
-  cat Tessera.xcodeproj/project.pbxproj Tessera.xcodeproj/xcshareddata/xcschemes/Tessera.xcscheme Tessera/Info.plist \
+  cat "$PROJECT/project.pbxproj" "$PROJECT/xcshareddata/xcschemes/Tessera.xcscheme" "$INFO" \
     2>/dev/null | shasum -a 256
 }
 if [[ -f "$SPEC_CACHE" && "$(cat "$SPEC_CACHE.outputs" 2>/dev/null)" != "$(generated)" ]]; then : > "$SPEC_CACHE"; fi
-xcodegen generate --quiet --use-cache --cache-path "$SPEC_CACHE" >&2
+xcodegen generate --quiet --spec "$SPEC" --use-cache --cache-path "$SPEC_CACHE" >&2
 generated > "$SPEC_CACHE.outputs"
 
 # A build number that always increases, so macOS launches this build rather than an older copy with the
@@ -83,7 +100,7 @@ PACKAGE_CACHE="$DERIVED/PackageCache"
 PACKAGE_ARGS=(-derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES")
 LOG="$DERIVED/build-app.log"
 PRODUCTS="$DERIVED/Build/Products/$CONFIG"
-APP="$PRODUCTS/Tessera.app"
+APP="$PRODUCTS/$NAME.app"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 unregister_app() {
   local path="$1" updater="$1/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app"
@@ -92,10 +109,10 @@ unregister_app() {
 }
 if [[ "$REGISTER_APP" == 0 ]]; then
   # Xcode can register products during the build, including on a later build error.
-  trap 'unregister_app "$PRODUCTS/Tessera.app"; if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$APP"; fi' EXIT
+  trap 'unregister_app "$PRODUCTS/$NAME.app"; if [[ "$APP" != "$PRODUCTS/$NAME.app" ]]; then unregister_app "$APP"; fi' EXIT
 fi
 for attempt in 1 2 3; do
-  if xcodebuild -jobs "$JOBS" -project Tessera.xcodeproj -scheme Tessera -configuration "$CONFIG" \
+  if xcodebuild -jobs "$JOBS" -project "$PROJECT" -scheme Tessera -configuration "$CONFIG" \
     "${DEST_ARGS[@]}" "${PACKAGE_ARGS[@]}" build -quiet "${BUILD_SETTINGS[@]}" 2>&1 | tee "$LOG" >&2; then
     break
   fi
@@ -125,6 +142,12 @@ if [[ "$CONFIG" == "Release" ]] && (( ! PERFORMANCE )); then
   APP="$PACKAGED/Tessera.app"
   xcrun strip -no_code_signature_warning "$APP/Contents/MacOS/Tessera" >&2
 fi
+if [[ "$SPEC" != project.yml ]]; then
+  # Sentry is linked into the app. Xcode also copies in its framework, emptied of code, whose signature no longer fits.
+  rm -rf "$APP/Contents/Frameworks/Sentry.framework"
+  # A tool left by an older private build would let Settings take over the installed Tessera's `tessera` link.
+  rm -rf "$APP/Contents/Helpers"
+fi
 # Sign nested components (Sparkle XPCs/helpers, embedded CLI) inside-out before the outer app bundle.
 if [[ "$CONFIG" == "Release" ]]; then
   bash scripts/sign-app.sh "$APP" "$SIGN_ID" --hardened >&2
@@ -133,7 +156,7 @@ else
 fi
 if [[ "$REGISTER_APP" == 1 ]]; then
   # Xcode registers its own product. When a copy was packaged, only the signed copy should answer to the bundle ID.
-  if [[ "$APP" != "$PRODUCTS/Tessera.app" ]]; then unregister_app "$PRODUCTS/Tessera.app"; fi
+  if [[ "$APP" != "$PRODUCTS/$NAME.app" ]]; then unregister_app "$PRODUCTS/$NAME.app"; fi
   "$LSREGISTER" -f "$APP" >&2
 fi
 echo "$APP"

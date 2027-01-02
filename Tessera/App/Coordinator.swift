@@ -832,7 +832,9 @@ final class Coordinator {
             return
         }
         let began = Date()
+        let finished = Diagnostics.begin(.ringSnap)
         let result = await executor.place(target, current: resolved.current, goal: frame, source: .ring)
+        finished(result.diagnosticOutcome)
         await executor.reportSnap(target, result, goal: frame, began: began, source: .ring, asked: released)
         if case let .failed(reason) = result, inputGeneration == generation, allowsRingTarget(target) {
             log.notice("apply failed for \(target.bundleID ?? "?", privacy: .public): \(reason, privacy: .public)")

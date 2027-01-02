@@ -1,0 +1,33 @@
+# A private developer build that reports crashes, hangs and timings to Sentry: TESSERA_DIAGNOSTICS=1 scripts/build-app.sh
+# Never distribute one. Public builds use project.yml alone, and scripts/verify-app-packaging.sh refuses any trace of this.
+# It is an app of its own, "Tessera Diagnostics", with its own project: it can't be mistaken for the installed Tessera,
+# end up in a public build, or read that Tessera's settings.
+include: project.yml
+name: TesseraDiagnostics
+packages:
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: "9.38.0"
+targets:
+  Tessera:
+    productName: Tessera Diagnostics
+    sources:
+      - Diagnostics
+    dependencies:
+      - package: Sentry
+    # Without the command-line tool, Settings can't point the installed Tessera's `tessera` link at this app.
+    postBuildScripts:REPLACE: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.prabeshbhetwal.Tessera.Diagnostics
+        PRODUCT_NAME: Tessera Diagnostics
+        PRODUCT_MODULE_NAME: Tessera
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) TESSERA_DIAGNOSTICS"
+    info:
+      path: Diagnostics/Info.plist
+      properties:
+        CFBundleName: Tessera Diagnostics
+        CFBundleDisplayName: Tessera Diagnostics
+        # tessera:// links belong to the installed Tessera.
+        CFBundleURLTypes:REPLACE: []
+        SUEnableAutomaticChecks: false

@@ -13,6 +13,14 @@ INFO="$CONTENTS/Info.plist"
 CLI="$CONTENTS/Helpers/tessera"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# Public builds carry no telemetry: no reporting service, no key for one and no address to send to.
+if LC_ALL=C /usr/bin/grep -rqaiE 'sentry\.io|SentrySDK|SentryCrash' "$APP"; then FOUND=0; else FOUND=$?; fi
+# grep answers 1 only when it read everything and found nothing.
+case "$FOUND" in
+  0) fail "Telemetry found: this is a private build" ;;
+  1) ;;
+  *) fail "Couldn't read the whole app to check it for telemetry" ;;
+esac
 [[ -x "$CONTENTS/MacOS/Tessera" && -x "$CLI" ]] || fail "App or embedded CLI missing"
 [[ -d "$CONTENTS/Frameworks/Sparkle.framework" ]] || fail "Sparkle.framework missing from bundle"
 [[ -s "$CONTENTS/Resources/Tessera.sdef" && -s "$CONTENTS/Resources/Assets.car" ]] || fail "Bundle resources missing"

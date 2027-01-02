@@ -72,9 +72,12 @@ enum CommandBridge {
                 return .failure("Command cancelled while Tessera was starting up.")
             }
         }
-        return await $coachRequest.withValue(source == .coach ? request : nil) {
+        let finished = Diagnostics.begin(.running(command, source: source))
+        let result = await $coachRequest.withValue(source == .coach ? request : nil) {
             await target.execute(command, source: source)
         }
+        finished(DiagnosticOutcome(result))
+        return result
     }
 
     /// Waits up to `startupTimeout` for the app's settings and executor to finish initialising.
