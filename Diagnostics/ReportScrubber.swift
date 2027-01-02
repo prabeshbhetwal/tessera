@@ -25,15 +25,19 @@ enum ReportScrubber {
             guard let allowed = contexts[entry.key] else { return }
             kept[entry.key] = entry.value.filter { allowed.contains($0.key) }
         }
-        if let message = event.message { event.message = SentryMessage(formatted: DiagnosticText.redacted(message.formatted)) }
+        // Free text, such as the reason macOS gives for a crash, can name a file or quote a title. Only Tessera's own names stay.
+        if let message = event.message, DiagnosticProblem(rawValue: message.formatted) == nil { event.message = nil }
         event.breadcrumbs = event.breadcrumbs?.filter { $0.category == breadcrumbCategory }
         for exception in event.exceptions ?? [] {
-            exception.value = exception.value.map(DiagnosticText.redacted)
-            exception.mechanism?.desc = exception.mechanism?.desc.map(DiagnosticText.redacted)
+            exception.value = nil
+            exception.mechanism?.desc = nil
             exception.mechanism?.data = nil
             scrub(exception.stacktrace)
         }
-        for thread in event.threads ?? [] { scrub(thread.stacktrace) }
+        for thread in event.threads ?? [] {
+            thread.name = nil
+            scrub(thread.stacktrace)
+        }
         scrub(event.stacktrace)
         for image in event.debugMeta ?? [] { image.codeFile = image.codeFile.map(DiagnosticText.fileName) }
         return event

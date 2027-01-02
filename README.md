@@ -40,15 +40,10 @@ Tessera checks for updates in the background and installs them from the menu bar
 
 ## Privacy
 
-Tessera has no accounts, and it sends no reports unless you turn them on. Settings, named layouts and what Restore My Desk remembers stay on your Mac.
+Tessera has no analytics, no accounts and no telemetry. Settings, named layouts and what Restore My Desk remembers stay on your Mac.
 
 - **Update checks** fetch a feed from GitHub (`raw.githubusercontent.com`). GitHub sees your IP address and Tessera's version, as with any download.
 - **Window snapshots** are drawn on your Mac for the preview and discarded. They are never saved or sent.
-- **Crash and performance reports** are off until you turn on **Settings › General › Send crash and performance reports**. The switch applies to this Mac only and isn't part of exported settings.
-  - **What they hold:** crashes, hangs and errors in Tessera, which kinds of command you use (such as "tile windows"), how long they take, your Mac's model, your macOS and Tessera versions, and a random ID.
-  - **What they leave out:** window titles, other apps' names, file names, layout names, your settings, your name and your location. Tessera tells Sentry not to store your IP address or look up where you are.
-  - **Where they go:** [Sentry](https://sentry.io), in the United States. Turning the switch off deletes reports still waiting on your Mac.
-- **Feedback** you write with **Send Feedback…** goes to Sentry too, with your email address if you add one, and your Mac's language and time zone. The button shows while reports are on.
 
 ## Keyboard
 
@@ -131,6 +126,8 @@ open "$app"
 
 The default is a Debug build: quick to rebuild, but unoptimised. To judge speed, animation or battery use, build with `scripts/build-app.sh --performance`, which optimises like a release for your Mac’s architecture. `CONFIGURATION=Release scripts/build-app.sh` makes the universal release build.
 
+Public builds carry no telemetry, and `verify-app-packaging.sh` refuses one that does. To chase a crash or a slow command, `TESSERA_DIAGNOSTICS=1 scripts/build-app.sh` makes a private build that reports to the maintainer’s Sentry project. Use it with test data and never share it: `bash scripts/verify-diagnostics.sh "$app"` checks what its reports hold.
+
 Checks that never move your windows:
 
 ```bash
@@ -138,10 +135,9 @@ bash scripts/verify-automation.sh
 bash scripts/verify-ring-rendering.sh /tmp/tessera-ring-preview.png
 bash scripts/verify-settings-preview.sh "$app"
 bash scripts/verify-app-packaging.sh "$app"
-bash scripts/verify-diagnostics.sh "$app"
 ```
 
-For a Release build, `bash scripts/verify-release-symbols.sh "$app"` also checks that the app and command-line tool are stripped and match the dSYMs beside the app. dSYMs contain private paths: keep them off public places. CI sends a release's dSYMs to Sentry, so crash reports name functions, once the repository has a `SENTRY_AUTH_TOKEN` secret.
+For a Release build, `bash scripts/verify-release-symbols.sh "$app"` also checks that the app and command-line tool are stripped and match the dSYMs beside the app. dSYMs contain private paths: keep them on your Mac.
 
 Pull requests that affect the app run the checks and a Debug build. The universal Release build runs on `main`, on release branches, when a pull request changes how Tessera is built or packaged, and when you start the **CI** workflow by hand. Feed-only runs verify the appcast signature and show that macOS checks were skipped.
 

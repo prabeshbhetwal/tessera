@@ -4,12 +4,6 @@ All notable user-facing changes to Tessera are documented here. Release notes fo
 
 ## [Unreleased]
 
-## [0.2.0-beta.57] — 2027-01-03
-
-### Added
-- You can help fix crashes and slowdowns: turn on **Send crash and performance reports** in **Settings › General**. Reports are off unless you do. They leave out window titles, other apps’ names, file names and your settings. [Privacy](https://github.com/prabeshbhetwal/tessera#privacy) lists what they hold.
-- **Send Feedback…** in the same place sends a note to Tessera’s developer. It shows while reports are on.
-
 ## [0.2.0-beta.56] — 2027-01-02
 
 ### Fixed

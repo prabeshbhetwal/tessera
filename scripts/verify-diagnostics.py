@@ -50,10 +50,10 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     dsn = f"http://public@127.0.0.1:{server.server_port}/1"
 
-    def run(step, folder, crashes=False, dsn=dsn):
+    def run(step, folder, crashes=False):
         received.clear()
         result = subprocess.run([fixture, step, dsn, str(work / folder)], capture_output=True, text=True, timeout=120)
-        expect((result.returncode < 0) == crashes, f"{step} ended with {result.returncode}\n{result.stderr[-3000:]}")
+        expect(result.returncode < 0 if crashes else result.returncode == 0, f"{step} ended with {result.returncode}\n{result.stderr[-3000:]}")
         time.sleep(0.5)
         bodies = list(received)
         for body in bodies:
@@ -63,16 +63,16 @@ def main():
                 expect(private not in text, f"{step} sent {private!r}:\n{text[:4000]}")
         sent = [item for body in bodies for item in items(body)]
         for kind, payload in sent:
-            if kind in ("event", "transaction", "feedback"):
+            if kind in ("event", "transaction"):
                 expect(payload["user"].get("geo") == {"region": "Not collected"}, f"{step} let Sentry look up where a {kind} came from")
         return sent, bodies
 
     sent, _ = run("off", "off")
-    expect(not sent and not (work / "off").exists(), "reports were sent or stored while turned off")
+    expect(not sent and not (work / "off").exists(), "reports were sent or stored without being started")
 
     sent, bodies = run("report", "main")
     kinds = {kind for kind, _ in sent}
-    wanted = {"event", "transaction", "session", "feedback", "log", "trace_metric"}
+    wanted = {"event", "transaction", "session", "log", "trace_metric"}
     expect(wanted <= kinds, f"missing {sorted(wanted - kinds)}; got {sorted(kinds)}")
     expect(all(b'"infer_ip":"auto"' not in body for body in bodies), "asked Sentry to store the IP address")
     events = [payload for kind, payload in sent if kind == "event"]
@@ -80,7 +80,7 @@ def main():
     expect(len(saves) == 1, f"a repeated problem sent {len(saves)} reports")
     expect(saves[0]["tags"]["error_code"] == "513" and saves[0]["tags"]["data_loss"] == "true", "the error's code is missing")
     expect(saves[0]["release"] == "local.tessera.diagnostics-check@0.0.1+1", f"wrong release {saves[0]['release']}")
-    planted = [e for e in events if "PLANTED" in json.dumps(e)]
+    planted = [e for e in events if "Planted" in json.dumps(e)]
     expect(len(planted) == 1 and planted[0]["contexts"]["device"]["arch"] == "kept", f"expected one planted report: {planted}")
     expect(planted[0]["user"] == {"id": "kept", "geo": {"region": "Not collected"}}, f"wrong user {planted[0]['user']}")
     names = {payload["transaction"] for kind, payload in sent if kind == "transaction"}
@@ -101,18 +101,7 @@ def main():
     statuses = [payload.get("status") for kind, payload in sent if kind == "session"]
     expect("crashed" in statuses, f"the crash didn't count against release health: {statuses}")
 
-    # Logs and metrics wait a few seconds before they go, so these were still here when reports were turned off.
-    sent, _ = run("withdraw", "withdraw")
-    late = {kind for kind, _ in sent} & {"log", "trace_metric"}
-    late |= {"session end" for kind, payload in sent if kind == "session" and payload.get("status") == "exited"}
-    expect(not late, f"turning reports off sent {sorted(late)}")
-
-    # Nothing listens here, so every report is still waiting when reports are turned off.
-    run("forget", "forget", dsn="http://public@127.0.0.1:9/1")
-    left = [str(path) for path in (work / "forget").rglob("*") if path.is_file()]
-    expect(not left, f"turning reports off left {left}")
-    print("PASS: Reports stay off until allowed, carry crashes, traces, logs, metrics, feedback and release health, "
-          "leave out every planted private value and are cleared when turned off.")
+    print("PASS: Reports carry crashes, traces, logs, metrics and release health, and leave out every planted private value.")
 
 
 main()

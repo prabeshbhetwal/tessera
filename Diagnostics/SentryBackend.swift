@@ -3,20 +3,15 @@ import Foundation
 @preconcurrency import Sentry
 import TesseraCore
 
-/// Sends Tessera's opt-in reports to Sentry. The SDK stays off until `Diagnostics` starts it, and its automatic capture
-/// of network calls, files, clicks and screens is off: reports hold what Tessera records here, crashes and hangs.
-/// Only this folder imports Sentry, so the native checks compile the rest of the app without it.
+/// Sends a private developer build's reports to Sentry. Public builds don't compile this folder or link Sentry.
+/// The SDK's automatic capture of network calls, files, clicks and screens is off: reports hold what Tessera records
+/// here, crashes and hangs.
 @MainActor
 final class SentryBackend: DiagnosticsBackend {
     struct Configuration: Sendable {
         /// Public by design: it only lets a report be sent.
         var dsn = "https://8b115d923dc05ae448c024bb99d7e834@o4512543938969600.ingest.us.sentry.io/4512621620035584"
-        #if DEBUG
         var environment = "development"
-        #else
-        var environment = "production"
-        #endif
-        /// A folder of its own, so turning reports off can clear all of it.
         var folder = URL.cachesDirectory
             .appending(path: Bundle.main.bundleIdentifier ?? "com.prabeshbhetwal.Tessera", directoryHint: .isDirectory)
             .appending(path: "Diagnostics", directoryHint: .isDirectory)
@@ -39,7 +34,6 @@ final class SentryBackend: DiagnosticsBackend {
     func start() {
         let options = Options()
         Self.configure(options, with: configuration)
-        ReportGate.setOpen(true)
         SentrySDK.start(options: options)
         reported = []
         // Sentry's own sessions follow the app coming to the front, which a menu bar app rarely does. Count each launch
@@ -53,13 +47,11 @@ final class SentryBackend: DiagnosticsBackend {
         }
     }
 
-    func stop(forgetting: Bool) {
+    func stop() {
         if let dayObserver { NotificationCenter.default.removeObserver(dayObserver) }
         dayObserver = nil
-        if forgetting { ReportGate.setOpen(false) }
         SentrySDK.endSession()
         SentrySDK.close()
-        if forgetting { Self.removeFiles(in: configuration.folder) }
     }
 
     func begin(_ operation: DiagnosticOperation) -> (@MainActor (DiagnosticOutcome) -> Void)? {
@@ -102,18 +94,10 @@ final class SentryBackend: DiagnosticsBackend {
         SentrySDK.capture(event: event)
     }
 
-    func send(feedback: String, replyTo: String?) {
-        // `beforeSend` doesn't see feedback, so say here that it has no location. It goes without the random ID too.
-        SentrySDK.setUser(ReportScrubber.user(id: nil))
-        defer { SentrySDK.setUser(nil) }
-        SentrySDK.capture(feedback: SentryFeedback(message: feedback, name: nil, email: replyTo, source: .custom))
-    }
-
     /// Off the main actor: Sentry runs the callbacks set here on its own queues.
     nonisolated private static func configure(_ options: Options, with configuration: Configuration) {
         options.dsn = configuration.dsn
         options.environment = configuration.environment
-        options.urlSession = ReportGate.session()
         options.cacheDirectoryPath = configuration.folder.path(percentEncoded: false)
         options.shutdownTimeInterval = configuration.quitWait
 
@@ -132,8 +116,8 @@ final class SentryBackend: DiagnosticsBackend {
 
         options.enableCrashHandler = true
         options.enableAppHangTracking = true
-        // macOS's own reports of hangs, heavy processor use and heavy disk writes.
-        options.enableMetricKit = true
+        // macOS can hand these over days later, from a public build with the same bundle ID.
+        options.enableMetricKit = false
 
         let rate = NSNumber(value: configuration.commandTraceRate)
         options.tracesSampler = { $0.transactionContext.name == DiagnosticOperation.launch.name ? 1 : rate }
@@ -142,15 +126,6 @@ final class SentryBackend: DiagnosticsBackend {
         options.initialScope = { scope in
             for (key, value) in configuration.tags { scope.setTag(value: value, key: key) }
             return scope
-        }
-    }
-
-    /// Clears files but keeps the folders: the crash handler still points at them if reports go back on before a relaunch.
-    private static func removeFiles(in folder: URL) {
-        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
-        for case let file as URL in files
-        where (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
-            try? FileManager.default.removeItem(at: file)
         }
     }
 }

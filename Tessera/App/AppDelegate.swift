@@ -57,8 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
-            // Also after the guard, so two copies never share one folder of reports.
-            Diagnostics.setAllowed(UserDefaults.standard.bool(forKey: Diagnostics.consentKey))
+            #if TESSERA_DIAGNOSTICS
+            // Private developer builds only. After the guard, so two copies never share one folder of reports.
+            Diagnostics.start(SentryBackend())
+            #endif
             let launched = Diagnostics.begin(.launch)
             let ranBefore = Self.hasRunBefore(Self.ownPreferences())
             // After the single-instance guard, whose short startup window the socket also handles.
@@ -98,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let tapStarted = trusted && coordinator.start()
             CommandBridge.executor = coordinator.executor
             launched(tapStarted ? .done : .refused)
-            if loaded.notice != nil { Diagnostics.report(.settingsRepaired) }
+            if loaded.notice != nil { Diagnostics.report(.settingsNotLoadedCleanly) }
 
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
             observePermission(trusted: trusted)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that a Release app is stripped and that the private dSYMs beside it are usable and match every architecture it
-# ships. Never add the dSYMs to the bundle, a release or a CI artifact: those are public. Only upload-symbols.sh sends them on.
+# ships. The dSYMs stay on the machine that built them: never add them to the bundle, a release or a CI artifact.
 #
 #   scripts/verify-release-symbols.sh /path/to/Tessera.app [dSYM folder]
 set -euo pipefail

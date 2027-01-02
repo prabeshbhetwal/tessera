@@ -15,9 +15,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 [[ -x "$CONTENTS/MacOS/Tessera" && -x "$CLI" ]] || fail "App or embedded CLI missing"
 [[ -d "$CONTENTS/Frameworks/Sparkle.framework" ]] || fail "Sparkle.framework missing from bundle"
-# Linked into the app itself, so it must not turn up as a framework that signing would miss.
-[[ ! -e "$CONTENTS/Frameworks/Sentry.framework" ]] || fail "Sentry must be linked statically, not embedded"
-[[ "$(/usr/bin/strings -a "$CONTENTS/MacOS/Tessera" | /usr/bin/grep -c 'ingest\.us\.sentry\.io')" -gt 0 ]] || fail "Opt-in reporting is missing from the app"
+# Public builds carry no telemetry: no reporting service, no key for one and no address to send to.
+if LC_ALL=C /usr/bin/grep -rqaiE 'sentry\.io|SentrySDK|SentryCrash' "$APP"; then fail "Telemetry found: this is a private build"; fi
 [[ -s "$CONTENTS/Resources/Tessera.sdef" && -s "$CONTENTS/Resources/Assets.car" ]] || fail "Bundle resources missing"
 [[ -d "$CONTENTS/Resources/Metadata.appintents" ]] || fail "App Intents metadata missing from bundle"
 [[ -s "$CONTENTS/Resources/LICENSE" && -s "$CONTENTS/Resources/THIRD-PARTY-NOTICES.md" ]] || fail "Licence files missing from bundle"

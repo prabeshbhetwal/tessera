@@ -1,0 +1,16 @@
+# A private developer build that reports crashes, hangs and timings to Sentry: TESSERA_DIAGNOSTICS=1 scripts/build-app.sh
+# Never distribute one. Public builds use project.yml alone, and scripts/verify-app-packaging.sh refuses any trace of this.
+include: project.yml
+packages:
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: "9.38.0"
+targets:
+  Tessera:
+    sources:
+      - Diagnostics
+    dependencies:
+      - package: Sentry
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) TESSERA_DIAGNOSTICS"
