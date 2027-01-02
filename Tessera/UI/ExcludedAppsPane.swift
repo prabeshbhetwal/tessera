@@ -34,6 +34,7 @@ struct ExcludedAppsPane: View {
     private typealias ListKind = ExcludedAppPicker.ListKind
 
     @Bindable var model: SettingsModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picker = ExcludedAppPicker()
     @State private var query = ""
 
@@ -97,8 +98,8 @@ struct ExcludedAppsPane: View {
         .fileImporter(isPresented: $picker.isPresented, allowedContentTypes: [.application]) { result in
             picker.finish(result, settings: &model.settings)
         }
-        .animation(SettingsMotion.quick, value: autoTileShown)
-        .animation(SettingsMotion.quick, value: fullShown)
+        .animation(reduceMotion ? nil : SettingsMotion.quick, value: autoTileShown)
+        .animation(reduceMotion ? nil : SettingsMotion.quick, value: fullShown)
     }
 
     @ViewBuilder
@@ -170,9 +171,14 @@ struct ExcludedAppsPane: View {
     static func name(for bundleID: String) -> String { AppInfoCache.name(for: bundleID) }
 
     static func runningApps() -> [(bundleID: String, name: String)] {
-        NSWorkspace.shared.runningApplications
+        _ = AppInfoCache.revision
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
-            .compactMap { app in app.bundleIdentifier.map { ($0, app.localizedName ?? $0) } }
+            .compactMap { app -> (bundleID: String, name: String)? in
+                guard let id = app.bundleIdentifier, seen.insert(id).inserted else { return nil }
+                return (id, app.localizedName ?? id)
+            }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

@@ -40,8 +40,12 @@ public enum WindowRecovery {
     /// it was aimed at: the right edge when `goal` sits nearer its display's right than its left, the bottom edge when
     /// nearer the bottom than the top. Top-left origin coordinates (AX), as are `goal` and `display`.
     public static func anchoredOrigin(goal: CGRect, size: CGSize, display: CGRect) -> CGPoint {
-        CGPoint(
-            x: display.maxX - goal.maxX < goal.minX - display.minX ? max(display.minX, goal.maxX - size.width) : goal.minX,
-            y: display.maxY - goal.maxY < goal.minY - display.minY ? max(display.minY, goal.maxY - size.height) : goal.minY)
+        let x = display.maxX - goal.maxX < goal.minX - display.minX
+            ? max(display.minX, goal.maxX - size.width)
+            : max(display.minX, min(goal.minX, display.maxX - size.width))
+        let y = display.maxY - goal.maxY < goal.minY - display.minY
+            ? max(display.minY, goal.maxY - size.height)
+            : max(display.minY, min(goal.minY, display.maxY - size.height))
+        return CGPoint(x: x, y: y)
     }
 }

@@ -51,12 +51,23 @@ func verifyDragSettings(in output: URL) throws {
     outlined.preview.showCurrentOutline = true
     var plain = outlined
     plain.preview.showCurrentOutline = false
-    func picture(_ view: some View) -> Data? { ImageRenderer(content: view.frame(width: 300, height: 190)).nsImage?.tiffRepresentation }
-    let ringSamples = [outlined, plain].map { picture(OverlaySample(theme: $0.activeTheme, action: .leftHalf)) }
-    try require(ringSamples[0] != nil && ringSamples[0] != ringSamples[1], "The Ring's example lost its outline")
+    // Compare the rendered pixels directly. TIFF encoders can include metadata that differs between renders.
+    func picture(_ view: some View) throws -> Data {
+        let renderer = ImageRenderer(content: view.frame(width: 300, height: 190))
+        renderer.scale = 1
+        guard let image = renderer.cgImage, image.width == 300, image.height == 190,
+              let context = CGContext(data: nil, width: 300, height: 190, bitsPerComponent: 8, bytesPerRow: 1200,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = context.data else { throw FixtureFailure(detail: "Could not render the outline example") }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 300, height: 190))
+        return Data(bytes: pixels, count: context.bytesPerRow * context.height)
+    }
+    let ringSamples = try [outlined, plain].map { try picture(OverlaySample(theme: $0.activeTheme, action: .leftHalf)) }
+    try require(ringSamples[0] != ringSamples[1], "The Ring's example lost its outline")
     for anchor in ["Left and right edges", "Corners", "Top edge"] {
-        let samples = [outlined, plain].map { picture(DragSnapSample(settings: $0, anchor: anchor)) }
-        try require(samples[0] != nil && samples[0] == samples[1], "The Drag to snap example for \(anchor) outlines the window")
+        let samples = try [outlined, plain].map { try picture(DragSnapSample(settings: $0, anchor: anchor)) }
+        try require(samples[0] == samples[1], "The Drag to snap example for \(anchor) outlines the window")
     }
 
     var snap = DragSnapSettings()

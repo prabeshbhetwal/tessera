@@ -37,10 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         if SettingsSnapshots.runIfRequested() { return }
         #endif
-        guard !anotherInstanceIsRunning() else {
-            NSApp.terminate(nil)
-            return
-        }
         guard let fileURL = Self.settingsURL() else {
             // Without it every command would answer "still starting up" for good: say so and quit instead.
             log.fault("no Application Support directory")
@@ -53,15 +49,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        let ranBefore = Self.hasRunBefore(Self.ownPreferences())
-        // After the single-instance guard, whose short startup window the socket also handles.
-        let socketServer = SocketServer()
-        self.socketServer = socketServer
-        socketServer.start()
-        let store = SettingsStore(fileURL: fileURL)
         // Weak here too, or the strong capture makes every `[weak self]` stored below meaningless.
         Task { [weak self] in
             guard let self else { return }
+            // Wait briefly for an exiting copy during Sparkle relaunch or "Quit & Reopen" before treating it as live.
+            if await self.anotherInstanceIsRunning() {
+                NSApp.terminate(nil)
+                return
+            }
+            let ranBefore = Self.hasRunBefore(Self.ownPreferences())
+            // After the single-instance guard, whose short startup window the socket also handles.
+            let socketServer = SocketServer()
+            self.socketServer = socketServer
+            socketServer.start()
+            let store = SettingsStore(fileURL: fileURL)
             let loaded = await store.load()
             let initialLaunchAtLogin = loaded.settings.launchAtLogin
             model.settings = await Self.startingSettings(loaded, ranBefore: ranBefore, store: store)
@@ -71,9 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator.onSettingsChange = { [weak self] in self?.applyAppSettings($0) }
             coordinator.onPermissionLost = { [weak self] in
                 guard let self else { return }
-                self.permissionChanged(false)
-                // The tap callback comes from another thread and can predate a fresh grant.
-                if Permissions.isAccessibilityTrusted { self.permissionChanged(true) }
+                // The tap callback comes from another thread and can predate a fresh grant: avoid wiping split state
+                // or opening Onboarding when Accessibility is already trusted.
+                if Permissions.isAccessibilityTrusted {
+                    if self.coordinator?.restartTap() == false { self.tapFailed() } else { self.tapWorks() }
+                } else {
+                    self.permissionChanged(false)
+                }
             }
             wireHelp(coordinator)
             wireSetup(coordinator)
@@ -127,7 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func prepareCoordinator(store: SettingsStore) -> Coordinator {
         let coordinator = Coordinator(model: model, store: store)
         coordinator.onSettingsSaved = { [weak self] in
-            guard let self, case .choosing(_, let outcome) = quitState, outcome != .importFailed else { return }
+            guard let self, case .choosing(_, let outcome) = quitState,
+                  outcome != .importFailed, self.coordinator?.lastImportFailed != true else { return }
             finishManualQuit(NSApp)
         }
         self.coordinator = coordinator
@@ -154,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .idle, .approved:
             break
         }
-        guard coordinator.hasPendingSettingsWork else { return .terminateNow }
+        guard coordinator.hasPendingSettingsWork || coordinator.lastImportFailed else { return .terminateNow }
         quitState = .saving(system: system)
         let deadline = ContinuousClock.now + .seconds(2)
         Task {
@@ -170,7 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             guard case .saving(let systemPending) = quitState else { return }
             quitState = .idle
-            let decision = outcome.resolving(pending: coordinator.hasPendingSettingsWork, importFailed: importFailed)
+            let decision = outcome.resolving(pending: coordinator.hasPendingSettingsWork,
+                                             importFailed: importFailed || coordinator.lastImportFailed)
             if systemPending {
                 sender.reply(toApplicationShouldTerminate: true)
             } else if decision == .saved {
@@ -211,6 +218,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func raiseQuitChoice(_ alert: NSAlert, sender: NSApplication) {
         if sender.activationPolicy() == .accessory { sender.setActivationPolicy(.regular) }
+        // Without activation AppKit can leave an already visible alert behind a peer at the
+        // same level. Reorder the same panel on repeat Quit, preserving its buttons and level.
+        if alert.window.isVisible && !sender.isActive { alert.window.orderOut(nil) }
         alert.window.makeKeyAndOrderFront(nil)
         alert.window.orderFrontRegardless()
         sender.activate()
@@ -220,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard case .choosing(let alert, _) = quitState else { return }
         alert.window.orderOut(nil)
         quitState = .idle
+        coordinator?.lastImportFailed = false
         if NSApp.activationPolicy() == .regular, coordinator?.presenter.hasVisibleWindow == false {
             NSApp.setActivationPolicy(.accessory)
         }
@@ -306,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model: model, displays: coordinator.displays, executor: coordinator.executor,
             presenter: coordinator.presenter,
             showHUD: { [weak coordinator] in coordinator?.showHUD($0) },
+            showAlertHUD: { [weak coordinator] in coordinator?.showHUD($0, always: true) },
             isRingOpen: { [weak coordinator] in coordinator?.isRingOpen ?? false })
         helpCenter = help
         coordinator.executor.onEvent = { [weak help] in help?.record($0) }
@@ -362,11 +374,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.appearance != appearance { NSApp.appearance = appearance }
     }
 
-    private func anotherInstanceIsRunning() -> Bool {
+    private func anotherInstanceIsRunning() async -> Bool {
         guard let id = Bundle.main.bundleIdentifier else { return false }
-        // A dying instance (a relaunch racing its quit) doesn't count, or neither would be left running.
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let myLaunch = NSRunningApplication.current.launchDate
+        func liveOthers() -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { other in
+                guard other.processIdentifier != myPID, !other.isTerminated else { return false }
+                // Break ties deterministically on simultaneous double-launch so both copies never quit each other.
+                if let launched = other.launchDate, let myLaunch, launched != myLaunch { return launched < myLaunch }
+                return other.processIdentifier < myPID
+            }
+        }
+        var others = liveOthers()
+        guard !others.isEmpty else { return false }
+        // A dying instance (Sparkle relaunch or "Quit & Reopen" flushing settings) stays non-terminated for up to ~2.5 s.
+        let deadline = ContinuousClock.now + .milliseconds(2_500)
+        while !others.isEmpty, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+            others = liveOthers()
+        }
         others.first?.activate()
         return !others.isEmpty
     }

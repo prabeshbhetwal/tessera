@@ -235,7 +235,9 @@ struct AutomationPane: View {
             cliMessage = .uninstalled
         case .failure(let error):
             Self.log.error("Command-line tool uninstall failed: \(error.localizedDescription, privacy: .private)")
-            cliMessage = .failed("Couldn’t remove the command-line tool link. Check folder permissions and try again.", retry: .uninstall)
+            let message = (error as? CLIInstaller.InstallError)?.errorDescription
+                ?? "Couldn’t remove the command-line tool link. Check folder permissions and try again."
+            cliMessage = .failed(message, retry: .uninstall)
         }
     }
 
@@ -243,6 +245,7 @@ struct AutomationPane: View {
         switch error as? CLIInstaller.InstallError {
         case .missingBinary: "The command-line tool is missing from this copy of Tessera. Reinstall Tessera, then try again."
         case .occupied: "Another file named tessera is already in that folder. Remove or rename it, then try again."
+        case .retained: error.localizedDescription
         case nil: "Couldn’t install the command-line tool. Check that the folder is writable, then try again."
         }
     }

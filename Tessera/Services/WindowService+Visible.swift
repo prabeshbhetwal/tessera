@@ -90,6 +90,8 @@ extension WindowService {
     private struct WatchedScanResult: Sendable {
         let group: [(window: WindowRef, frame: CGRect)]?
         let onScreenIDs: [CGWindowID]
+        /// An app didn't answer, so a nil `group` doesn't mean the windows have parted.
+        var inconclusive = false
     }
 
     /// Standard windows of regular apps whose centre is on `display` (AppKit frame), with their AppKit frames, for
@@ -141,15 +143,17 @@ extension WindowService {
 
     /// Lightweight read for `SplitWatcher.currentGroup()`: inspects only the watched windows via batched AX snapshots
     /// and verifies occlusion against CGWindowList bounds without querying unrelated background apps via AX.
+    /// `inconclusive` when an app that didn't answer is why there is no group.
     func watchedGroup(_ watched: [WindowRef], on display: CGRect, primaryHeight: CGFloat,
-                      excluding: Set<String>) async -> [(window: WindowRef, frame: CGRect)]? {
+                      excluding: Set<String>) async -> (group: [(window: WindowRef, frame: CGRect)]?, inconclusive: Bool) {
         guard !watched.isEmpty,
-              !watched.contains(where: { excluding.contains($0.bundleID ?? "") }) else { return nil }
-        let group = await withOrderedOutScan {
+              !watched.contains(where: { excluding.contains($0.bundleID ?? "") }) else { return (nil, false) }
+        let scan = await withOrderedOutScan {
             let result = await Self.scanWatchedGroup(watched, on: display, primaryHeight: primaryHeight, excluding: excluding)
-            return (result.group, result.onScreenIDs)
+            return (result, result.onScreenIDs)
         }
-        return Task.isCancelled ? nil : group
+        guard !Task.isCancelled else { return (group: nil, inconclusive: true) }
+        return (group: scan.group, inconclusive: scan.inconclusive)
     }
 
     /// Runs an off-actor on-screen window scan and clears only `orderedOut` marks recorded at or before the scan began,
@@ -420,7 +424,7 @@ extension WindowService {
                     }
                     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
                     guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
-                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: []))
+                        cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: [], inconclusive: true))
                         return
                     }
                     let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -474,12 +478,13 @@ extension WindowService {
                             return
                         }
                         let info = appState(ref.pid)
-                        guard info.eligible, let id = ref.windowID,
-                              case let .eligible(scanned) = inspectWindow(
-                                  ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id, display: display,
-                                  primaryHeight: primaryHeight, requireZoomable: false),
-                              scanned.resizable else {
-                            cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs))
+                        let inspected = info.eligible ? ref.windowID.map { id in
+                            inspectWindow(ref.element, pid: ref.pid, bundleID: info.bundleID, knownID: id, display: display,
+                                          primaryHeight: primaryHeight, requireZoomable: false)
+                        } : nil
+                        guard case let .eligible(scanned)? = inspected, scanned.resizable else {
+                            let silent = if case .unreadable? = inspected { true } else { false }
+                            cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs, inconclusive: silent))
                             return
                         }
                         watchedScanned.append(ScannedWindow(window: ref, frame: scanned.frame, resizable: true, canZoom: true))
@@ -511,12 +516,27 @@ extension WindowService {
                         let info = appState(pid)
                         let axApp = AXUIElementCreateApplication(pid)
                         AXUIElementSetMessagingTimeout(axApp, Self.timeout)
-                        guard let elements = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement] else { continue }
+                        guard let elements = AX.value(axApp, kAXWindowsAttribute) as? [AXUIElement] else {
+                            // A still-running covering app that timed out may occlude the watched group; treat as inconclusive.
+                            if NSRunningApplication(processIdentifier: pid)?.isTerminated == false {
+                                cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs, inconclusive: true))
+                                return
+                            }
+                            continue
+                        }
                         for element in elements where !cancellation.isCancelled {
-                            if let scanned = inspectWindow(element, pid: pid, bundleID: info.bundleID, allowedIDs: ids,
-                                                           display: display, primaryHeight: primaryHeight,
-                                                           requireZoomable: false).scanned {
+                            switch inspectWindow(element, pid: pid, bundleID: info.bundleID, allowedIDs: ids,
+                                                 display: display, primaryHeight: primaryHeight,
+                                                 requireZoomable: false) {
+                            case let .eligible(scanned):
                                 combined.append(scanned)
+                            case let .unreadable(_, cover?):
+                                combined.append(cover)
+                            case .unreadable(_, cover: nil):
+                                cancellation.resume(returning: WatchedScanResult(group: nil, onScreenIDs: onScreenIDs, inconclusive: true))
+                                return
+                            case .ineligible:
+                                break
                             }
                         }
                     }

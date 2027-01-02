@@ -28,6 +28,7 @@ final class Coordinator {
     private var input: InputService?
     private var inputTask: Task<Void, Never>?
     private var postStartTask: Task<Void, Never>?
+    private var monitoringStarted = false
     private var inputContinuation: AsyncStream<Void>.Continuation?
     private var inputGeneration = 0
     private var engine: SelectionEngine
@@ -36,6 +37,7 @@ final class Coordinator {
     private var pointingDwellTask: Task<Void, Never>?
     /// Debounced settings write and what it will write (see Coordinator+Saving).
     var importTask: Task<[String], Error>?
+    var lastImportFailed = false
     var saveTask: Task<Bool, Never>?
     var quitSaveTask: Task<Bool, Never>?
     var unsavedSettings: TesseraSettings?
@@ -224,7 +226,7 @@ final class Coordinator {
         let excluded = frontmostIsExcluded
         let targetExcluded = isExcluded(session?.target?.bundleID)
         input?.setFrontmostExcluded(excluded)
-        if targetExcluded && !excluded { input?.abortSession() }
+        if (targetExcluded || excluded), session != nil { input?.abortSession() }
         if excluded || targetExcluded { cancelSession(markHint: false) }
     }
 
@@ -299,6 +301,7 @@ final class Coordinator {
             return false
         }
         input = service
+        deskRecorder?.resume()
         inputContinuation = continuation
         drags.update(isReady: true)
         updateFrontmostExcluded()
@@ -319,10 +322,12 @@ final class Coordinator {
             }
         }
         // Defer background split monitoring and restoration until after the event tap is live and startup finishes.
+        guard !monitoringStarted else { return true }
         postStartTask?.cancel()
         postStartTask = Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, !Task.isCancelled, self.inputGeneration == generation, self.input != nil else { return }
+            self.monitoringStarted = true
             self.overlay.prewarm(displays: self.displays.displays)
             self.shortcutReceipt.prewarm()
             self.executor.splitWatcher.startPostLaunchMonitoring()
@@ -332,7 +337,23 @@ final class Coordinator {
         return true
     }
 
+    /// Restarts only the event tap (e.g. after a transient permission-lost callback while trust is already back),
+    /// keeping split watchers and desk memory intact.
+    @discardableResult
+    func restartTap() -> Bool {
+        inputGeneration += 1
+        inputContinuation?.finish()
+        inputContinuation = nil
+        inputTask?.cancel()
+        inputTask = nil
+        input?.stop()
+        input = nil
+        cancelSession(markHint: false)
+        return start()
+    }
+
     func stop() {
+        monitoringStarted = false
         inputGeneration += 1
         postStartTask?.cancel()
         postStartTask = nil
@@ -470,7 +491,9 @@ final class Coordinator {
             let window = await windows.frontmostWindow()
             guard !Task.isCancelled, inputGeneration == generation, allowsRingTarget(window) else { return .cancelled }
             guard let window else { return .unavailable }
-            guard frontPID == nil || frontPID == window.pid else { return .cancelled }
+            // Allow focused non-activating / accessory utility windows even when AppKit reports a regular app as frontmost.
+            let targetIsAccessory = NSRunningApplication(processIdentifier: window.pid)?.activationPolicy != .regular
+            guard targetIsAccessory || frontPID == nil || frontPID == window.pid else { return .cancelled }
             let frame = await windows.frame(of: window)
             guard !Task.isCancelled, inputGeneration == generation, allowsRingTarget(window) else { return .cancelled }
             return .found((window, frame))
@@ -513,9 +536,9 @@ final class Coordinator {
 
     /// Neighbour frames and the snapshot load concurrently; late results are dropped if the session changed.
     private func loadContext(for id: Int, target: WindowRef) {
-        guard allowsPreview(for: id, target: target) else { return }
+        guard allowsPreview(for: id, target: target), let s = session else { return }
         let preview = model.settings.preview
-        let height = DisplayService.primaryHeight
+        let height = s.mutationTicket.topology.primaryHeight
         if preview.showNeighbours {
             let task = Task {
                 guard allowsPreview(for: id, target: target) else { return }
@@ -526,7 +549,7 @@ final class Coordinator {
             }
             session?.contextTasks.append(task)
         }
-        if let s = session, let current = s.current {
+        if let current = s.current {
             let follower = SnapPreviewFollower(executor, window: target, current: current, displays: s.displays,
                                                ticket: s.mutationTicket, preview: preview) { [weak self] around in
                 guard let self, allowsPreview(for: id, target: target) else { return }
@@ -580,6 +603,12 @@ final class Coordinator {
             apply(allowTapToTile: false)
             return
         }
+        // Adjusting column density with `=` / `-` while pointing stays in pointer mode and edits the hovered display,
+        // matching scroll-wheel behaviour and allowing column-only edits with no front window.
+        if (key == .columnsPlus || key == .columnsMinus), session?.nav == nil {
+            step(key == .columnsPlus ? 1 : -1)
+            return
+        }
         guard var s = session, allowsRingTarget(s.target) else { return }
         if s.nav == nil, s.target == nil {
             let result = await s.lookup.value
@@ -600,8 +629,8 @@ final class Coordinator {
         s.navCursor = s.stroke.cursor
         session = s
         switch key {
-        case .columnsPlus: step(1)
-        case .columnsMinus: step(-1)
+        case .columnsPlus: step(1); return
+        case .columnsMinus: step(-1); return
         default:
             if let nav = s.nav { session?.nav = KeyNavigator.reduce(nav, key, displays: s.displays) }
         }
@@ -641,7 +670,7 @@ final class Coordinator {
         guard present else { return }
         var pointMode = false
         if case .span = selection { pointMode = true }
-        let cancelling = s.nav == nil
+        let cancelling = s.nav == nil && s.anchor == nil
             && s.stroke.distance < settings.ring.cancelRadius
         let tapToTile = canTapToTile(s)
         // Announcing is an accessibility round trip; only do it when someone can hear it.

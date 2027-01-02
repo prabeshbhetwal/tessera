@@ -38,6 +38,7 @@ extension Coordinator {
 
     private func replaceSettings(with imported: SettingsStore.ReviewedImport) async throws -> [String] {
         guard importTask == nil else { throw SettingsError.invalid("A settings import is already in progress.") }
+        lastImportFailed = false
         let task = Task {
             model.isReplacingSettings = true
             defer { model.isReplacingSettings = false }
@@ -54,7 +55,8 @@ extension Coordinator {
             do {
                 settings = try await store.replace(with: imported, launchAtLogin: launchAtLogin, previous: model.settings)
             } catch {
-                if let unsavedSettings { scheduleSave(unsavedSettings) }
+                lastImportFailed = true
+                if let unsavedSettings { scheduleSave(unsavedSettings, preservingImportFailure: true) }
                 throw error
             }
             unsavedSettings = nil
@@ -65,7 +67,7 @@ extension Coordinator {
         }
         importTask = task
         let result = await task.result
-        importTask = nil
+        if importTask == task { importTask = nil }
         if case .success = result, !hasPendingSettingsWork { onSettingsSaved?() }
         return try result.get()
     }
@@ -73,7 +75,8 @@ extension Coordinator {
     var hasPendingSettingsWork: Bool { unsavedSettings != nil || importTask != nil }
 
     /// Writes `settings` once edits pause for 300 ms; a newer change replaces it.
-    func scheduleSave(_ settings: TesseraSettings) {
+    func scheduleSave(_ settings: TesseraSettings, preservingImportFailure: Bool = false) {
+        if !preservingImportFailure { lastImportFailed = false }
         unsavedSettings = settings
         // A drag in progress is saved once, when it ends (quitting still flushes it).
         if model.isAdjusting {
@@ -84,6 +87,7 @@ extension Coordinator {
     }
 
     func resumeSaveAfterQuit() {
+        lastImportFailed = false
         guard unsavedSettings != nil, model.retrySave != nil, importTask == nil else { return }
         enqueueSave(after: .zero)
     }
@@ -109,8 +113,11 @@ extension Coordinator {
 
     /// Writes any change still waiting on the debounce, after a write already under way finishes.
     func flushSave() async -> SettingsQuitSave.Outcome {
-        var importFailed = false
-        if let importTask, case .failure = await importTask.result { importFailed = true }
+        var importFailed = lastImportFailed
+        if let pending = importTask {
+            if case .failure = await pending.result { importFailed = true }
+            if importTask == pending { importTask = nil }
+        }
         while !Task.isCancelled, unsavedSettings != nil {
             let write = enqueueSave(after: .zero)
             quitSaveTask = write

@@ -60,13 +60,14 @@ extension WindowService {
                 guard (row[kCGWindowLayer as String] as? Int) == 0,
                       let id = row[kCGWindowNumber as String] as? CGWindowID,
                       let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID else { continue }
-                read.existing.insert(.init(pid: pid, windowID: id))
+                let identity = OpenWindow.Identity(pid: pid, windowID: id)
+                read.existing.insert(identity)
                 guard let bounds = (row[kCGWindowBounds as String] as? NSDictionary)
                     .flatMap({ CGRect(dictionaryRepresentation: $0) }) else { continue }
                 if row[kCGWindowIsOnscreen as String] as? Bool == true {
                     read.onScreen[id] = bounds
                 } else if (row[kCGWindowAlpha as String] as? Double ?? 1) > 0, bounds.width >= 120, bounds.height >= 80 {
-                    read.outOfSight.insert(.init(pid: pid, windowID: id))
+                    read.outOfSight.insert(identity)
                 }
             }
             return read

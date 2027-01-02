@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// Opening the local automation socket. Waits use a monotonic deadline, like `SocketLine`.
 public enum UnixSocket {
@@ -53,11 +54,34 @@ public enum UnixSocket {
         return getpeereid(fd, &uid, &gid) == 0 && uid == geteuid()
     }
 
+    /// Maximum UTF-8 byte count that fits in `sockaddr_un.sun_path` excluding its NUL terminator.
+    public static var maxPathLength: Int { MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 1 }
+
+    /// The user's own folder under `/var/folders`: short whatever the home folder is called, private to the user, and
+    /// not emptied while Tessera runs as `/tmp` is.
+    public static func darwinUserDirectory() -> URL? {
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let length = confstr(_CS_DARWIN_USER_DIR, &path, path.count)
+        guard length > 1, length <= path.count else { return nil }
+        return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+    }
+
+    /// Standard automation socket path, falling back to `darwinUserDirectory` when the user's Application Support path
+    /// exceeds `sockaddr_un.sun_path` (103 UTF-8 bytes on macOS).
+    public static func defaultSocketURL(
+        applicationSupport: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+        userDirectory: URL? = darwinUserDirectory()
+    ) -> URL? {
+        [applicationSupport, userDirectory].lazy.compactMap { $0 }.map {
+            $0.appendingPathComponent("Tessera", isDirectory: true).appendingPathComponent("tessera.sock")
+        }.first { $0.path.utf8.count <= maxPathLength }
+    }
+
     /// Calls `body` with a `sockaddr_un` for `path`; nil if the path doesn't fit in `sun_path`.
     public static func withAddress<R>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> R) -> R? {
         var addr = sockaddr_un()
         let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+        guard !bytes.isEmpty, !bytes.contains(0), bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
         addr.sun_family = sa_family_t(AF_UNIX)
         addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         withUnsafeMutableBytes(of: &addr.sun_path) { $0.copyBytes(from: bytes) }

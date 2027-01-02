@@ -91,8 +91,9 @@ struct NamedLayoutsSection: View {
 
     /// "4 windows · ⌃⌥1 · 1 on a display that isn’t connected"
     private func detail(_ layout: NamedLayout) -> String {
-        let connected = Set(displays.map(\.id.storageKey))
-        let away = layout.places.count { !connected.contains($0.display) }
+        let away = layout.places.count {
+            DisplayResolver.resolve(.id($0.display), displays: displays, windowFrame: nil, cursor: .zero) == nil
+        }
         let missing = away == 0 || displays.isEmpty ? nil : "\(away) on a display that isn’t connected"
         return [layout.windowCount, shortcut(layout), missing].compactMap { $0 }.joined(separator: " · ")
     }

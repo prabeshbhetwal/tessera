@@ -5,13 +5,17 @@ public struct WindowPlacementSnapshot: Equatable, Sendable {
     public struct Display: Equatable, Sendable {
         public let key: String
         public let bounds: CGRect
+        /// Usable area in AX coordinates (excluding menu bar, notch and Dock), used for title-bar recovery clamping.
+        public let visibleBounds: CGRect
         /// Present only when Core Graphics identifies one physical display with this UUID.
         public let uuid: String?
         public let identityIsTransient: Bool
 
-        public init(key: String, bounds: CGRect, uuid: String? = nil, identityIsTransient: Bool = false) {
+        public init(key: String, bounds: CGRect, visibleBounds: CGRect? = nil, uuid: String? = nil,
+                    identityIsTransient: Bool = false) {
             self.key = key
             self.bounds = bounds
+            self.visibleBounds = visibleBounds ?? bounds
             self.uuid = uuid
             self.identityIsTransient = identityIsTransient
         }
@@ -22,20 +26,21 @@ public struct WindowPlacementSnapshot: Equatable, Sendable {
     public init(frame: CGRect, display: Display?) { self.frame = frame; self.display = display }
 
     public func resolved(in displays: [Display]) -> CGRect {
-        let bounds = displays.map(\.bounds)
+        let visible = displays.map(\.visibleBounds)
         guard let display, WindowRecovery.isUsable(display.bounds),
               let destination = destination(for: display, in: displays),
               WindowRecovery.isUsable(destination.bounds) else {
-            return WindowRecovery.frame(frame, displays: bounds)
+            return WindowRecovery.frame(frame, displays: visible)
         }
         let old = display.bounds, new = destination.bounds
-        if old == new { return WindowRecovery.frame(frame, displays: bounds) }
+        if old == new { return WindowRecovery.frame(frame, displays: visible) }
         let xScale = new.width / old.width, yScale = new.height / old.height
         let mapped = CGRect(x: new.minX + (frame.minX - old.minX) * xScale,
                             y: new.minY + (frame.minY - old.minY) * yScale,
                             width: frame.width * xScale, height: frame.height * yScale)
         // Prefer making the title bar reachable on the physical display this frame followed.
-        return WindowRecovery.frame(mapped, displays: [new] + bounds.filter { $0 != new })
+        let targetVisible = destination.visibleBounds
+        return WindowRecovery.frame(mapped, displays: [targetVisible] + visible.filter { $0 != targetVisible })
     }
 
     private func destination(for old: Display, in displays: [Display]) -> Display? {

@@ -110,22 +110,32 @@ actor WindowService {
     /// (e.g., two Chrome/Electron windows) never re-enable Enhanced UI while a sibling window is still moving.
     var enhancedUISuppressions: [pid_t: (count: Int, wasEnabled: OSAllocatedUnfairLock<Bool>)] = [:]
 
-    func frontmostWindow() -> WindowRef? {
-        // Never our own windows: AX calls on our own pid run in-process on this (non-main) thread and
-        // AppKit traps "Must only be used from the main thread" inside NSWindow.setFrame → crash.
-        guard let pid = Self.frontmostPID(), pid != ProcessInfo.processInfo.processIdentifier else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, Self.timeout)
-        guard let window = AX.element(app, kAXFocusedWindowAttribute) ?? AX.element(app, kAXMainWindowAttribute) else {
-            return nil
+    private static let frontmostQueue = DispatchQueue(label: "com.prabeshbhetwal.Tessera.ax-frontmost", qos: .userInteractive)
+
+    nonisolated func frontmostWindow() async -> WindowRef? {
+        await withCheckedContinuation { continuation in
+            Self.frontmostQueue.async {
+                // Never our own windows: AX calls on our own pid run in-process on this (non-main) thread and
+                // AppKit traps "Must only be used from the main thread" inside NSWindow.setFrame → crash.
+                guard let pid = Self.frontmostPID(), pid != ProcessInfo.processInfo.processIdentifier else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let app = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(app, Self.timeout)
+                guard let window = AX.element(app, kAXFocusedWindowAttribute) ?? AX.element(app, kAXMainWindowAttribute) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                AXUIElementSetMessagingTimeout(window, Self.timeout)
+                continuation.resume(returning: WindowRef(
+                    element: window,
+                    pid: pid,
+                    windowID: SPI.windowID(of: window),
+                    bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+                ))
+            }
         }
-        AXUIElementSetMessagingTimeout(window, Self.timeout)
-        return WindowRef(
-            element: window,
-            pid: pid,
-            windowID: SPI.windowID(of: window),
-            bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-        )
     }
 
     /// Current frame in AppKit coordinates.
@@ -282,10 +292,11 @@ actor WindowService {
         }
         guard var actual = readBack else { return failed(Self.unreadableMessage) }
 
-        // A size-constrained window is re-anchored to the targeted edges, bottom and right included.
-        let bounds = topology.displays.first { $0.key == destination }?.bounds ?? Self.displayBounds(for: goal)
-        let anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
-        if abs(actual.width - goal.width) > 1 || abs(actual.height - goal.height) > 1, anchored != actual.origin {
+        // A size-constrained window is re-anchored to the targeted edges within the display's usable bounds.
+        let bounds = topology.displays.first { $0.key == destination }?.visibleBounds ?? Self.displayBounds(for: goal)
+        var anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
+        if abs(actual.width - goal.width) > 1 || abs(actual.height - goal.height) > 1,
+           abs(anchored.x - actual.origin.x) > 1 || abs(anchored.y - actual.origin.y) > 1 {
             guard valid() else { return stopped() }
             let error = await writeFrameAsync(CGRect(origin: anchored, size: actual.size), on: window,
                                               crossingDisplays: false, positionOnly: true, permit: permit,
@@ -294,6 +305,7 @@ actor WindowService {
             if error == nil {
                 guard let observed = readFrame(window), AX.isUsableFrame(observed) else { return failed(Self.unreadableMessage) }
                 actual = observed
+                anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
             }
         }
         let mustReach = crossDisplay || destinationKey != nil
@@ -306,6 +318,7 @@ actor WindowService {
             guard valid() else { return stopped() }
             guard let settled = readFrame(window), AX.isUsableFrame(settled) else { return failed(Self.unreadableMessage) }
             actual = settled
+            anchored = WindowRecovery.anchoredOrigin(goal: goal, size: actual.size, display: bounds)
         }
         // After the last wait: from here to the result nothing suspends.
         guard isValid(on: displayKeys, refresh: true) else { return stopped() }
@@ -404,16 +417,18 @@ actor WindowService {
         }
     }
 
-    /// Checks off the main actor whether `pid` has a minimised window (bounded by the usual AX timeout).
-    func hasMinimisedWindow(pid: pid_t) -> Bool {
+    /// Checks off both the main actor and `WindowService`'s actor whether `pid` has a minimised window.
+    nonisolated func hasMinimisedWindow(pid: pid_t) async -> Bool {
         if let known = facts.hasMinimised { return known(pid) }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, Self.timeout)
-        let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
-        return windows.contains { window in
-            AXUIElementSetMessagingTimeout(window, Self.timeout)
-            return AX.bool(window, kAXMinimizedAttribute) == true
-        }
+        return await Self.previewRead(on: PreviewReadLane.queue(for: pid)) {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, Self.timeout)
+            let windows = AX.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            return windows.contains { window in
+                AXUIElementSetMessagingTimeout(window, Self.timeout)
+                return AX.bool(window, kAXMinimizedAttribute) == true
+            }
+        } ?? false
     }
 
     // MARK: - Private

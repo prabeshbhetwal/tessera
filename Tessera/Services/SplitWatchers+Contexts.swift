@@ -246,8 +246,10 @@ extension SplitWatchers {
         let key = activeWorkspaceKeys[displayKey] ?? workspaceKey(displayKey, ticket: ticket)
         guard let record = workspaceStore[key] else { return }
         let refs = refs.filter { ref in
-            !minimised || !record.restores.contains { $0.window == ref }
-                || !record.reserved.contains { $0.window == ref }
+            guard minimised else { return true }
+            // A destroyed window can still read as minimised. Its slot is on its way to being filled, not kept.
+            guard !record.closedReservations.contains(ref) else { return false }
+            return !record.restores.contains { $0.window == ref } || !record.reserved.contains { $0.window == ref }
         }
         guard !refs.isEmpty else { return }
         var entries = record.frames(in: ticket.topology).filter { refs.contains($0.window) }
@@ -288,10 +290,18 @@ extension SplitWatchers {
     func unhiddenApp(_ pid: pid_t) {
         unhidden[pid] = Date()
         presenceTracker.markUnhidden(pid)
-        for (key, record) in workspaceStore.records where currentWorkspaceKeys().contains(key)
-            && record.recoveryPending && record.members.contains(where: { $0.window.pid == pid }) {
-            workspaceStore[key]?.retryAfter = nil
-            resumeWorkspace(key)
+        let active = currentWorkspaceKeys()
+        for (key, record) in Array(workspaceStore.records) {
+            if !record.recoveryPending {
+                let hiddenReserved = record.reserved.map(\.window).filter { window in
+                    window.pid == pid && !record.closedReservations.contains(window)
+                        && !record.restores.contains { $0.window == window }
+                }
+                if !hiddenReserved.isEmpty { workspaceStore.consumeReserved(hiddenReserved, at: key) }
+            } else if active.contains(key), record.members.contains(where: { $0.window.pid == pid }) {
+                workspaceStore[key]?.retryAfter = nil
+                resumeWorkspace(key)
+            }
         }
         armSoon()
     }

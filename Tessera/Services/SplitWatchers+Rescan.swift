@@ -58,15 +58,17 @@ extension SplitWatchers {
                 self.armSoon()
             }
         }
-        notificationTokens.append(DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: back))
-        notificationTokens.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: back))
+        let distributed = DistributedNotificationCenter.default()
+        let workspace = NSWorkspace.shared.notificationCenter
+        recordNotification(distributed.addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: back), on: distributed)
+        recordNotification(workspace.addObserver(
+            forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: back), on: workspace)
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
-            notificationTokens.append(NSWorkspace.shared.notificationCenter.addObserver(
+            recordNotification(workspace.addObserver(
                 forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.stopMouseWaits() }
-            })
+            }, on: workspace)
         }
     }
 

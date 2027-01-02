@@ -7,6 +7,7 @@ struct UpdatesPane: View {
     @Bindable var model: SettingsModel
     @ObservedObject private var updates = UpdateService.shared
     @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A beta build always accepts beta updates (`UpdateSettings.allowedChannels`), so the switch has no say there.
     static var alwaysBeta: Bool {
@@ -43,7 +44,7 @@ struct UpdatesPane: View {
                     }
                     Spacer()
                 }
-                .animation(SettingsMotion.quick, value: updates.canCheckForUpdates)
+                .animation(reduceMotion ? nil : SettingsMotion.quick, value: updates.canCheckForUpdates)
             }
 
             Section {

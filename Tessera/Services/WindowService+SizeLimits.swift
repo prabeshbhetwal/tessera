@@ -69,7 +69,8 @@ struct WindowInSight: Equatable, Sendable {
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            if withCovers, (row[kCGWindowAlpha as String] as? Double).map({ $0 <= 0 }) == true || (layer != 0 && isSystemOverlay(pid)) { return nil }
+            if id != included, (row[kCGWindowAlpha as String] as? Double).map({ $0 <= 0 }) == true { return nil }
+            if withCovers, id != included, isSystemOverlay(pid) { return nil }
             return WindowInSight(id: id, pid: pid, frame: CoordinateSpace.fromAX(frame, primaryHeight: primaryHeight))
         }
     }

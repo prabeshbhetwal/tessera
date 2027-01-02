@@ -173,7 +173,7 @@ public actor SettingsStore {
             throw SettingsError.invalid("Not a valid Tessera settings file.")
         }
         // Without a version this build reads there is nothing to repair towards: the file is not usable.
-        let version = object["schemaVersion"] as? Int ?? 0
+        let version = SettingsMigration.schemaVersion(in: object) ?? 0
         if version > current {
             throw DecodeFailure.newerSchema(version)
         }
@@ -272,8 +272,7 @@ public actor SettingsStore {
     public func export(_ s: TesseraSettings, to url: URL, securityScoped: Bool = false) throws {
         let scoped = securityScoped && url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard url.standardizedFileURL.resolvingSymlinksInPath() != fileURL.standardizedFileURL.resolvingSymlinksInPath(),
-              !Self.sameFile(url, fileURL) else {
+        guard !Self.refersToSamePath(url, fileURL), !Self.sameFile(url, fileURL) else {
             throw SettingsError.invalid("Choose an export location outside Tessera’s live settings file.")
         }
         try SettingsValidation.validate(s)
@@ -315,6 +314,27 @@ public actor SettingsStore {
         var a = stat(), b = stat()
         guard stat(first.path, &a) == 0, stat(second.path, &b) == 0 else { return false }
         return a.st_dev == b.st_dev && a.st_ino == b.st_ino
+    }
+
+    /// Resolves symlinks including a dangling leaf symlink whose destination does not yet exist on disk.
+    private static func refersToSamePath(_ first: URL, _ second: URL) -> Bool {
+        canonicalPath(first) == canonicalPath(second)
+    }
+
+    private static func canonicalPath(_ url: URL) -> String {
+        var current = url.standardizedFileURL
+        let fm = FileManager.default
+        for _ in 0..<16 {
+            let resolvedParent = current.deletingLastPathComponent().resolvingSymlinksInPath()
+            let candidate = resolvedParent.appendingPathComponent(current.lastPathComponent)
+            guard let target = try? fm.destinationOfSymbolicLink(atPath: candidate.path) else {
+                return candidate.resolvingSymlinksInPath().path
+            }
+            current = target.hasPrefix("/")
+                ? URL(fileURLWithPath: target).standardizedFileURL
+                : resolvedParent.appendingPathComponent(target).standardizedFileURL
+        }
+        return current.resolvingSymlinksInPath().path
     }
 
     /// Bound the descriptor read and check its type after open so alternate file types never block settings I/O.
@@ -359,7 +379,11 @@ public actor SettingsStore {
     private func establishBaseline() throws {
         guard !readBaseline else { return }
         let bytes = try Self.readIfPresent(fileURL)
-        document = try bytes.map { try Self.decodeInternal($0).document }
+        do {
+            document = try bytes.map { try Self.decodeInternal($0).document }
+        } catch DecodeFailure.newerSchema {
+            throw SettingsError.invalid("These settings were saved by a newer version of Tessera.")
+        }
         liveBytes = bytes
         readBaseline = true
     }
@@ -419,9 +443,10 @@ public actor SettingsStore {
             }
             return copy.url
         }
-        let url = fileURL.deletingLastPathComponent()
-            .appendingPathComponent("settings.unsaved-\(UUID().uuidString).json")
+        let folder = fileURL.deletingLastPathComponent()
+        let url = folder.appendingPathComponent("settings.unsaved-\(UUID().uuidString).json")
         guard (try? bytes.write(to: url, options: .withoutOverwriting)) != nil else { return nil }
+        // This may be the only copy of an edit that never reached the live file. Keep it until the user removes it.
         conflictCopy = (source, bytes, url)
         return url
     }
@@ -440,27 +465,50 @@ public actor SettingsStore {
     /// Copies `original` next to the settings file as `<name>.json`, or `<name>-1.json` and so on when taken.
     /// Never overwrites. Nil when no copy could be written.
     private func copyOriginal(_ original: Data, as name: String) -> URL? {
-        guard let destination = freeName(name) else { return nil }
-        return (try? original.write(to: destination, options: .withoutOverwriting)) != nil ? destination : nil
+        let folder = fileURL.deletingLastPathComponent()
+        for suffix in 0..<100 {
+            let destination = folder.appendingPathComponent("\(name)\(suffix == 0 ? "" : "-\(suffix)").json")
+            guard !Self.pathExists(destination) else { continue }
+            do {
+                try original.write(to: destination, options: .withoutOverwriting)
+                return destination
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                continue
+            } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(EEXIST) {
+                continue
+            } catch {
+                return nil
+            }
+        }
+        return nil
     }
 
     /// Moves the unusable file to `settings.corrupt-<stamp>.json`. Nil when it could not be moved, so the caller
     /// never reports a path as preserved that isn't.
     private func setAside() -> URL? {
-        guard (try? requireMatchingLiveBytes(at: fileURL)) != nil,
-              let destination = freeName("settings.corrupt-\(Self.timestamp(now()))") else {
-            return nil
+        var coordinationError: NSError?
+        var moved: URL?
+        NSFileCoordinator().coordinate(writingItemAt: fileURL, options: .forMoving, error: &coordinationError) { url in
+            guard (try? requireMatchingLiveBytes(at: url)) != nil else { return }
+            let urlFolder = url.deletingLastPathComponent()
+            let fileFolder = fileURL.deletingLastPathComponent()
+            let folder = Self.refersToSamePath(urlFolder, fileFolder) ? fileFolder : urlFolder
+            let base = "settings.corrupt-\(Self.timestamp(now()))"
+            for suffix in 0..<100 {
+                let destination = folder.appendingPathComponent("\(base)\(suffix == 0 ? "" : "-\(suffix)").json")
+                guard !Self.pathExists(destination) else { continue }
+                do {
+                    try FileManager.default.moveItem(at: url, to: destination)
+                    moved = destination
+                    return
+                } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                    continue
+                } catch {
+                    return
+                }
+            }
         }
-        return (try? FileManager.default.moveItem(at: fileURL, to: destination)) != nil ? destination : nil
-    }
-
-    /// The first unused of `<name>.json`, `<name>-1.json` … `<name>-99.json` beside the settings file. A numeric
-    /// suffix keeps two copies made in the same second from clobbering each other.
-    private func freeName(_ name: String) -> URL? {
-        let folder = fileURL.deletingLastPathComponent()
-        return (0..<100).lazy
-            .map { folder.appendingPathComponent("\(name)\($0 == 0 ? "" : "-\($0)").json") }
-            .first { !Self.pathExists($0) }
+        return coordinationError == nil ? moved : nil
     }
 
     private static func readErrorMessage(for error: Error, fileName: String) -> String {
@@ -481,7 +529,16 @@ public actor SettingsStore {
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
                                                      options: [.skipsHiddenFiles]) else { return }
-        let matching = urls.filter { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == "json" }
+        let matching = urls.filter { url in
+            guard url.lastPathComponent.hasPrefix(prefix), url.pathExtension == "json",
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink == false else { return false }
+            let token = String(url.deletingPathExtension().lastPathComponent.dropFirst(prefix.count))
+            if prefix == "settings.pre-repair-" {
+                return token.range(of: #"^[0-9]{8}-[0-9]{6}(-[1-9][0-9]?)?$"#, options: .regularExpression) != nil
+            }
+            return UUID(uuidString: token)?.uuidString == token
+        }
         guard matching.count > maxRollingBackups else { return }
         let stamped = matching.map { url -> (url: URL, modified: Date) in
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -492,7 +549,8 @@ public actor SettingsStore {
             return a.url.lastPathComponent > b.url.lastPathComponent
         }
         for stale in ordered.dropFirst(maxRollingBackups) {
-            try? fm.removeItem(at: stale.url)
+            // Unlike removeItem, unlink cannot recursively remove a folder swapped in after enumeration.
+            _ = unlink(stale.url.path)
         }
     }
 

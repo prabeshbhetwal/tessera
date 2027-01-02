@@ -98,6 +98,7 @@ final class CoachController {
             showDim(holes: holes, seam: seam, display: display, theme: theme, apps: event.apps)
         } else {
             target = Self.union(event.frames) ?? display.visibleFrame
+            dimView?.clearAnimations()
             dimPanel?.orderOut(nil)
         }
         showCard(step: step, index: index, count: count, age: keyable ? CoachCopy.age(of: event.date) : nil,
@@ -115,15 +116,24 @@ final class CoachController {
     func dismiss(takenAway: Bool = false) {
         guard isShowing else { return }
         stopWatching()
+        dimView?.clearAnimations()
         isShowing = false
         generation += 1
         let current = generation
         if takenAway { previousPID = nil } else if keyable { restoreFocus() }
         cardPanel?.ignoresMouseEvents = true  // a fading card takes no clicks
         let panels: [NSWindow] = [dimPanel, cardPanel].compactMap { $0 }.filter { $0.isVisible }
+        if takenAway {
+            for panel in panels { panel.orderOut(nil) }
+            hosting?.removeFromSuperview()
+            hosting = nil
+            return
+        }
+        // Opened from Tessera's own window: give that the keyboard back now, not once the fade ends.
+        if keyable, cardPanel?.isKeyWindow == true { NSApp.mainWindow?.makeKey() }
         Task { [weak self] in
             await NSAnimationContext.runAnimationGroup { context in
-                context.duration = takenAway ? 0 : 0.2
+                context.duration = 0.2
                 for panel in panels { panel.animator().alphaValue = 0 }
             }
             guard let self, self.generation == current else { return }

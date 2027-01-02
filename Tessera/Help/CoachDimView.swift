@@ -11,12 +11,17 @@ final class CoachDimView: NSView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        layer = CALayer()
         wantsLayer = true
         autoresizingMask = [.width, .height]
         dim.fillRule = .evenOdd
         outline.fillColor = nil
         outline.lineWidth = 2
         for layer in [dim, outline, seam] { self.layer?.addSublayer(layer) }
+    }
+
+    func clearAnimations() {
+        seam.removeAllAnimations()
     }
 
     required init?(coder: NSCoder) { fatalError("CoachDimView is built in code") }

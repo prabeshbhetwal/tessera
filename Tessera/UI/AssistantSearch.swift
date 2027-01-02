@@ -10,20 +10,41 @@ final class AssistantAvailability {
 
     private(set) var isAvailable = false
     @ObservationIgnored private var reads = 0
+    @ObservationIgnored private var inFlightRefresh: (id: Int, task: Task<Bool, Never>)?
     @ObservationIgnored private var displayCheck: Task<Void, Never>?
     /// Asks the system off the main actor. Checks replace it, so no check depends on this Mac's hardware.
     @ObservationIgnored var read: () async -> Bool = { await SettingsAssistant.readAvailability() }
 
-    /// Reads availability again. Only the newest read publishes, and only while its caller still wants it. A
-    /// cancelled or superseded read publishes nothing and returns false, so it never authorises warming a session
-    /// or asking the model; views keep the last published value until the newest read answers.
+    /// Reads availability again. Concurrent default callers coalesce onto one in-flight read so opening the
+    /// search panel and running a query simultaneously both receive the result; custom injected readers run
+    /// independently so older superseded reads return false and publish nothing.
     @discardableResult
     func refresh(read: (() async -> Bool)? = nil) async -> Bool {
+        if read == nil, let current = inFlightRefresh, current.id == reads {
+            let available = await current.task.value
+            return Task.isCancelled ? false : available
+        }
         reads &+= 1
         let mine = reads
-        let available = await (read ?? self.read)()
+        if let custom = read {
+            inFlightRefresh = nil
+            let available = await custom()
+            guard !Task.isCancelled, mine == reads else { return false }
+            if available != isAvailable { isAvailable = available }
+            return available
+        }
+        let reader = self.read
+        let task = Task { @MainActor [weak self] in
+            let available = await reader()
+            guard let self else { return false }
+            if self.inFlightRefresh?.id == mine { self.inFlightRefresh = nil }
+            guard mine == self.reads else { return false }
+            if available != self.isAvailable { self.isAvailable = available }
+            return available
+        }
+        inFlightRefresh = (mine, task)
+        let available = await task.value
         guard !Task.isCancelled, mine == reads else { return false }
-        if available != isAvailable { isAvailable = available }
         return available
     }
 

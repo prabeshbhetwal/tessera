@@ -188,14 +188,15 @@ enum VerifyWindowContext {
         let entered = OSAllocatedUnfairLock(initialState: false)
         let pauseReader = OSAllocatedUnfairLock(initialState: false)
         let released = DispatchSemaphore(value: 0)
-        let context = WindowMutationContext(topology: {
+        let readTopology: @Sendable () -> WindowTopology = {
             let value = fixture.topology()
             if pauseReader.withLock({ $0 }) {
                 entered.withLock { $0 = true }
                 _ = released.wait(timeout: .now() + 3)
             }
             return value
-        }, workspaces: fixture.spaces, fallbackInterval: .seconds(30))
+        }
+        let context = WindowMutationContext(topology: readTopology, workspaces: fixture.spaces, fallbackInterval: .seconds(30))
         let ticket = context.capture()
         let before = fixture.state.withLock { $0.topologyReads }
         for _ in 0..<100 {
@@ -211,6 +212,12 @@ enum VerifyWindowContext {
             try await Task.sleep(for: .milliseconds(5))
         }
         precondition(entered.withLock { $0 }, "The isolated sampler did not start")
+        let began = ContinuousClock.now
+        let during = context.capture()
+        precondition(!context.isCurrent(during, on: ["a"], refreshSpaces: true))
+        precondition(context.overridingLayouts(during, on: ["a"]) == nil)
+        precondition(context.acceptingLayoutChange(during, on: ["a"]) == nil)
+        precondition(ContinuousClock.now - began < .seconds(1), "Main actor waited on the held sampler")
         fixture.state.withLock { $0.spaces?["b"] = 22 }
         let model = SettingsModel()
         model.settings.learnSplits = false
@@ -236,6 +243,23 @@ enum VerifyWindowContext {
         precondition(context.isCurrent(ticket, on: ["a"]) && !context.isCurrent(ticket, on: ["b"]))
         print("PASS: A Space event during sampling survives the old result and invalidates only the affected display")
 
+        let routine = WindowMutationContext(topology: readTopology, workspaces: fixture.spaces, fallbackInterval: .zero)
+        let current = routine.capture()
+        entered.withLock { $0 = false }
+        pauseReader.withLock { $0 = true }
+        let background = Task.detached { routine.capture() }
+        for _ in 0..<200 where !entered.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        precondition(entered.withLock { $0 })
+        let validation = ContinuousClock.now
+        precondition(routine.isCurrent(current, on: ["a", "b"], refreshSpaces: true))
+        precondition(ContinuousClock.now - validation < .seconds(1), "Main actor waited for a routine sample")
+        pauseReader.withLock { $0 = false }
+        released.signal()
+        _ = await background.value
+        print("PASS: A routine sample leaves existing tickets usable until an actual change")
+
         let fallback = WindowMutationContext(topology: fixture.topology, workspaces: fixture.spaces,
                                              fallbackInterval: .milliseconds(20))
         let old = fallback.capture()
@@ -244,6 +268,16 @@ enum VerifyWindowContext {
         precondition(!fallback.isCurrent(old, on: ["a"], refreshSpaces: true))
         precondition(fallback.isCurrent(old, on: ["b"]))
         print("PASS: The on-demand fallback detects a missed Space notification on its next due check")
+
+        fixture.state.withLock { $0.spaces = nil }
+        _ = fallback.consumeChanges(spaceNotification: true)
+        let afterSwitch = fallback.capture()
+        precondition(afterSwitch.workspaces.isEmpty)
+        fixture.state.withLock { $0.spaces = ["a": 14, "b": 22] }
+        fallback.invalidateTopology()
+        precondition(fallback.capture().workspaces["a"] == 14)
+        precondition(fallback.isCurrent(afterSwitch, on: ["a", "b"]))
+        print("PASS: Recovering unreadable Space IDs does not cancel work twice")
     }
 
     private enum Failure: Error {

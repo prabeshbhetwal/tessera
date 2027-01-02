@@ -70,9 +70,13 @@ extension SplitWatchers {
         let bundleID = info?.bundleID
         if let bundleID, settings.tilingExcludedBundleIDs.contains(bundleID) { return }
         // Peers whose app has quit since are no group to come back to.
-        let contexts = (bundleID.flatMap { closedOutOf[$0] } ?? [:])
+        let storedContexts = bundleID.flatMap { closedOutOf[$0] } ?? [:]
+        let contexts = storedContexts
             .mapValues { $0.filter { NSRunningApplication(processIdentifier: $0.pid)?.isTerminated == false } }
             .filter { !$0.value.isEmpty }
+        if let bundleID, storedContexts != contexts {
+            closedOutOf[bundleID] = contexts.isEmpty ? nil : contexts
+        }
         let restored = restoring != nil || !contexts.isEmpty
         // AX can announce a panel while the initial Dock/tray reopen is checking for minimised windows.
         // Keep the original event's authority and carry announced IDs into its ordinary-activation fallback.
@@ -352,7 +356,7 @@ extension SplitWatchers {
         }
     }
 
-    private func clearJoinLook(for pid: pid_t) {
+    func clearJoinLook(for pid: pid_t) {
         pendingJoins[pid] = nil
         pendingJoinIDs[pid] = nil
         pendingReopenChecks[pid] = nil

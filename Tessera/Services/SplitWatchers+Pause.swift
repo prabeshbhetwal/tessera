@@ -40,6 +40,8 @@ extension SplitWatchers {
         workspaceStore.removeAll()
         activeWorkspaceKeys = [:]
         watchedDisplays = [:]
+        movingFills = [:]
+        stoppedFills = [:]
         minimisedWindows.forgetAll()
         for watcher in watchers.values { watcher.stop() }
         stopSoloObservers()

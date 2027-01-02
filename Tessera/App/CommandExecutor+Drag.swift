@@ -10,6 +10,8 @@ struct DragPlan {
     /// The tiled group the window is in, itself first, in the order of `board`'s slots. Empty when it is in none.
     var members: ManagedWindowGroup = []
     var board: SwapBoard?
+    /// Reserved slots on the group's display so constrained swaps never expand followers into a reserved space.
+    var reserved: [CGRect] = []
     /// The windows an edge snap would move, for the preview.
     var surroundings: SnapSurroundings
 }
@@ -37,6 +39,7 @@ extension CommandExecutor {
         if let group = await swapGroup(for: window, dragged: dragged, ticket: ticket) {
             plan.members = group.members
             plan.board = group.board
+            plan.reserved = group.reserved
         }
         guard model.settings.dragSnap.enabled, model.settings.preview.showNeighbourGoals, snapMovesNeighbours(of: window) else { return plan }
         for display in displays.displays where !Task.isCancelled {
@@ -101,6 +104,9 @@ extension CommandExecutor {
 
     func finishDrag(_ token: String, source: CommandSource) async throws(Failure) -> CommandResult {
         guard source == .hand, let drop = windowDrop, drop.token == token else { throw Failure(message: "That drag is already over") }
+        // Command arrived: cancel the orphan-drop safety timer so a slow drag completion never releases `beginOwnMove` early.
+        dropHold?.cancel()
+        dropHold = nil
         defer { if windowDrop?.token == token { releaseDrop() } }
         guard Permissions.isAccessibilityTrusted else {
             throw Failure(message: "Tessera needs Accessibility permission to move windows")
@@ -120,8 +126,15 @@ extension CommandExecutor {
         let ticket = windows.mutationContext.capture()
         guard let display = display(of: drop) else { return Failure(message: WindowService.changedMessage).result }
         let key = display.id.storageKey
+        var involved: Set<String> = [key]
+        if let sourceKey = DisplayResolver.display(containing: plan.before, in: displays.displays)?.id.storageKey {
+            involved.insert(sourceKey)
+        }
+        // The same displays and Spaces as at the press, not the same layout version: the dragged window's own first moved
+        // notification takes the layout for the hand, and can arrive after the plan was made.
         guard ticket.topology.contains(display), ticket.topologyVersion == plan.ticket.topologyVersion,
-              ticket.workspaces[key] == plan.ticket.workspaces[key], !Task.isCancelled else {
+              involved.allSatisfy({ ticket.workspaces[$0] == plan.ticket.workspaces[$0] }),
+              !Task.isCancelled else {
             return Failure(message: WindowService.changedMessage).result
         }
         let pause = splitWatcher.handPause(on: key, ticket: ticket, gate: drop.gate)

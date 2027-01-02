@@ -5,7 +5,12 @@ import TesseraCore
 extension WindowService {
     /// True when at least one completed or in-flight move is available to undo.
     var hasUndoSteps: Bool {
-        undo.lastOrder >= 0 || !inFlight.isEmpty
+        hasUndoSteps(excluding: [])
+    }
+
+    func hasUndoSteps(excluding: Set<String>) -> Bool {
+        undo.lastOrder(upTo: .max, excluding: excluding) >= 0 ||
+            inFlight.values.contains { !($0.window.bundleID.map(excluding.contains) ?? false) }
     }
 
     /// Current latest undo marker when an undoable step exists and no newer move is in flight.
@@ -32,7 +37,7 @@ extension WindowService {
     /// whose windows are still landing) counts as the most recent: it stops and goes back. Windows of apps in
     /// `excluding` (excluded after the move) are left alone. A step whose windows are all gone is dropped and the one
     /// before it tried; live windows that did not restore stay available for another Undo. A step held only
-    /// by excluded apps stops Undo there, preserving older unrelated steps.
+    /// by excluded apps stays available if the exclusion is lifted. Ordinary Undo skips it.
     ///
     /// Choosing the step and claiming its windows happens before the first suspension; the frames are then written off
     /// the actor. One at a time: `CommandExecutor.undoLast` queues them.
@@ -54,7 +59,7 @@ extension WindowService {
             guard undo.marker == expectedMarker, previousOrder >= 0,
                   !hasUnfinishedMove(since: previousOrder) else { return UndoResult(outcome: .nothing) }
         }
-        if let unfinished = takeUnfinishedMoves(upTo: ceiling) {
+        if expectedMarker == nil, let unfinished = takeUnfinishedMoves(upTo: ceiling, excluding: excluding) {
             // Called off before any window moved: that was the latest command, so the step before it stays.
             guard !unfinished.moves.isEmpty else {
                 return UndoResult(outcome: .restored, stoppedTile: unfinished.tile, stopped: unfinished.stopped)
@@ -62,16 +67,15 @@ extension WindowService {
             if var result = await restore(unfinished.moves, order: unfinished.order, changes: nil, resting: unfinished.resting,
                                             excluding: excluding) {
                 (result.stoppedTile, result.stopped) = (unfinished.tile, unfinished.stopped)
-                return keepForRedo(result, order: unfinished.order, since: era, heading: unfinished.goals)
+                return keepForRedo(result, order: unfinished.order, since: era, excluding: excluding, heading: unfinished.goals)
             }
             if expectedMarker != nil { return UndoResult(outcome: .nothing) }
         }
         while true {
-            let marker = undo.lastOrder <= ceiling ? undo.marker : nil
-            guard let step = undo.popStep(upTo: ceiling) else { break }
-            if var result = await restore(step.moves, order: step.order, changes: step.changes, excluding: excluding) {
-                result.undoneMarker = marker
-                return keepForRedo(result, order: step.order, since: era)
+            guard let step = undo.popStep(upTo: ceiling, excluding: excluding, requireLatest: expectedMarker != nil) else { break }
+            if var result = await restore(step.moves, order: step.order, changes: step.changes, origins: step.origins, excluding: excluding) {
+                result.undoneMarker = step.marker
+                return keepForRedo(result, order: step.order, since: era, excluding: excluding)
             }
             if expectedMarker != nil { break }
         }
@@ -81,11 +85,13 @@ extension WindowService {
     /// The latest command when it hasn't finished: a move still gliding, or a batch (a Tile) with moves still under way,
     /// not yet merged or not yet begun. Its moves stop and come back with what the batch already landed; the batch is
     /// cancelled so nothing more of it lands. Nil when the latest command is finished, so Undo pops the latest step.
-    private func takeUnfinishedMoves(upTo ceiling: Int)
+    private func takeUnfinishedMoves(upTo ceiling: Int, excluding: Set<String>)
         -> (moves: [WindowUndoHistory.Move], order: Int, resting: [UndoKey: RestingFrame], goals: [UndoKey: CGRect], tile: String?, stopped: [WindowRef])? {
-        let latestInFlight = inFlight.values.filter { $0.order <= ceiling }.max { $0.order < $1.order }
+        let latestInFlight = inFlight.values.filter {
+            $0.order <= ceiling && !($0.window.bundleID.map(excluding.contains) ?? false)
+        }.max { $0.order < $1.order }
         let latestBatch = batchOrders.filter { $0.value <= ceiling && !cancelledBatches.contains($0.key) }.max { $0.value < $1.value }
-        let finished = undo.lastOrder(upTo: ceiling)
+        let finished = undo.lastOrder(upTo: ceiling, excluding: excluding)
         let batch: Int?
         let order: Int
         if let latestInFlight, latestInFlight.order >= max(finished, latestBatch?.value ?? 0) {

@@ -32,7 +32,7 @@ enum LenientSettingsDecoder {
     /// Optional dictionary keys inside user-item templates (`customThemes`, …) that default to nil when absent.
     private static let optionalItemPaths: [String: Set<String>] = [
         "customThemes": ["preview.previewStyle", "preview.outlineCurrent", "preview.outlineNeighbourGoals"],
-        "learnedSplits": ["gap", "usableWidth", "usableHeight", "pinned"],
+        "learnedSplits": ["gap", "usableWidth", "usableHeight", "pinned", "resizePreferences"],
     ]
 
     private struct CachedBaseline: @unchecked Sendable {

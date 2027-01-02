@@ -141,9 +141,15 @@ final class CoachCardPanel: NSPanel {
         material.appearance = resolved
         let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        material.layer?.backgroundColor = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+        var background: CGColor?
+        var border = CGColor(gray: 0, alpha: 0)
+        material.effectiveAppearance.performAsCurrentDrawingAppearance {
+            background = reduceTransparency ? NSColor.windowBackgroundColor.cgColor : nil
+            border = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.65 : 0.25).cgColor
+        }
+        material.layer?.backgroundColor = background
         material.layer?.borderWidth = increaseContrast ? 1 : 0.5
-        material.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(increaseContrast ? 0.65 : 0.25).cgColor
+        material.layer?.borderColor = border
     }
 
     required init?(coder: NSCoder) { fatalError("CoachCardPanel is built in code") }

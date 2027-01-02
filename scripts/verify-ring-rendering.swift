@@ -7,6 +7,11 @@ import TesseraCore
 @main
 struct VerifyRingRendering {
     @MainActor static func main() throws {
+        let left = CGRect(x: -1200, y: 0, width: 1200, height: 900)
+        let screens = [left, left.offsetBy(dx: 1200, dy: 0)]
+        precondition(OverlayController.captionOwner(at: .zero, frames: screens) == 1)
+        precondition(OverlayController.captionOwner(at: CGPoint(x: 1200, y: 900), frames: screens) == 1)
+        precondition(OverlayController.captionOwner(at: CGPoint(x: 1201, y: 900), frames: screens) == nil)
         _ = NSApplication.shared
         CATransaction.begin()
         CATransaction.setDisableActions(true)

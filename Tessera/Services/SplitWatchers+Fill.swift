@@ -149,28 +149,43 @@ extension SplitWatchers {
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), layoutSettingsMatch(settings, on: displayKey),
               displays.displays.first(where: { $0.id.storageKey == displayKey }) == display,
               workspaceStore[origin]?.revision == revision else { return .notYet }
-        workspaceStore.reserve(protected, at: origin, closed: closedRefs)
-        for ref in leaving.protectedMinis { trackMinimised(ref, others: left.map(\.window), displayKey: displayKey, rejoin: false) }
-        // A closed member's window ID is new again if the app shows that same window later (Dock reopen).
-        lifecycle.forget(closedRefs)
-        for ref in closedRefs where !left.isEmpty {
-            if let bundle = ref.bundleID { closedOutOf[bundle, default: [:]][displayKey] = left.map(\.window) }
+        func commitProtectedAndClosed() {
+            workspaceStore.reserve(protected, at: origin, closed: closedRefs)
+            for ref in leaving.protectedMinis { trackMinimised(ref, others: left.map(\.window), displayKey: displayKey, rejoin: false) }
+            // A closed member's window ID is new again if the app shows that same window later (Dock reopen).
+            lifecycle.forget(closedRefs)
+            for ref in closedRefs where !left.isEmpty {
+                if let bundle = ref.bundleID { closedOutOf[bundle, default: [:]][displayKey] = left.map(\.window) }
+            }
         }
         guard strayed.isEmpty else {
+            // The gap is left open, but a minimised window still keeps its place.
+            commitProtectedAndClosed()
             return abandonRecovery(left, leaving: strayed + closed.map(\.window), on: display, origin: origin,
                                    revision: workspaceStore[origin]?.revision, because: .changedDisplay)
         }
         guard !closed.isEmpty else {
-            if !protected.isEmpty { recoveredWorkspace(left, displayKey: displayKey); return .skipped }
+            if !protected.isEmpty {
+                commitProtectedAndClosed()
+                recoveredWorkspace(left, displayKey: displayKey)
+                return .skipped
+            }
             return .notYet
         }
         if left.isEmpty {
-            if protected.isEmpty { recoveredWorkspace([], displayKey: displayKey); return .skipped }
+            if protected.isEmpty {
+                lifecycle.forget(closedRefs)
+                recoveredWorkspace([], displayKey: displayKey)
+                return .skipped
+            }
+            commitProtectedAndClosed()
             workspaceStore.remember([], at: origin, topology: ticket.topology, baselineAt: .now)
             workspaceStore[origin]?.recoveryPending = true
             return .suspended
         }
         guard !moved else {
+            // The gap is left open, but a minimised window still keeps its place.
+            commitProtectedAndClosed()
             return abandonRecovery(left, leaving: closed.map(\.window), on: display, origin: origin,
                                    revision: workspaceStore[origin]?.revision, because: .moved)
         }
@@ -184,6 +199,7 @@ extension SplitWatchers {
         let goals = plan.goals, solo = plan.soloPolicy != nil
         left = Self.placing(plan.survivors, as: live)
         guard !unreadWindowMayHoldSpace(read.unread, frames: goals, origin: origin) else { return .notYet }
+        commitProtectedAndClosed()
         let moves = left.indices.filter { !CommandExecutor.sameFrame(left[$0].frame, goals[$0]) }
         // An unrelated panel over a stationary tile needn't veto a move elsewhere.
         // Include the entire path of each glide. Keep every accepted outsider fixed.
@@ -235,6 +251,8 @@ extension SplitWatchers {
         guard windows.mutationContext.isCurrent(ticket, on: [displayKey], refreshSpaces: true), !Task.isCancelled,
               layoutSettingsMatch(settings, on: displayKey), workspaceStore[origin]?.revision == revision else { return .skipped }
         let landed = result.landed, undoMarker = result.undoMarker
+        let landedGroup: ManagedWindowGroup = zip(left, landed).compactMap { entry, frame in frame.map { (entry.window, $0) } }
+        if !landedGroup.isEmpty { noteAutoMoved(landedGroup) }
         var finals = left
         for (index, frame) in result.incompleteWrites { finals[index].frame = frame }
         for (index, frame) in landed.enumerated() { if let frame { finals[index].frame = frame } }

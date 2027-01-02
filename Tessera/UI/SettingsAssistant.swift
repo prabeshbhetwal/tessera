@@ -46,13 +46,19 @@ enum SettingsAssistant {
     @MainActor private static var warm: (owner: ObjectIdentifier, session: AnyObject)?
 
     /// Loads the model and processes the instructions ahead of `owner`'s next search. Call only once the person has
-    /// turned Apple Intelligence search on and it was found available; does nothing when a session is waiting.
+    /// turned Apple Intelligence search on and it was found available; transfers an unused warm session to `owner`
+    /// so a closing panel's `discardPrewarmed` never drops a reopening panel's session.
     @MainActor static func prewarm(owner: AnyObject) {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), warm == nil {
+        if #available(macOS 26.0, *) {
+            let id = ObjectIdentifier(owner)
+            if let existing = warm {
+                if existing.owner != id { warm = (id, existing.session) }
+                return
+            }
             let session = LanguageModelSession(instructions: instructions)
             session.prewarm(promptPrefix: Prompt { "Search: " })
-            warm = (ObjectIdentifier(owner), session)
+            warm = (id, session)
         }
         #endif
     }

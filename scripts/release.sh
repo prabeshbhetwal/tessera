@@ -72,6 +72,11 @@ fi
 step "Preparing tracked source from $RELEASE_COMMIT"
 mkdir "$SOURCE"
 git archive "$RELEASE_COMMIT" | /usr/bin/tar -x -C "$SOURCE"
+source "$SOURCE/scripts/signing-policy.sh"
+is_release_identity "${TESSERA_SIGN_IDENTITY:-$TESSERA_RELEASE_NAME}" \
+  || die "the current update feed requires the pinned Tessera Local Signing certificate for Accessibility continuity"
+# Select by fingerprint even if multiple certificates have the same common name.
+export TESSERA_SIGN_IDENTITY="$TESSERA_RELEASE_LEAF"
 
 step "Checking version $VERSION"
 # Exits non-zero with a message unless it is SemVer and newer than everything in the appcast.
@@ -105,7 +110,7 @@ if [[ -n "$RUN_ID" ]]; then
   [[ -d "$APP" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" == "$VERSION" ]] || die "unexpected CI bundle version"
   bash "$SOURCE/scripts/verify-release-signature.sh" --ad-hoc "$APP"
   step "Signing the downloaded bundle inside-out with the existing Tessera identity"
-  bash "$SOURCE/scripts/sign-app.sh" "$APP" "${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}" --hardened
+  bash "$SOURCE/scripts/sign-app.sh" "$APP" "$TESSERA_SIGN_IDENTITY" --hardened
   SIGN_UPDATE="$TESSERA_SPARKLE_TOOLS/sign_update"
 else
   step "Building Tessera $VERSION (Release)"
@@ -135,13 +140,7 @@ previous = ET.parse(sys.argv[1]).findall(".//{http://www.andymatuschak.org/xml-n
 if any(number(i.text) >= number(sys.argv[2]) for i in previous):
     raise SystemExit("CI build number must be newer than the published feed")
 PYBUILD
-# build-app.sh falls back to ad-hoc signing without a word, and Sparkle would still install that build: everyone
-# who updated would lose Tessera's Accessibility grant. (No grep -q: exiting early could SIGPIPE codesign.)
-IDENTITY="${TESSERA_SIGN_IDENTITY:-Tessera Local Signing}"
-codesign -dvv "$APP" 2>&1 | grep -x "Authority=$IDENTITY" >/dev/null \
-  || die "the build is not signed by \"$IDENTITY\" (ad-hoc fallback?), so updating would cost every user the" \
-    "Accessibility grant; run this in a logged-in session whose login keychain has that identity"
-
+# Verify the exact leaf and designated requirement on the final bundle before archiving.
 bash "$SOURCE/scripts/verify-release-signature.sh" "$APP" || die "release signing, permission continuity or hardened runtime verification failed"
 
 step "Archiving $APP"

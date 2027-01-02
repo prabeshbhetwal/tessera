@@ -16,6 +16,9 @@ final class SplitWatchers {
     }
     /// Fired when an automatic join tiles a single newly opened/restored app into a display.
     var onAutoTiled: ((_ bundleID: String, _ appName: String, _ undoMarker: Int) -> Void)?
+    /// Fired when automatic tiling (join, gap fill, solo restore, startup restore, or neighbour reflow) lands windows,
+    /// so Restore My Desk vouches for their new frames.
+    var onAutoMoved: (([OpenWindow.Identity: CGRect]) -> Void)?
 
     let windows: WindowService
     let displays: DisplayService
@@ -113,7 +116,12 @@ final class SplitWatchers {
     var attendance = Attendance.live
     var pendingObserves: [pid_t: Task<Void, Never>] = [:]
     var pendingObserveIDs: [pid_t: UUID] = [:]
-    var notificationTokens: [NSObjectProtocol] = []
+    private final class ObserverTeardownBox: @unchecked Sendable {
+        let entries: [(NotificationCenter, NSObjectProtocol)]
+        init(_ entries: [(NotificationCenter, NSObjectProtocol)]) { self.entries = entries }
+        @MainActor func removeAll() { for (center, token) in entries { center.removeObserver(token) } }
+    }
+    let notificationTokens = OSAllocatedUnfairLock<[(NotificationCenter, NSObjectProtocol)]>(uncheckedState: [])
     var reconciliation: Task<Void, Never>?
     var pendingContextRefresh: Task<Void, Never>?
     var pendingContextSpaceChange = false
@@ -146,6 +154,30 @@ final class SplitWatchers {
         connectReturnNotifications()
     }
 
+    deinit {
+        let entries = notificationTokens.withLockUnchecked { list -> [(NotificationCenter, NSObjectProtocol)] in
+            defer { list = [] }
+            return list
+        }
+        guard !entries.isEmpty else { return }
+        let box = ObserverTeardownBox(entries)
+        if Thread.isMainThread { MainActor.assumeIsolated { box.removeAll() } }
+        else { Task { @MainActor in box.removeAll() } }
+    }
+
+    func recordNotification(_ token: NSObjectProtocol, on center: NotificationCenter) {
+        notificationTokens.withLockUnchecked { $0.append((center, token)) }
+    }
+
+    func noteAutoMoved(_ group: ManagedWindowGroup) {
+        guard let onAutoMoved else { return }
+        var moved: [OpenWindow.Identity: CGRect] = [:]
+        for entry in group {
+            if let id = entry.window.windowID { moved[.init(pid: entry.window.pid, windowID: id)] = entry.frame }
+        }
+        if !moved.isEmpty { onAutoMoved(moved) }
+    }
+
     /// Watches `group` on `display`, replacing that display's watch. `learns` false reflows neighbours but never saves
     /// the arrangement as a split (Tile Evenly); nil keeps whatever the group's last Tile or Remember Split chose.
     @discardableResult
@@ -168,6 +200,14 @@ final class SplitWatchers {
     func setLearning(_ learns: Bool, for key: SplitKey) {
         lastLearningChoice += 1
         learningChoices[key] = lastLearningChoice
+        if learningChoices.count > 256 {
+            let connected = Set(displays.displays.map(\.id.storageKey))
+            learningChoices = learningChoices.filter { connected.contains($0.key.display) }
+            if learningChoices.count > 256 {
+                let keep = Set(learningChoices.sorted { $0.value > $1.value }.prefix(128).map(\.key))
+                learningChoices = learningChoices.filter { keep.contains($0.key) }
+            }
+        }
         if learns { noLearn.remove(key) } else { noLearn.insert(key) }
         if let observer = soloObservers[key.display], observer.key == key, observer.learns != learns {
             observer.cancelAdjustment()
@@ -199,6 +239,8 @@ final class SplitWatchers {
         workspaceStore.removeAll()
         activeWorkspaceKeys = [:]
         watchedDisplays = [:]
+        movingFills = [:]
+        stoppedFills = [:]
         minimisedWindows.forgetAll()
         cancelPendingWork()
         for watcher in watchers.values { watcher.stop() }
@@ -381,6 +423,7 @@ final class SplitWatchers {
         watcher.onEnded = { [weak self] in self?.armSoon() }
         watcher.onReflowBegan = { [weak self] in self?.beginOwnMove() }
         watcher.onReflowEnded = { [weak self] in self?.endOwnMove() }
+        watcher.onReflowMoved = { [weak self] in self?.noteAutoMoved($0) }
         watcher.onWindowClosed = { [weak self] group, displayKey, minimised, baselineAt in
             self?.fillSoon(group, displayKey: displayKey, minimised: minimised, baselineAt: baselineAt)
         }

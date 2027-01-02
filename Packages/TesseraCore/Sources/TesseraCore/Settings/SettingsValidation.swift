@@ -90,6 +90,8 @@ public enum SettingsValidation {
         try bounded(r.flickDistance, 0...SettingsGeometryLimits.maxPointThreshold, "Point threshold")
         try require(directionsReachable(r), "The point threshold must be outside the ring, or no direction can be picked.")
 
+        try require(r.pointingHintsSeen.map { $0 >= 0 } ?? true, "The pointing hint count can’t be negative.")
+
         try preview(s.preview)
 
         try require(s.hudSeconds >= 0.3 && s.hudSeconds <= 10, "Messages must stay between 0.3 and 10 seconds.")
@@ -98,6 +100,7 @@ public enum SettingsValidation {
             s.snapDuration >= 0 && s.snapDuration <= SnapSpeed.maxSeconds,
             "Snap duration must be between 0 and \(SnapSpeed.maxSeconds) seconds."
         )
+        try bounded(s.splitNewWindowWait, 0...TesseraSettings.maxNewWindowWait, "The wait before tiling a new app")
         try bounded(s.dragSnap.sharedEdgePause, DragSnapSettings.pauseRange, "The pause at shared edges")
 
         // Only corrupt numbers and the cap are rejected. A split whose slots don't match its key, or whose
@@ -141,22 +144,71 @@ public enum SettingsValidation {
             }
         }
 
+        let builtInThemeNames = Set(Theme.builtIn.map(\.name))
+        var seenThemeNames = Set<String>()
         for theme in s.customThemes {
             try require(!theme.name.isEmpty, "Every custom theme needs a name.")
+            try require(!builtInThemeNames.contains(theme.name), "Custom theme “\(theme.name)” can’t reuse a built-in theme name.")
+            try require(seenThemeNames.insert(theme.name).inserted, "Each custom theme needs a unique name.")
             try fraction(theme.ring.opacity, "Theme “\(theme.name)” ring opacity")
+            for (label, hex) in [
+                ("ring colour", theme.ring.fillHex), ("lines and icons colour", theme.ring.strokeHex),
+                ("grid colour", theme.ring.gridHex), ("selected layout colour", theme.accentHex),
+                ("snap preview colour", theme.previewHex), ("label colour", theme.labelHex),
+                ("label text colour", theme.labelTextHex), ("current frame outline colour", theme.outlineHex),
+                ("dimming colour", theme.dimHex),
+            ] {
+                try require(isValidHex(hex), "Theme “\(theme.name)” has an invalid \(label).")
+            }
             try preview(theme.preview, prefix: "Theme “\(theme.name)” ")
         }
 
         let ids = s.hotkeys.map(\.id)
+        try require(ids.allSatisfy { !$0.isEmpty }, "Every shortcut needs an identifier.")
         try require(Set(ids).count == ids.count, "Two shortcuts share the same identifier; each needs its own.")
+        for binding in s.hotkeys {
+            try require(!isDisallowedHotkeyCommand(binding.command), "A shortcut can’t run an internal Tessera action.")
+            if case let .apply(target, _) = binding.command {
+                try require(isValidTarget(target), "A shortcut has an invalid column range.")
+            }
+        }
 
+        try require(s.cycles.allSatisfy { !$0.name.isEmpty }, "Every cycle needs a name.")
         try require(Set(s.cycles.map(\.name)).count == s.cycles.count, "Each cycle needs a unique name.")
+        for cycle in s.cycles {
+            try require(cycle.steps.allSatisfy(isValidTarget), "Cycle “\(cycle.name)” has an invalid column range.")
+        }
         try require(!s.trigger.keyCodes.isEmpty, "The trigger chord needs at least one key.")
         try require(s.trigger.keyCodes.isSubset(of: triggerModifierKeys), "The trigger can only use modifier keys.")
     }
 
     // These are the device key codes the native input tap reports (Control, Option, Command, Shift and Fn).
     static let triggerModifierKeys: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62, 63]
+
+    static func isValidHex(_ value: String) -> Bool {
+        var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("#") { trimmed.removeFirst() }
+        guard trimmed.count == 6 || trimmed.count == 8 else { return false }
+        return trimmed.unicodeScalars.allSatisfy { scalar in
+            (48...57).contains(scalar.value) || (65...70).contains(scalar.value) || (97...102).contains(scalar.value)
+        }
+    }
+
+    static func isValidTarget(_ target: Target) -> Bool {
+        switch target {
+        case .action: true
+        case let .span(columns, _):
+            columns.lowerBound != 0 && columns.upperBound != 0
+                && (columns.lowerBound > 0) == (columns.upperBound > 0)
+        }
+    }
+
+    static func isDisallowedHotkeyCommand(_ command: Command) -> Bool {
+        switch command {
+        case .finishDrag, .soloWindow, .undoAndSkipAutoTile, .saveLayout: true
+        default: false
+        }
+    }
 
     /// With pointing on, a move past `flickDistance` points at the grid, so the wedges live between the cancel
     /// area and that distance. The drawn ring must fit inside it (the Ring pane's sliders keep it so).

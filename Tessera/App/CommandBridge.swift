@@ -47,6 +47,8 @@ enum CommandBridge {
             switch command {
             case .exportSettings, .importSettings:
                 return .failure("Manage settings files in Settings or through an automation tool.")
+            case .soloWindow, .finishDrag, .undoAndSkipAutoTile, .saveLayout:
+                return .failure("This action isn’t available as a keyboard shortcut.")
             default: break
             }
         }
@@ -73,6 +75,11 @@ enum CommandBridge {
         return await $coachRequest.withValue(source == .coach ? request : nil) {
             await target.execute(command, source: source)
         }
+    }
+
+    /// Waits up to `startupTimeout` for the app's settings and executor to finish initialising.
+    static func waitUntilReady() async {
+        _ = await waitForExecutor()
     }
 
     private static func waitForExecutor() async -> WaitOutcome {

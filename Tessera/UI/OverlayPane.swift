@@ -31,8 +31,10 @@ struct OverlayPane: View {
             Section {
                 // Re-picking the current theme must not throw away preview changes made since it was picked.
                 Picker("Theme", selection: Binding.choice(model.settings.themeName) { name in
-                    model.settings.themeName = name
-                    applyPreview(of: model.settings.selectedTheme)
+                    var next = model.settings
+                    next.themeName = name
+                    applyPreview(of: next.selectedTheme, into: &next)
+                    model.settings = next
                 }) {
                     ForEach(model.settings.allThemes, id: \.name) { Text($0.name).tag($0.name) }
                 }
@@ -49,9 +51,11 @@ struct OverlayPane: View {
                         .confirmationDialog("Delete this saved theme?", isPresented: $deletingTheme, titleVisibility: .visible) {
                             Button("Delete Theme", role: .destructive) {
                                 guard model.settings.customThemes.indices.contains(customIndex) else { return }
-                                model.settings.customThemes.remove(at: customIndex)
-                                model.settings.themeName = Theme.default.name
-                                applyPreview(of: .default)
+                                var next = model.settings
+                                next.customThemes.remove(at: customIndex)
+                                next.themeName = Theme.default.name
+                                applyPreview(of: .default, into: &next)
+                                model.settings = next
                             }
                         }
                     }
@@ -59,9 +63,7 @@ struct OverlayPane: View {
 
                 DisclosureGroup(isExpanded: $coloursExpanded) {
                     ColorPicker("Ring", selection: colorBinding(\.ring.fillHex), supportsOpacity: false).settingAnchor("Ring")
-                    SliderRow(title: "Ring tint", value: Binding(
-                        get: { theme.ring.opacity }, set: { v in edit { $0.ring.opacity = v } }
-                    ), range: 0...1, step: 0.05, format: SliderRow.percent)
+                    SliderRow(title: "Ring tint", value: model.themeRingTint, range: 0...1, step: 0.05, format: SliderRow.percent)
                     ColorPicker("Lines and icons", selection: colorBinding(\.ring.strokeHex), supportsOpacity: false).settingAnchor("Lines and icons")
                     ColorPicker("Selected layout", selection: colorBinding(\.accentHex), supportsOpacity: false).settingAnchor("Selected layout")
                     ColorPicker("Grid", selection: colorBinding(\.ring.gridHex), supportsOpacity: false).settingAnchor("Grid")
@@ -120,25 +122,24 @@ struct OverlayPane: View {
     }
 
     /// Applies the selected theme's preview styling while preserving the user's Motion preferences.
-    private func applyPreview(of theme: Theme) {
+    private func applyPreview(of theme: Theme, into settings: inout TesseraSettings) {
         var preview = theme.preview
-        preview.morph = model.settings.preview.morph
-        preview.springResponse = model.settings.preview.springResponse
-        model.settings.preview = preview
+        preview.morph = settings.preview.morph
+        preview.springResponse = settings.preview.springResponse
+        settings.preview = preview
     }
-
-    /// Applies a change to the selected custom theme, forking a built-in one into "Custom" first.
-    private func edit(_ change: (inout Theme) -> Void) { model.editTheme(change) }
 
     private func colorBinding(_ field: WritableKeyPath<Theme, String>) -> Binding<Color> { model.themeColor(field) }
 
     private func saveTheme(named name: String) {
-        var saved = theme
+        var next = model.settings
+        var saved = next.selectedTheme
         saved.name = name
-        saved.preview = model.settings.preview
-        model.settings.customThemes.removeAll { $0.name == saved.name }
-        model.settings.customThemes.append(saved)
-        model.settings.themeName = saved.name
+        saved.preview = next.preview
+        next.customThemes.removeAll { $0.name == saved.name }
+        next.customThemes.append(saved)
+        next.themeName = saved.name
+        model.settings = next
     }
 }
 
@@ -148,7 +149,7 @@ private struct SaveThemeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
 
-    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameTakenByBuiltIn: Bool { Theme.builtIn.contains { $0.name == trimmed } }
     private var nameReserved: Bool { trimmed == SettingsModel.editedThemeName }
     private var canSave: Bool { !(trimmed.isEmpty || nameTakenByBuiltIn || nameReserved) }

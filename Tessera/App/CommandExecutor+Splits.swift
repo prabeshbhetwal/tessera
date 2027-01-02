@@ -26,7 +26,7 @@ extension CommandExecutor {
         resolved(display)
         let ticket = WindowMutationScope.ticket ?? windows.mutationContext.capture()
         let read = await windows.visibleWindowsCounted(
-            on: display.frame, primaryHeight: DisplayService.primaryHeight, excluding: model.settings.tilingExcludedBundleIDs,
+            on: display.frame, primaryHeight: ticket.topology.primaryHeight, excluding: model.settings.tilingExcludedBundleIDs,
             includeCovered: includeCovered)
         let (found, skipped) = (read.found, read.skipped)
         // The windows were read on the Space and display layout the command started on, or not at all.

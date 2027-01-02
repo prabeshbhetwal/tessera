@@ -64,18 +64,21 @@ enum DisplayDirectionAppEnum: String, AppEnum {
 /// Supplies configured cycle names dynamically to the Run Cycle Shortcut picker.
 struct CycleNameOptionsProvider: DynamicOptionsProvider {
     func results() async throws -> [String] {
-        await MainActor.run { CommandBridge.cycleNames() }
+        await CommandBridge.waitUntilReady()
+        return await MainActor.run { CommandBridge.cycleNames() }
     }
 
     func defaultResult() async -> String? {
-        await MainActor.run { CommandBridge.cycleNames().first ?? "left" }
+        await CommandBridge.waitUntilReady()
+        return await MainActor.run { CommandBridge.cycleNames().first ?? "left" }
     }
 }
 
 /// Supplies the saved layouts' names to the Apply Layout picker.
 struct LayoutNameOptionsProvider: DynamicOptionsProvider {
     func results() async throws -> [String] {
-        await MainActor.run { CommandBridge.layoutNames() }
+        await CommandBridge.waitUntilReady()
+        return await MainActor.run { CommandBridge.layoutNames() }
     }
 }
 

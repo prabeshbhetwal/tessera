@@ -6,7 +6,7 @@ extension CommandExecutor {
     /// The tiled group `window` is in, itself first, and what the pointer can be over. Nil when it is in none, or the
     /// group no longer stands where it was tiled. Works while automatic tiling is off or paused: the person asked.
     func swapGroup(for window: WindowRef, dragged: DraggedWindow, ticket: WindowMutationContext.Ticket) async
-        -> (members: ManagedWindowGroup, board: SwapBoard)? {
+        -> (members: ManagedWindowGroup, board: SwapBoard, reserved: [CGRect])? {
         let excluded = model.settings.tilingExcludedBundleIDs, before = dragged.frame
         guard model.settings.dragSwapsWindows, !(window.bundleID.map(excluded.contains) ?? false),
               let display = displays.displays.display(at: CGPoint(x: before.midX, y: before.midY)), ticket.topology.contains(display) else { return nil }
@@ -32,15 +32,16 @@ extension CommandExecutor {
         let saved = SplitMemory.lookup(SplitKey(members, on: display), in: model.settings.learnedSplits)?
             .following(gap: display.profile.gap, usable: usable)
         let record = splitWatcher.workspaceStore[splitWatcher.workspaceKey(key, ticket: ticket)]
+        let reserved = record.map { $0.project($0.reserved, into: ticket.topology).map(\.frame) } ?? []
         guard let board = SwapBoard(
             slots: members.map(\.frame),
             sightings: dragged.others.map { seen in
                 .init(frame: seen.frame, slot: members.dropFirst().firstIndex { $0.window.windowID == seen.id })
             },
-            reserved: record.map { $0.project($0.reserved, into: ticket.topology).map(\.frame) } ?? [],
+            reserved: reserved,
             isSaved: saved?.matches(slots, usable: usable, tolerance: SwapBoard.tolerance) == true,
             usable: usable, gap: display.profile.gap) else { return nil }
-        return (members, board)
+        return (members, board, reserved)
     }
 
     private static func stands(_ frame: CGRect, at slot: CGRect) -> Bool {
@@ -105,7 +106,7 @@ extension CommandExecutor {
                 zip(members, goals).map { (window: $0.window, goal: $1) }, primaryHeight: next.topology.primaryHeight,
                 duration: model.glideSeconds, rollbackDuration: model.rollbackSeconds, gap: display.profile.gap,
                 minimumTileSize: board.minimumTileSize(GroupTiling.minimumTileSize(on: display)),
-                undoingIfRefused: origin, expectedFrames: Array(standing))
+                undoingIfRefused: origin, expectedFrames: Array(standing), reserved: plan.reserved)
             switch result.outcome {
             case .landed: break
             case .cancelled:

@@ -138,9 +138,7 @@ public enum CommandParser {
 
         case "action":
             guard let name = firstPositional() else { throw invalid("action needs a window action name, for example leftHalf") }
-            guard let action = WindowAction.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased() }) else {
-                throw invalid("unknown action '\(name)' (expected one of: \(WindowAction.allCases.map(\.rawValue).joined(separator: ", ")))")
-            }
+            let action = try parseAction(name)
             let selector = try display()
             try finish()
             return .apply(.action(action), display: selector)
@@ -231,7 +229,14 @@ public enum CommandParser {
 
     // MARK: Values
 
-    private static func parseInt(_ text: String, what: String) throws -> Int {
+    public static func parseAction(_ name: String) throws -> WindowAction {
+        guard let action = WindowAction.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased() }) else {
+            throw invalid("unknown action '\(name)' (expected one of: \(WindowAction.allCases.map(\.rawValue).joined(separator: ", ")))")
+        }
+        return action
+    }
+
+    public static func parseInt(_ text: String, what: String) throws -> Int {
         guard let v = Int(text) else { throw invalid("\(what) '\(text)' is not a whole number") }
         return v
     }
@@ -239,7 +244,7 @@ public enum CommandParser {
     /// `2`, `2-4`, `2..4`, `-1`, `-2..-1`. A `..` always splits; otherwise a dash after the first character does.
     /// Column 0 does not exist, and a range cannot mix positive and negative columns (`2..-1`, `-1..2`): both are
     /// errors rather than guesses. Ranges must run low to high.
-    private static func parseColumns(_ text: String) throws -> ClosedRange<Int> {
+    public static func parseColumns(_ text: String) throws -> ClosedRange<Int> {
         func number(_ s: Substring) throws -> Int {
             guard let v = Int(s) else { throw invalid("columns '\(text)': '\(s)' is not a whole number") }
             return v
@@ -263,14 +268,14 @@ public enum CommandParser {
         return lo...hi
     }
 
-    private static func parseBand(_ text: String) throws -> Band {
+    public static func parseBand(_ text: String) throws -> Band {
         guard let band = Band(rawValue: text.lowercased()) else {
             throw invalid("band '\(text)': expected full, top or bottom")
         }
         return band
     }
 
-    private static func parseDisplay(_ text: String) throws -> DisplaySelector {
+    public static func parseDisplay(_ text: String) throws -> DisplaySelector {
         switch text.lowercased() {
         case "current": return .current
         case "cursor": return .cursor
@@ -287,7 +292,7 @@ public enum CommandParser {
         }
     }
 
-    private static func parseStep(_ text: String) throws -> DisplayStep {
+    public static func parseStep(_ text: String) throws -> DisplayStep {
         switch text.lowercased() {
         case "next": return .next
         case "previous": return .previous

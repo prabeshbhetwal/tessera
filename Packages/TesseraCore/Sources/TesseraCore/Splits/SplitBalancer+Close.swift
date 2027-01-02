@@ -127,7 +127,7 @@ extension SplitBalancer {
                 result[cell.index] = axis.rect(primary: pBounds, cross: Interval(lo: cursor, hi: cursor + spans[i]))
                 cursor += spans[i] + gap
             }
-            return SplitReflow.stacked(result) ? nil : CloseRebalancePlan(frames: result, inTrackCornerClose: allInTrack)
+            return SplitReflow.stacked(result) ? nil : CloseRebalancePlan(frames: result, inTrackCornerClose: false)
         }
 
         let primaryBudget = pBounds.length - gap * Double(survivingTracks.count - 1)
@@ -151,6 +151,6 @@ extension SplitBalancer {
             pCursor += w + gap
         }
         guard !SplitReflow.stacked(result) else { return nil }
-        return CloseRebalancePlan(frames: result, inTrackCornerClose: allInTrack)
+        return CloseRebalancePlan(frames: result, inTrackCornerClose: false)
     }
 }

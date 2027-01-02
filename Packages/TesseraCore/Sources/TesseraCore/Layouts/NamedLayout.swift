@@ -66,11 +66,12 @@ public extension TesseraSettings {
 
     /// Adds a layout, or updates the one with this name to `places`.
     mutating func saveLayout(_ name: String, places: [WindowPlace]) {
+        let cleaned = NamedLayout.cleaned(name)
         let places = Array(places.prefix(NamedLayout.placeCapacity))
-        if let index = namedLayouts.firstIndex(where: { $0.id == namedLayout(name)?.id }) {
+        if let index = namedLayouts.firstIndex(where: { $0.id == namedLayout(cleaned)?.id }) {
             namedLayouts[index].places = places
-        } else if layoutNameProblem(name) == nil {
-            namedLayouts.append(NamedLayout(name: NamedLayout.cleaned(name), places: places))
+        } else if layoutNameProblem(cleaned) == nil {
+            namedLayouts.append(NamedLayout(name: cleaned, places: places))
         }
     }
 

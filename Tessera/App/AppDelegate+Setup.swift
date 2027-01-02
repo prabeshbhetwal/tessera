@@ -59,7 +59,10 @@ extension AppDelegate {
             front: { [weak self] in await self?.coordinator?.executor.menuFrontContext() },
             autoTileAction: { [weak self] in await self?.coordinator?.executor.activeAutoTileAction() },
             solo: { [weak self] front in await self?.coordinator?.executor.soloMenu(front: front) },
-            canUndo: { [weak self] in await self?.coordinator?.executor.windows.hasUndoSteps ?? false },
+            canUndo: { [weak self] in
+                guard let self, let coordinator = self.coordinator else { return false }
+                return await coordinator.executor.windows.hasUndoSteps(excluding: Set(model.settings.excludedBundleIDs))
+            },
             canRedo: { [weak self] in await self?.coordinator?.executor.canRedo() ?? false },
             tiled: { [weak self] in self?.coordinator?.executor.tiledStatus() },
             displays: { [weak self] in self?.coordinator?.displays.displays ?? [] },

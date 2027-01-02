@@ -12,6 +12,7 @@ final class WindowDragController {
         var others: [CGRect]
         var image: CGImage?
         var goal: WindowDragTracker.Goal?
+        var lastAnnouncedLabel: String?
         var reading: Task<Void, Never>?
     }
 
@@ -165,7 +166,13 @@ final class WindowDragController {
         guard let drag, let plan = drag.plan else { return }
         let layers: PreviewLayers? = drag.goal.flatMap { goal in self.layers(for: goal, plan: plan, in: drag) }
         hooks.draw(layers, layers == nil ? nil : drag.image, drag.displays)
-        guard let label = layers?.label, executor.model.settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled else { return }
+        guard let label = layers?.label else {
+            self.drag?.lastAnnouncedLabel = nil
+            return
+        }
+        guard label != drag.lastAnnouncedLabel else { return }
+        self.drag?.lastAnnouncedLabel = label
+        guard executor.model.settings.announceSelection, NSWorkspace.shared.isVoiceOverEnabled else { return }
         VoiceOverAnnouncement.post(label)
     }
 

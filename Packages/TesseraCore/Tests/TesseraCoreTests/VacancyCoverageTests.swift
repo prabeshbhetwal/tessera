@@ -36,6 +36,9 @@ import Testing
         let row = GridGeometry.tiles(3, display: display)
         let group = [row[0], row[2], row[2]]
         let shared = try #require(GroupTiling.sharingTiles(group, newcomers: [2], reserved: [row[1]], on: display))
+        let plan = try #require(GroupTiling.sharingPlan(group, newcomers: [2], reserved: [row[1]], on: display))
+        #expect(Set(plan.members) == [1, 2])
+        #expect(plan.frames == shared)
         #expect(shared[0] == row[0])
         #expect(GroupTiling.preservesMinimumTileSize(shared, on: display))
         #expect(GroupTiling.acceptsLearnedFrames(shared + [row[1]], on: display))

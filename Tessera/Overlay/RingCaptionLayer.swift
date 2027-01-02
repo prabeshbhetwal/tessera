@@ -41,7 +41,9 @@ final class RingCaptionLayer {
         anchor = CGPoint(x: center.x, y: center.y - extent - 10)
         above = center.y + extent + 10
         root.frame = bounds
-        root.isHidden = !ring.showRing || !ring.showActionLabels || !bounds.contains(center)
+        let containsCenter = center.x >= bounds.minX && center.x <= bounds.maxX
+            && center.y >= bounds.minY && center.y <= bounds.maxY
+        root.isHidden = !ring.showRing || !ring.showActionLabels || !containsCenter
         for layer in [root, surface, title, hint] { layer.contentsScale = scale }
         surface.backgroundColor = HexColor.cgColor(theme.labelHex, alpha: reduceTransparency ? 1 : 0.96)
         surface.borderColor = HexColor.cgColor(theme.labelTextHex, alpha: increaseContrast ? 0.35 : 0.14)

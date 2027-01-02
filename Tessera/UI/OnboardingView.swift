@@ -124,7 +124,9 @@ struct OnboardingView: View {
         switch step {
         case .welcome: break
         case .accessibility: step = .welcome
-        case .practice: step = access.state == .working ? .welcome : .accessibility
+        case .practice:
+            snap.reset()
+            step = access.state == .working ? .welcome : .accessibility
         case .ready: step = .practice
         }
     }
@@ -189,6 +191,7 @@ private struct PermissionRow: View {
     let status: TriggerAccess.State
     let actionTitle: String
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var granted: Bool { status == .working }
 
     var body: some View {
@@ -196,7 +199,7 @@ private struct PermissionRow: View {
             Image(systemName: granted ? "checkmark.circle.fill" : "circle.dashed")
                 .font(.title2)
                 .foregroundStyle(granted ? Color.green : Color.secondary)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)

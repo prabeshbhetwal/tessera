@@ -25,6 +25,14 @@ extension SPI {
     }
 
     static func workspaceIDs(byUUID: [String: UInt64], in topology: WindowTopology) -> [String: UInt64]? {
+        // When "Displays have separate Spaces" is off, SkyLight reports one shared Space under "Main".
+        if byUUID.count == 1, let shared = byUUID["Main"], !topology.displays.isEmpty {
+            var result: [String: UInt64] = [:]
+            for display in topology.displays {
+                guard result.updateValue(shared, forKey: display.key) == nil else { return nil }
+            }
+            return result
+        }
         var result: [String: UInt64] = [:]
         var assigned = Set<String>()
         for display in topology.displays {

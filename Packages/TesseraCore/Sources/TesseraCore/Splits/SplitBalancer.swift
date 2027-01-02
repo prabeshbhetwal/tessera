@@ -124,7 +124,10 @@ public enum SplitBalancer {
         let existingPartners = others.filter { item in
             let p = axis.primary(item.frame)
             let c = axis.cross(item.frame)
-            let overlapsGoal = overlapArea(item.frame, goal) > SplitLearner.overlapTolerance * SplitLearner.overlapTolerance
+            let intersection = item.frame.intersection(goal)
+            let overlapsGoal = !intersection.isNull
+                && intersection.width > SplitLearner.overlapTolerance
+                && intersection.height > SplitLearner.overlapTolerance
             return !overlapsGoal && p.sharesBand(with: goalP) && c.sharesBand(with: partnerC)
         }
         if !existingPartners.isEmpty {
@@ -254,12 +257,16 @@ public enum SplitBalancer {
         }
 
         let goalMid = (goalP.lo + goalP.hi) / 2
+        let leftFits = strips[0].length >= minP - 0.5
+        let rightFits = strips[1].length >= minP - 0.5
         var left = tracks.filter { $0.mid < goalMid }
         var right = tracks.filter { $0.mid >= goalMid }
-        if left.isEmpty && right.count >= 2 { left.append(right.removeFirst()) }
-        else if right.isEmpty && left.count >= 2 { right.insert(left.removeLast(), at: 0) }
-        else if left.isEmpty && right.count == 1 && strips[0].length > strips[1].length { left.append(right.removeFirst()) }
-        else if right.isEmpty && left.count == 1 && strips[1].length > strips[0].length { right.append(left.removeFirst()) }
+        if !leftFits && rightFits { right = left + right; left = [] }
+        else if !rightFits && leftFits { left = left + right; right = [] }
+        else if left.isEmpty && right.count >= 2 && leftFits { left.append(right.removeFirst()) }
+        else if right.isEmpty && left.count >= 2 && rightFits { right.insert(left.removeLast(), at: 0) }
+        else if left.isEmpty && right.count == 1 && leftFits && strips[0].length > strips[1].length { left.append(right.removeFirst()) }
+        else if right.isEmpty && left.count == 1 && rightFits && strips[1].length > strips[0].length { right.append(left.removeFirst()) }
 
         var combined: [Int: CGRect] = [:]
         var leftUsed = 0

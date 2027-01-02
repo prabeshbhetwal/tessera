@@ -168,25 +168,37 @@ private struct CycleNameField: View {
     @Binding var name: String
     let otherNames: Set<String>
     @State private var draft = ""
+    @State private var editingName = ""
     @State private var error: String?
     @FocusState private var focused: Bool
 
     var body: some View {
         TextField("Name", text: $draft)
             .focused($focused)
-            .onAppear { draft = name }
+            .onAppear { draft = name; editingName = name }
             .onChange(of: name) { _, updated in
-                if !focused { draft = updated; error = nil }
+                if !focused || updated != editingName {
+                    draft = updated
+                    editingName = updated
+                    error = nil
+                }
             }
             .onChange(of: draft) { _, _ in error = nil }
             .onSubmit { commit() }
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { commit() }
             }
+            .onDisappear { commit() }
         if let error { Caption(error) }
     }
 
     private func commit() {
+        guard name == editingName else {
+            draft = name
+            editingName = name
+            error = nil
+            return
+        }
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !otherNames.contains(trimmed) else {
             error = "Use a unique, non-empty name."
@@ -194,6 +206,7 @@ private struct CycleNameField: View {
         }
         error = nil
         draft = trimmed
+        editingName = trimmed
         if trimmed != name { name = trimmed }
     }
 }
@@ -225,11 +238,19 @@ struct TargetEditor: View {
             case .span(let columns, let band):
                 ColumnStepper(title: "From", value: Binding(
                     get: { columns.lowerBound },
-                    set: { target = .span(columns: $0...max($0, columns.upperBound), band: band) }
+                    set: { next in
+                        let span = (next > 0) != (columns.upperBound > 0)
+                            ? next...next : next...max(next, columns.upperBound)
+                        target = .span(columns: span, band: band)
+                    }
                 ))
                 ColumnStepper(title: "to", value: Binding(
                     get: { columns.upperBound },
-                    set: { target = .span(columns: min(columns.lowerBound, $0)...$0, band: band) }
+                    set: { next in
+                        let span = (next > 0) != (columns.lowerBound > 0)
+                            ? next...next : min(columns.lowerBound, next)...next
+                        target = .span(columns: span, band: band)
+                    }
                 ))
                 Picker("Band", selection: Binding(get: { band }, set: { target = .span(columns: columns, band: $0) })) {
                     Text("Full").tag(Band.full)

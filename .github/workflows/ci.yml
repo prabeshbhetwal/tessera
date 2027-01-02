@@ -10,7 +10,7 @@ on:
   # Run every check by hand, the Release build included. It never produces a bundle for release.
   workflow_dispatch:
   pull_request:
-    paths: ['**', '!**.md', '!docs/**', 'THIRD-PARTY-NOTICES.md']
+    paths: ['**', '!**.md', '!docs/**', 'THIRD-PARTY-NOTICES.md', 'CHANGELOG.md']
 
 permissions:
   contents: read
@@ -43,6 +43,7 @@ jobs:
           shellcheck --severity=error scripts/*.sh
           python3 -m compileall -q scripts
           python3 -c 'import sys, xml.etree.ElementTree as xml; xml.parse(sys.argv[1])' appcast.xml
+          python3 -c 'import sys, xml.etree.ElementTree as xml; xml.parse(sys.argv[1])' Tessera/Tessera.sdef
           python3 scripts/verify-appcast-signature.py
           python3 scripts/appcast_add_item.py --self-test
           python3 scripts/changelog.py --self-test

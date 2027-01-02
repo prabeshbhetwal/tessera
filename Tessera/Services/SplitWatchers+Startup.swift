@@ -91,6 +91,8 @@ extension SplitWatchers {
                                            undoingIfRefused: before, expectedFrames: before, requiringExactLandings: true)
             }
             endOwnMove()
+            let landedGroup: ManagedWindowGroup = zip(found, landed).compactMap { entry, frame in frame.map { (entry.window, $0) } }
+            if !landedGroup.isEmpty { noteAutoMoved(landedGroup) }
             if pause.gaveUp { remaining.insert(display, at: remaining.startIndex); continue }
             if usesSaved, landed.allSatisfy({ $0 != nil }) { usedSplit(SplitKey(found, on: display)) }
         }

@@ -85,7 +85,7 @@ extension CommandExecutor {
             let here = desk.windows.filter { $0.window.bundleID == bundleID }
             guard here.count == 1, let pid = here.first?.window.pid else { continue }
             let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier) + [pid])
-            let onScreen = server.existing.filter { $0.pid == pid && server.onScreen[$0.windowID] != nil }.count
+            let onScreen = server.existing.filter { pids.contains($0.pid) && server.onScreen[$0.windowID] != nil }.count
             if desk.skipped > 0, onScreen > 1 { several.insert(bundleID); continue }
             let elsewhere = server.outOfSight.contains {
                 pids.contains($0.pid) && !known.contains($0) && facts.isOnADesktop($0.windowID) != false

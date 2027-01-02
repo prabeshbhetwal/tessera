@@ -23,10 +23,11 @@ final class ShortcutReceipt {
         task?.cancel()
         let theme = settings.activeTheme
         title.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        detail.font = .systemFont(ofSize: 11, weight: .medium)
         title.stringValue = text
         // The label's own width (its cell adds padding to the text), plus the 88 pt left and 16 pt right margins.
         let textWidth = max(title.intrinsicContentSize.width, detail.intrinsicContentSize.width)
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let screen = OverlayController.screen(containing: NSEvent.mouseLocation) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 800, height: 600)
         let size = CGSize(width: min(max(248, ceil(textWidth) + 104), min(520, visible.width - 24)), height: 82)
         let y: CGFloat = switch settings.hudPosition {

@@ -7,6 +7,7 @@ import TesseraCore
     let model = SettingsModel()
     let store: SettingsStore
     var importTask: Task<[String], Error>?
+    var lastImportFailed = false
     var saveTask: Task<Bool, Never>?
     var quitSaveTask: Task<Bool, Never>?
     var unsavedSettings: TesseraSettings?

@@ -300,6 +300,17 @@ import Testing
         ("theme opacity 2", { (s: inout TesseraSettings) in
             var t = Theme.default; t.name = "x"; t.ring.opacity = 2; s.customThemes = [t]
         }),
+        ("theme colliding with built-in", { (s: inout TesseraSettings) in s.customThemes = [Theme.glass] }),
+        ("theme malformed hex", { (s: inout TesseraSettings) in
+            var t = Theme.default; t.name = "x"; t.accentHex = "+00000"; s.customThemes = [t]
+        }),
+        ("negative new-window wait", { (s: inout TesseraSettings) in s.splitNewWindowWait = -1 }),
+        ("mixed-sign cycle span", { (s: inout TesseraSettings) in
+            s.cycles = [Cycle(name: "bad", steps: [.span(columns: -1...1, band: .full)])]
+        }),
+        ("disallowed internal hotkey", { (s: inout TesseraSettings) in
+            s.hotkeys.append(HotkeyBinding(id: "internal", hotkey: Hotkey(keyCode: 0, modifiers: [.control]), command: .finishDrag(token: "t")))
+        }),
         ]
         for (name, mutate) in cases {
             var s = TesseraSettings.defaults
@@ -327,7 +338,9 @@ import Testing
         s.preview.dimStrength = 1
         s.preview.borderWidth = 0
         s.snapDuration = SnapSpeed.maxSeconds
-        s.customThemes = [Theme.glass]
+        var customTheme = Theme.glass
+        customTheme.name = "My Glass"
+        s.customThemes = [customTheme]
         #expect(firstProblem(s) == nil)
     }
 

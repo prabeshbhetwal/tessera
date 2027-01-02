@@ -85,6 +85,8 @@ final class PreviewLayer {
         lastRender = nil
         lastPicture = nil
         guard !root.isHidden else { return }
+        for layer in [fill, image, border, pill] { layer.removeAllAnimations() }
+        pill.isHidden = true
         root.isHidden = true
         hasFrame = false
         image.contents = nil
@@ -201,6 +203,7 @@ final class PreviewLayer {
             pill.isHidden = true
             return
         }
+        let wasHidden = pill.isHidden
         pill.isHidden = false
         if text.string as? String != label { text.string = label }
         let rawTextSize: CGSize
@@ -225,7 +228,7 @@ final class PreviewLayer {
         let clampedX = min(max(8, frame.midX - pillSize.width / 2), max(8, root.bounds.maxX - pillSize.width - 8))
         let clampedY = min(max(8, centerY - pillSize.height / 2), max(8, root.bounds.maxY - pillSize.height - 8))
         let pillFrame = CGRect(x: clampedX, y: clampedY, width: pillSize.width, height: pillSize.height)
-        place(pill, pillFrame, response)
+        place(pill, pillFrame, wasHidden ? nil : response)
     }
 
     /// Sets the model frame, then springs from the current on-screen (presentation) value so

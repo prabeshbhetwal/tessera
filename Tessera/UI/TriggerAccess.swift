@@ -19,8 +19,11 @@ final class TriggerAccess {
     static let repairFailedMessage = "Tessera couldn’t reset the permission. Open System Settings, remove Tessera from Accessibility, then allow it again."
     private static let log = Logger(subsystem: "com.prabeshbhetwal.Tessera", category: "permissions")
 
-    var state: State
+    var state: State {
+        didSet { if state == .working { repairFailed = false } }
+    }
     private(set) var repairFailed = false
+    @ObservationIgnored private var isRepairing = false
     /// Tries the trigger again and writes `state`. Set by `AppDelegate`.
     @ObservationIgnored var recheck: () -> Void = {}
     @ObservationIgnored private let reset: @Sendable () async -> Int32
@@ -35,6 +38,9 @@ final class TriggerAccess {
     /// Leaves the permission alone when the trigger has started working since Fix Permission was offered.
     @discardableResult
     func repair() async -> Bool {
+        guard !isRepairing else { return false }
+        isRepairing = true
+        defer { isRepairing = false }
         repairFailed = false
         recheck()
         guard state != .working else { return true }

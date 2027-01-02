@@ -47,6 +47,7 @@ final class DeskFile {
         do {
             let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
             try handle.write(contentsOf: data)
+            try handle.synchronize()
             try handle.close()
             guard rename(draft.path, url.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         } catch {

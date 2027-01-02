@@ -135,7 +135,9 @@ struct SearchResultsPanel: View {
         let quick = SearchQuickToggles.switch(for: entry)
         return ResultRow(
             entry: entry, query: trimmed, showsPane: showsPane, selected: focused == entry.id,
-            availability: SettingsDirectMatches.availability(entry, settings: model.settings),
+            availability: SettingsDirectMatches.availability(
+                entry, settings: model.settings,
+                hasRememberedDesks: model.hasDeskFile || !model.deskMemory.desks.isEmpty),
             isOn: quick.map { quick in
                 Binding(get: { model.settings[keyPath: quick.path] }, set: {
                     if let anchor = entry.anchor { navigation.inspect(anchor, in: entry.pane) }

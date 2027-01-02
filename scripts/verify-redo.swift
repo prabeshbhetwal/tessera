@@ -12,6 +12,8 @@ enum VerifyRedo {
 
     static func run() async throws {
         let checks = CheckList()
+        await partialUndo(checks)
+        await skippedUndo(checks)
         await undoRedoUndo(checks)
         await severalSteps(checks)
         await newMovesClearIt(checks)
@@ -43,6 +45,42 @@ enum VerifyRedo {
 
     /// What ⌃⌥⇧Z says, through the path every input takes.
     static func redo(_ f: Fixture) async -> CommandResult { await f.executor.execute(.redo, source: .hotkey) }
+
+    private static func partialUndo(_ checks: CheckList) async {
+        let f = pair()
+        defer { f.watchers.stop() }
+        let window = f.windows.windows[0], goal = Fixture.rect(0, 1280)
+        _ = await f.service.apply(goal, to: window, primaryHeight: 1000, crossingDisplays: false)
+        f.windows.state.withLock { $0.maximumWidth = 1500 }
+        let first = await f.service.undoLast()
+        checks.expect(!first.restored && f.frame(0).width == 1500, "A partial Undo stays available")
+        f.windows.state.withLock { $0.maximumWidth = .infinity }
+        let retry = await f.service.undoLast()
+        checks.expect(retry.restored && f.frame(0) == halves[0], "Retry reaches the original frame")
+        _ = await f.service.redoLast(excluding: [])
+        checks.expect(f.frame(0) == goal, "Redo returns to the frame before the first Undo attempt")
+    }
+
+    private static func skippedUndo(_ checks: CheckList) async {
+        let f = pair()
+        defer { f.watchers.stop() }
+        let excluded: Set<String> = ["fixture.b"]
+        let first = Fixture.rect(0, 1280), second = Fixture.rect(2560, 1280)
+        for (window, goal) in zip(f.windows.windows, [first, second]) {
+            _ = await f.service.apply(goal, to: window, primaryHeight: 1000, crossingDisplays: false)
+        }
+        let marker = await f.service.latestUndoMarker
+        let card = await f.service.undoLast(excluding: excluded, expectedMarker: marker)
+        checks.expect(!card.restored && frames(f) == [first, second], "A card cannot undo an earlier eligible step")
+        _ = await f.service.undoLast(excluding: excluded)
+        let available = await f.service.hasUndoSteps(excluding: excluded)
+        checks.expect(!available && frames(f) == [halves[0], second], "Undo skips exclusions and disables when only those remain")
+        _ = await f.service.redoLast(excluding: excluded)
+        checks.expect(frames(f) == [first, second], "The skipped step leaves the earlier move redoable")
+        _ = await f.service.undoLast(excluding: excluded)
+        _ = await f.service.undoLast()
+        checks.expect(frames(f) == halves, "Lifting the exclusion makes the untouched step available again")
+    }
 
     private static func undoRedoUndo(_ checks: CheckList) async {
         let f = pair()

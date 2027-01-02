@@ -60,7 +60,7 @@ struct DisplaySoloControls: View {
             Caption("To arrange the last window after a close, turn on Learn from my adjustments and Fill the space when a window closes in Splits.")
         }
         if layout.mode == .custom {
-            Caption("Resize and position a window, then choose Last Window → Use This Layout for This Display in the menu bar.")
+            Caption("Resize and position a window, then choose Snap Front Window › Last Window › Use This Layout for This Display in the menu bar.")
         }
 
         DisclosureGroup(isExpanded: $expanded) {

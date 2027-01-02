@@ -69,6 +69,10 @@ else
   BUILD_SETTINGS+=(ONLY_ACTIVE_ARCH=YES)
 fi
 if [[ "$CONFIG" == "Debug" ]]; then
+  # On incremental builds Xcode 27.3 checks the launcher for AppIntents and can drop
+  # Metadata.appintents when only Tessera.debug.dylib links it. Keep the app in the
+  # main executable for scripted builds. Xcode previews still use the project defaults.
+  BUILD_SETTINGS+=(ENABLE_DEBUG_DYLIB=NO)
   echo "Debug build: unoptimised, so don't judge speed or battery use by it. Use scripts/build-app.sh --performance." >&2
 fi
 

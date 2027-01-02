@@ -38,11 +38,12 @@ extension SplitWatchers {
                    move: () async -> GroupMoveResult) async -> GroupMoveResult {
         let earlier = stoppedFills.removeValue(forKey: origin)
         let firstBatch = earlier?.batch ?? workspaceStore[origin]?.recovery?.batch
-        movingFills[origin] = MovingFill(id: fillIDs[origin.display], group: earlier?.group ?? group, batch: firstBatch)
+        let activeID = fillIDs[origin.display]
+        movingFills[origin] = MovingFill(id: activeID, group: earlier?.group ?? group, batch: firstBatch)
         beginOwnMove()
         var result = await move()
         endOwnMove()  // re-arms the watchers from where the windows ended up
-        movingFills[origin] = nil
+        if movingFills[origin]?.id == activeID { movingFills[origin] = nil }
         if let first = firstBatch {
             if let batch = result.batch { result.undoMarker = await windows.joinBatch(batch, to: first) }
             result.batch = first
