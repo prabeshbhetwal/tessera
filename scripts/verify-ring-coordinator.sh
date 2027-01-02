@@ -40,7 +40,8 @@ Path(sys.argv[1]).write_text(source + "\n" + Path("scripts/verify-ring-coordinat
 PY
 files=()
 while IFS= read -r file; do
-  case "$file" in */TesseraApp.swift|*/App/Coordinator.swift) ;; *) files+=("$file");; esac
+  # Diagnostics needs Sentry, and a check must never send a report.
+  case "$file" in */TesseraApp.swift|*/App/Coordinator.swift|Tessera/Diagnostics/*) ;; *) files+=("$file");; esac
 done < <(find Tessera -type f -name '*.swift')
 xcrun swiftc -parse-as-library -swift-version 6 -whole-module-optimization -j "${TESSERA_BUILD_JOBS:-2}" -I "$MODULES" \
   -F "$FRAMEWORKS" -framework Sparkle -Xlinker -rpath -Xlinker "$FRAMEWORKS" \

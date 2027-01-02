@@ -28,6 +28,7 @@ Motion & Feedback automatically demonstrates Ring selection, moving a snapped wi
 | General · Settings window | **Keep Settings on top** puts the Settings window at the macOS floating level. It drops to the normal level while System Settings or a permission prompt is in front or being opened from Tessera. Turning it off uses the normal window level. **Restore Defaults** turns it back on. `keepsSettingsOnTop` reads and writes the optional JSON field `settingsWindowOnTop`, which defaults on for older files. |
 | General · Settings window | **Understand searches with Apple Intelligence** sets `searchUsesAppleIntelligence` (off by default; a stored choice is kept). Shown on macOS 26 or later where on-device Apple Intelligence search is supported; local search remains available everywhere. |
 | General · Menu bar | **Show the menu bar icon** sets `showMenuBarIcon`. **Icon** selects `menuBarIcon` (Tiles, Badge, Slot, Mosaic, Ring, Split, Columns, Quarters). **Show each item’s shortcut** sets `menuBarItems.shortcutKeys`. **Customise menu items** (collapsed by default) holds `menuBarItems.statusLine`, `.undo`, `.redo`, `.explain`, `.tileAll`, `.restoreDesk`, `.layoutsSubmenu`, `.snapSubmenu`, `.columnsSubmenu`, `.dontTile`, `.pauseTiling`, `.shortcuts` and `.checkForUpdates`. The last two start off on a new install only: a saved value is kept, and a file without them (or an earlier install with no file) has them on. **Restore Defaults** turns them off. Settings and Quit are always in the visible app menu, and a waiting update can bring back its menu entry. **Layouts** also stays hidden until a named layout exists. |
+| General · Privacy | **Send crash and performance reports** is off by default. It writes `sendsDiagnosticReports` to this Mac’s preferences, so it stays outside `settings.json`, export and import. Nothing starts or is stored while it is off. Turning it off also deletes waiting reports. **Send Feedback…** shows while it is on. |
 
 ## Setup and menu actions
 
@@ -123,7 +124,7 @@ The native app and CLI target macOS 15 or later. Apple Intelligence search addit
 
 | Pane | Reset scope |
 | --- | --- |
-| General | Login registration, Apple Intelligence search and menu bar settings. Restores the default floating Settings window. The login item is changed through macOS. |
+| General | Login registration, Apple Intelligence search and menu bar settings. Turns off crash and performance reports. Restores the default floating Settings window. The login item is changed through macOS. |
 | Ring | Chord, gestures, drag to snap, wedges, geometry and keyboard navigation. Ring appearance and Ring selection motion stay in their own panes. |
 | Shortcuts | Restores stock bindings and keeps user-added ones. Re-enables global hotkeys. |
 | Cycles | Restores the stock left and right cycles. Shortcuts that refer to a removed cycle stay visible and are disabled. |

@@ -84,6 +84,7 @@ jobs:
       TESSERA_INPUT_SCRATCH: ${{ github.workspace }}/.build/tessera-core
       TESSERA_RING_SCRATCH: ${{ github.workspace }}/.build/tessera-core
       TESSERA_SETTINGS_SCRATCH: ${{ github.workspace }}/.build/tessera-core
+      TESSERA_DIAGNOSTICS_SCRATCH: ${{ github.workspace }}/.build/tessera-core
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -107,6 +108,8 @@ jobs:
           bash scripts/verify-app-packaging.sh "$APP"
           python3 scripts/verify-native-automation.py "$APP"
           echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Opt-in report privacy checks
+        run: bash scripts/verify-diagnostics.sh "$APP"
       - name: Ring coordinator regression checks
         run: bash scripts/verify-ring-coordinator.sh "$APP"
       # Compiles the Settings sources itself; the app only lends its version and Sparkle framework.
@@ -147,10 +150,11 @@ jobs:
             python3 scripts/changelog.py --check "$version" CHANGELOG.md
           fi
           APP="$(CONFIGURATION=Release TESSERA_VERSION="$version" TESSERA_REGISTER_APP=0 TESSERA_DERIVED_DATA="$RUNNER_TEMP/tessera-app" scripts/build-app.sh)"
+          echo "APP=$APP" >> "$GITHUB_ENV"
           bash scripts/verify-app-packaging.sh --universal "$APP"
           bash scripts/verify-release-signature.sh --ad-hoc "$APP"
           python3 scripts/verify-release-launch.py "$APP"
-          # The dSYMs are checked here and stay on the runner. Artifacts of a public repository are public.
+          # The dSYMs are checked here and never become an artifact. Artifacts of a public repository are public.
           bash scripts/verify-release-symbols.sh "$APP"
           if [[ -n "$version" ]]; then
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Tessera-ci.zip"
@@ -163,3 +167,11 @@ jobs:
           path: ${{ runner.temp }}/Tessera-ci.zip
           if-no-files-found: error
           retention-days: 7
+      # Lets Sentry name functions in crash reports. A problem here must not hold up a tested release.
+      - name: Send the release's symbols to Sentry
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: bash scripts/upload-symbols.sh "$APP"

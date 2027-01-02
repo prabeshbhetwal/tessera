@@ -22,7 +22,7 @@ from pathlib import Path
 NOT_BUILT = re.compile(r"(.*\.md|docs/.*|appcast\.xml)")
 BUILD_INPUTS = re.compile(
     r"(\.github/.*|project\.yml|Packages/TesseraCore/Package\.swift|Tessera/Info\.plist|"
-    r"scripts/(build-app|sign-app|release|install-xcodegen|verify-app-packaging|verify-release-(signature|symbols))\.sh|"
+    r"scripts/(build-app|sign-app|release|install-xcodegen|upload-symbols|verify-app-packaging|verify-release-(signature|symbols))\.sh|"
     r"scripts/(ci_scope|release_ci|verify-release-launch)\.py|scripts/Tessera\.release\.entitlements|THIRD-PARTY-NOTICES\.md)")
 
 

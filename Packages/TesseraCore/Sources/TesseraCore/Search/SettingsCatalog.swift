@@ -28,6 +28,8 @@ public enum SettingsCatalog {
         E("general", "Menu bar", "Undo Last Move", ["menu revert"]),
         E("general", "Menu bar", "Redo Last Move", ["menu item again repeat undone"]),
         E("general", "Menu bar", "Show Check for Updates in the menu", anchor: "Check for Updates…", ["menu item"]),
+        E("general", "Privacy", "Send crash and performance reports",
+          ["diagnostics telemetry analytics sentry crash hang bug share data", "send feedback contact developer problem"]),
         E("general", "", "Restore Defaults", ["reset general"]),
     ]
 

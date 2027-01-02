@@ -1,5 +1,6 @@
 import AppKit
 import os
+import TesseraCore
 
 /// Accessibility and the event tap: `TriggerAccess` and the menu bar are only ever told what happened here.
 extension AppDelegate {
@@ -55,6 +56,7 @@ extension AppDelegate {
         // Every Accessibility change notification lands here while the failure lasts: alert once per streak.
         guard !tapFailing else { return }
         tapFailing = true
+        Diagnostics.report(.triggerBlocked)
         Task { @MainActor [weak self] in
             guard let self, self.tapFailing else { return }
             let alert = NSAlert()

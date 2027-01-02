@@ -57,6 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
+            // Also after the guard, so two copies never share one folder of reports.
+            Diagnostics.setAllowed(UserDefaults.standard.bool(forKey: Diagnostics.consentKey))
+            let launched = Diagnostics.begin(.launch)
             let ranBefore = Self.hasRunBefore(Self.ownPreferences())
             // After the single-instance guard, whose short startup window the socket also handles.
             let socketServer = SocketServer()
@@ -94,6 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let trusted = Permissions.isAccessibilityTrusted
             let tapStarted = trusted && coordinator.start()
             CommandBridge.executor = coordinator.executor
+            launched(tapStarted ? .done : .refused)
+            if loaded.notice != nil { Diagnostics.report(.settingsRepaired) }
 
             statusItem = makeStatusItem(accessibilityGranted: tapStarted, tapFailed: trusted && !tapStarted)
             observePermission(trusted: trusted)
@@ -264,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         socketServer?.stop()
         coordinator?.stop()
+        Diagnostics.finish()
     }
 
     /// `tessera://` URLs (M2 spec §5): fire-and-forget; errors are logged and shown in the HUD.
@@ -347,7 +353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             switch CLIInstaller.repairIfStale() {
             case .success(let link)?: log.info("repointed \(link.path, privacy: .public) at this build")
-            case .failure(let error)?: log.error("CLI link repair failed: \(error.localizedDescription, privacy: .public)")
+            case .failure(let error)?:
+                log.error("CLI link repair failed: \(error.localizedDescription, privacy: .public)")
+                Diagnostics.report(.commandLineLinkFailed, error)
             case nil: break
             }
 

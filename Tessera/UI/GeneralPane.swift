@@ -133,9 +133,11 @@ struct GeneralPane: View {
                 }
             }
 
+            PrivacySection()
+
             ResetSection(changes: SettingsAssistant.supportsOS
-                         ? "Turns off Launch at login and Apple Intelligence search. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again."
-                         : "Turns off Launch at login. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again.") {
+                         ? "Turns off Launch at login, Apple Intelligence search and crash reports. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again."
+                         : "Turns off Launch at login and crash reports. You’ll lose your menu bar icon and menu item choices, and Settings stays on top again.") {
                 var next = model.settings
                 next.settingsWindowOnTop = nil
                 next.showMenuBarIcon = true
@@ -144,6 +146,8 @@ struct GeneralPane: View {
                 next.searchUsesAppleIntelligence = TesseraSettings.defaults.searchUsesAppleIntelligence
                 model.settings = next
                 if model.settings.launchAtLogin { login.set(false, in: model) }
+                UserDefaults.standard.set(false, forKey: Diagnostics.consentKey)
+                Diagnostics.setAllowed(false)
             }
         }
         .formStyle(.grouped)

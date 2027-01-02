@@ -18,6 +18,15 @@ enum ApplyResult: Sendable, Equatable {
     /// A newer move of the same window took over mid-glide; that move does the final write and records undo.
     case superseded
     case failed(String)
+
+    /// How it went, without the reason: that can name an app.
+    var diagnosticOutcome: DiagnosticOutcome {
+        switch self {
+        case .applied, .constrained: .done
+        case .superseded: .superseded
+        case .failed: .refused
+        }
+    }
 }
 
 /// Owns window mutation and Undo state. Independent AX writes and visibility scans run on bounded queues.

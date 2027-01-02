@@ -156,6 +156,7 @@ extension Coordinator {
         } catch {
             model.saveError = (error as? SettingsError)?.localizedDescription ?? "Your changes could not be saved. Try again."
             Self.saveLog.error("settings save failed: \(error.localizedDescription, privacy: .public)")
+            Diagnostics.report(.settingsSaveFailed, error)
             // Once per run of failures, even with messages turned off: the change would be lost silently otherwise.
             if !saveFailing { showHUD("Couldn’t save settings", always: true) }
             saveFailing = true

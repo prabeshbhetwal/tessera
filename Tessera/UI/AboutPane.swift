@@ -45,7 +45,7 @@ struct AboutPane: View {
                 Text("Links")
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Footer("No analytics or telemetry. Settings and window snapshots stay on this Mac. Update checks go to GitHub.")
+                    Footer("Settings and window snapshots stay on this Mac. Update checks go to GitHub. Crash and performance reports are off unless you turn them on in General.")
                     Footer(info["NSHumanReadableCopyright"] as? String ?? "")
                 }
             }
