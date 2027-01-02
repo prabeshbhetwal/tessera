@@ -61,7 +61,11 @@ def main():
             # Paths count wherever they appear. The account name alone could be part of an ordinary word.
             for private in ("CANARY", str(Path.home()), f"/Users/{getpass.getuser()}", platform.node(), str(work)):
                 expect(private not in text, f"{step} sent {private!r}:\n{text[:4000]}")
-        return [item for body in bodies for item in items(body)], bodies
+        sent = [item for body in bodies for item in items(body)]
+        for kind, payload in sent:
+            if kind in ("event", "transaction", "feedback"):
+                expect(payload["user"].get("geo") == {"region": "Not collected"}, f"{step} let Sentry look up where a {kind} came from")
+        return sent, bodies
 
     sent, _ = run("off", "off")
     expect(not sent and not (work / "off").exists(), "reports were sent or stored while turned off")
@@ -78,7 +82,7 @@ def main():
     expect(saves[0]["release"] == "local.tessera.diagnostics-check@0.0.1+1", f"wrong release {saves[0]['release']}")
     planted = [e for e in events if "PLANTED" in json.dumps(e)]
     expect(len(planted) == 1 and planted[0]["contexts"]["device"]["arch"] == "kept", f"expected one planted report: {planted}")
-    expect(planted[0]["user"] == {"id": "kept"}, f"wrong user {planted[0]['user']}")
+    expect(planted[0]["user"] == {"id": "kept", "geo": {"region": "Not collected"}}, f"wrong user {planted[0]['user']}")
     names = {payload["transaction"] for kind, payload in sent if kind == "transaction"}
     expect(names == {"launch", "command.apply_layout", "ring.snap"}, f"wrong traces {names}")
     for event in events + [payload for kind, payload in sent if kind == "transaction"]:
@@ -96,6 +100,12 @@ def main():
            "the crash report doesn't say what ran before it")
     statuses = [payload.get("status") for kind, payload in sent if kind == "session"]
     expect("crashed" in statuses, f"the crash didn't count against release health: {statuses}")
+
+    # Logs and metrics wait a few seconds before they go, so these were still here when reports were turned off.
+    sent, _ = run("withdraw", "withdraw")
+    late = {kind for kind, _ in sent} & {"log", "trace_metric"}
+    late |= {"session end" for kind, payload in sent if kind == "session" and payload.get("status") == "exited"}
+    expect(not late, f"turning reports off sent {sorted(late)}")
 
     # Nothing listens here, so every report is still waiting when reports are turned off.
     run("forget", "forget", dsn="http://public@127.0.0.1:9/1")

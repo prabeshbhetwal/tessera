@@ -46,7 +46,7 @@ Tessera has no accounts, and it sends no reports unless you turn them on. Settin
 - **Window snapshots** are drawn on your Mac for the preview and discarded. They are never saved or sent.
 - **Crash and performance reports** are off until you turn on **Settings › General › Send crash and performance reports**. The switch applies to this Mac only and isn't part of exported settings.
   - **What they hold:** crashes, hangs and errors in Tessera, which kinds of command you use (such as "tile windows"), how long they take, your Mac's model, your macOS and Tessera versions, and a random ID.
-  - **What they leave out:** window titles, other apps' names, file names, layout names, your settings, your name and your location. Tessera asks for your IP address not to be stored.
+  - **What they leave out:** window titles, other apps' names, file names, layout names, your settings, your name and your location. Tessera tells Sentry not to store your IP address or look up where you are.
   - **Where they go:** [Sentry](https://sentry.io), in the United States. Turning the switch off deletes reports still waiting on your Mac.
 - **Feedback** you write with **Send Feedback…** goes to Sentry too, with your email address if you add one, and your Mac's language and time zone. The button shows while reports are on.
 

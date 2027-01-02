@@ -20,8 +20,7 @@ enum ReportScrubber {
         event.request = nil
         event.extra = nil
         event.modules = nil
-        // The random ID for this copy of Tessera, and nothing else about who is using it.
-        if let id = event.user?.userId { event.user = User(userId: id) }
+        event.user = user(id: event.user?.userId)
         event.context = event.context?.reduce(into: [:]) { kept, entry in
             guard let allowed = contexts[entry.key] else { return }
             kept[entry.key] = entry.value.filter { allowed.contains($0.key) }
@@ -38,6 +37,17 @@ enum ReportScrubber {
         scrub(event.stacktrace)
         for image in event.debugMeta ?? [] { image.codeFile = image.codeFile.map(DiagnosticText.fileName) }
         return event
+    }
+
+    /// The random ID for this copy of Tessera, and nothing else about who is using it. Sentry looks up the city of any
+    /// report that arrives without a location, even when told not to keep the IP address, so every report says something.
+    static func user(id: String?) -> User {
+        let user = User()
+        user.userId = id
+        let location = Geo()
+        location.region = "Not collected"
+        user.geo = location
+        return user
     }
 
     private static func scrub(_ stacktrace: SentryStacktrace?) {

@@ -38,6 +38,11 @@ struct VerifyDiagnostics {
             // Crash reports from the last run are read and sent in the background.
             RunLoop.main.run(until: .now + 5)
             Diagnostics.finish()
+        case "withdraw":
+            Diagnostics.setAllowed(true)
+            exercise()
+            Diagnostics.setAllowed(false)
+            RunLoop.main.run(until: .now + 1)
         case "forget":
             Diagnostics.setAllowed(true)
             exercise()

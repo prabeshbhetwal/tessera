@@ -39,6 +39,7 @@ final class SentryBackend: DiagnosticsBackend {
     func start() {
         let options = Options()
         Self.configure(options, with: configuration)
+        ReportGate.setOpen(true)
         SentrySDK.start(options: options)
         reported = []
         // Sentry's own sessions follow the app coming to the front, which a menu bar app rarely does. Count each launch
@@ -55,6 +56,7 @@ final class SentryBackend: DiagnosticsBackend {
     func stop(forgetting: Bool) {
         if let dayObserver { NotificationCenter.default.removeObserver(dayObserver) }
         dayObserver = nil
+        if forgetting { ReportGate.setOpen(false) }
         SentrySDK.endSession()
         SentrySDK.close()
         if forgetting { Self.removeFiles(in: configuration.folder) }
@@ -101,6 +103,9 @@ final class SentryBackend: DiagnosticsBackend {
     }
 
     func send(feedback: String, replyTo: String?) {
+        // `beforeSend` doesn't see feedback, so say here that it has no location. It goes without the random ID too.
+        SentrySDK.setUser(ReportScrubber.user(id: nil))
+        defer { SentrySDK.setUser(nil) }
         SentrySDK.capture(feedback: SentryFeedback(message: feedback, name: nil, email: replyTo, source: .custom))
     }
 
@@ -108,6 +113,7 @@ final class SentryBackend: DiagnosticsBackend {
     nonisolated private static func configure(_ options: Options, with configuration: Configuration) {
         options.dsn = configuration.dsn
         options.environment = configuration.environment
+        options.urlSession = ReportGate.session()
         options.cacheDirectoryPath = configuration.folder.path(percentEncoded: false)
         options.shutdownTimeInterval = configuration.quitWait
 
